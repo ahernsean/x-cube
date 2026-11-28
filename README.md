@@ -42,7 +42,7 @@ Regulations, Article 12, version of April 1, 2026); `x` turns like `R`. `M`, `E`
 not in the Regulations; they are the usual names for the middle slices. No standard covers the X-Cube's
 extensions, so `r l u d f b` are this project's own.
 
-On the 3x3x3 (`--puzzle cube3`), lowercase letters are refused. The WCA has no
+On the 3x3x3 (choose **Puzzle** in the Lab’s **Start** panel, or use `--puzzle cube3`), lowercase letters are refused. The WCA has no
 lowercase wide turns (it reads `r` as `R`, Regulation E2c6+), and on the X-Cube `r` is an
 outer turn. The WCA's wide turns `Rw` (`R M'`, or `L x`) and `2Rw` (the same turn on a
 3x3x3, Regulation 12a2+) are accepted when typed, so standard algorithms paste as written;
@@ -181,11 +181,16 @@ node src/cli/xc.ts solve  "R U F' l"              # steps from that position to 
 node src/cli/xc.ts solve  "R U F' l" --mode layers   # ... solving the outer pieces top to bottom
 node src/cli/xc.ts show "U" --from "R"            # start from solved + setup
 node src/cli/xc.ts show "U" --state "VLTM DWOP ..."        # start from a saved state code
-node src/cli/xc.ts show "R U M'" --puzzle cube3             # a traditional 3x3x3 (turning only, so far)
+node src/cli/xc.ts show "R U M'" --puzzle cube3             # a traditional 3x3x3
 node scripts/build-web.ts                         # build dist/index.html and dist/x-cube-lab.html
 node --test scripts/browser-tests.mjs             # browser tests of the built Lab (needs Playwright;
                                                   # BROWSER=webkit for WebKit)
 ```
+
+The Lab supports turning, shuffling, 3D and flat views, and saving positions and algorithms
+for both puzzles. The editor and step-by-step solver are available for the X-Cube.
+3x3x3 state codes start with `C1:` and record the piece and orientation in each slot.
+Loading a code selects its puzzle, including when passed to the CLI with `--state`.
 
 The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).
 

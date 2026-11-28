@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CUBE3, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { decodeState, encodeState } from "../src/core/serialize.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
@@ -101,4 +102,19 @@ test("cube3: face views are 3 by 3", () => {
 test("cube3: search finds the way back from a few turns", () => {
   const r = search(after("R U F'"), looksLike(solved), { maxDepth: 3 });
   assert.equal(formatAlg(r.solutions[0], CUBE3), "F U' R'");
+});
+
+test("cube3: C1 codes preserve slots and orientations after face, slice and wide turns", () => {
+  const state = after("R M E2 2Fw' y S");
+  const code = encodeState(state);
+  assert.match(code, /^C1:[A-Z][a-x]/);
+  assert.equal(code.length, 55);
+  const decoded = decodeState(`  c1:${code.slice(3)}  `);
+  assert.equal(decoded.puzzle, CUBE3);
+  assert.ok(decoded.equals(state));
+  assert.throws(() => decodeState(code.slice(0, -1)), /wrong length/);
+  const solvedCode = encodeState(solved);
+  assert.throws(() => decodeState(solvedCode.slice(0, 5) + solvedCode.slice(3, 5) + solvedCode.slice(7)), /appears twice/);
+  const rotated = encodeState(after("x"));
+  assert.throws(() => decodeState(solvedCode.slice(0, 4) + rotated[4] + solvedCode.slice(5)), /does not fit/);
 });

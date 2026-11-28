@@ -103,7 +103,8 @@ The notation, which of it is the WCA's standard, and Baum's grip are in `README.
 
 ## State codes
 
-`src/core/serialize.ts`. Two formats; `decodeState` reads both.
+`src/core/serialize.ts`. The prefix identifies the puzzle, with an unprefixed X2 code
+read as the X-Cube.
 
 - **X2** (written for every position turns can reach): 44 letters A-Z in 11 groups of 4,
   e.g. solved is `VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS`. Case, spaces,
@@ -263,9 +264,9 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   state reads the slots, pieces and moves from it; notation takes the puzzle too (on the
   3x3x3 a typed wide turn is `Rw` and there is no `r`; see "Moves and notation"). The module's `PIECES`, `SLOT_POS`,
   `MOVE_DEFS` and the like are the X-Cube's, for the code that is the X-Cube's alone: its
-  state codes (`serialize.ts`), editor (`edit.ts`) and solver (`solve.ts`). The Lab reads
-  the puzzle it shows from `P` in `main.ts` (always the X-Cube so far); its drawing still
-  assumes the X-Cube's 5 by 5 by 5 grid in places (shading, paths, Show).
+  X1 and X2 codes (`serialize.ts`), editor (`edit.ts`) and solver (`solve.ts`). The Lab reads
+  the selected definition from `P` in `main.ts`. The picker, saved positions, algorithms
+  and state codes can switch it. The two grids share the rendering and turn controls.
 - `src/core/notation.ts`: parser and formatter.
 - `src/core/analyze.ts`: shape and solved tests, effect (cycles and twists), text face views,
   flat-view rim data (`faceRimView`).

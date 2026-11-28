@@ -286,6 +286,11 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .mods button { font: 600 15px var(--f-mono); padding: 6px 14px; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; min-height: 38px; }
 .mods button.sel { background: var(--accent); color: var(--accent-ink); }
 .pad { display: grid; gap: 10px; margin-top: 10px; }
+#outer-turns[hidden], #outer-grid[hidden], #shape-chip[hidden] { display: none; }
+#guide.unavailable .solve-idle, #guide.unavailable .guide-btns, #guide.unavailable .guide-line,
+#guide:not(.unavailable) #solve-unavailable { display: none; }
+.puzzle-choice { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.puzzle-choice select { font: inherit; }
 .pad-group { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; }
 .pad-label { font-family: var(--f-display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 13px; color: var(--muted); }
 .pad-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -606,6 +611,7 @@ details[open] summary { margin-bottom: 8px; }
 
     <section class="panel" data-sec="start" id="panel-start" role="tabpanel">
       <h2>Start</h2>
+      <label class="hint puzzle-choice">Puzzle <select class="btn small" id="puzzle-picker"></select></label>
       <p class="hint base-line" title="The position the turn list starts from">Start: <strong id="base-label">Solved</strong></p>
       <div class="base-actions">
         <button class="btn small" id="shuffle">Shuffle</button>
@@ -642,10 +648,10 @@ details[open] summary { margin-bottom: 8px; }
         </div>
       </div>
       <div class="pad">
-        <div class="pad-group"><span class="pad-label">Inner</span><div class="pad-keys">
+        <div class="pad-group"><span class="pad-label" id="face-turn-label">Inner</span><div class="pad-keys">
           <button class="mv" data-move="U">U</button><button class="mv" data-move="D">D</button><button class="mv" data-move="F">F</button><button class="mv" data-move="B">B</button><button class="mv" data-move="L">L</button><button class="mv" data-move="R">R</button>
         </div></div>
-        <div class="pad-group"><span class="pad-label">Outer</span><div class="pad-keys">
+        <div class="pad-group" id="outer-turns"><span class="pad-label">Outer</span><div class="pad-keys">
           <button class="mv outer" data-move="f">f</button><button class="mv outer" data-move="b">b</button><button class="mv outer" data-move="l">l</button><button class="mv outer" data-move="r">r</button><button class="mv outer" data-move="u">u</button><button class="mv outer" data-move="d">d</button>
         </div></div>
         <div class="pad-group"><span class="pad-label">Slices</span><div class="pad-keys">
@@ -677,6 +683,7 @@ details[open] summary { margin-bottom: 8px; }
 
     <section class="panel" data-sec="solve" id="guide" role="tabpanel">
       <h2>Solve step by step</h2>
+      <p class="hint" id="solve-unavailable">The step-by-step guide is available for the X-Cube.</p>
       <!-- Not solving: pick the order, then start. Solving: the step's buttons and its text. -->
       <div class="row solve-idle"><span class="pad-label">Order</span><div class="mods guide-modes" role="group" aria-label="Order of the steps"><button data-guide-mode="kinds" title="Every X-face corner, then every extension edge">Corners, then edges</button><button data-guide-mode="layers" title="White X-face edges and corners, the side edges, then the yellow X-face">Top to bottom</button></div></div>
       <div class="row guide-btns"><button class="btn primary" id="next-step">Start solving</button><button class="btn solve-only" id="guide-start" title="Go back to where this step begins">Step start</button><button class="btn solve-only" id="guide-show" title="Turn the view to where this step's paths begin and end">Show step</button><button class="btn solve-only lost-btn" id="lost" title="Your puzzle doesn't match? Answer a few questions about it to get back on track">Lost?</button></div>

@@ -881,6 +881,60 @@ labTest("drawing: the flat view shows each face's cells in the model's colors, l
   check((await probe("turns")) === MIXED && fl.wrong.length === 0, `flat view after ${MIXED}: every cell in the model's color (${JSON.stringify(fl.counts)})${fl.wrong.length ? ": " + fl.wrong.slice(0, 4).join("; ") : ""}`);
 });
 
+labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
+  const pick = (id) => page.selectOption("#puzzle-picker", id);
+  const original = await probe("state");
+  await pick("cube3");
+  const solved = await probe("state");
+  check(/^C1:/.test(solved), "the puzzle picker starts a solved 3x3x3");
+  check(await page.locator("#outer-turns").isHidden() && await page.locator("#edit-start").isHidden(), "X-Cube turn and edit controls are hidden");
+
+  await page.locator('[data-tab="turn"]').click();
+  await play("R M 2Uw'");
+  const turned = await probe("state");
+  check(turned !== solved && await probe("turns") === "R M 2Uw'", "face, slice and typed wide turns play");
+  const flat = await sweepFlat();
+  const view = await sweep3d();
+  check(Object.values(flat.counts).every((count) => count === 9) && !flat.wrong.length, `flat view draws the model's nine stickers per face (${JSON.stringify(flat)})`);
+  check(view.stickers > 0 && !view.wrong.length, `3D stickers match the model (${JSON.stringify(view)})`);
+
+  await page.locator('[data-tab="algs"]').click();
+  await page.fill("#alg-name", "Wide turns");
+  await page.click("#alg-save");
+  await page.locator('[data-tab="start"]').click();
+  await page.fill("#save-name", "Turned 3x3x3");
+  await page.click("#save");
+  await pick("xcube");
+  check(await probe("state") === original, "the picker returns to the X-Cube position");
+  await pick("cube3");
+  check(await probe("state") === turned && await probe("turns") === "R M 2Uw'", "switching back restores the 3x3x3 position and turns");
+
+  await pick("xcube");
+  await page.locator(".code-box summary").click();
+  await page.fill("#code", turned);
+  await page.click("#import");
+  check(await probe("state") === turned && await page.inputValue("#puzzle-picker") === "cube3", "loading a C1 code switches puzzles automatically");
+  await pick("xcube");
+  await page.locator("#saved-list li").filter({ hasText: "Turned 3x3x3" }).getByRole("button", { name: "Load" }).click();
+  check(await probe("state") === turned, "loading a saved position selects its puzzle");
+  await pick("xcube");
+  await page.locator('[data-tab="algs"]').click();
+  await page.locator("#known-list li").filter({ hasText: "Wide turns" }).getByRole("button", { name: "Load" }).click();
+  check(await probe("state") === solved && JSON.parse(await probe("debugInfo")).turns === "R M 2Uw'", "a saved algorithm loads with its puzzle and notation");
+  await page.click("#last");
+  await settle();
+  await page.reload();
+  await page.locator("#resume-yes").click();
+  await settle();
+  check(await probe("state") === turned && await probe("turns") === "R M 2Uw'", "the restart offer restores the 3x3x3 position and turns");
+
+  await page.locator('[data-tab="start"]').click();
+  await page.click("#shuffle");
+  await settle();
+  const shuffle = await probe("shuffleTurns");
+  check(shuffle.split(" ").length === 30 && shuffle.split(" ").every((turn) => /^[RLUDFBMES][2']?$/.test(turn)), "shuffle uses the offered 3x3x3 layers");
+});
+
 // ---- Gestures on the 3D view, and the turn buttons.
 
 labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ check, probe, startFresh, gesture, swipe }) => {

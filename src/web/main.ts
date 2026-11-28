@@ -1,11 +1,11 @@
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
-import { isHomeX, isSolved, isXShape, isExposed, outerAvailability } from "../core/analyze.ts";
+import { gridWidth, isHomeX, isSolved, isXShape, isExposed, outerAvailability } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
-import { COLOR_NAME, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
-import { decodeState, encodeState, unreachableReason } from "../core/serialize.ts";
+import { COLOR_NAME, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
+import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
 import { KNOWN_ALGORITHMS } from "../core/algorithms.ts";
 import { solveSteps, type Mode, type SolveStep } from "../core/solve.ts";
@@ -53,6 +53,7 @@ const STICKER: Record<Color, number> = {
 
 let renderer: any, scene: any, camera: any, pivot: any;
 const meshes: any[] = []; // indexed by piece id
+let buildPieceMeshes: () => void;
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 // Preset views are orientations of the pivot. "Home" is the three-quarter view.
 type Quat = [number, number, number, number]; // x, y, z, w
@@ -430,90 +431,102 @@ function initScene(canvas: HTMLCanvasElement) {
     const r = (v: any): Vec3 => [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
     FACE_AXES[d] = { ux: r(new THREE.Vector3(1, 0, 0).applyEuler(e)), uy: r(new THREE.Vector3(0, 1, 0).applyEuler(e)) };
   }
-  for (const c of P.pieces) {
-    const g = new THREE.Group();
-    const bodyMesh = new THREE.Mesh(withAoColors(body), bodyMat);
-    bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
-    g.add(bodyMesh);
-    registerBody(c.id, bodyMesh, 0.985);
-    probeInfo.set(bodyMesh, { id: c.id, d: 6 });
-    const aoList: AoFace[] = [];
-    aoFaces[c.id] = aoList;
-    c.stickers.forEach((col, d) => {
-      if (!col) return;
-      const m = new THREE.Mesh(varyFilm(withAoColors(plane), c.id * 6 + d), matFor(col));
-      m.receiveShadow = true;
-      probeInfo.set(m, { id: c.id, d });
-      stickerMesh3d[c.id * 6 + d] = m;
-      const [px, py, pz, rx, ry] = faceXform[d];
-      m.position.set(px, py, pz);
-      m.rotation.set(rx, ry, 0);
-      g.add(m);
-      aoList.push(aoFace(m, d, "3d"));
-    });
-    // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
-    // in front of the piece's dark backing, which also hides deeper pieces.
-    const occluder = new THREE.Mesh(netBody, netOccluderMat);
-    probeInfo.set(occluder, { id: c.id, d: 6 });
-    occluder.layers.set(NET_LAYER);
-    occluder.renderOrder = -1;
-    g.add(occluder);
-    for (let d = 0; d < 6; d++) {
-      const col = c.stickers[d];
-      const m = new THREE.Mesh(flatSquareGeometry(), col ? netMatFor(col) : netDarkMat);
-      probeInfo.set(m, { id: c.id, d });
-      if (col) tileMesh[c.id * 6 + d] = m;
-      const [px, py, pz, rx, ry] = faceXform[d];
-      m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
-      m.rotation.set(rx, ry, 0);
-      m.layers.set(NET_LAYER);
-      g.add(m);
-      aoList.push(aoFace(m, d, "flat"));
-    }
-    // Edge glow: for every pair of adjacent faces (a, b), a soft band lying in face a's
-    // plane, starting at the shared edge and fading outward, in face b's color. It is
-    // shown only when both faces are exposed, i.e. where face a steps down to something
-    // deeper or to empty space. Seen by the 3D view (layer 3) and the flat view (layer 4).
-    // Each end of the band reaches the piece face beside it (lo at -X, hi at +X); where
-    // that face is exposed too, the band in its plane carries the same glow around the
-    // corner, joined to this one by a rounded corner joint (made here for the hi end).
-    const list: GlowBand[] = [];
-    for (let a = 0; a < 6; a++)
-      for (let b = 0; b < 6; b++) {
-        if (a >> 1 === b >> 1) continue;
-        // No glow for unstickered side faces: no glow at an edge means the face is black.
-        const col = c.stickers[b];
-        if (!col) continue;
-        const A = new THREE.Vector3(...DIRS[a]);
-        const B = new THREE.Vector3(...DIRS[b]);
-        const X = new THREE.Vector3().crossVectors(B, A);
-        const mats = [0, 1, 2, 3].map((open) => glowMatFor(col, open));
-        const m = new THREE.Mesh(glowPlane, mats[0]);
-        m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, B, A));
-        m.position.copy(A.clone().multiplyScalar(GLOW_DEPTH)).add(B.clone().multiplyScalar(GLOW_START + GLOW_WIDTH / 2));
-        m.layers.set(GLOW3D_LAYER);
-        m.layers.enable(GLOWNET_LAYER);
-        m.renderOrder = 2;
-        m.visible = false;
-        g.add(m);
-        const lo = dirIndex([-X.x, -X.y, -X.z]), hi = dirIndex([X.x, X.y, X.z]);
-        // The corner joint's frame: x along A, y along B, so the band at the hi end lies at -z.
-        const corner = new THREE.Mesh(glowCorner, mats[0]);
-        corner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(A, B, new THREE.Vector3().crossVectors(A, B)));
-        corner.layers.set(GLOW3D_LAYER);
-        corner.renderOrder = 2;
-        corner.visible = false;
-        g.add(corner);
-        list.push({ mesh: m, a, b, lo, hi, mats, corner });
+  buildPieceMeshes = () => {
+    for (const group of meshes) {
+      for (const mesh of group.children) {
+        probeInfo.delete(mesh);
+        const geo = mesh.geometry;
+        if (geo !== netBody && geo !== glowPlane && geo !== glowCorner) geo.dispose();
       }
-    glows[c.id] = list;
-    aoList.sort((a, b) => a.d - b.d);
-    pivot.add(g);
-    meshes[c.id] = g;
-  }
+      pivot.remove(group);
+    }
+    for (const list of [meshes, bodyAo, aoFaces, glows, stickerMesh3d, tileMesh]) list.length = 0;
+    for (const c of P.pieces) {
+      const g = new THREE.Group();
+      const bodyMesh = new THREE.Mesh(withAoColors(body), bodyMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      g.add(bodyMesh);
+      registerBody(c.id, bodyMesh, 0.985);
+      probeInfo.set(bodyMesh, { id: c.id, d: 6 });
+      const aoList: AoFace[] = [];
+      aoFaces[c.id] = aoList;
+      c.stickers.forEach((col, d) => {
+        if (!col) return;
+        const m = new THREE.Mesh(varyFilm(withAoColors(plane), c.id * 6 + d), matFor(col));
+        m.receiveShadow = true;
+        probeInfo.set(m, { id: c.id, d });
+        stickerMesh3d[c.id * 6 + d] = m;
+        const [px, py, pz, rx, ry] = faceXform[d];
+        m.position.set(px, py, pz);
+        m.rotation.set(rx, ry, 0);
+        g.add(m);
+        aoList.push(aoFace(m, d, "3d"));
+      });
+      // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
+      // in front of the piece's dark backing, which also hides deeper pieces.
+      const occluder = new THREE.Mesh(netBody, netOccluderMat);
+      probeInfo.set(occluder, { id: c.id, d: 6 });
+      occluder.layers.set(NET_LAYER);
+      occluder.renderOrder = -1;
+      g.add(occluder);
+      for (let d = 0; d < 6; d++) {
+        const col = c.stickers[d];
+        const m = new THREE.Mesh(flatSquareGeometry(), col ? netMatFor(col) : netDarkMat);
+        probeInfo.set(m, { id: c.id, d });
+        if (col) tileMesh[c.id * 6 + d] = m;
+        const [px, py, pz, rx, ry] = faceXform[d];
+        m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
+        m.rotation.set(rx, ry, 0);
+        m.layers.set(NET_LAYER);
+        g.add(m);
+        aoList.push(aoFace(m, d, "flat"));
+      }
+      // Edge glow: for every pair of adjacent faces (a, b), a soft band lying in face a's
+      // plane, starting at the shared edge and fading outward, in face b's color. It is
+      // shown only when both faces are exposed, i.e. where face a steps down to something
+      // deeper or to empty space. Seen by the 3D view (layer 3) and the flat view (layer 4).
+      // Each end of the band reaches the piece face beside it (lo at -X, hi at +X); where
+      // that face is exposed too, the band in its plane carries the same glow around the
+      // corner, joined to this one by a rounded corner joint (made here for the hi end).
+      const list: GlowBand[] = [];
+      for (let a = 0; a < 6; a++)
+        for (let b = 0; b < 6; b++) {
+          if (a >> 1 === b >> 1) continue;
+          // No glow for unstickered side faces: no glow at an edge means the face is black.
+          const col = c.stickers[b];
+          if (!col) continue;
+          const A = new THREE.Vector3(...DIRS[a]);
+          const B = new THREE.Vector3(...DIRS[b]);
+          const X = new THREE.Vector3().crossVectors(B, A);
+          const mats = [0, 1, 2, 3].map((open) => glowMatFor(col, open));
+          const m = new THREE.Mesh(glowPlane, mats[0]);
+          m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, B, A));
+          m.position.copy(A.clone().multiplyScalar(GLOW_DEPTH)).add(B.clone().multiplyScalar(GLOW_START + GLOW_WIDTH / 2));
+          m.layers.set(GLOW3D_LAYER);
+          m.layers.enable(GLOWNET_LAYER);
+          m.renderOrder = 2;
+          m.visible = false;
+          g.add(m);
+          const lo = dirIndex([-X.x, -X.y, -X.z]), hi = dirIndex([X.x, X.y, X.z]);
+          // The corner joint's frame: x along A, y along B, so the band at the hi end lies at -z.
+          const corner = new THREE.Mesh(glowCorner, mats[0]);
+          corner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(A, B, new THREE.Vector3().crossVectors(A, B)));
+          corner.layers.set(GLOW3D_LAYER);
+          corner.renderOrder = 2;
+          corner.visible = false;
+          g.add(corner);
+          list.push({ mesh: m, a, b, lo, hi, mats, corner });
+        }
+      glows[c.id] = list;
+      aoList.sort((a, b) => a.d - b.d);
+      pivot.add(g);
+      meshes[c.id] = g;
+    }
+    applyGloss();
+  };
+  buildPieceMeshes();
   applyGlowSettings();
-  applyGloss();
   initNetAnimation();
   bindOrbit(canvas);
   resize();
@@ -1304,7 +1317,8 @@ function resize() {
   // Back the camera off far enough that the puzzle (plus glow) fits the narrower dimension.
   const vHalf = (camera.fov * Math.PI) / 360;
   const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-  camera.position.set(0, 0, Math.max(12.5, 3.35 / Math.sin(Math.min(vHalf, hHalf))));
+  const scale = (P.range + 0.5) / (XCUBE.range + 0.5);
+  camera.position.set(0, 0, scale * Math.max(12.5, 3.35 / Math.sin(Math.min(vHalf, hHalf))));
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
@@ -1408,7 +1422,7 @@ function updateCompass() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   // Contents (letter + center color) change only when the position changes.
-  const key = app.cursor + "|" + app.baseLabel + "|" + app.history.length;
+  const key = `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
   const refreshText = key !== compassKey;
   compassKey = key;
   const toScreenXY = (v: any) => {
@@ -1510,8 +1524,8 @@ function updateCompass() {
 
 /** Color of the center sticker currently showing on puzzle face d (outermost center along that axis). */
 function faceCenterColor(st: State, d: number): Color | null {
-  for (const k of [2, 1]) {
-    const s = P.slotAt([DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k]);
+  for (let k = st.puzzle.range; k > 0; k -= st.puzzle.step) {
+    const s = st.puzzle.slotAt([DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k]);
     if (s >= 0 && st.occ[s] >= 0) return st.colorAt(s, d);
   }
   return null;
@@ -1710,7 +1724,8 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
   const n = hit.normal, m = best.m;
   const r: Vec3 = [n[1] * m[2] - n[2] * m[1], n[2] * m[0] - n[0] * m[2], n[0] * m[1] - n[1] * m[0]];
   const axis = r.findIndex((v) => v !== 0);
-  const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]])!;
+  const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
+  if (def === undefined) return null;
   const why = blockedReason(app.current, { def, amount: 1 });
   if (why) {
     setMessage(`${P.moves[def].name} refused: ${why.replace(/^\w+ blocked: /, "")}`, "error");
@@ -1816,13 +1831,13 @@ let shuffleAlg = "";
  */
 function shuffle() {
   flushAnimations();
-  const names = ["R", "L", "U", "D", "F", "B", "r", "l", "u", "d", "f", "b", "M", "E", "S"];
+  const moves = P.moves.flatMap((m, def) => m.typedOnly || m.kind === "rotation" ? [] : [def]);
   const st = app.current.clone();
   const turns: Turn[] = [];
   let prevDef = -1;
   let guard = 0;
   while (turns.length < SHUFFLE_TURNS && guard++ < 10000) {
-    const def = P.moveByName.get(names[Math.floor(Math.random() * names.length)])!;
+    const def = moves[Math.floor(Math.random() * moves.length)];
     if (def === prevDef) continue;
     const t: Turn = { def, amount: (1 + Math.floor(Math.random() * 3)) as 1 | 2 | 3 };
     if (blockedReason(st, t)) continue;
@@ -2212,15 +2227,14 @@ function showNetAnimation(_on: boolean) {
   /* the flat view is always drawn by the cameras now */
 }
 
-const NET_HALF = 3.15; // world units from the center to the edge of each face box (room for the glow)
+// World units from the center to the edge of each face box, with room for glow and turns.
+const netHalf = () => P.range + 1.15;
 
 /** Points a flat-view camera straight at its face, for the puzzle's current orientation q. */
 function aimNetCam(nc: (typeof netCams)[number], q: any) {
   const cam = nc.cam;
-  cam.left = -NET_HALF;
-  cam.right = NET_HALF;
-  cam.top = NET_HALF;
-  cam.bottom = -NET_HALF;
+  cam.left = cam.bottom = -netHalf();
+  cam.right = cam.top = netHalf();
   cam.updateProjectionMatrix();
   cam.position.copy(new THREE.Vector3(nc.view[0], nc.view[1], nc.view[2]).multiplyScalar(10).applyQuaternion(q));
   cam.up.set(nc.up[0], nc.up[1], nc.up[2]).applyQuaternion(q);
@@ -2487,8 +2501,41 @@ function stopPlaying() {
   render();
 }
 
+const PUZZLE_KEY = "xcube-lab-puzzle";
+const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor">>();
+
+/** Switch definitions after flushing old motion and before recomputing with the new turns. */
+function changePuzzle(next: PuzzleDef) {
+  if (P === next) return;
+  puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor });
+  P = next;
+  trail = [];
+  codeTyped = codeBlank = editingTurns = false;
+  algField().value = "";
+  app.modifier = 1;
+  buildPieceMeshes();
+  resize();
+  updatePuzzleControls();
+  try {
+    localStorage.setItem(PUZZLE_KEY, P.id);
+  } catch {
+    // The choice lasts for this visit.
+  }
+}
+
+function pickPuzzle(next: PuzzleDef) {
+  flushAnimations();
+  changePuzzle(next);
+  Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0 });
+  recompute();
+  syncMeshes(app.current);
+  dismissMessage();
+  render();
+}
+
 function setBase(st: State, label: string) {
   flushAnimations();
+  changePuzzle(st.puzzle);
   app.base = st.clone();
   app.baseLabel = label;
   app.history = [];
@@ -2727,6 +2774,7 @@ function loadAlgorithm(id: string) {
   let start: State;
   try {
     start = decodeState(a.code);
+    parseAlgOf(a.alg, start.puzzle);
   } catch (e) {
     setMessage(`Couldn't load "${a.name}": ${(e as Error).message}`, "error");
     return render();
@@ -2741,7 +2789,7 @@ function renderAlgorithms() {
   setHtml($("known-list"), algs.length
     ? algs
         .map(
-          (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span><span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
+          (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span>${puzzleTag(a.code)}<span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
         <div class="saved-actions"><button class="btn small" data-alg-load="${a.id}">Load</button>
         ${pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
         )
@@ -2793,6 +2841,11 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
+function puzzleTag(code: string): string {
+  const puzzle = stateCodePuzzle(code);
+  return puzzle === P ? "" : `<span class="hint">${escapeHtml(puzzle.name)}</span>`;
+}
+
 function render() {
   requestDraw();
   scheduleSession();
@@ -2803,10 +2856,12 @@ function render() {
   // One chip for the shape: "Solved", or "X shape" lit when in shape and gray when not.
   const solvedNow = isSolved(st), inShape = isXShape(st);
   const shapeChip = $("shape-chip");
+  shapeChip.hidden = P !== XCUBE && !solvedNow;
   setText(shapeChip, solvedNow ? "Solved" : "X shape");
   shapeChip.className = `chip ${inShape ? "good" : "off"}`;
   shapeChip.title = solvedNow ? "Solved" : isHomeX(st) ? "In the X shape" : inShape ? "In the X shape, tipped" : "Out of shape";
-  $("status").dataset.shape = isHomeX(st) ? "in" : inShape ? "tipped" : "out";
+  if (P === XCUBE) $("status").dataset.shape = isHomeX(st) ? "in" : inShape ? "tipped" : "out";
+  else delete $("status").dataset.shape;
   $("status").dataset.solved = String(solvedNow);
   // A letter for each outer turn, green when it can turn.
   setHtml($("outer-grid"), outerAvailability(st)
@@ -2887,7 +2942,8 @@ function render() {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-mod]")) b.classList.toggle("sel", Number(b.dataset.mod) === app.modifier);
   // outer move buttons: show disabled when blocked
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-move]")) {
-    const def = P.moveByName.get(b.dataset.move!)!;
+    const def = P.moveByName.get(b.dataset.move!);
+    if (def === undefined) continue;
     const blocked = blockedReason(st, { def, amount: 1 });
     b.classList.toggle("blocked", !!blocked);
     const held = b.classList.contains("inverted");
@@ -2904,7 +2960,7 @@ function render() {
     ? saved
         .map(
           (s) => `<li>
-        <div class="saved-main"><span class="saved-name">${escapeHtml(s.name)}</span>
+        <div class="saved-main"><span class="saved-name">${escapeHtml(s.name)}</span>${puzzleTag(s.code)}
         <span class="saved-note">${escapeHtml(s.note ?? "")}${s.source === "claude" ? " · from Claude" : ""}</span></div>
         <div class="saved-actions">
           <button class="btn small" data-load="${s.id}" title="Make this position the start">Load</button>
@@ -2936,7 +2992,7 @@ function render() {
   ($("import") as HTMLButtonElement).disabled = !typedOk;
   // Only a position turns can't reach (from an X1 code or edited colors) has no letter
   // code. The note keeps its line either way, so the page doesn't shift.
-  const why = unreachableReason(st);
+  const why = P === XCUBE ? unreachableReason(st) : null;
   const note = $("code-note");
   note.textContent = why === null ? "" : "No letter code: turns can't reach this position.";
   note.title = why ?? "";
@@ -3068,8 +3124,10 @@ const suffixFor = (a: 1 | 2 | 3) => (a === 1 ? "" : a === 2 ? "2" : "'");
 const invertAmount = (a: 1 | 2 | 3) => (4 - a) as 1 | 2 | 3;
 
 function pressMove(name: string, inverted: boolean) {
+  const def = P.moveByName.get(name);
+  if (def === undefined) return;
   const amount = inverted ? invertAmount(app.modifier) : app.modifier;
-  doTurn({ def: P.moveByName.get(name)!, amount });
+  doTurn({ def, amount });
   if (app.modifier !== 1 && !($("sticky-mod") as HTMLInputElement).checked) app.modifier = 1;
   render();
 }
@@ -3644,9 +3702,10 @@ function isDebugInfo(text: string): boolean {
   try {
     const d = JSON.parse(jsonIn(text));
     if (d?.lab !== "x-cube debug 1") return false;
-    decodeState(d.base);
-    parseAlg(d.turns ?? "");
-    if (d.edit) decodeState(d.edit.shape);
+    const base = decodeState(d.base);
+    parseAlgOf(d.turns ?? "", base.puzzle);
+    if (base.puzzle !== XCUBE && (d.edit || d.solving || d.lost)) return false;
+    if (d.edit && decodeState(d.edit.shape).puzzle !== base.puzzle) return false;
     return true;
   } catch {
     return false;
@@ -3705,7 +3764,9 @@ function restoreDebug(json: string) {
   if (solving) stopGuide();
   // During Lost?, the turn list shown is a guess at the person's; the solve's own is kept with it.
   const L = d.lost && Array.isArray(d.lost.answers) ? d.lost : null;
-  app.base = decodeState(d.base);
+  const base = decodeState(d.base);
+  if (base.puzzle !== P) setBase(base, "Restored");
+  app.base = base;
   app.history = parseAlg((L ? L.turns : d.turns) ?? "");
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
@@ -3857,7 +3918,6 @@ function bindViewTools() {
     ["flat-info-btn", "flat-info-pop"],
     ["turn-info-btn", "turn-info-pop"],
   ];
-  fillNotationHelp();
   const close = (except?: string) => {
     for (const [b, p] of pairs)
       if (p !== except) {
@@ -3885,7 +3945,26 @@ function bindViewTools() {
   $("message").addEventListener("click", dismissMessage);
 }
 
+function updatePuzzleControls() {
+  const xcube = P === XCUBE;
+  ($("puzzle-picker") as HTMLSelectElement).value = P.id;
+  $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
+  $("face-turn-label").textContent = xcube ? "Inner" : "Faces";
+  $("outer-turns").hidden = $("outer-grid").hidden = !xcube;
+  $("edit-start").hidden = !xcube;
+  $("guide").classList.toggle("unavailable", !xcube);
+  fillNotationHelp();
+}
+
 function bindUI() {
+  const picker = $("puzzle-picker") as HTMLSelectElement;
+  for (const puzzle of PUZZLES) picker.add(new Option(puzzle.name, puzzle.id));
+  picker.addEventListener("change", () => {
+    const next = PUZZLES.find((p) => p.id === picker.value);
+    picker.value = P.id;
+    if (next && next !== P) endingSolve(() => pickPuzzle(next));
+  });
+  updatePuzzleControls();
   bindAlgorithms();
   $("next-step").addEventListener("click", () => nextStep());
   $("copy-debug").addEventListener("click", () => void copyDebug());
@@ -4228,7 +4307,7 @@ interface Edit {
 let edit: Edit | null = null;
 
 function startEdit() {
-  if (edit) return;
+  if (P !== XCUBE || edit) return;
   // Lost?'s gray puzzle and its locks belong to the interview, not to the editor.
   if (lost) cancelLost();
   flushAnimations();
@@ -4706,7 +4785,7 @@ function answerConfirm(yes: boolean) {
  */
 let nothingKey = "", nothingVal = false;
 function nothingToSolve(): boolean {
-  if (!isSolved(app.current)) return false;
+  if (P !== XCUBE || !isSolved(app.current)) return false;
   const key = encodeState(app.current) + guideMode;
   if (key !== nothingKey) {
     nothingKey = key;
@@ -4751,7 +4830,7 @@ planner.onChange = () => {
   if (solving) render();
 };
 function nextStep() {
-  if (edit || working) return;
+  if (P !== XCUBE || edit || working) return;
   flushAnimations();
   solving = true;
   working = app.current.clone();
@@ -7383,7 +7462,7 @@ function renderEdit() {
   endShapeAnim();
   renderInfo();
   $("edit-bar").hidden = !edit;
-  $("edit-start").hidden = !!edit;
+  $("edit-start").hidden = P !== XCUBE || !!edit;
   if (!edit) $("halo-hide").hidden = true;
   if (!edit) return;
   updateHighlight();
@@ -8017,7 +8096,7 @@ function installProbe() {
       }
       return out;
     },
-    /** One face of the flat view as 5 rows of 5 cells, top row first, as that face is seen. */
+    /** One face of the flat view as a grid of cells, top row first, as that face is seen. */
     flatFace(face: string) {
       const nc = netCams.find((c) => c.face === face);
       if (!nc) return null;
@@ -8025,8 +8104,9 @@ function installProbe() {
       const n = 210;
       const ids = probeImage(cam, NET_LAYER, n, n, "id");
       const colors = probeImage(cam, NET_LAYER, n, n, "color");
-      const toPx = (u: number) => ((u + NET_HALF) / (2 * NET_HALF)) * n;
-      return [0, 1, 2, 3, 4].map((row) => [0, 1, 2, 3, 4].map((col) => probeDecode(ids, colors, n, n, toPx(col - 2), toPx(row - 2))));
+      const toPx = (u: number) => ((u + netHalf()) / (2 * netHalf())) * n;
+      const cells = Array.from({ length: gridWidth(app.current) }, (_, i) => i * P.step - P.range);
+      return cells.map((row) => cells.map((col) => probeDecode(ids, colors, n, n, toPx(col), toPx(row))));
     },
   };
   // Tests change what is shown through the probe, with no input event, so every call asks
@@ -8101,8 +8181,10 @@ function offerSession() {
   let what = "";
   try {
     const d = JSON.parse(saved.json);
+    if (!isDebugInfo(saved.json)) return;
+    const puzzle = stateCodePuzzle(d.base);
     const step = Array.isArray(d.steps) && d.steps.length ? d.steps[d.steps.length - 1].index : 0;
-    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlg(d.turns ?? "").length} turns`;
+    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlgOf(d.turns ?? "", puzzle).length} turns`;
   } catch {
     return;
   }
@@ -8130,10 +8212,17 @@ function hotBoot() {
   const start = (data: any) => {
     try {
       if (data?.base) {
-        app.base = decodeState(data.base);
+        const base = decodeState(data.base);
+        const history = parseAlgOf(data.history ?? "", base.puzzle);
+        P = base.puzzle;
+        app.base = base;
         app.baseLabel = data.baseLabel ?? "Restored";
-        app.history = parseAlg(data.history ?? "");
-        app.cursor = Math.min(app.history.length, data.cursor ?? 0);
+        app.history = history;
+        app.cursor = Math.min(history.length, data.cursor ?? 0);
+      } else {
+        const choice = localStorage.getItem(PUZZLE_KEY);
+        P = PUZZLES.find((p) => p.id === choice) ?? XCUBE;
+        app.base = State.solved(P);
       }
     } catch {
       /* fall back to solved */
@@ -8155,5 +8244,4 @@ function hotBoot() {
   else start(hot?.data ?? {});
 }
 
-void P.faceColor;
 hotBoot();

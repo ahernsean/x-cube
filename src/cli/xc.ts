@@ -7,8 +7,7 @@
 //   node src/cli/xc.ts encode "<alg>"                  print a state code for solved + alg
 //   node src/cli/xc.ts solve "<alg>" [--state <code>] [--mode kinds|layers]
 //                                                      steps from the position after alg to solved
-//   --puzzle xcube|cube3                               which puzzle (default xcube); state codes and
-//                                                      solve are the X-Cube's only, for now
+//   --puzzle xcube|cube3                               which puzzle (default from --state, otherwise xcube)
 
 import { effect, isHomeX, netView, statusLine } from "../core/analyze.ts";
 import { formatAlg as formatAlgOf, parseAlg as parseAlgOf } from "../core/notation.ts";
@@ -20,18 +19,7 @@ let P: PuzzleDef = XCUBE;
 const parseAlg = (src: string) => parseAlgOf(src, P);
 const formatAlg = (turns: readonly Turn[]) => formatAlgOf(turns, P);
 const turnName = (t: Turn) => turnNameOf(t, P);
-/** Only the X-Cube has state codes and a solver so far. */
 const xcubeOnly = (what: string) => P === XCUBE || fail(`${what} is the X-Cube's only, for now`);
-
-function startState(args: Map<string, string>): State {
-  if (args.has("--state")) xcubeOnly("--state");
-  const st = args.has("--state") ? decodeState(args.get("--state")!) : State.solved(P);
-  if (args.has("--from")) {
-    const r = applyTurns(st, parseAlg(args.get("--from")!));
-    if (!r.ok) fail(`setup failed: ${r.error}`);
-  }
-  return st;
-}
 
 function fail(msg: string): never {
   console.error(msg);
@@ -43,12 +31,19 @@ function main(argv: string[]) {
   const args = new Map<string, string>();
   for (let i = 0; i < rest.length; i += 2) args.set(rest[i], rest[i + 1]);
   if (!cmd) fail("usage: xc <show|steps|effect|order|encode|solve> \"<alg>\" [--from \"<alg>\"] [--state <code>] [--puzzle xcube|cube3]");
+  const coded = args.has("--state") ? decodeState(args.get("--state")!) : null;
+  if (coded) P = coded.puzzle;
   if (args.has("--puzzle")) {
     const want = args.get("--puzzle");
     P = PUZZLES.find((p) => p.id === want) ?? fail(`unknown puzzle ${want} (use ${PUZZLES.map((p) => p.id).join(" or ")})`);
   }
+  if (coded && coded.puzzle !== P) fail(`the state code is for ${coded.puzzle.name}`);
   const turns = parseAlg(alg);
-  const start = startState(args);
+  const start = coded ?? State.solved(P);
+  if (args.has("--from")) {
+    const r = applyTurns(start, parseAlg(args.get("--from")!));
+    if (!r.ok) fail(`setup failed: ${r.error}`);
+  }
   const st = start.clone();
 
   switch (cmd) {
@@ -88,11 +83,10 @@ function main(argv: string[]) {
       break;
     }
     case "encode": {
-      xcubeOnly("encode");
       const r = applyTurns(st, turns);
       if (!r.ok) fail(r.error!);
       console.log(encodeState(st));
-      console.log(isHomeX(st) ? "(X shape)" : "(not X shape)");
+      if (P === XCUBE) console.log(isHomeX(st) ? "(X shape)" : "(not X shape)");
       break;
     }
     case "solve": {

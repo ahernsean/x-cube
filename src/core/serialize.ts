@@ -16,6 +16,7 @@
 // X1 (read always; written only for positions turns can't reach): "X1:" followed by 80
 // pairs of characters, one pair per slot in slot order. First char: piece id (alphabet
 // below) or "." for empty. Second char: orientation a..x.
+// C1 uses the same pairs for the 3x3x3's 26 filled slots.
 //
 // Index. Every move turns a piece's position and its orientation by the same rotation,
 // so ROTATIONS[ori] maps a piece's home position to its slot. A reachable position is
@@ -34,7 +35,7 @@
 //   permutations of equal parity; extension center spin sum = outer corner parity (mod 2).
 
 import { axisRotation, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, type Vec3 } from "./geometry.ts";
-import { PIECES, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Kind } from "./puzzle.ts";
+import { PIECES, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, CUBE3, XCUBE, State, slotAt, type Kind, type PuzzleDef } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- X1
 
@@ -42,33 +43,47 @@ const ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
 const ORI_ALPHABET = "abcdefghijklmnopqrstuvwx";
 const X1_PREFIX = "X1:";
 
-export function encodeX1(st: State): string {
-  let out = X1_PREFIX;
-  for (let s = 0; s < NUM_SLOTS; s++) {
+// C1 uses the same slot encoding with its own prefix and slot order.
+const C1_PREFIX = "C1:";
+
+/** Identify the puzzle for a saved code, including legacy unprefixed X2 codes. */
+export function stateCodePuzzle(code: string): PuzzleDef {
+  return /^\s*C1:/i.test(code) ? CUBE3 : XCUBE;
+}
+
+function encodeSlots(st: State, prefix: string): string {
+  let out = prefix;
+  for (let s = 0; s < st.puzzle.numSlots; s++) {
     const id = st.occ[s];
     out += id < 0 ? ".." : ID_ALPHABET[id] + ORI_ALPHABET[st.ori[s]];
   }
   return out;
 }
 
-function decodeX1(c: string): State {
-  const body = c.slice(X1_PREFIX.length);
-  if (body.length !== NUM_SLOTS * 2) throw new Error("X1 state code has the wrong length");
-  const st = new State();
+export function encodeX1(st: State): string {
+  if (st.puzzle !== XCUBE) throw new Error("X1 is an X-Cube state code");
+  return encodeSlots(st, X1_PREFIX);
+}
+
+function decodeSlots(body: string, puzzle: PuzzleDef, format: string): State {
+  if (body.length !== puzzle.numSlots * 2) throw new Error(`${format} state code has the wrong length`);
+  const st = new State(undefined, undefined, puzzle);
   const seen = new Set<number>();
-  for (let s = 0; s < NUM_SLOTS; s++) {
+  for (let s = 0; s < puzzle.numSlots; s++) {
     const a = body[s * 2];
     const b = body[s * 2 + 1];
-    if (a === ".") continue;
+    if (a === "." && puzzle === XCUBE) continue;
     const id = ID_ALPHABET.indexOf(a);
     const o = ORI_ALPHABET.indexOf(b);
-    if (id < 0 || id >= PIECES.length || o < 0 || o >= NUM_ROT) throw new Error(`bad entry at slot ${s}`);
+    if (id < 0 || id >= puzzle.numPieces || o < 0 || o >= NUM_ROT) throw new Error(`bad entry at slot ${s}`);
     if (seen.has(id)) throw new Error(`piece ${id} appears twice`);
+    if (puzzle === CUBE3 && !same(rotate(o, puzzle.slotPos[puzzle.pieces[id].home]), puzzle.slotPos[s]))
+      throw new Error(`piece ${id} does not fit at slot ${s} in that orientation`);
     seen.add(id);
     st.occ[s] = id;
     st.ori[s] = o;
   }
-  if (seen.size !== PIECES.length) throw new Error(`state has ${seen.size} pieces, expected ${PIECES.length}`);
+  if (seen.size !== puzzle.numPieces) throw new Error(`state has ${seen.size} pieces, expected ${puzzle.numPieces}`);
   return st;
 }
 
@@ -215,6 +230,7 @@ export function unreachableReason(st: State): string | null {
 
 /** The X2 index of a state; throws with the reason if turns can't reach it. */
 export function positionIndex(st: State): bigint {
+  if (st.puzzle !== XCUBE) throw new Error("X2 is an X-Cube state code");
   const slotOf = new Int16Array(PIECES.length).fill(-1);
   for (let s = 0; s < NUM_SLOTS; s++) {
     const id = st.occ[s];
@@ -429,15 +445,17 @@ function decodeX2(code: string): State {
 
 // ---------------------------------------------------------------- either format
 
-/** X2 for any position turns can reach; X1 otherwise, since X2 can't hold it. */
+/** C1 for the 3x3x3. For the X-Cube, X2 for reachable positions and X1 otherwise. */
 export function encodeState(st: State): string {
+  if (st.puzzle === CUBE3) return encodeSlots(st, C1_PREFIX);
   return unreachableReason(st) === null ? encodeX2(st) : encodeX1(st);
 }
 
-/** Read an X2 or X1 code. */
+/** Read a state code and select its puzzle. */
 export function decodeState(code: string): State {
   const c = code.trim();
-  if (c.startsWith(X1_PREFIX)) return decodeX1(c);
+  if (stateCodePuzzle(c) === CUBE3) return decodeSlots(c.slice(C1_PREFIX.length), CUBE3, "C1");
+  if (c.startsWith(X1_PREFIX)) return decodeSlots(c.slice(X1_PREFIX.length), XCUBE, "X1");
   if (c.includes(":") && !/^x2:/i.test(c)) throw new Error("not an X-Cube state code");
   return decodeX2(c);
 }
