@@ -70,7 +70,9 @@ The notation, which of it is the WCA's standard, and Baum's grip are in `README.
   with a digit (`2Rw`); a count is read only right after a turn, so `R2Rw` is `R2 Rw`.
 - **Standard notation wherever it exists:** the Lab writes no name of its own for a turn
   the standard names. The horizontal middle slice is `E` (turned like `D`); the Lab has
-  no `H`.
+  no `H`. Turns stored before that (saved algorithms, debug info and the restart dump on a
+  device) wrote it `H`, which is `E'`; `legacyTurns` rewrites them as they are read back,
+  and the parser refuses a typed `H`.
 - **Typed only** (`typedOnly`): the 3x3x3's wide turns are read when typed but never
   offered: no turn button, help line, shuffle or solver step uses them.
 - `notationHelp` gives the turns a puzzle offers in words, for the Turn panel's ⓘ, with

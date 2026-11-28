@@ -1400,6 +1400,27 @@ labTest("algorithms: a known algorithm loads its position and turns, and playing
   );
 });
 
+labTest(
+  "algorithms: turns saved with H, on the device or in debug info, load as the same E turns",
+  async ({ page, check, settle, turnList }) => {
+    await page.click(`[data-tab="algs"]`);
+    const shown = await page.$eval('[data-alg-load="old-h"]', (b) => b.closest("li").querySelector(".known-alg").textContent);
+    await page.click('[data-alg-load="old-h"]');
+    await settle();
+    const loaded = await turnList();
+    const solved = "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS";
+    await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({ lab: "x-cube debug 1", base: solved, turns: "U H2 H'", cursor: 3, current: solved, solving: false, order: "kinds", steps: [], lost: null, edit: null }));
+    await settle();
+    const restored = await turnList();
+    check(shown === "R F E2 F2 E' F R'" && loaded === "R F E2 F2 E' F R'" && restored === "U E2 E", `an algorithm saved with H shows and loads as E (${shown}; ${loaded}), and debug info with H restores (${restored})`);
+  },
+  {
+    initScript: () => {
+      localStorage.setItem("xcube-lab-algorithms", JSON.stringify([{ id: "old-h", name: "Old", alg: "R F H2 F2 H F R'", code: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", savedAt: 1, source: "page" }]));
+    },
+  },
+);
+
 labTest("algorithms: one can be deleted, and the turn list saved as one and loaded back", async ({ page, check, startFresh, counter, turnList }) => {
   // Saved like saved states; on this device the list starts as the known algorithms.
   await page.click(`[data-tab="algs"]`);

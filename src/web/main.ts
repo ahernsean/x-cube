@@ -3,7 +3,7 @@
 
 import { isHomeX, isSolved, isXShape, isExposed, outerAvailability } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
-import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
+import { formatAlg as formatAlgOf, legacyTurns, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
 import { COLOR_NAME, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, unreachableReason } from "../core/serialize.ts";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
@@ -2621,10 +2621,15 @@ let algs: SavedAlg[] = [];
 const ALG_LS_KEY = "xcube-lab-algorithms";
 let pendingAlgDelete: string | null = null;
 
+/** Saved algorithms as read back, their turns in today's notation (`legacyTurns`). */
+function legacyAlgs(list: SavedAlg[]): SavedAlg[] {
+  return list.map((a) => (typeof a.alg === "string" ? { ...a, alg: legacyTurns(a.alg) } : a));
+}
+
 function readDeviceAlgs(): SavedAlg[] {
   try {
     const raw = localStorage.getItem(ALG_LS_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) return legacyAlgs(JSON.parse(raw));
   } catch {
     /* unreadable: start from the known algorithms */
   }
@@ -2646,7 +2651,7 @@ function watchAlgorithms() {
   }
   db.collection("algorithms").onSnapshot(
     (snap: any) => {
-      algs = snap.docs.map((d: any) => ({ id: d.id, ...(d.data() as object) }) as SavedAlg).sort((a: SavedAlg, b: SavedAlg) => (a.savedAt || 0) - (b.savedAt || 0));
+      algs = legacyAlgs(snap.docs.map((d: any) => ({ id: d.id, ...(d.data() as object) }) as SavedAlg)).sort((a: SavedAlg, b: SavedAlg) => (a.savedAt || 0) - (b.savedAt || 0));
       render();
     },
     (err: any) => {
@@ -3600,6 +3605,15 @@ async function copyDebug() {
  * still reads. The first such span that parses as JSON, trying each "{" in turn (the words
  * may hold braces of their own); the whole text when none does.
  */
+/** Debug info as parsed, its turns in today's notation (`legacyTurns`): the turn list, Lost?'s own and each step's. */
+function readDebug(json: string): any {
+  const d = JSON.parse(json);
+  if (typeof d?.turns === "string") d.turns = legacyTurns(d.turns);
+  if (typeof d?.lost?.turns === "string") d.lost.turns = legacyTurns(d.lost.turns);
+  if (Array.isArray(d?.steps)) for (const s of d.steps) if (typeof s?.alg === "string") s.alg = legacyTurns(s.alg);
+  return d;
+}
+
 function jsonIn(text: string): string {
   for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
     let depth = 0, quoted = false;
@@ -3627,7 +3641,7 @@ function jsonIn(text: string): string {
 /** Whether text is debug info the Lab can put back: its start, its turns and its edit's shape all read. */
 function isDebugInfo(text: string): boolean {
   try {
-    const d = JSON.parse(jsonIn(text));
+    const d = readDebug(jsonIn(text));
     if (d?.lab !== "x-cube debug 1") return false;
     decodeState(d.base);
     parseAlg(d.turns ?? "");
@@ -3684,7 +3698,7 @@ function slotByName(name: string): number {
 
 /** Puts back what debugInfo wrote: the start, the turns and the cursor, the view, and an edit in progress. */
 function restoreDebug(json: string) {
-  const d = JSON.parse(json);
+  const d = readDebug(json);
   if (lost) cancelLost();
   if (edit) endEdit(false);
   if (solving) stopGuide();
@@ -8085,7 +8099,7 @@ function offerSession() {
   if (!saved?.json || !(Date.now() - saved.savedAt < SESSION_MAX_AGE_MS)) return;
   let what = "";
   try {
-    const d = JSON.parse(saved.json);
+    const d = readDebug(saved.json);
     const step = Array.isArray(d.steps) && d.steps.length ? d.steps[d.steps.length - 1].index : 0;
     what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlg(d.turns ?? "").length} turns`;
   } catch {
