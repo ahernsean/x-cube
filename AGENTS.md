@@ -980,7 +980,8 @@ Never do any of these without an explicit instruction from the owner:
   tests of one area (`edit:`, `notation:`, `playback:`), so `--test-name-pattern="^topic:"`
   selects that area.
 - **Test locally only what you changed; let CI test the rest.** The full browser run takes
-  10 to 15 minutes for both engines, which stalls iterating with the owner. So:
+  8 to 11 minutes per engine on one machine (CI splits it over three), which stalls
+  iterating with the owner. So:
   - Before committing, run `npx tsc --noEmit` (fast) and only the tests that cover the code
     you changed: one unit test file (`node --test test/edit.test.ts`), or one test by name
     (`node --test --test-name-pattern="^edit:" test/*.test.ts`). For a Lab change, build
