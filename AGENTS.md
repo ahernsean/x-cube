@@ -980,7 +980,8 @@ Never do any of these without an explicit instruction from the owner:
   tests of one area (`edit:`, `notation:`, `playback:`), so `--test-name-pattern="^topic:"`
   selects that area.
 - **Test locally only what you changed; let CI test the rest.** The full browser run takes
-  10 to 15 minutes for both engines, which stalls iterating with the owner. So:
+  8 to 11 minutes per engine on one machine (CI splits it over three), which stalls
+  iterating with the owner. So:
   - Before committing, run `npx tsc --noEmit` (fast) and only the tests that cover the code
     you changed: one unit test file (`node --test test/edit.test.ts`), or one test by name
     (`node --test --test-name-pattern="^edit:" test/*.test.ts`). For a Lab change, build
@@ -1007,7 +1008,11 @@ Never do any of these without an explicit instruction from the owner:
   tests in Chromium) on each run's summary page; no minimum is enforced. When you add
   a Lab behavior, test it in `scripts/browser-tests.mjs`, through the probe if it draws.
   Each browser test (`labTest`) opens the Lab in its own browser context, so it must set
-  up everything it needs itself and can run alone. The `all checks` job is the
+  up everything it needs itself and can run alone. It runs with the device asking for
+  reduced motion, so turns and the view turning take no time; a test that checks something
+  while it moves (a turn part-way, a flying piece, a pause) passes `motion: true`. CI spreads
+  each engine's tests over three runners (`SHARD=i/n` runs every nth test, from the ith),
+  and joins the Chromium shards' coverage (`scripts/merge-browser-coverage.mjs`). The `all checks` job is the
   one a branch rule on `main` requires; renaming it means changing the rule.
 - **Publish the Lab early.** When your work includes publishing the Lab, publish as soon
   as the change builds and its focused check passes. Don't wait for a commit, a pull
