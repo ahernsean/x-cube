@@ -57,6 +57,10 @@ test("cube3: wide turns are Rw and 2Rw, as the WCA writes them; a lowercase r is
   assert.ok(after("2Rw2").equals(after("Rw2")));
   assert.ok(after("R 2Rw'").equals(after("R Rw'")));
   assert.ok(after("R2Rw").equals(after("R2 Rw")), "a count right after a turn is its amount");
+  assert.ok(after("(R U) 2Rw").equals(after("R U Rw")), "after a space, 2Rw is a turn, not the group's count");
+  assert.ok(after("[R, U] 2Fw").equals(after("R U R' U' Fw")), "and after a commutator");
+  assert.ok(after("(R U)2Rw").equals(after("R U R U Rw")), "run together, the digit is the group's count");
+  assert.ok(after("(R U) 2").equals(after("R U R U")), "a spaced count with no turn after it is still a count");
   assert.ok(after("Rw").appearanceKey() === after("L x").appearanceKey());
   assert.ok(after("Rw").appearanceKey() !== after("L' x").appearanceKey());
   assert.ok(after("x").equals(after("R M' L'")));

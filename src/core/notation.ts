@@ -78,7 +78,10 @@ export function parseAlg(src: string, puzzle: PuzzleDef = XCUBE): Turn[] {
       if (/\d/.test(peek() ?? "")) marker = true;
       else i = save2;
     }
-    if (marker || /\d/.test(peek() ?? "")) {
+    // After a space, digits that begin a turn's name (2Rw) are that turn, not a count; run
+    // together, (R U)2Rw is (R U)2 Rw, as R2Rw is R2 Rw.
+    const spaced = i > save;
+    if (marker || (/\d/.test(peek() ?? "") && !(spaced && namesByLength(puzzle).some((n) => src.startsWith(n, i))))) {
       const n = readCount();
       if (n === null) throw new ParseError("expected repeat count", i);
       const rep: Turn[] = [];

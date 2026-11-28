@@ -67,7 +67,9 @@ The notation, which of it is the WCA's standard, and Baum's grip are in `README.
   allowed is **blocked** or **refused** (UI wording: "f refused: extension has 6/9 pieces").
 - Each puzzle has its own move names (`PuzzleDef.moves`), and the parser
   (`src/core/notation.ts`) takes the puzzle. Names are matched longest first and may start
-  with a digit (`2Rw`); a count is read only right after a turn, so `R2Rw` is `R2 Rw`.
+  with a digit (`2Rw`); a count is read only right after a turn, so `R2Rw` is `R2 Rw`. A
+  group's count may follow a space, unless a turn's name begins there: `(R U) 2Rw` is
+  `R U 2Rw`, and `(R U)2Rw` is `(R U)2 Rw`.
 - **Standard notation wherever it exists:** the Lab writes no name of its own for a turn
   the standard names. The horizontal middle slice is `E` (turned like `D`); the Lab has
   no `H`.
