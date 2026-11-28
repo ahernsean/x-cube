@@ -8,6 +8,7 @@
 //   BROWSER=webkit node --test scripts/browser-tests.mjs      # WebKit, the engine of Safari
 //   node --test --test-name-pattern="^playback:" scripts/browser-tests.mjs
 //                                                             # only the playback tests
+//   SHARD=2/3 node --test scripts/browser-tests.mjs           # every third test, from the second
 //   COVERAGE_DIR=coverage/browser node --test scripts/browser-tests.mjs
 //                                           # Chromium, with a coverage report (build with
 //                                           # --sourcemap; needs monocart-coverage-reports)
@@ -47,6 +48,11 @@ const standaloneUrl = pathToFileURL(resolve(here, "../dist/index.html")).href;
 const coverageDir = engine === "chromium" ? process.env.COVERAGE_DIR : undefined;
 if (process.env.COVERAGE_DIR && !coverageDir) console.log(`(coverage is recorded only in Chromium; ${engine} runs without it)`);
 const coverage = [];
+// What the report covers; scripts/merge-browser-coverage.mjs uses the same.
+const coverageFilters = {
+  entryFilter: (entry) => entry.url.startsWith("file:") && entry.url.endsWith(".html"),
+  sourceFilter: (path) => path.includes("src/"),
+};
 
 // Without a GPU, headless Chromium draws WebGL with SwiftShader, which here is about four
 // times slower than Mesa's llvmpipe. These flags
@@ -73,9 +79,9 @@ after(async () => {
   const report = MCR({
     name: "X-Cube Lab: browser test coverage (Chromium)",
     outputDir: coverageDir,
-    reports: ["v8", "console-details", "markdown-summary"],
-    entryFilter: (entry) => entry.url.startsWith("file:") && entry.url.endsWith(".html"),
-    sourceFilter: (path) => path.includes("src/"),
+    // "raw" keeps the data, so scripts/merge-browser-coverage.mjs can join the shards' reports.
+    reports: ["v8", "console-details", "markdown-summary", "raw"],
+    ...coverageFilters,
   });
   await report.add(coverage);
   await report.generate();
@@ -177,9 +183,20 @@ function guideHelpers(page, settle) {
   return { line, next };
 }
 
+// With SHARD=i/n (1 <= i <= n), only every nth test, from the ith, is run, so CI can spread
+// the tests over n runners. Node's own --test-shard splits by file, and this is one file.
+const shard = (() => {
+  if (!process.env.SHARD) return null;
+  const m = /^(\d+)\/(\d+)$/.exec(process.env.SHARD);
+  if (!m || +m[1] < 1 || +m[1] > +m[2]) throw new Error(`SHARD must be i/n with 1 <= i <= n, not "${process.env.SHARD}"`);
+  return { index: +m[1] - 1, count: +m[2] };
+})();
+let labTests = 0;
+
 // A test of the Lab: `body` gets the open page, its helpers and `check`. Every test also
 // checks that the page reported no errors.
 function labTest(name, body, options = {}) {
+  if (shard && labTests++ % shard.count !== shard.index) return;
   test(name, { timeout: 240000 }, async () => {
     const failures = [];
     const check = (ok, what) => {

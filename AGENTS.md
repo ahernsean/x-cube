@@ -1009,7 +1009,9 @@ Never do any of these without an explicit instruction from the owner:
   Each browser test (`labTest`) opens the Lab in its own browser context, so it must set
   up everything it needs itself and can run alone. It runs with the device asking for
   reduced motion, so turns and the view turning take no time; a test that checks something
-  while it moves (a turn part-way, a flying piece, a pause) passes `motion: true`. The `all checks` job is the
+  while it moves (a turn part-way, a flying piece, a pause) passes `motion: true`. CI spreads
+  each engine's tests over three runners (`SHARD=i/n` runs every nth test, from the ith),
+  and joins the Chromium shards' coverage (`scripts/merge-browser-coverage.mjs`). The `all checks` job is the
   one a branch rule on `main` requires; renaming it means changing the rule.
 - **Publish the Lab early.** When your work includes publishing the Lab, publish as soon
   as the change builds and its focused check passes. Don't wait for a commit, a pull

@@ -60,13 +60,18 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
 
-  # WebKit is the engine of Safari, and of every browser on iPhone and iPad.
+  # WebKit is the engine of Safari, and of every browser on iPhone and iPad. Each engine's
+  # tests are spread over three runners (SHARD in scripts/browser-tests.mjs), which run at
+  # once: the tests run one at a time, and the drawing is done on the CPU, so a runner of
+  # its own does more for a third of them than running them side by side on one would.
   browser:
-    name: Browser tests (${{ matrix.label }})
+    name: Browser tests (${{ matrix.label }}, ${{ matrix.shard }} of 3)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        browser: [chromium, webkit]
+        shard: [1, 2, 3]
         include:
           - browser: chromium
             label: Chromium
@@ -134,15 +139,41 @@ jobs:
       - run: node --test scripts/browser-tests.mjs
         env:
           BROWSER: ${{ matrix.browser }}
+          SHARD: ${{ matrix.shard }}/3
           COVERAGE_DIR: ${{ matrix.browser == 'chromium' && 'coverage/browser' || '' }}
           EXPECT_RENDERER: ${{ matrix.browser == 'chromium' && 'llvmpipe' || '' }}
-      - name: Add browser test coverage to the summary
+      - name: Keep this shard's browser coverage
         if: always() && matrix.browser == 'chromium'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-coverage-${{ matrix.shard }}
+          path: coverage/browser/raw
+          if-no-files-found: ignore
+
+  # The Chromium shards' coverage, joined into one report as one run would make it.
+  # Coverage is reported, not required, so "all checks" doesn't wait for this.
+  browser-coverage:
+    name: Browser test coverage
+    if: ${{ !cancelled() }}
+    needs: [browser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: browser-coverage-*
+          path: coverage/shards
+      - run: npm install --no-save monocart-coverage-reports@2.13.2
+      - run: node scripts/merge-browser-coverage.mjs coverage/browser coverage/shards/*
+      - name: Add browser test coverage to the summary
+        if: always()
         run: |
           echo '### Browser test coverage (Chromium)' >> "$GITHUB_STEP_SUMMARY"
           cat coverage/browser/coverage-summary.md >> "$GITHUB_STEP_SUMMARY" || echo 'No coverage report' >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the browser coverage report
-        if: always() && matrix.browser == 'chromium'
         uses: actions/upload-artifact@v7
         with:
           name: browser-coverage
