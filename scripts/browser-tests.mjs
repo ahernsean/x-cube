@@ -117,8 +117,13 @@ const labContext = () =>
 
 // Opens a page in a new context, ready to use: the Lab has drawn and is idle. `expand`
 // opens every collapsed section and brings the 3D view into sight, as most tests need.
-async function openLab({ url = pageUrl, context: contextOptions = labContext(), expand = true, initScript, ready = () => window.xcubeProbe?.idle() } = {}) {
-  const context = await browser.newContext(contextOptions);
+//
+// Unless `motion` is set, the page is told the device asks for reduced motion, so turns,
+// the view turning and the guide's flying pieces take no time, which roughly halves the
+// run. A test that checks something while it moves (a turn part-way, a flying piece, a
+// pause) sets `motion: true`.
+async function openLab({ url = pageUrl, context: contextOptions = labContext(), expand = true, initScript, motion = false, ready = () => window.xcubeProbe?.idle() } = {}) {
+  const context = await browser.newContext({ reducedMotion: motion ? "no-preference" : "reduce", ...contextOptions });
   await serveCdnFromMemory(context);
   const page = await context.newPage();
   if (coverageDir) await page.coverage.startJSCoverage({ resetOnNavigation: false });
@@ -708,7 +713,7 @@ labTest("undo: takes back the last turn, and a turn pressed while an undo waits 
   const afterRace = await page.$$eval("#history .tok", (els) => els.map((e) => e.textContent).join(" "));
   const raceStatus = await page.$$eval("#status [data-outer]", (els) => els.map((e) => e.title).join("; ")); // which outer turns are allowed
   check(afterRace === "F" && /l refuses: 6 of 9/.test(raceStatus) && /r refuses: 6 of 9/.test(raceStatus), `undo then an immediate F leaves just F (turns "${afterRace}"; ${raceStatus})`);
-});
+}, { motion: true });
 
 // ---- What is drawn where (window.xcubeProbe, see the end of src/web/main.ts).
 
@@ -1287,7 +1292,7 @@ labTest("shuffle: plays 30 legal turns, and the result becomes the new start", a
   await settle();
   const replay = await page.evaluate(() => ({ state: window.xcubeProbe.state(), count: window.xcubeProbe.turns().split(" ").length, msg: document.getElementById("message").textContent }));
   check(scramble.split(" ").length === 30 && shuffled.turns === "" && replay.count === 30 && replay.state === shuffled.state, `Shuffle plays 30 legal turns and starts from the result (replayed: ${replay.count} turns, same state: ${replay.state === shuffled.state})`);
-});
+}, { motion: true });
 
 labTest("playback: load, step forward and back, and jump to the start", async ({ page, check, probe, settle, status, counter }) => {
   await page.fill("#alg", "R U F");
@@ -1350,7 +1355,7 @@ labTest("playback: play then stop plays no queued turn; the speed slider's range
   const edge = await page.$eval("#speed-tip", (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: innerWidth }; });
   check(edge.left >= 0 && edge.right <= edge.width, `at the slider's end the tip stays on the screen (${JSON.stringify(edge)})`);
   check(moving.text === "0.20 s per turn" && moving.on && !after.on && after.opacity < 0.05, `the tip shows the seconds a turn takes while it moves, and fades after (${JSON.stringify({ moving, after })})`);
-});
+}, { motion: true });
 
 labTest("playback: ◀ plays the turns backward to the start and keeps them listed", async ({ page, check, probe, settle, status, waitForCounter }) => {
   await page.fill("#alg", "R U F");
@@ -1371,7 +1376,7 @@ labTest("playback: ◀ plays the turns backward to the start and keeps them list
     rewindLabel === "■" && rewound.solved && rewound.label === "◀" && rewound.turns === 3 && (await probe("state")) === playedState,
     `◀ plays back to the start (shows ■ while playing), keeps the 3 turns, and ▶ plays them again`,
   );
-});
+}, { motion: true });
 
 labTest("hold line: names the centers up, toward you and on your right, as they are now", async ({ check, hold, play }) => {
   // The E slice carries the side centers around.
@@ -1623,7 +1628,7 @@ labTest("edge glow: follows the pieces while a layer turns, from where they are 
   check((await probe("turns")) === "R" && after.side.shown && after.front.open !== 0, `after R the face stays exposed and glows (${show(after)})`);
   const restError = await probe("glowRestError");
   check(restError === 0, `the glow at the start of every turn matches the glow at rest (${restError} bands differ)`);
-});
+}, { motion: true });
 
 labTest("shading: the flat view's bands come from nearer neighbors, and live shading at a turn's start matches the rest shading", async ({ page, check, probe, startFresh, play, flip }) => {
   // Each nearer neighbor casts a band along the shared edge, at full darkness at the edge
@@ -1670,7 +1675,7 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
   await startFresh();
   const restError = await probe("shadeRestError");
   check(restError < 1e-6, `live shading at the start of every turn matches the rest shading (largest difference ${restError})`);
-});
+}, { motion: true });
 
 // ---- Color editing.
 
@@ -2794,7 +2799,7 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   const c = await probe("guide");
   const hop = c.paths.find((t) => /Fx\.UR\/. > Fx\.DL\//.test(t));
   check(c.stage === "corners" && /Fx\.UR\/F > Fx\.DL\/F/.test(hop ?? "") && sharpest(c) < 50, `a corner moving across the front face is followed by its front sticker, with no hairpin (${c.alg}; ${c.paths.join("; ")}; ${sharpest(c).toFixed(0)} degrees)`);
-});
+}, { motion: true });
 
 labTest("guide: paths leave and arrive nearly straight out, never bow in, and copies keep a level sticker level", async ({ page, check, probe, settle }) => {
   // Top to bottom from the owner's position: the first step (R2), and later the third
@@ -2855,7 +2860,7 @@ labTest("guide: paths leave and arrive nearly straight out, never bow in, and co
   const facing = cycle.runnerFacing[level] ?? [];
   check(cycle.stage === "corners" && level >= 0 && facing.length === 13 && facing.every((v) => angle(v, FACE.U) < 3) && lean(cycle) < 47, `a flying copy whose sticker faces up at both ends keeps it facing up all the way (${cycle.alg}; ${cycle.paths.join("; ")}; ${JSON.stringify(facing)})`);
   check(unit.stage === "coreMiddle" && unit.arrows >= 1 && unit.paths.every((t) => /^null /.test(t)) && unit.focus.length >= 3 * unit.arrows && unit.runners === unit.arrows, `each core double edge moves as a unit with the pieces against it, on a neutral path (${unit.alg}; ${unit.paths.join("; ")}; focus ${unit.focus.join(" ")})`);
-});
+}, { motion: true });
 
 labTest("guide: a flying piece turns only about the axis its sticker turns about", async ({ page, check, probe, settle }) => {
   // The owner's position: Top to bottom's next step is R', which carries the white core
@@ -2874,7 +2879,7 @@ labTest("guide: a flying piece turns only about the axis its sticker turns about
   const unit = g.paths.findIndex((t) => /^W BR\/B > UR\/U/.test(t));
   const facing = g.runnerFacing[unit] ?? [];
   check(g.alg === "R'" && unit >= 0 && facing.length === 13 && facing.every((v) => Math.abs(v[0]) < 0.03), `the edge turns only about the right's axis (${g.paths.join("; ")}; ${JSON.stringify(facing)})`);
-});
+}, { motion: true });
 
 labTest("guide: a piece turning in place has a disc, and its unit rises past it, turns, and drops back", async ({ page, check, probe, settle }) => {
   // Top to bottom's next step here turns one white core corner a third of a turn in place,
@@ -2898,7 +2903,7 @@ labTest("guide: a piece turning in place has a disc, and its unit rises past it,
   const rise = lift.slice(0, 8), fall = lift.slice(17);
   check(lift[0] === 0 && lift[24] === 0 && top > 1 && lift.slice(8, 17).every((v) => v === top), `the unit rises along the stem to past the disc, stays there, and drops back (${lift.join(" ")})`);
   check(rise.every((v, k) => k === 0 || v >= rise[k - 1]) && fall.every((v, k) => k === 0 || v <= fall[k - 1]) && top - lift[7] < 0.06 * top && lift[1] < 0.06 * top, `it eases into and out of the spot past the disc, as at the start and end (${lift.join(" ")})`);
-});
+}, { motion: true });
 
 labTest("guide: only the pieces a step moves or turns keep their colors", async ({ page, check, probe, settle }) => {
   // The owner's position: Top to bottom's next step (R' D2 R) moves the white core corners
@@ -3396,7 +3401,7 @@ labTest("guide: a tap on the 3D view pauses the turns playing at once, another g
   await settle();
   const after = { counter: await counter(), view: await probe("view") };
   check(after.counter === before.counter && JSON.stringify(after.view) !== JSON.stringify(before.view), `during the step a swipe on the puzzle tumbles the view and turns nothing (${before.counter} then ${after.counter})`);
-});
+}, { motion: true });
 
 labTest("guide: during a solve, big buttons make the next turn, written on it, or back one up; pause while playing; load the next step", async ({ page, check, probe, settle, play, counter }) => {
   await play("R U R' F");
@@ -3442,7 +3447,7 @@ labTest("guide: during a solve, big buttons make the next turn, written on it, o
   check(end.kind === "step" && /Next step/.test(end.text) && g?.index === 2, `once the turns have played it loads the next step (${JSON.stringify(end)}, step ${g?.index})`);
   const size = await page.evaluate(() => ({ w: [document.documentElement.scrollWidth, document.documentElement.clientWidth], h: [document.documentElement.scrollHeight, innerHeight] }));
   check(size.w[0] <= size.w[1] && size.h[0] <= size.h[1], `with the row of big buttons the page is still one screen, and doesn't scroll sideways (${JSON.stringify(size)})`);
-});
+}, { motion: true });
 
 labTest("guide: on a wide screen the big buttons sit straight under the 3D view, larger", async ({ page, check, settle, play }) => {
   await page.setViewportSize({ width: 1180, height: 820 });
@@ -3627,7 +3632,7 @@ labTest("guide: dropping a step frees its paths' graphics memory", async ({ page
   }
   const after = counts.map(([, a]) => a);
   check(counts.every(([shown, a]) => shown > a) && after.every((a) => a === after[0]), `each step's paths add geometries while shown and free them when dropped (shown, then dropped: ${counts.map((c) => c.join(" > ")).join("; ")})`);
-});
+}, { motion: true });
 
 /** The sharpest bend, in degrees, between one stride and the next of any path's 24 strides. */
 function sharpest(g) {
