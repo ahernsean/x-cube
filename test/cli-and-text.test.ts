@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { faceView, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
-import { formatAlg, legacyTurns, parseAlg, simplify } from "../src/core/notation.ts";
+import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
 import { PIECES, NUM_SLOTS, State, applyTurns } from "../src/core/puzzle.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeX1 } from "../src/core/serialize.ts";
@@ -170,16 +170,4 @@ test("state codes: malformed X1 codes are refused with a reason", () => {
   const missing = good.slice(0, 3 + 2 * firstFilled) + ".." + good.slice(5 + 2 * firstFilled);
   assert.throws(() => decodeState(missing), /state has 61 pieces, expected 62/);
   assert.equal(encodeX1(decodeState("  " + good + "\n")), good, "surrounding whitespace is ignored");
-});
-
-test("notation: stored turns written with H read back as the same E turns", () => {
-  // H was the horizontal middle slice turned like U, which is E'.
-  assert.equal(legacyTurns("R F H2 F2 H F R'"), "R F E2 F2 E' F R'");
-  assert.equal(legacyTurns("H' H3 H3' (R H)2 [H: U]"), "E E3' E3 (R E')2 [E': U]");
-  assert.equal(legacyTurns("E M' x"), "E M' x");
-  const viaLegacy = State.solved(), viaInverse = State.solved();
-  applyTurns(viaLegacy, parseAlg(legacyTurns("H U H2 R H'")));
-  applyTurns(viaInverse, parseAlg("(E)' U E2 R E"));
-  assert.ok(viaLegacy.equals(viaInverse));
-  assert.throws(() => parseAlg("H"));
 });

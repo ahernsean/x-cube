@@ -24,16 +24,6 @@ export class ParseError extends Error {
   }
 }
 
-/**
- * Turns saved before the X-Cube's horizontal middle slice was written E (turned like D) wrote
- * it H, turned the other way: H is E'. Rewrites each H in stored turns as the same turn of E,
- * for what is read back from storage (saved algorithms, debug info); typed turns are not
- * rewritten, and the parser refuses H.
- */
-export function legacyTurns(src: string): string {
-  return src.replace(/(?<![A-Za-z])H(\d*)(['’′]?)(?![A-Za-z])/g, (_m, n: string, prime: string) => (n === "2" ? "E2" : `E${n}${prime ? "" : "'"}`));
-}
-
 /** Move names longest first, per puzzle, for matching. */
 const NAMES_BY_LENGTH = new WeakMap<PuzzleDef, string[]>();
 function namesByLength(puzzle: PuzzleDef): string[] {
