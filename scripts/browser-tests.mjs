@@ -3043,7 +3043,7 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
   check(again.index === 1 && again.stage !== "recover", `once undone, Next step gives the first step again (step ${again.index}, ${again.stage})`);
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   check(fits, "the page is no wider than the screen");
-});
+}, { motion: true });
 
 labTest("lost: giving up says so, and Edit puzzle opens Edit puzzle in full color with the solve kept", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, restored from debug info, then a sticker with a color no way gives.
@@ -3617,7 +3617,7 @@ labTest("controls: buttons gray out when they don't apply; the turn list's ✕ a
   await page.click("#render-btn");
   const w = await page.evaluate(() => [document.getElementById("render-pop").getBoundingClientRect().width, document.querySelector(".stage").getBoundingClientRect().width]);
   check(w[0] < w[1] * 0.6, `the Display panel fits its switches (${Math.round(w[0])} of ${Math.round(w[1])} px)`);
-});
+}, { motion: true });
 
 labTest("guide: a parity turn has one arc around the outside of its layer", async ({ page, check, probe, settle, play }) => {
   await page.click(`[data-tab="solve"]`);
