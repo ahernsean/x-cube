@@ -2733,7 +2733,7 @@ async function saveAlgorithm(name: string) {
     return render();
   }
   const entry = step
-    ? { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(step.from), note: `${STAGE_NAME[step.step.stage]} step of a solve`, savedAt: Date.now(), source: "page" }
+    ? { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(step.from), note: `${stageName(step.step)} step of a solve`, savedAt: Date.now(), source: "page" }
     : { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(app.base), note: `From ${app.baseLabel}`, savedAt: Date.now(), source: "page" };
   if (db) {
     try {
@@ -2937,7 +2937,7 @@ function render() {
   if (savingStep && !trail.includes(savingStep)) savingStep = null;
   dis("alg-save", !len && !savingStep);
   $("alg-save-note").hidden = !savingStep;
-  if (savingStep) $("alg-save-what").textContent = `step ${savingStep.index}, ${STAGE_NAME[savingStep.step.stage]}: its ${savingStep.step.turns.length} turns, from where it starts`;
+  if (savingStep) $("alg-save-what").textContent = `step ${savingStep.index}, ${stageName(savingStep.step)}: its ${savingStep.step.turns.length} turns, from where it starts`;
   dis("clear", !len);
   dis("reset", !len && isSolved(app.current));
   $("list-clear").hidden = !len || shuffling;
@@ -4077,7 +4077,7 @@ function bindUI() {
       if (!g) return;
       savingStep = g;
       const field = $("alg-name") as HTMLInputElement;
-      field.value = `${STAGE_NAME[g.step.stage]} (step ${g.index})`;
+      field.value = `${stageName(g.step)} (step ${g.index})`;
       render();
       showTab("algs");
       // Focus while the tap still counts as the person's own, so iOS brings up the keyboard.
@@ -4704,14 +4704,12 @@ function drawEdit() {
 // turn list behind a tag; the tag, or Step start, goes back to where the step begins.
 
 // Stages are named by color, not by place: the puzzle may be held either way up.
-const STAGE_NAME: Record<SolveStep["stage"], string> = {
+const STAGE_NAME: Partial<Record<SolveStep["stage"], string>> = {
   recover: "Back on track", hold: "Regrip", regrip: "Regrip", shape: "Shape", core: "Core", parity: "Parity", corners: "Corners", edges: "Edges",
   coreTop: "White core edges", coreTopC: "White core corners", coreMiddle: "Middle core edges", coreBottom: "Yellow core edges", coreBottomC: "Yellow core corners",
   topEdges: "White edges", topCorners: "White corners", sideEdges: "Side edges", bottomCorners: "Yellow corners", bottomEdges: "Yellow edges",
-  cubeTopEdges: "Top edges", cubeTopCorners: "Top corners", cubeSideEdges: "Side edges",
-  cubeBottomEdgeOrientation: "Bottom edge orientation", cubeBottomCornerPositions: "Bottom corner positions",
-  cubeBottomCornerOrientation: "Bottom corner orientations", cubeBottomEdgePositions: "Bottom edge positions",
 };
+const stageName = (step: SolveStep) => step.label ?? STAGE_NAME[step.stage] ?? "Solve step";
 /** A step that only turns the whole puzzle: it grays nothing and has no paths to show. */
 const turnsWhole = (step: SolveStep) => step.stage === "hold" || step.stage === "regrip";
 /** A step with nothing to gray and no paths: one that turns the whole puzzle, or one that undoes a slip. */
@@ -4922,7 +4920,7 @@ function guideRest(g: Guide): { after: number; planned: number } | null {
 function planningText(g: Guide): string {
   if (planner.plan !== g.plan || !planner.running) return "";
   const stage = [...g.plan.steps].reverse().find((s) => !turnsWhole(s));
-  return `Planning${stage ? `: ${STAGE_NAME[stage.stage]}` : ""}…`;
+  return `Planning${stage ? `: ${stageName(stage)}` : ""}…`;
 }
 
 // ------------------------------------------------------------------ Lost?
@@ -5613,7 +5611,7 @@ function renderSteps() {
     .map((g) => {
       const done = app.cursor >= g.start + g.step.turns.length;
       const n = g.step.turns.length;
-      return `<li><button class="step-row ${g === guide ? "on" : ""}" data-step="${g.start}" title="Go to the start of this step"><span>${g.index}. ${STAGE_NAME[g.step.stage]}${done ? " ✓" : ""}</span><span class="n">${n} ${n === 1 ? "turn" : "turns"}</span></button><button class="btn small step-save" data-step-save="${g.start}" title="Save this step as an algorithm">Save…</button></li>`;
+      return `<li><button class="step-row ${g === guide ? "on" : ""}" data-step="${g.start}" title="Go to the start of this step"><span>${g.index}. ${stageName(g.step)}${done ? " ✓" : ""}</span><span class="n">${n} ${n === 1 ? "turn" : "turns"}</span></button><button class="btn small step-save" data-step-save="${g.start}" title="Save this step as an algorithm">Save…</button></li>`;
     })
     .join(""));
   if (!grew || reduceMotion) return;
@@ -5653,7 +5651,7 @@ function turnListHtml(): string {
       out += chip(app.history[i], i++);
       continue;
     }
-    out += `<span class="step-box ${g === guide ? "on" : ""}"><button class="step-tag" data-step="${i}" title="Go to the start of this step">${g.index}. ${STAGE_NAME[g.step.stage]}</button>`;
+    out += `<span class="step-box ${g === guide ? "on" : ""}"><button class="step-tag" data-step="${i}" title="Go to the start of this step">${g.index}. ${stageName(g.step)}</button>`;
     // A cycle step's parts are told apart: the setup, the cycle, and the setup undone.
     for (const part of g.step.parts) for (let k = 0; k < part.turns; k++, i++) out += chip(app.history[i], i).replace('class="tok ', `title="${PART_TITLE[part.name]}" class="tok part-${part.name} `);
     out += "</span>";
@@ -5757,7 +5755,7 @@ function refreshGuide() {
     const rest = guideRest(guide);
     const of = rest ? ` of ${index + rest.after}` : planningText(guide) ? " of …" : "";
     const head = document.createElement("strong");
-    head.textContent = `Step ${index}${of} — ${STAGE_NAME[step.stage]}: `;
+    head.textContent = `Step ${index}${of} — ${stageName(step)}: `;
     const alg = document.createElement("span");
     alg.className = "known-alg";
     alg.textContent = step.alg;

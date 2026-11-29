@@ -948,6 +948,8 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
   check(await page.locator(".solve-idle").isHidden(), "the 3x3x3 guide has one stage order");
   const stages = ["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
     "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"];
+  const labels = ["White edges", "White corners", "Side edges", "Yellow edge orientation",
+    "Yellow corner positions", "Yellow corner orientations", "Yellow edge positions"];
   const seen = [];
   let flips = 0, resumed = false;
   for (let i = 0; i < 16 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
@@ -958,6 +960,10 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
       if (guide.alg.includes("x2")) flips++;
       check(guide.paths.length === 0, "a regrip appears as a separate whole-puzzle step");
     } else {
+      const label = labels[stages.indexOf(guide.stage)];
+      check((await page.locator("#guide-line").innerText()).includes(label) &&
+        (await page.locator("#history .step-tag").last().innerText()).includes(label),
+      `step ${i + 1} names its target color in the heading and turn list (${label})`);
       seen.push(guide.stage);
       check(guide.paths.length > 0, `step ${i + 1} shows ${guide.stage} and its piece paths`);
     }

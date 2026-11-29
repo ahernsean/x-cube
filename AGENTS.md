@@ -274,7 +274,7 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   state reads the slots, pieces and moves from it; notation takes the puzzle too (on the
   3x3x3 a typed wide turn is `Rw` and there is no `r`; see "Moves and notation"). The module's `PIECES`, `SLOT_POS`,
   `MOVE_DEFS` and the like are the X-Cube's, for the code that is the X-Cube's alone: its
-  X1 and X2 codes (`serialize.ts`), shape editor (`edit.ts`) and X-Cube solver (`solve.ts`). The Lab reads
+  X1 and X2 codes (`serialize.ts`), shape editor (`edit.ts`) and X-Cube operations (`solve-xcube.ts`). The Lab reads
   the selected definition from `P` in `main.ts`. The picker, saved positions, algorithms
   and state codes can switch it. The two grids share the rendering and turn controls.
 - `src/core/notation.ts`: parser and formatter.
@@ -286,11 +286,11 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   shape draft functions).
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
   based on appearance (look-alike twins compare equal).
-- `src/core/solve.ts`: the step-by-step solver (see "Solving method" above). It dispatches
-  the 3x3x3 to `solve-cube3.ts`, which follows the seven layer stages using the starting
-  top color. Its search tracks four pieces at a time and preserves earlier stage goals.
-  It compares the easiest shortest routes under eight holds using the shared hand
-  movement, visibility and regrip costs in `solve-ease.ts`.
+- `src/core/solve.ts`: the shared step-by-step engine. It chooses the first applicable
+  stage operation, presents regrips and advances the plan. The registered methods supply
+  their operations in order. `solve-xcube.ts` supplies the shape, core and cycle operations.
+  `solve-cube3.ts` supplies the seven layer stages and tracks the starting top color.
+  Both use the same hold candidates and effort ranking in `solve-ease.ts`.
 - `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
   in a Web Worker.
 - `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.
