@@ -948,6 +948,29 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   check(await page.locator("#status").getAttribute("data-solved") === "true", "playing the built-in Sune solves the example");
 });
 
+labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sticker of that layer's color", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
+  await page.click('[data-tab="solve"]');
+  // White on top: the white edges and corners are followed by their white stickers, the
+  // yellow layer's pieces by their yellow ones, wherever the puzzle is turned.
+  const seen = { W: 0, Y: 0 }, wrong = [];
+  for (let i = 0; i < 80 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
+    await page.click("#next-step");
+    await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
+    const g = await probe("guide");
+    const layer = /^cubeTop/.test(g.stage) ? "W" : /^cubeBottom/.test(g.stage) ? "Y" : null;
+    for (const path of layer ? g.paths : []) {
+      if (path[0] === layer) seen[layer]++;
+      else wrong.push(`${g.stage} ${g.alg}: ${path}`);
+    }
+    await page.click("#last");
+    await settle();
+  }
+  check(seen.W > 0 && seen.Y > 0 && wrong.length === 0, `every path in a layer step follows that layer's color (${JSON.stringify(seen)}; ${wrong.slice(0, 3).join("; ")})`);
+});
+
 labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click('[data-tab="turn"]');

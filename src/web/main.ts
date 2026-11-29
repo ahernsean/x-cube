@@ -6510,8 +6510,10 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
       continue;
     }
     let best: StickerPath | null = null, bestScore = Infinity;
+    // A step that builds a layer follows the piece's sticker of that layer's color.
+    const follow = step.followColor && c.stickers.includes(step.followColor) ? step.followColor : null;
     c.stickers.forEach((color, d) => {
-      if (!color) return;
+      if (!color || (follow && color !== follow)) return;
       const fromDir = ROT_DIR[st.ori[from] * 6 + d], toDir = ROT_DIR[after.ori[to] * 6 + d];
       const r = route(st, from, fromDir, to, toDir);
       // A route clear of the puzzle first, then the shortest, then one on faces the Home view shows.

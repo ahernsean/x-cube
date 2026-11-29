@@ -264,7 +264,8 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
         if (ROT_MUL[normalize.rotation * NUM_ROT + after.ori[to]] === hold) lands.push(from);
       } else free.push(from);
     }
-    const color = COLOR_NAME[stage.level < 0 ? FACE_COLOR[FACE_COLOR.indexOf(top) ^ 1] : top];
+    const layerColor: Color = stage.level < 0 ? FACE_COLOR[FACE_COLOR.indexOf(top) ^ 1] : top;
+    const color = COLOR_NAME[layerColor];
     const label = stage.level === 0 ? stage.name : `${color[0].toUpperCase()}${color.slice(1)} ${stage.name}`;
     const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
     const goalText = stage.goal(color, facing);
@@ -296,7 +297,7 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
     const referenceCenters = stage.criterion === "solved" && stage.kind === "edge"
       ? [...new Set(ids.flatMap((id) => CUBE3.pieces[id].stickers.filter((c): c is Color => c !== null)))]
       : [];
-    return { stage: stage.stage, label, referenceCenters, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids, lessonSolved,
+    return { stage: stage.stage, label, referenceCenters, followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids, lessonSolved,
       moved, free, parts: [{ name: "turns", turns: turns.length }], lands, regrip: "" };
   };
 }

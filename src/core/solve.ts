@@ -36,6 +36,8 @@ export interface SolveStep {
   label?: string;
   /** Center colors a person uses as references in this step. */
   referenceCenters?: Color[];
+  /** The color of the layer the step builds: a path follows a piece's sticker of this color where it has one. */
+  followColor?: Color;
   /** Short checkpoints within one stage operation, in turn order. */
   lessons?: SolveLesson[];
   /** Piece IDs that the checkpoints teach the person to follow. */
@@ -102,6 +104,12 @@ function firstOperation(method: SolveMethod, st: State, context: SolveContext) {
   return null;
 }
 
+/** The X-Cube's stages that build the white or the yellow layer. */
+const LAYER_COLOR: Partial<Record<Stage, Color>> = {
+  coreTop: "W", coreTopC: "W", topEdges: "W", topCorners: "W",
+  coreBottom: "Y", coreBottomC: "Y", bottomCorners: "Y", bottomEdges: "Y",
+};
+
 function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
   const after = st.clone();
   applyTurns(after, grip);
@@ -127,9 +135,10 @@ export function nextStep(st: State, mode: Mode = "kinds", top?: Color): SolveSte
   const why = unreachableReason(st);
   if (why) throw new Error(`turns can't reach this position (${why})`);
   const context = { mode, top: top ?? method.initialTop?.(st) };
-  const step = firstOperation(method, st, context);
-  if (!step) return null;
-  if ("grip" in step) return regripStep(st, method, step.grip);
+  const found = firstOperation(method, st, context);
+  if (!found) return null;
+  if ("grip" in found) return regripStep(st, method, found.grip);
+  const step: SolveStep = found.followColor || !LAYER_COLOR[found.stage] ? found : { ...found, followColor: LAYER_COLOR[found.stage] };
   if (!step.regrip) return step;
 
   // Operations with a combined setup and cycle can be split when replanning
