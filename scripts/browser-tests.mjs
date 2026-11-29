@@ -3011,12 +3011,16 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   await page.click("#guide-stop");
   await page.click("#confirm-yes");
   await setOrder(page, "kinds");
-  for (let i = 0; i < 3; i++) {
+  // The first corners step, after the shape, core and parity steps (each played through).
+  let c = null;
+  for (let i = 0; i < 30; i++) {
     await page.click("#next-step");
     await settle();
-    if (i < 2) (await page.click("#last"), await settle());
+    c = await probe("guide");
+    if (c.stage === "corners") break;
+    await page.click("#last");
+    await settle();
   }
-  const c = await probe("guide");
   const hop = c.paths.find((t) => /Fx\.UR\/. > Fx\.DL\//.test(t));
   check(c.stage === "corners" && /Fx\.UR\/F > Fx\.DL\/F/.test(hop ?? "") && sharpest(c) < 50, `a corner moving across the front face is followed by its front sticker, with no hairpin (${c.alg}; ${c.paths.join("; ")}; ${sharpest(c).toFixed(0)} degrees)`);
 }, { motion: true });
