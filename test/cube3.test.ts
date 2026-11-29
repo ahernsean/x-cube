@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, ROTATIONS } from "../src/core/geometry.ts";
-import { CUBE3, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
 import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
@@ -243,7 +243,7 @@ test("cube3 editor: reports color conflicts and unreachable sticker arrangements
   assert.equal(fitColors(solved, colors).level, "possible");
 });
 
-test("cube3 solver: all seven stages preserve the earlier goals and keep the current hold", () => {
+test("cube3 solver: all seven stages preserve earlier goals across regrips", () => {
   const scramble = "L L2 R2 U L U D2 B' L' B2 R D2 U D' D' F2 R2 B R' D'";
   const stages = [
     "cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
@@ -256,20 +256,32 @@ test("cube3 solver: all seven stages preserve the earlier goals and keep the cur
     );
     const topEdges = groups("edge", 1), topCorners = groups("corner", 1), sideEdges = groups("edge", 0);
     const bottomEdges = groups("edge", -1), bottomCorners = groups("corner", -1);
-    const correct = (slots: number[]) => slots.every((s) => st.occ[s] === target.occ[s] && st.ori[s] === target.ori[s]);
+    let checkState = st;
+    const correct = (slots: number[]) => slots.every((s) => checkState.occ[s] === target.occ[s] && checkState.ori[s] === target.ori[s]);
     const goals = [
       () => correct(topEdges), () => correct(topCorners), () => correct(sideEdges),
-      () => bottomEdges.every((s) => st.colorAt(s, 3) === target.colorAt(s, 3)),
-      () => bottomCorners.every((s) => st.occ[s] === target.occ[s]),
+      () => bottomEdges.every((s) => checkState.colorAt(s, 3) === target.colorAt(s, 3)),
+      () => bottomCorners.every((s) => checkState.occ[s] === target.occ[s]),
       () => correct(bottomCorners), () => correct(bottomEdges),
     ];
     const steps = solveSteps(st);
-    assert.deepEqual(steps.map((step) => step.stage), stages);
-    for (const [i, step] of steps.entries()) {
+    const regrips: Turn[] = [];
+    assert.ok(steps.some((step) => step.stage === "regrip" && step.alg.includes("x2")), "brings the lower layers into view");
+    let completed = -1;
+    for (const step of steps) {
       assert.ok(applyTurns(st, step.turns).ok);
-      for (let earlier = 0; earlier <= i; earlier++) assert.ok(goals[earlier](), `${stages[i]} preserves ${stages[earlier]}`);
+      if (step.stage === "regrip") regrips.push(...step.turns);
+      else {
+        const i = stages.indexOf(step.stage);
+        assert.ok(i > completed, "working stages advance in order");
+        completed = i;
+      }
+      checkState = st.clone();
+      applyTurns(checkState, invertTurns(regrips));
+      for (let earlier = 0; earlier <= completed; earlier++)
+        assert.ok(goals[earlier](), `${step.stage} preserves ${stages[earlier]}`);
     }
-    assert.equal(st.appearanceKey(), target.appearanceKey());
+    assert.equal(checkState.appearanceKey(), target.appearanceKey());
     assert.deepEqual(solveSteps(st), []);
   }
 });

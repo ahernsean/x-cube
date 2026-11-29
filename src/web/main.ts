@@ -4,7 +4,7 @@
 import { gridWidth, isHomeX, isSolved, isXShape, isExposed, outerAvailability } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
-import { COLOR_NAME, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
+import { COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
 import { KNOWN_ALGORITHMS } from "../core/algorithms.ts";
@@ -3453,6 +3453,7 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       solving,
+      solveTop,
       order: guideMode,
       // During Lost?, the solve's steps are the ones it set aside (the turn list shown is a guess at the person's).
       steps: ((lost ?? lostEdit)?.saved.trail ?? trail).map((g) => ({ index: g.index, stage: g.step.stage, start: g.start, alg: g.step.alg, shown: g === ((lost ?? lostEdit) ? (lost ?? lostEdit)!.saved.guide : guide) })),
@@ -3780,6 +3781,13 @@ function restoreDebug(json: string) {
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
   trail = [];
+  if (P === CUBE3 && d.solving) {
+    const start = app.base.clone();
+    const first = Number.isInteger(d.steps?.[0]?.start) ? d.steps[0].start : app.cursor;
+    applyTurns(start, app.history.slice(0, first));
+    solveTop = typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)
+      ? d.solveTop as Color : faceCenterColor(start, 2) ?? undefined;
+  }
   if (d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) restoreSolve(d.order === "layers" ? "layers" : "kinds", d.steps, L ? () => restoreLost(d) : undefined);
   else if (d.edit) restoreEdit(d.edit);
   render();
@@ -3857,7 +3865,7 @@ function restoreNext() {
       applyTurns(after, back);
       const goes = encodeState(after);
       const plan = planner.plan;
-      const at = planner.indexOf(goes, guideMode);
+      const at = planner.indexOf(goes, guideMode, solveTop);
       const holds = formatAlg(app.history.slice(s.start, s.start + back.length)) === s.alg;
       if (plan && at >= 0 && holds && back.length) {
         const g: Guide = { step: recoverStep(back, s.index), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
@@ -3870,7 +3878,7 @@ function restoreNext() {
       if (holds && back.length && planner.running) return;
       if (holds && back.length && !r.planned.has(goes)) {
         r.planned.add(goes);
-        planner.start(after, guideMode);
+        planner.start(after, guideMode, solveTop);
         return;
       }
       r.steps.shift();
@@ -3878,7 +3886,7 @@ function restoreNext() {
     }
     const code = encodeState(from);
     const plan = planner.plan;
-    const i = planner.indexOf(code, guideMode);
+    const i = planner.indexOf(code, guideMode, solveTop);
     if (plan && i >= 0 && i < plan.steps.length) {
       const step = plan.steps[i];
       const turns = formatAlg(app.history.slice(s.start, s.start + step.turns.length));
@@ -3895,7 +3903,7 @@ function restoreNext() {
     if (planner.running) return;
     if (!r.planned.has(code)) {
       r.planned.add(code);
-      planner.start(from, guideMode);
+      planner.start(from, guideMode, solveTop);
       return;
     }
     r.steps.shift();
@@ -4813,6 +4821,7 @@ function nothingToSolve(): boolean {
 
 /** A solve is under way: from Start solving until Stop. The order can be chosen only between solves. */
 let solving = false;
+let solveTop: Color | undefined; // The original top layer of the 3x3x3 solve.
 const SOLVED_LINE = "Solved. Nothing left to do.";
 /**
  * Next step was tapped and its step is being worked out, from this position. Until it
@@ -4845,6 +4854,7 @@ planner.onChange = () => {
 function nextStep() {
   if (edit || working) return;
   flushAnimations();
+  if (!solving && P === CUBE3) solveTop = faceCenterColor(app.current, 2) ?? undefined;
   solving = true;
   working = app.current.clone();
   if (takeStep()) return;
@@ -4856,7 +4866,7 @@ function nextStep() {
     render();
   }, WORKING_MESSAGE_MS);
   // Unless the plan reaches this position and is still working toward its step, plan from here.
-  if (planner.indexOf(encodeState(app.current), guideMode) < 0) planner.start(app.current, guideMode);
+  if (planner.indexOf(encodeState(app.current), guideMode, solveTop) < 0) planner.start(app.current, guideMode, solveTop);
   render();
 }
 
@@ -4870,7 +4880,7 @@ function takeStep(): boolean {
     return true;
   }
   if (!working || !plan || !solving || !app.current.equals(working)) return false;
-  const i = planner.indexOf(encodeState(working), guideMode);
+  const i = planner.indexOf(encodeState(working), guideMode, solveTop);
   if (i < 0 || (i === plan.steps.length && !plan.done && !plan.error)) return false;
   stopWorking();
   guideLine = "";
@@ -5494,6 +5504,7 @@ function stopGuide() {
   planner.stop();
   restoring = null;
   solving = false;
+  solveTop = undefined;
   clearGuide();
   guideLine = "";
   render();

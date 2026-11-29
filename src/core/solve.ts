@@ -28,9 +28,10 @@
 import { isHomeX, isSolved } from "./analyze.ts";
 import { DIRS, ROT_DIR, ROTATIONS, axisRotation, matVec, type Vec3 } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
-import { COLOR_NAME, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, type Kind, type Turn } from "./puzzle.ts";
+import { COLOR_NAME, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, type Color, type Kind, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
-import { nextCube3Step } from "./solve-cube3.ts";
+import { EASE, FLIP_COST, LAYER_DOWN, UNSEEN_BACK, UNSEEN_DOWN } from "./solve-ease.ts";
+import { cube3TopColor, nextCube3Step } from "./solve-cube3.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */
 export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges"
@@ -100,13 +101,6 @@ function slotPerm(t: Turn): Int16Array {
 
 // ---------------------------------------------------------------- ease and grip
 
-/**
- * How hard each kind of turn is on the hands (lower is easier), by move name; an outer
- * turn is as hard as the inner turn of its face. F is harder than R, L and U: the owner
- * would rather regrip and turn R than turn F several times. L is a little harder than R
- * (the owner is right-handed). Whole numbers, since the tables below sort by them.
- */
-const EASE: Record<string, number> = { U: 4, R: 4, L: 5, F: 7, r: 4, l: 5, f: 7, M: 4, D: 8, d: 8, u: 8, S: 12, E: 12, B: 16, b: 16, x: 8, y: 8, z: 8 };
 const ease = (turns: readonly Turn[]) => turns.reduce((sum, t) => sum + EASE[MOVE_DEFS[t.def].name], 0);
 const ALL_TURNS: Turn[] = MOVE_DEFS.flatMap((_, def) => ([1, 2, 3] as const).map((amount) => ({ def, amount })));
 
@@ -679,21 +673,8 @@ const GROUPS: Record<Mode, Group[]> = {
   ],
 };
 
-/**
- * Where a piece is hard to see while a person turns: on the bottom (y below 0) most of
- * all, and on the back (z below 0) less. Counted for each piece a step is for as the
- * regrip leaves it and after each turn, in ease units.
- */
-const UNSEEN_DOWN = 4, UNSEEN_BACK = 2;
-/**
- * What it costs, for each turn, to build a layer (white or yellow) while it is on the
- * bottom: the person flips the puzzle to work the layer they are building on top.
- */
-const LAYER_DOWN = 6;
 /** The cost of a step of `turns` turns for a target layer (1 white, -1 yellow, 0 none), with yellow up after the regrip or not. */
 const layerDown = (target: number, yellowUp: boolean, turns: number) => (target && target > 0 === yellowUp ? LAYER_DOWN * turns : 0);
-/** What flipping the puzzle over costs beyond the x2 turn's ease, so a solve doesn't flip back and forth for little gain. */
-const FLIP_COST = 16;
 const UNSEEN_HELD = Float32Array.from(SLOTS, (s) => (SLOT_POS[s][1] < 0 ? UNSEEN_DOWN : 0) + (SLOT_POS[s][2] < 0 ? UNSEEN_BACK : 0));
 /**
  * By slot, as the solver sees the puzzle (always white up): for a puzzle held white up,
@@ -814,8 +795,8 @@ const others = (st: State, wrong: number[]) => SLOTS.filter((s) => st.occ[s] >= 
  * the regripped position. (If that one would begin with another regrip, the step keeps its
  * own.)
  */
-export function nextStep(st: State, mode: Mode = "kinds"): SolveStep | null {
-  if (st.puzzle === CUBE3) return nextCube3Step(st);
+export function nextStep(st: State, mode: Mode = "kinds", top?: Color): SolveStep | null {
+  if (st.puzzle === CUBE3) return nextCube3Step(st, top ?? cube3TopColor(st));
   const step = stepFrom(st, mode);
   if (!step?.regrip) return step;
   const grip = parseAlg(step.regrip);
@@ -941,10 +922,10 @@ export function solveSteps(start: State, mode: Mode = "kinds"): SolveStep[] {
  * can show the plan growing. Throws, when the step it can't give is asked for, if turns
  * can't reach st or the method goes wrong.
  */
-export function* planSteps(start: State, mode: Mode = "kinds"): Generator<SolveStep, void, void> {
+export function* planSteps(start: State, mode: Mode = "kinds", top = start.puzzle === CUBE3 ? cube3TopColor(start) : undefined): Generator<SolveStep, void, void> {
   const st = start.clone();
   let n = 0;
-  for (let step = nextStep(st, mode); step; step = nextStep(st, mode)) {
+  for (let step = nextStep(st, mode, top); step; step = nextStep(st, mode, top)) {
     if (n++ > 60) throw new Error("the method did not finish");
     for (const t of step.turns) if (!applyTurn(st, t)) throw new Error(`a step's turn was refused (${step.alg})`);
     yield step;

@@ -943,19 +943,35 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
 labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click('[data-tab="turn"]');
-  await play("L L2 R2 U L U D2 B' L' B2 R D2 U D' D' F2 R2 B R' D'");
+  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
   await page.click('[data-tab="solve"]');
   check(await page.locator(".solve-idle").isHidden(), "the 3x3x3 guide has one stage order");
   const stages = ["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
     "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"];
-  for (const [i, stage] of stages.entries()) {
+  const seen = [];
+  let flips = 0, resumed = false;
+  for (let i = 0; i < 16 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
     await page.click("#next-step");
     await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
     const guide = await probe("guide");
-    check(guide.stage === stage && guide.paths.length > 0, `step ${i + 1} shows ${stage} and its piece paths`);
+    if (guide.stage === "regrip") {
+      if (guide.alg.includes("x2")) flips++;
+      check(guide.paths.length === 0, "a regrip appears as a separate whole-puzzle step");
+    } else {
+      seen.push(guide.stage);
+      check(guide.paths.length > 0, `step ${i + 1} shows ${guide.stage} and its piece paths`);
+    }
     await page.click("#guide-start");
     await settle();
+    if (flips && !resumed) {
+      await page.reload();
+      await page.click("#resume-yes");
+      await page.waitForFunction(() => window.xcubeProbe.guide()?.stage === "regrip" && window.xcubeProbe.idle());
+      check(JSON.parse(await probe("debugInfo")).solveTop === "W", "restoring after a flip keeps the original top color");
+      resumed = true;
+    }
   }
+  check(flips > 0 && seen.join() === stages.join(), `the guide flips the puzzle and keeps stage order (${seen.join(", ")})`);
   check(await page.locator("#status").getAttribute("data-solved") === "true", "the final step solves the puzzle");
 });
 

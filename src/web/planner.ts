@@ -2,7 +2,7 @@
 // Worker where the page can start one, so the page stays responsive while the solver works
 // (a step can take seconds). Where no worker starts, the steps are found on the page, one
 // per task, so the page can draw between them.
-import type { State } from "../core/puzzle.ts";
+import type { Color, State } from "../core/puzzle.ts";
 import { applyTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
 import { planSteps, type Mode, type SolveStep } from "../core/solve.ts";
@@ -12,6 +12,7 @@ declare const PLAN_WORKER_JS: string;
 
 export interface Plan {
   mode: Mode;
+  top?: Color;
   /** The steps planned so far, in order. */
   steps: SolveStep[];
   /** The state code of the position each step starts from, then of the one after the last step planned. */
@@ -26,10 +27,10 @@ export interface Plan {
 export type PlanMessage = { id: number } & ({ step: SolveStep; at: string } | { done: true } | { error: string });
 
 /** The plan from the position with this state code, one message per step found. */
-export function* planMessages(id: number, code: string, mode: Mode): Generator<PlanMessage, void, void> {
+export function* planMessages(id: number, code: string, mode: Mode, top?: Color): Generator<PlanMessage, void, void> {
   try {
     const st = decodeState(code);
-    for (const step of planSteps(st, mode)) {
+    for (const step of planSteps(st, mode, top)) {
       applyTurns(st, step.turns);
       yield { id, step, at: encodeState(st) };
     }
@@ -58,15 +59,15 @@ export class Planner {
   }
 
   /** Which step of the plan starts from the position with this state code, in this order: its index (the steps' count at the plan's end), or -1. */
-  indexOf(code: string, mode: Mode): number {
-    return this.plan?.mode === mode ? this.plan.at.indexOf(code) : -1;
+  indexOf(code: string, mode: Mode, top?: Color): number {
+    return this.plan?.mode === mode && this.plan.top === top ? this.plan.at.indexOf(code) : -1;
   }
 
   /** Plans the solve from st, in place of any plan before. */
-  start(st: State, mode: Mode) {
+  start(st: State, mode: Mode, top?: Color) {
     this.stop();
     const code = encodeState(st);
-    this.plan = { mode, steps: [], at: [code], done: false, error: "" };
+    this.plan = { mode, top, steps: [], at: [code], done: false, error: "" };
     const id = this.id;
     if (!this.inPage && this.startWorker(id, code, mode)) return;
     this.planHere(id, code, mode);
@@ -114,7 +115,7 @@ export class Planner {
         const plan = this.plan;
         this.planHere(id, plan.at[plan.at.length - 1], mode);
       };
-      worker.postMessage({ id, code, mode });
+      worker.postMessage({ id, code, mode, top: this.plan?.top });
       this.worker = worker;
       this.where = "worker";
       return true;
@@ -126,7 +127,7 @@ export class Planner {
 
   private planHere(id: number, code: string, mode: Mode) {
     this.where = "page";
-    const messages = planMessages(id, code, mode);
+    const messages = planMessages(id, code, mode, this.plan?.top);
     const next = () => {
       if (id !== this.id) return;
       const m = messages.next();

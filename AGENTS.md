@@ -201,7 +201,7 @@ brings at least one piece of the current group home, and its third piece may be 
 unsolved one. A step's `lands` says which of the three end up solved (in place and turned as solved; the goal says "Two end up solved", since "home" is the Home view). Sampled over 200
 positions, the two modes come out about the same length (177 and 180 turns on average).
 
-**Ease, the owner's priorities for turns** (`EASE` in `solve.ts`), most important first:
+**Ease, the owner's priorities for turns** (`EASE` in `solve-ease.ts`), most important first:
 avoid the back (`B`, `b`); then the bottom (`D`); then `E` and `S`; `M` is fine (a person
 does it as `L' R x'`); `R` is preferred to `F` (F costs 7 to R's 4, so `y' R U R' U R U2 R'`
 beats `F U F' U F U2 F'`); the owner is right-handed, so `L` is a little harder than `R`;
@@ -287,9 +287,10 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
   based on appearance (look-alike twins compare equal).
 - `src/core/solve.ts`: the step-by-step solver (see "Solving method" above). It dispatches
-  the 3x3x3 to `solve-cube3.ts`, which follows the seven layer stages in the current hold.
-  Its search tracks only four pieces at a time and uses sequences that preserve earlier
-  stage goals at the end of each step.
+  the 3x3x3 to `solve-cube3.ts`, which follows the seven layer stages using the starting
+  top color. Its search tracks four pieces at a time and preserves earlier stage goals.
+  It compares the easiest shortest routes under eight holds using the shared hand
+  movement, visibility and regrip costs in `solve-ease.ts`.
 - `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
   in a Web Worker.
 - `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.
