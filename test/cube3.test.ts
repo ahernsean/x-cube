@@ -325,3 +325,22 @@ test("cube3 solver: mixed face, slice, wide and whole turns are solvable", () =>
     assert.ok(isSolved(st), scramble);
   }
 });
+
+test("cube3 solver: a checkpoint marks every piece it leaves solved as landing, including one it only puts back", () => {
+  // The owner's debug session: the cross's last turn, U, puts all four edges in place, one
+  // of which was solved before the cross began and was moved out and back.
+  const lessons = [...planLessons(decodeState("C1:ThDlZjQsMcWkXcSnGbYwVxOqPuKuHwEsUjIpBhRsFhNwLwAjJjCk-a2488f87"), "kinds", "O")];
+  assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2 F", "U"]);
+  assert.equal(lessons[3].moved.length, 4);
+  assert.deepEqual([...lessons[3].lands].sort(), lessons[3].moved.map(([from]) => from).sort());
+  assert.match(lessons[3].goal, /^Make the orange cross/);
+  // In every stage that solves its pieces, its last checkpoint lands every piece it moves.
+  const finishing = new Set(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"]);
+  for (const scramble of ["R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'", "B R2 D' L F2 U' R B'"]) {
+    const all = [...planLessons(after(scramble))].filter((s) => s.stage !== "regrip");
+    all.forEach((step, i) => {
+      if (!finishing.has(step.stage) || all[i + 1]?.stage === step.stage) return;
+      assert.equal(step.lands.length, step.moved.length, `${scramble}: the last ${step.stage} checkpoint, ${step.alg}, lands every piece it moves`);
+    });
+  }
+});

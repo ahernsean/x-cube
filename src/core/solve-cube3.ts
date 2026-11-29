@@ -223,7 +223,9 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
     const lessons: SolveLesson[] = actions.map((action, index) => {
       const unfinished = ids.filter((id) => !complete(id));
       applyTurns(lessonState, action.turns);
-      const placed = stage.criterion === "solved" ? unfinished.find(complete) : undefined;
+      // A piece is named only when it is the one piece this checkpoint finishes.
+      const finished = stage.criterion === "solved" ? unfinished.filter(complete) : [];
+      const placed = finished.length === 1 ? finished[0] : undefined;
       const piece = placed === undefined ? "" : CUBE3.pieces[placed].stickers.filter((c) => c !== null).map((c) => COLOR_NAME[c]).join("-");
       const result = piece ? ` to line up the ${piece} ${stage.kind}`
         : index === actions.length - 1 ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
@@ -239,7 +241,8 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
     const referenceCenters = stage.criterion === "solved" && stage.kind === "edge"
       ? [...new Set(ids.flatMap((id) => CUBE3.pieces[id].stickers.filter((c): c is Color => c !== null)))]
       : [];
-    return { stage: stage.stage, label, referenceCenters, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids,
+    const lessonSolved = ids.filter((id) => ROT_MUL[normalize.rotation * NUM_ROT + after.ori[after.occ.indexOf(id)]] === hold);
+    return { stage: stage.stage, label, referenceCenters, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids, lessonSolved,
       moved, free, parts: [{ name: "turns", turns: turns.length }], lands, regrip: "" };
   };
 }

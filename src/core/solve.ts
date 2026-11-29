@@ -37,6 +37,12 @@ export interface SolveStep {
   lessons?: SolveLesson[];
   /** Piece IDs that the checkpoints teach the person to follow. */
   lessonFocus?: number[];
+  /**
+   * Of lessonFocus, the pieces solved when the operation ends, including any it moves only
+   * to put back. A checkpoint marks a piece as landing when it leaves it as it ends the
+   * operation. Without this, the operation's `lands`.
+   */
+  lessonSolved?: number[];
   /** What the step achieves, in the owner's terms. */
   goal: string;
   /** The turns in notation, as [setup: cycle] where the step is one. */
@@ -158,7 +164,7 @@ export function* planSteps(start: State, mode: Mode = "kinds", top = METHODS.get
 export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): Generator<SolveStep, void, void> {
   const st = start.clone();
   for (const operation of planSteps(start, mode, top)) {
-    const { lessons, lessonFocus, ...step } = operation;
+    const { lessons, lessonFocus, lessonSolved, ...step } = operation;
     if (!lessons?.length) {
       applyTurns(st, step.turns);
       yield step;
@@ -170,7 +176,7 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): G
     const focus = new Set(lessonFocus ?? step.moved.map(([slot]) => st.occ[slot]));
     const ending = st.clone();
     applyTurns(ending, step.turns);
-    const solvedIds = new Set(step.lands.map((slot) => st.occ[slot]));
+    const solvedIds = new Set(lessonSolved ?? step.lands.map((slot) => st.occ[slot]));
     let at = 0;
     for (const lesson of lessons) {
       const turns = step.turns.slice(at, at + lesson.turns);
