@@ -940,6 +940,25 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   check(shuffle.split(" ").length === 30 && shuffle.split(" ").every((turn) => /^[RLUDFBMES][2']?$/.test(turn)), "shuffle uses the offered 3x3x3 layers");
 });
 
+labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("L L2 R2 U L U D2 B' L' B2 R D2 U D' D' F2 R2 B R' D'");
+  await page.click('[data-tab="solve"]');
+  check(await page.locator(".solve-idle").isHidden(), "the 3x3x3 guide has one stage order");
+  const stages = ["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
+    "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"];
+  for (const [i, stage] of stages.entries()) {
+    await page.click("#next-step");
+    await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
+    const guide = await probe("guide");
+    check(guide.stage === stage && guide.paths.length > 0, `step ${i + 1} shows ${stage} and its piece paths`);
+    await page.click("#guide-start");
+    await settle();
+  }
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "the final step solves the puzzle");
+});
+
 labTest("multi-puzzle: the 3x3x3 fits the phone view from tilted angles", async ({ page, check, probe }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   const info = JSON.parse(await probe("debugInfo"));

@@ -9,6 +9,7 @@ import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeS
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
+import { solveSteps } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
 
 const after = (alg: string) => {
@@ -240,4 +241,49 @@ test("cube3 editor: reports color conflicts and unreachable sticker arrangements
   assert.ok(conflict.problems.some(({ slots }) => slots.includes(Math.floor(index / 6))));
   colors[index] = UNPAINTED;
   assert.equal(fitColors(solved, colors).level, "possible");
+});
+
+test("cube3 solver: all seven stages preserve the earlier goals and keep the current hold", () => {
+  const scramble = "L L2 R2 U L U D2 B' L' B2 R D2 U D' D' F2 R2 B R' D'";
+  const stages = [
+    "cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
+    "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions",
+  ];
+  for (const grip of ["", "z x"]) {
+    const st = after(grip + " " + scramble), target = after(grip);
+    const groups = (kind: string, y: number) => CUBE3.slotPos.flatMap(([, level], s) =>
+      level === y && CUBE3.pieces[target.occ[s]].kind === kind ? [s] : [],
+    );
+    const topEdges = groups("edge", 1), topCorners = groups("corner", 1), sideEdges = groups("edge", 0);
+    const bottomEdges = groups("edge", -1), bottomCorners = groups("corner", -1);
+    const correct = (slots: number[]) => slots.every((s) => st.occ[s] === target.occ[s] && st.ori[s] === target.ori[s]);
+    const goals = [
+      () => correct(topEdges), () => correct(topCorners), () => correct(sideEdges),
+      () => bottomEdges.every((s) => st.colorAt(s, 3) === target.colorAt(s, 3)),
+      () => bottomCorners.every((s) => st.occ[s] === target.occ[s]),
+      () => correct(bottomCorners), () => correct(bottomEdges),
+    ];
+    const steps = solveSteps(st);
+    assert.deepEqual(steps.map((step) => step.stage), stages);
+    for (const [i, step] of steps.entries()) {
+      assert.ok(applyTurns(st, step.turns).ok);
+      for (let earlier = 0; earlier <= i; earlier++) assert.ok(goals[earlier](), `${stages[i]} preserves ${stages[earlier]}`);
+    }
+    assert.equal(st.appearanceKey(), target.appearanceKey());
+    assert.deepEqual(solveSteps(st), []);
+  }
+});
+
+test("cube3 solver: mixed face, slice, wide and whole turns are solvable", () => {
+  let random = 328147;
+  const moves = CUBE3.moves.map(({ name }) => name);
+  for (let sample = 0; sample < 24; sample++) {
+    const scramble = Array.from({ length: 28 }, () => {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      return moves[(random >>> 8) % moves.length] + ["", "2", "'"][(random >>> 16) % 3];
+    }).join(" ");
+    const st = after(scramble);
+    for (const step of solveSteps(st)) assert.ok(applyTurns(st, step.turns).ok, scramble);
+    assert.ok(isSolved(st), scramble);
+  }
 });

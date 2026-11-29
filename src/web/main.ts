@@ -3709,7 +3709,6 @@ function isDebugInfo(text: string): boolean {
     const base = decodeState(d.base);
     parseAlgOf(d.turns ?? "", base.puzzle);
     if (base.puzzle !== XCUBE) {
-      if (d.solving || d.lost) return false;
       if (d.edit && (!Array.isArray(d.edit.removed) || d.edit.removed.length ||
           !Array.isArray(d.edit.added) || d.edit.added.length || Object.keys(d.edit.faces ?? {}).length ||
           !/^[WYGBRO]$/.test(d.edit.tool) || typeof d.edit.colors !== "string" ||
@@ -3963,7 +3962,7 @@ function updatePuzzleControls() {
   $("outer-turns").hidden = $("outer-grid").hidden = !xcube;
   $("shape-tool").hidden = !xcube;
   $("edit-start").title = xcube ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
-  $("guide").classList.toggle("unavailable", !xcube);
+  $("guide").classList.toggle("cube3", !xcube);
   fillNotationHelp();
 }
 
@@ -4701,6 +4700,9 @@ const STAGE_NAME: Record<SolveStep["stage"], string> = {
   recover: "Back on track", hold: "Regrip", regrip: "Regrip", shape: "Shape", core: "Core", parity: "Parity", corners: "Corners", edges: "Edges",
   coreTop: "White core edges", coreTopC: "White core corners", coreMiddle: "Middle core edges", coreBottom: "Yellow core edges", coreBottomC: "Yellow core corners",
   topEdges: "White edges", topCorners: "White corners", sideEdges: "Side edges", bottomCorners: "Yellow corners", bottomEdges: "Yellow edges",
+  cubeTopEdges: "Top edges", cubeTopCorners: "Top corners", cubeSideEdges: "Side edges",
+  cubeBottomEdgeOrientation: "Bottom edge orientation", cubeBottomCornerPositions: "Bottom corner positions",
+  cubeBottomCornerOrientation: "Bottom corner orientations", cubeBottomEdgePositions: "Bottom edge positions",
 };
 /** A step that only turns the whole puzzle: it grays nothing and has no paths to show. */
 const turnsWhole = (step: SolveStep) => step.stage === "hold" || step.stage === "regrip";
@@ -4796,7 +4798,7 @@ function answerConfirm(yes: boolean) {
  */
 let nothingKey = "", nothingVal = false;
 function nothingToSolve(): boolean {
-  if (P !== XCUBE || !isSolved(app.current)) return false;
+  if (!isSolved(app.current)) return false;
   const key = encodeState(app.current) + guideMode;
   if (key !== nothingKey) {
     nothingKey = key;
@@ -4841,7 +4843,7 @@ planner.onChange = () => {
   if (solving) render();
 };
 function nextStep() {
-  if (P !== XCUBE || edit || working) return;
+  if (edit || working) return;
   flushAnimations();
   solving = true;
   working = app.current.clone();

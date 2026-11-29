@@ -19,7 +19,6 @@ let P: PuzzleDef = XCUBE;
 const parseAlg = (src: string) => parseAlgOf(src, P);
 const formatAlg = (turns: readonly Turn[]) => formatAlgOf(turns, P);
 const turnName = (t: Turn) => turnNameOf(t, P);
-const xcubeOnly = (what: string) => P === XCUBE || fail(`${what} is the X-Cube's only, for now`);
 
 function fail(msg: string): never {
   console.error(msg);
@@ -90,7 +89,6 @@ function main(argv: string[]) {
       break;
     }
     case "solve": {
-      xcubeOnly("solve");
       const r = applyTurns(st, turns);
       if (!r.ok) fail(r.error!);
       let steps;

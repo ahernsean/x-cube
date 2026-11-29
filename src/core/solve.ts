@@ -28,11 +28,14 @@
 import { isHomeX, isSolved } from "./analyze.ts";
 import { DIRS, ROT_DIR, ROTATIONS, axisRotation, matVec, type Vec3 } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
-import { COLOR_NAME, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, type Kind, type Turn } from "./puzzle.ts";
+import { COLOR_NAME, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, type Kind, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
+import { nextCube3Step } from "./solve-cube3.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */
-export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges";
+export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges"
+  | "cubeTopEdges" | "cubeTopCorners" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
+  | "cubeBottomCornerPositions" | "cubeBottomCornerOrientation" | "cubeBottomEdgePositions";
 
 /**
  * The order the outer pieces are solved in. Both orders use the same two 3-cycles.
@@ -812,6 +815,7 @@ const others = (st: State, wrong: number[]) => SLOTS.filter((s) => st.occ[s] >= 
  * own.)
  */
 export function nextStep(st: State, mode: Mode = "kinds"): SolveStep | null {
+  if (st.puzzle === CUBE3) return nextCube3Step(st);
   const step = stepFrom(st, mode);
   if (!step?.regrip) return step;
   const grip = parseAlg(step.regrip);
