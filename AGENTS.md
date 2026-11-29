@@ -287,7 +287,8 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
   based on appearance (look-alike twins compare equal).
 - `src/core/solve.ts`: the shared step-by-step engine. It chooses the first applicable
-  stage operation, presents regrips and advances the plan. The registered methods supply
+  stage operation, presents regrips and plays short positioning or algorithm checkpoints
+  in the Lab and CLI. The registered methods supply
   their operations in order. `solve-xcube.ts` supplies the shape, core and cycle operations.
   `solve-cube3.ts` supplies the seven layer stages and tracks the starting top color.
   Both use the same hold candidates and effort ranking in `solve-ease.ts`.

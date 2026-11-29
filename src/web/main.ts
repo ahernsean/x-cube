@@ -5639,7 +5639,7 @@ function goToStep(g: Guide | undefined) {
   jump(g.start);
 }
 
-const PART_TITLE = { regrip: "Regrip: rotate the whole puzzle", setup: "Setup", cycle: "The cycle", undo: "The setup, undone", turns: "" };
+const PART_TITLE = { regrip: "Regrip: rotate the whole puzzle", setup: "Setup", algorithm: "Standard algorithm", cycle: "The cycle", undo: "The setup, undone", turns: "" };
 
 /** The turn list's chips, with each step the guide put there in a box behind a tag that goes to its start. */
 function turnListHtml(): string {
@@ -5750,6 +5750,8 @@ function refreshGuide() {
   renderSteps();
   const line = $("guide-line");
   line.textContent = "";
+  const instructions = $("guide-instructions");
+  instructions.hidden = true;
   if (guide) {
     const { step, index } = guide;
     const rest = guideRest(guide);
@@ -5759,6 +5761,11 @@ function refreshGuide() {
     const alg = document.createElement("span");
     alg.className = "known-alg";
     alg.textContent = step.alg;
+    const setup = step.parts.find((part) => part.name === "setup");
+    if (setup && step.parts.some((part) => part.name === "cycle")) {
+      instructions.textContent = "Use the setup turns to position the highlighted pieces. Do the 3-cycle, then undo the setup.";
+      instructions.hidden = false;
+    }
     // Two parts: how far along, the stage and what the step does; then its turns.
     line.append(head, `${step.goal}. `, document.createElement("br"), Object.assign(document.createElement("b"), { textContent: "Turns:" }), " ", alg);
   } else line.textContent = guideLine;

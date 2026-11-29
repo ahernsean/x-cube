@@ -951,8 +951,8 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
   const labels = ["White edges", "White corners", "Side edges", "Yellow edge orientation",
     "Yellow corner positions", "Yellow corner orientations", "Yellow edge positions"];
   const seen = [];
-  let flips = 0, resumed = false;
-  for (let i = 0; i < 16 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
+  let flips = 0, resumed = false, namedAlgorithms = 0, setups = 0;
+  for (let i = 0; i < 80 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
     await page.click("#next-step");
     await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
     const guide = await probe("guide");
@@ -964,7 +964,9 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
       check((await page.locator("#guide-line").innerText()).includes(label) &&
         (await page.locator("#history .step-tag").last().innerText()).includes(label),
       `step ${i + 1} names its target color in the heading and turn list (${label})`);
-      seen.push(guide.stage);
+      if (seen.at(-1) !== guide.stage) seen.push(guide.stage);
+      if (await page.locator("#history .step-box.on .part-algorithm").count()) namedAlgorithms++;
+      if (await page.locator("#history .step-box.on .part-setup").count()) setups++;
       check(guide.paths.length > 0, `step ${i + 1} shows ${guide.stage} and its piece paths`);
     }
     await page.click("#guide-start");
@@ -977,6 +979,7 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
       resumed = true;
     }
   }
+  check(namedAlgorithms > 1 && setups > 0, "the guide presents setup turns and named algorithms as separate steps");
   check(flips > 0 && seen.join() === stages.join(), `the guide flips the puzzle and keeps stage order (${seen.join(", ")})`);
   check(await page.locator("#status").getAttribute("data-solved") === "true", "the final step solves the puzzle");
 });

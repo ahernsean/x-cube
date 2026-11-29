@@ -9,7 +9,7 @@ import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeS
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
-import { solveSteps } from "../src/core/solve.ts";
+import { planLessons, solveSteps } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
 
 const after = (alg: string) => {
@@ -284,6 +284,20 @@ test("cube3 solver: all seven stages preserve earlier goals across regrips", () 
     assert.equal(checkState.appearanceKey(), target.appearanceKey());
     assert.deepEqual(solveSteps(st), []);
   }
+});
+
+test("cube3 solver: the lesson route keeps setups short and named algorithms intact", () => {
+  const st = after("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
+  const operations = solveSteps(st);
+  const lessons = [...planLessons(st)];
+  assert.ok(lessons.length > operations.length);
+  assert.deepEqual(lessons.flatMap((step) => step.turns), operations.flatMap((step) => step.turns));
+  assert.ok(lessons.some((step) => step.parts[0].name === "setup" && /set up the/.test(step.goal)));
+  assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /insertion/.test(step.goal)));
+  assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /Sune/.test(step.goal)));
+  assert.ok(lessons.every((step) => step.turns.length <= (step.parts[0].name === "algorithm" ? 11 : 3)));
+  for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
+  assert.ok(isSolved(st));
 });
 
 test("cube3 solver: mixed face, slice, wide and whole turns are solvable", () => {

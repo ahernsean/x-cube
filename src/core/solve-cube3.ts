@@ -4,7 +4,7 @@ import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIO
 import { formatAlg, parseAlg, simplify } from "./notation.ts";
 import { CUBE3, COLOR_NAME, FACE_COLOR, applyTurns, invertTurns, type Color, type State, type Turn } from "./puzzle.ts";
 import { bestSolveGrip, pieceVisibilityCost, solveGrips, turnEase, workingLayerCost } from "./solve-ease.ts";
-import type { SolveContext, SolveOperation, SolveStep } from "./solve.ts";
+import type { SolveContext, SolveLesson, SolveOperation, SolveStep } from "./solve.ts";
 
 const FACES = "RLUDFB";
 const SLOTS = CUBE3.slotPos;
@@ -20,19 +20,23 @@ function turnAsHeld(t: Turn, rotation: number): Turn {
   return { def: CUBE3.moveByName.get(FACES[ROT_DIR[rotation * 6 + d]])!, amount: t.amount };
 }
 
-function variants(algorithm: string, upsideDown = false): Turn[][] {
+interface Action {
+  turns: Turn[];
+  name?: string;
+}
+function variants(algorithm: string, name: string, upsideDown = false): Action[] {
   const flip = upsideDown ? axisRotation(0, 2) : 0;
   return [0, 1, 2, 3].flatMap((n) => {
     const rotation = ROT_MUL[axisRotation(1, n) * NUM_ROT + flip];
     const turns = parseAlg(algorithm.replace(/[RLUDFB]/g, (face) =>
       FACES[ROT_DIR[rotation * 6 + FACES.indexOf(face)]],
     ), CUBE3);
-    return [turns, invertTurns(turns)];
+    return [{ turns, name }, { turns: invertTurns(turns), name: name === "Sune" ? "inverse Sune" : name }];
   });
 }
 
-const bottom = QUARTERS.map((suffix) => parseAlg("D" + suffix, CUBE3));
-const cornerPositions = variants("U R U' L' U R' U' L", true);
+const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, CUBE3) }));
+const cornerPositions = variants("U R U' L' U R' U' L", "corner cycle", true);
 
 type Criterion = "solved" | "down" | "position";
 interface LayerStage {
@@ -42,7 +46,7 @@ interface LayerStage {
   kind: "edge" | "corner";
   level: number;
   criterion: Criterion;
-  moves: Turn[][];
+  moves: Action[];
 }
 
 // The last-layer algorithms are written with the working layer on top. The
@@ -50,19 +54,19 @@ interface LayerStage {
 // prices each route in the hold a person would actually use.
 const STAGES: LayerStage[] = [
   { stage: "cubeTopEdges", name: "edges", goal: (color) => `Make the ${color} cross and line it up with the side centers`, kind: "edge", level: 1, criterion: "solved",
-    moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => parseAlg(face + suffix, CUBE3))) },
+    moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, CUBE3) }))) },
   { stage: "cubeTopCorners", name: "corners", goal: (color) => `Place and orient the ${color} corners`, kind: "corner", level: 1, criterion: "solved",
-    moves: [...bottom, ...variants("R D R'"), ...variants("R' D R")] },
+    moves: [...bottom, ...variants("R D R'", "corner trigger"), ...variants("R' D R", "corner trigger")] },
   { stage: "cubeSideEdges", name: "Side edges", goal: () => "Solve the edges in the middle layer", kind: "edge", level: 0, criterion: "solved",
-    moves: [...bottom, ...variants("U R U' R' U' F' U F", true), ...variants("U' L' U L U F U' F'", true)] },
+    moves: [...bottom, ...variants("U R U' R' U' F' U F", "middle-layer insertion", true), ...variants("U' L' U L U F U' F'", "middle-layer insertion", true)] },
   { stage: "cubeBottomEdgeOrientation", name: "edge orientation", goal: (color) => `Make the ${color} cross`, kind: "edge", level: -1, criterion: "down",
-    moves: [...bottom, ...variants("F R U R' U' F'", true)] },
+    moves: [...bottom, ...variants("F R U R' U' F'", "edge-orientation algorithm", true)] },
   { stage: "cubeBottomCornerPositions", name: "corner positions", goal: (color) => `Put the ${color} corners in their positions`, kind: "corner", level: -1, criterion: "position",
     moves: [...bottom, ...cornerPositions] },
   { stage: "cubeBottomCornerOrientation", name: "corner orientations", goal: (color, facing) => `Turn the ${color} corners so ${color} faces ${facing}`, kind: "corner", level: -1, criterion: "solved",
-    moves: [...bottom, ...cornerPositions, ...variants("R U R' U R U2 R'", true)] },
+    moves: [...bottom, ...cornerPositions, ...variants("R U R' U R U2 R'", "Sune", true)] },
   { stage: "cubeBottomEdgePositions", name: "edge positions", goal: (color) => `Line up the ${color} edges with the side centers`, kind: "edge", level: -1, criterion: "solved",
-    moves: variants("R U' R U R U R U' R' U' R2", true) },
+    moves: variants("R U' R U R U R U' R' U' R2", "U-permutation", true) },
 ];
 
 const POWERS = [1, NUM_ROT, NUM_ROT ** 2, NUM_ROT ** 3];
@@ -90,7 +94,7 @@ function transitions(ids: number[], turns: Turn[], rotation: number) {
 /** Compare every route at the first successful depth and keep the easiest one. */
 function findTurns(stage: LayerStage, ids: number[], start: number, goal: (key: number) => boolean, rotation: number) {
   const workingBelow = stage.level !== 0 && ROT_DIR[rotation * 6 + (stage.level > 0 ? UP : DOWN)] === DOWN;
-  const actions = stage.moves.map((turns) => ({
+  const actions = stage.moves.map(({ turns }) => ({
     pieces: transitions(ids, turns, rotation),
     cost: turns.reduce((sum, turn) => sum + turnEase(CUBE3, turnAsHeld(turn, rotation)) + workingLayerCost(workingBelow, 1), 0),
   }));
@@ -121,9 +125,32 @@ function findTurns(stage: LayerStage, ids: number[], start: number, goal: (key: 
     }
   }
   if (best < 0) throw new Error(`Could not finish the ${stage.name.toLowerCase()} step`);
-  const steps: Turn[][] = [];
+  const steps: Action[] = [];
   for (let at = best; at !== start; at = parent[at]) steps.push(stage.moves[actionAt[at]]);
-  return { turns: simplify(steps.reverse().flat()), cost: costs[best] };
+  return { actions: steps.reverse(), cost: costs[best] };
+}
+
+/** Keep known algorithms intact and group only the short positioning turns. */
+function lessonActions(route: Action[], rotation: number, cross: boolean): Action[] {
+  const out: Action[] = [];
+  let setup: Turn[] = [];
+  const flush = () => {
+    const turns = simplify(setup);
+    if (turns.length) out.push({ turns });
+    setup = [];
+  };
+  for (const action of route) {
+    const turns = action.turns.map((t) => turnAsHeld(t, rotation));
+    if (action.name) {
+      flush();
+      out.push({ turns, name: action.name });
+    } else {
+      setup.push(...turns);
+      if (setup.length >= (cross ? 2 : 3)) flush();
+    }
+  }
+  flush();
+  return out;
 }
 
 export function* cube3Operations(state: State, { top = cube3Center(state, UP) }: SolveContext): Generator<SolveOperation> {
@@ -161,7 +188,9 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
       findTurns(stage, ids, start, goal, ROT_MUL[rotation * NUM_ROT + normalize.rotation]),
     )!;
     if (best.regrip) return { grip: GRIPS[best.regrip].turns };
-    const turns = best.candidate.turns.map((t) => turnAsHeld(t, normalize.rotation));
+    const cross = stage.stage === "cubeTopEdges";
+    const actions = lessonActions(best.candidate.actions, normalize.rotation, cross);
+    const turns = actions.flatMap((action) => action.turns);
     const after = actual.clone();
     applyTurns(after, turns);
     const moved: SolveStep["moved"] = [];
@@ -179,7 +208,25 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
     const color = COLOR_NAME[stage.level < 0 ? FACE_COLOR[FACE_COLOR.indexOf(top) ^ 1] : top];
     const label = stage.level === 0 ? stage.name : `${color[0].toUpperCase()}${color.slice(1)} ${stage.name}`;
     const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
-    return { stage: stage.stage, label, goal: stage.goal(color, facing), alg: formatAlg(turns, CUBE3), turns,
+    const goalText = stage.goal(color, facing);
+    const lessonState = actual.clone();
+    const complete = (id: number) => accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]]);
+    const lessons: SolveLesson[] = actions.map((action, index) => {
+      const unfinished = ids.filter((id) => !complete(id));
+      applyTurns(lessonState, action.turns);
+      const placed = stage.criterion === "solved" ? unfinished.find(complete) : undefined;
+      const piece = placed === undefined ? "" : CUBE3.pieces[placed].stickers.filter((c) => c !== null).map((c) => COLOR_NAME[c]).join("-");
+      const result = piece ? ` to line up the ${piece} ${stage.kind}`
+        : index === actions.length - 1 ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
+      const next = actions.slice(index + 1).find((a) => a.name)?.name;
+      const goal = action.name ? `Use the ${action.name}${result}`
+        : index === actions.length - 1 ? goalText
+        : piece ? `Line up the ${piece} edge with its centers`
+        : next ? `Turn the working layer to set up the ${next}`
+        : "Position the highlighted edges for the next turns";
+      return { turns: action.turns.length, goal, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
+    });
+    return { stage: stage.stage, label, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids,
       moved, free, parts: [{ name: "turns", turns: turns.length }], lands, regrip: "" };
   };
 }

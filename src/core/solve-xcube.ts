@@ -29,7 +29,7 @@ import { DIRS, ROT_DIR, ROTATIONS, axisRotation, matVec, type Vec3 } from "./geo
 import { formatAlg, parseAlg } from "./notation.ts";
 import { COLOR_NAME, XCUBE, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, type Color, type Kind, type Turn } from "./puzzle.ts";
 import { bestSolveGrip, pieceVisibilityCost, solveGrips, turnEase, workingLayerCost } from "./solve-ease.ts";
-import type { Mode, SolveContext, SolveOperation, SolveStep, Stage } from "./solve.ts";
+import type { Mode, SolveContext, SolveLesson, SolveOperation, SolveStep, Stage } from "./solve.ts";
 
 // ---------------------------------------------------------------- shared tables
 
@@ -802,6 +802,15 @@ function asFlipped(step: SolveStep): SolveStep {
   };
 }
 
+/** Keep a long positioning route in short groups, after any whole-puzzle regrip. */
+function positioningLessons(turns: number, setupGoal: string, finishGoal: string): SolveLesson[] | undefined {
+  if (turns <= 3) return undefined;
+  const lessons: SolveLesson[] = [];
+  for (let left = turns; left > 0; left -= 3)
+    lessons.push({ turns: Math.min(left, 3), goal: left > 3 ? setupGoal : finishGoal });
+  return lessons;
+}
+
 function shapeOperation(st: State): SolveStep {
   const { turns, regrip } = shapeTurns(st);
   // The step is for the core pieces that keep the puzzle out of shape: a corner or
@@ -813,14 +822,16 @@ function shapeOperation(st: State): SolveStep {
     return sideways(s) || (kind === "singleEdge" && SLOT_POS[s][1] === 0);
   });
   const all = [...REGRIP[regrip], ...turns];
-  return { stage: "shape", goal: "Bring the puzzle back to the X shape", alg: formatAlg(all), turns: all, parts: [...REGRIP[regrip].map(() => ({ name: "regrip" as const, turns: 1 })), { name: "turns", turns: turns.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: formatAlg(REGRIP[regrip]) };
+  return { stage: "shape", goal: "Bring the puzzle back to the X shape",
+    lessons: regrip ? undefined : positioningLessons(turns.length, "Set up the next correction to the X shape", "Finish bringing the puzzle back to the X shape"), alg: formatAlg(all), turns: all, parts: [...REGRIP[regrip].map(() => ({ name: "regrip" as const, turns: 1 })), { name: "turns", turns: turns.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: formatAlg(REGRIP[regrip]) };
 }
 
 function coreOperation(st: State): SolveStep | null {
   const core = coreTurns(st);
   if (core.length) {
     const wrong = [...CORNER_SLOTS, ...SINGLE_SLOTS].filter((s) => PIECES[st.occ[s]].stickers.includes("W") !== SLOT_POS[s][1] > 0);
-    return { stage: "core", goal: "Bring the white core pieces up and the yellow ones down", alg: formatAlg(core), turns: core, parts: [{ name: "turns", turns: core.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: "" };
+    return { stage: "core", goal: "Bring the white core pieces up and the yellow ones down",
+      lessons: positioningLessons(core.length, "Position the core pieces while keeping the X shape", "Finish bringing the white core pieces up and the yellow ones down"), alg: formatAlg(core), turns: core, parts: [{ name: "turns", turns: core.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: "" };
   }
   return null;
 }

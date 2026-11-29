@@ -7,7 +7,7 @@ import { DIRS } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
-import { nextStep, planSteps, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
+import { nextStep, planLessons, planSteps, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
 import { planMessages } from "../src/web/planner.ts";
 
 const after = (alg: string) => {
@@ -323,13 +323,16 @@ test("solve: the guide's plan gives the solve's steps one at a time, each with t
     const st = scrambled(rnd);
     const steps = solveSteps(st, mode);
     assert.deepEqual([...planSteps(st, mode)], steps);
+    const lessons = [...planLessons(st, mode)];
+    assert.deepEqual(lessons.flatMap((lesson) => lesson.turns), steps.flatMap((step) => step.turns));
+    assert.ok(lessons.filter((lesson) => lesson.stage === "shape" || lesson.stage === "core").every((lesson) => lesson.turns.length <= 3 || lesson.regrip));
     const messages = [...planMessages(7, encodeState(st), mode)];
     assert.ok(messages.every((m) => m.id === 7));
     assert.deepEqual(messages.at(-1), { id: 7, done: true });
     const walk = st.clone();
     messages.slice(0, -1).forEach((m, i) => {
       assert.ok("step" in m);
-      assert.deepEqual(m.step, steps[i]);
+      assert.deepEqual(m.step, lessons[i]);
       applyTurns(walk, m.step.turns);
       assert.equal(m.at, encodeState(walk));
     });

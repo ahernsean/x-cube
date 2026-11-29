@@ -13,7 +13,7 @@ import { effect, isHomeX, netView, statusLine } from "../core/analyze.ts";
 import { formatAlg as formatAlgOf, parseAlg as parseAlgOf } from "../core/notation.ts";
 import { PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
-import { solveSteps } from "../core/solve.ts";
+import { planLessons } from "../core/solve.ts";
 
 let P: PuzzleDef = XCUBE;
 const parseAlg = (src: string) => parseAlgOf(src, P);
@@ -95,7 +95,7 @@ function main(argv: string[]) {
       try {
         const mode = args.get("--mode") ?? "kinds";
         if (mode !== "kinds" && mode !== "layers") fail(`unknown mode ${mode} (use kinds or layers)`);
-        steps = solveSteps(st, mode);
+        steps = [...planLessons(st, mode)];
       } catch (e) {
         fail((e as Error).message);
       }

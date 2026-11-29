@@ -21,10 +21,20 @@ export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop"
  */
 export type Mode = "kinds" | "layers";
 
+export interface SolveLesson {
+  turns: number;
+  goal: string;
+  part?: "setup" | "algorithm";
+}
+
 export interface SolveStep {
   stage: Stage;
   /** Presentation name when it depends on the plan, such as its target color. */
   label?: string;
+  /** Short checkpoints within one stage operation, in turn order. */
+  lessons?: SolveLesson[];
+  /** Piece IDs that the checkpoints teach the person to follow. */
+  lessonFocus?: number[];
   /** What the step achieves, in the owner's terms. */
   goal: string;
   /** The turns in notation, as [setup: cycle] where the step is one. */
@@ -42,7 +52,7 @@ export interface SolveStep {
    * The step's turns in parts, in order, with how many turns each has: a cycle step is an
    * optional regrip, the setup, the cycle, and the setup undone; any other step is one part.
    */
-  parts: { name: "regrip" | "setup" | "cycle" | "undo" | "turns"; turns: number }[];
+  parts: { name: "regrip" | "setup" | "cycle" | "undo" | "turns" | "algorithm"; turns: number }[];
   /** In a cycle step: the slots, before the step, of the moved pieces that end up solved. The others are only passing through. */
   lands: number[];
   /**
@@ -140,4 +150,44 @@ export function* planSteps(start: State, mode: Mode = "kinds", top = METHODS.get
     yield step;
   }
   if (!isSolved(st)) throw new Error("the method finished without solving the puzzle");
+}
+
+/** Present one algorithm or short positioning sequence at a time. */
+export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): Generator<SolveStep, void, void> {
+  const st = start.clone();
+  for (const operation of planSteps(start, mode, top)) {
+    const { lessons, lessonFocus, ...step } = operation;
+    if (!lessons?.length) {
+      applyTurns(st, step.turns);
+      yield step;
+      continue;
+    }
+    if (lessons.some((lesson) => lesson.turns <= 0) ||
+        lessons.reduce((sum, lesson) => sum + lesson.turns, 0) !== step.turns.length)
+      throw new Error("the lesson checkpoints do not match the operation");
+    const focus = new Set(lessonFocus ?? step.moved.map(([slot]) => st.occ[slot]));
+    const ending = st.clone();
+    applyTurns(ending, step.turns);
+    const solvedIds = new Set(step.lands.map((slot) => st.occ[slot]));
+    let at = 0;
+    for (const lesson of lessons) {
+      const turns = step.turns.slice(at, at + lesson.turns);
+      at += lesson.turns;
+      const before = st.clone();
+      applyTurns(st, turns);
+      const moved: SolveStep["moved"] = [], free: number[] = [], lands: number[] = [];
+      for (let from = 0; from < before.occ.length; from++) {
+        const id = before.occ[from];
+        if (id < 0) continue;
+        const to = st.occ.indexOf(id);
+        if (to === from && before.ori[from] === st.ori[to]) continue;
+        if (focus.has(id)) {
+          moved.push([from, to]);
+          if (solvedIds.has(id) && ending.occ[to] === id && ending.ori[to] === st.ori[to]) lands.push(from);
+        } else free.push(from);
+      }
+      yield { ...step, goal: lesson.goal, alg: formatAlg(turns, st.puzzle), turns,
+        parts: [{ name: lesson.part ?? "turns", turns: turns.length }], moved, free, lands };
+    }
+  }
 }

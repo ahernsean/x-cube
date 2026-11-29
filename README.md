@@ -194,6 +194,9 @@ The 3x3x3 solve guide uses the starting center colors to choose its layers. It s
 edges, top corners and side edges, orients the bottom edges, places and orients the
 bottom corners, then places the bottom edges. It skips completed stages and suggests
 separate regrips when they make the turns easier or bring the working pieces into view.
+The guide pauses after short positioning sequences and teaches each standard algorithm
+in its own step. On the X-Cube, longer shape and core corrections get checkpoints,
+and cycle steps explain their setup, 3-cycle and undo.
 3x3x3 state codes are 24 letters, written after `C2:` (solved is `C2:NKID DJIB PENZ YRJU
 IMTM WLXQ`); like the X-Cube's, a typo is refused rather than read as another position.
 Loading a code selects its puzzle, including when passed to the CLI with `--state`.

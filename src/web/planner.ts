@@ -5,7 +5,7 @@
 import type { Color, State } from "../core/puzzle.ts";
 import { applyTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
-import { planSteps, type Mode, type SolveStep } from "../core/solve.ts";
+import { planLessons, type Mode, type SolveStep } from "../core/solve.ts";
 
 /** The worker's script, put in by scripts/build-web.ts. */
 declare const PLAN_WORKER_JS: string;
@@ -30,7 +30,7 @@ export type PlanMessage = { id: number } & ({ step: SolveStep; at: string } | { 
 export function* planMessages(id: number, code: string, mode: Mode, top?: Color): Generator<PlanMessage, void, void> {
   try {
     const st = decodeState(code);
-    for (const step of planSteps(st, mode, top)) {
+    for (const step of planLessons(st, mode, top)) {
       applyTurns(st, step.turns);
       yield { id, step, at: encodeState(st) };
     }
