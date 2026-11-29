@@ -1,22 +1,19 @@
-name: Cloudflare test site
+name: Build Cloudflare test page
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  # Fork PRs cannot read repository secrets on pull_request. Here the workflow
-  # definition comes from the base branch. The build job still gets no secrets.
-  pull_request_target:
-    types: [opened, synchronize, reopened]
 
 permissions: {}
+
+concurrency:
+  group: cloudflare-test-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   build:
     name: Build the PR
-    if: >-
-      github.event.pull_request.head.ref != 'main' &&
-      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id) ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id != github.event.repository.id))
+    if: github.event.pull_request.head.repo.id != github.event.repository.id || github.event.pull_request.head.ref != 'main'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -27,7 +24,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-          allow-unsafe-pr-checkout: true
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -40,49 +36,3 @@ jobs:
           path: dist/index.html
           if-no-files-found: error
           retention-days: 1
-
-  deploy:
-    name: Publish the test site
-    needs: build
-    runs-on: ubuntu-latest
-    concurrency:
-      group: cloudflare-test-site
-      cancel-in-progress: false
-    steps:
-      # Treat the PR artifact as static content. This runner never checks out the
-      # PR or executes its build scripts.
-      - uses: actions/download-artifact@v8
-        with:
-          name: pr-test-page
-          path: _site
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Publish to Cloudflare Pages
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          PROJECT: ahernsean-x-cube-test
-          PR_SHA: ${{ github.event.pull_request.head.sha }}
-        shell: bash
-        run: |
-          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
-            echo "::error::Set the CF_TOKEN repository secret to a Cloudflare token with Pages Edit."
-            exit 1
-          fi
-          api=https://api.cloudflare.com/client/v4
-          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
-          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            if ! accounts=$(curl -fsS "${auth[@]}" "$api/accounts") ||
-               ! CLOUDFLARE_ACCOUNT_ID=$(jq -er '.result | select(length == 1) | .[0].id' <<<"$accounts"); then
-              echo "::error::Could not select one Cloudflare account. Set the CF_ACCOUNT_ID repository variable."
-              exit 1
-            fi
-            export CLOUDFLARE_ACCOUNT_ID
-          fi
-          project="$api/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT"
-          response=$(curl -fsS "${auth[@]}" "$project")
-          host=$(jq -er '.result | select(.production_branch == "preview") | .subdomain' <<<"$response")
-          npx --yes wrangler@4.169.0 pages deploy _site --project-name "$PROJECT" --branch preview --commit-hash "$PR_SHA"
-          printf 'Test site: [https://%s](https://%s)\n' "$host" "$host" >> "$GITHUB_STEP_SUMMARY"
