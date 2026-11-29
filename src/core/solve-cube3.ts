@@ -132,7 +132,7 @@ function findTurns(stage: LayerStage, ids: number[], start: number, goal: (key: 
 }
 
 /** Keep known algorithms intact and group only the short positioning turns. */
-function lessonActions(route: Action[], rotation: number, cross: boolean): Action[] {
+function lessonActions(route: Action[], rotation: number, cross: boolean, achieved: (turns: Turn[]) => boolean): Action[] {
   const out: Action[] = [];
   let setup: Turn[] = [];
   const flush = () => {
@@ -144,10 +144,11 @@ function lessonActions(route: Action[], rotation: number, cross: boolean): Actio
     const turns = action.turns.map((t) => turnAsHeld(t, rotation));
     if (action.name) {
       flush();
+      achieved(turns);
       out.push({ turns, name: action.name });
     } else {
       setup.push(...turns);
-      if (setup.length >= (cross ? 2 : 3)) flush();
+      if (achieved(turns) || setup.length >= (cross ? 2 : 3)) flush();
     }
   }
   flush();
@@ -190,7 +191,14 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
     )!;
     if (best.regrip) return { grip: GRIPS[best.regrip].turns };
     const cross = stage.stage === "cubeTopEdges";
-    const actions = lessonActions(best.candidate.actions, normalize.rotation, cross);
+    const progress = actual.clone();
+    const isComplete = (st: State, id: number) =>
+      accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + st.ori[st.occ.indexOf(id)]]);
+    const actions = lessonActions(best.candidate.actions, normalize.rotation, cross, (turns) => {
+      const unfinished = ids.filter((id) => !isComplete(progress, id));
+      applyTurns(progress, turns);
+      return unfinished.some((id) => isComplete(progress, id));
+    });
     const turns = actions.flatMap((action) => action.turns);
     const after = actual.clone();
     applyTurns(after, turns);
@@ -221,8 +229,8 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
         : index === actions.length - 1 ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
       const next = actions.slice(index + 1).find((a) => a.name)?.name;
       const goal = action.name ? `Use the ${action.name}${result}`
+        : piece ? `Line up the ${piece} ${stage.kind} with its centers`
         : index === actions.length - 1 ? goalText
-        : piece ? `Line up the ${piece} edge with its centers`
         : next ? `Turn the working layer to set up the ${next}`
         : "Position the highlighted edges for the next turns";
       return { turns: action.turns.length, goal, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };

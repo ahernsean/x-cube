@@ -300,6 +300,18 @@ test("cube3 solver: the lesson route keeps setups short and named algorithms int
   assert.ok(isSolved(st));
 });
 
+test("cube3 solver: stop a lesson as soon as its named edge is placed", () => {
+  const st = decodeState("C1:ThJvZjWmPsUpAtSkXhBrNoHmEjVrDjMjLlIpFoRsOuKsYvGrQvCw-1251b961");
+  const lessons = [...planLessons(st, "kinds", "B")];
+  assert.equal(lessons[0].alg, "D2 R2");
+  assert.equal(lessons[1].alg, "F");
+  assert.match(lessons[1].goal, /red-blue edge/);
+  assert.equal(lessons[2].alg, "D' L2");
+  assert.match(lessons[2].goal, /white-blue edge/);
+  for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
+  assert.ok(isSolved(st));
+});
+
 test("cube3 solver: mixed face, slice, wide and whole turns are solvable", () => {
   let random = 328147;
   const moves = CUBE3.moves.map(({ name }) => name);
