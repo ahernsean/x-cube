@@ -899,7 +899,9 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   check(view.stickers > 0 && !view.wrong.length, `3D stickers match the model (${JSON.stringify(view)})`);
 
   await page.locator('[data-tab="algs"]').click();
-  check(await page.locator("#known-list .saved-name").count() === 0, "the 3x3x3 list excludes X-Cube algorithms");
+  check(await page.locator("#known-list .saved-name").filter({ hasText: /^Sune$/ }).count() === 1 &&
+    await page.locator("#known-list .saved-name").filter({ hasText: /Baum/ }).count() === 0,
+  "the 3x3x3 list offers practice algorithms and excludes X-Cube algorithms");
   await page.fill("#alg-name", "Wide turns");
   await page.click("#alg-save");
   await page.locator('[data-tab="start"]').click();
@@ -938,6 +940,12 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   await settle();
   const shuffle = await probe("shuffleTurns");
   check(shuffle.split(" ").length === 30 && shuffle.split(" ").every((turn) => /^[RLUDFBMES][2']?$/.test(turn)), "shuffle uses the offered 3x3x3 layers");
+  await page.locator('[data-tab="algs"]').click();
+  await page.locator("#known-list li").filter({ has: page.locator(".saved-name").filter({ hasText: /^Sune$/ }) }).getByRole("button", { name: "Load" }).click();
+  check(await page.locator("#status").getAttribute("data-solved") === "false", "Sune loads an unsolved practice position");
+  await page.click("#last");
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "playing the built-in Sune solves the example");
 });
 
 labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {

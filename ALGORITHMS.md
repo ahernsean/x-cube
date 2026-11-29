@@ -80,3 +80,23 @@ takes out the back turns. The mirrored ones are the owner's: left for right, so 
 right-handed person turns R inside the commutator. The solver takes whichever cycle,
 with its setup, is easiest. The Lab lists all four under Algorithms, and
 `test/algorithms.test.ts` checks each is a 3-cycle that keeps the shape.
+
+## 3×3×3 guide and practice cases
+
+Choose **3x3x3** and open **Algorithms** to load these practice positions. Each
+example starts one algorithm away from solved and uses the hold shown in the Lab.
+The guide can rotate, mirror where listed, or invert these sequences for other
+positions. The practice cases and their solved results are checked in
+`test/algorithms.test.ts`.
+
+| Algorithm | Turns | Look for |
+| --- | --- | --- |
+| Corner trigger from the back | `R D R'` | Top back-right corner needs work. Keep the top cross. |
+| Corner trigger from the front | `R' D R` | Top front-right corner needs work. Keep the top cross. |
+| Right middle-layer insertion | `U R U' R' U' F' U F` | The top-front edge belongs between the front and right centers. |
+| Left middle-layer insertion | `U' L' U L U F U' F'` | The top-front edge belongs between the front and left centers. |
+| Edge orientation | `F R U R' U' F'` | Hold the top cross's line from left to right. The other two top edges need orienting. |
+| Corner cycle | `U R U' L' U R' U' L` | The top front-right corner belongs there. Cycle the other three top corners. |
+| Sune | `R U R' U R U2 R'` | The top cross is oriented and the top corners need turning. |
+| Inverse Sune | `R U2 R' U' R U' R'` | The reverse Sune case. Keep the top cross and the first two layers. |
+| U-permutation | `R U' R U R U R U' R' U' R2` | The top corners are solved and three top edges need cycling. |

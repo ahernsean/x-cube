@@ -292,7 +292,7 @@ test("cube3 solver: the lesson route keeps setups short and named algorithms int
   const lessons = [...planLessons(st)];
   assert.ok(lessons.length > operations.length);
   assert.deepEqual(lessons.flatMap((step) => step.turns), operations.flatMap((step) => step.turns));
-  assert.ok(lessons.some((step) => step.parts[0].name === "setup" && /set up the/.test(step.goal)));
+  assert.ok(lessons.some((step) => step.parts[0].name === "setup" && /position|line up|set up/i.test(step.goal)));
   assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /insertion/.test(step.goal)));
   assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /Sune/.test(step.goal)));
   assert.ok(lessons.every((step) => step.turns.length <= (step.parts[0].name === "algorithm" ? 11 : 3)));

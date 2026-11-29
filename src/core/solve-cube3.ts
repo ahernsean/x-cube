@@ -1,5 +1,6 @@
 // A layer-by-layer solve anchored on the starting top color. Each search follows only
 // the four pieces of its stage, using turn sequences that preserve earlier goals.
+import { CUBE3_ALGORITHMS } from "./algorithms.ts";
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { formatAlg, parseAlg, simplify } from "./notation.ts";
 import { CUBE3, COLOR_NAME, FACE_COLOR, applyTurns, invertTurns, type Color, type State, type Turn } from "./puzzle.ts";
@@ -36,7 +37,7 @@ function variants(algorithm: string, name: string, upsideDown = false): Action[]
 }
 
 const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, CUBE3) }));
-const cornerPositions = variants("U R U' L' U R' U' L", "corner cycle", true);
+const cornerPositions = variants(CUBE3_ALGORITHMS.cornerCycle.alg, "corner cycle", true);
 
 type Criterion = "solved" | "down" | "position";
 interface LayerStage {
@@ -56,17 +57,17 @@ const STAGES: LayerStage[] = [
   { stage: "cubeTopEdges", name: "edges", goal: (color) => `Make the ${color} cross and line it up with the side centers`, kind: "edge", level: 1, criterion: "solved",
     moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, CUBE3) }))) },
   { stage: "cubeTopCorners", name: "corners", goal: (color) => `Place and orient the ${color} corners`, kind: "corner", level: 1, criterion: "solved",
-    moves: [...bottom, ...variants("R D R'", "corner trigger"), ...variants("R' D R", "corner trigger")] },
+    moves: [...bottom, ...variants(CUBE3_ALGORITHMS.cornerTrigger.alg, "corner trigger"), ...variants(CUBE3_ALGORITHMS.cornerTriggerFront.alg, "corner trigger")] },
   { stage: "cubeSideEdges", name: "Side edges", goal: () => "Solve the edges in the middle layer", kind: "edge", level: 0, criterion: "solved",
-    moves: [...bottom, ...variants("U R U' R' U' F' U F", "middle-layer insertion", true), ...variants("U' L' U L U F U' F'", "middle-layer insertion", true)] },
+    moves: [...bottom, ...variants(CUBE3_ALGORITHMS.insertRight.alg, "middle-layer insertion", true), ...variants(CUBE3_ALGORITHMS.insertLeft.alg, "middle-layer insertion", true)] },
   { stage: "cubeBottomEdgeOrientation", name: "edge orientation", goal: (color) => `Make the ${color} cross`, kind: "edge", level: -1, criterion: "down",
-    moves: [...bottom, ...variants("F R U R' U' F'", "edge-orientation algorithm", true)] },
+    moves: [...bottom, ...variants(CUBE3_ALGORITHMS.edgeOrientation.alg, "edge-orientation algorithm", true)] },
   { stage: "cubeBottomCornerPositions", name: "corner positions", goal: (color) => `Put the ${color} corners in their positions`, kind: "corner", level: -1, criterion: "position",
     moves: [...bottom, ...cornerPositions] },
   { stage: "cubeBottomCornerOrientation", name: "corner orientations", goal: (color, facing) => `Turn the ${color} corners so ${color} faces ${facing}`, kind: "corner", level: -1, criterion: "solved",
-    moves: [...bottom, ...cornerPositions, ...variants("R U R' U R U2 R'", "Sune", true)] },
+    moves: [...bottom, ...cornerPositions, ...variants(CUBE3_ALGORITHMS.sune.alg, "Sune", true)] },
   { stage: "cubeBottomEdgePositions", name: "edge positions", goal: (color) => `Line up the ${color} edges with the side centers`, kind: "edge", level: -1, criterion: "solved",
-    moves: variants("R U' R U R U R U' R' U' R2", "U-permutation", true) },
+    moves: variants(CUBE3_ALGORITHMS.uPermutation.alg, "U-permutation", true) },
 ];
 
 const POWERS = [1, NUM_ROT, NUM_ROT ** 2, NUM_ROT ** 3];

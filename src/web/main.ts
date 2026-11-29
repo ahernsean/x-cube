@@ -7,7 +7,7 @@ import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseEr
 import { COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
-import { KNOWN_ALGORITHMS } from "../core/algorithms.ts";
+import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { solveSteps, type Mode, type SolveStep } from "../core/solve.ts";
 import { Planner, type Plan } from "./planner.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
@@ -2672,7 +2672,7 @@ async function deleteSaved(id: string) {
 // Algorithms: named turns with the position they apply to, kept like saved states (the
 // shared database's "algorithms" collection, or this device). On a device the list starts
 // as the known algorithms (src/core/algorithms.ts); the shared collection is seeded with
-// them by Claude. Any of them can be deleted.
+// them by Claude. Saved entries can be deleted.
 interface SavedAlg {
   id: string;
   name: string;
@@ -2686,6 +2686,11 @@ let algs: SavedAlg[] = [];
 const ALG_LS_KEY = "xcube-lab-algorithms";
 let pendingAlgDelete: string | null = null;
 
+const algorithmEntry = (a: KnownAlgorithm, i: number): SavedAlg =>
+  ({ id: a.id, name: a.name, alg: a.alg, code: encodeState(a.start()), note: a.situation, savedAt: i + 1, source: "claude" });
+// The layer-guide practice cases are part of the Lab, alongside the saved algorithms.
+const cube3Practice = Object.values(CUBE3_ALGORITHMS).map(algorithmEntry);
+
 function readDeviceAlgs(): SavedAlg[] {
   try {
     const raw = localStorage.getItem(ALG_LS_KEY);
@@ -2693,7 +2698,7 @@ function readDeviceAlgs(): SavedAlg[] {
   } catch {
     /* unreadable: start from the known algorithms */
   }
-  return KNOWN_ALGORITHMS.map((a, i) => ({ id: a.id, name: a.name, alg: a.alg, code: encodeState(a.start()), note: a.situation, savedAt: i + 1, source: "claude" }));
+  return KNOWN_ALGORITHMS.map(algorithmEntry);
 }
 function writeDeviceAlgs(list: SavedAlg[]): string | null {
   try {
@@ -2772,7 +2777,7 @@ async function deleteAlgorithm(id: string) {
 }
 
 function loadAlgorithm(id: string) {
-  const a = algs.find((x) => x.id === id);
+  const a = cube3Practice.find((x) => x.id === id) ?? algs.find((x) => x.id === id);
   if (!a) return;
   let start: State;
   try {
@@ -2789,13 +2794,13 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  const currentAlgorithms = algs.filter((a) => stateCodePuzzle(a.code) === P);
+  const currentAlgorithms = (P === CUBE3 ? [...cube3Practice, ...algs] : algs).filter((a) => stateCodePuzzle(a.code) === P);
   setHtml($("known-list"), currentAlgorithms.length
     ? currentAlgorithms
         .map(
           (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span><span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
         <div class="saved-actions"><button class="btn small" data-alg-load="${a.id}">Load</button>
-        ${pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
+        ${cube3Practice.includes(a) ? "" : pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
         )
         .join("")
     : `<li class="hint">${storeKind === "loading" ? "Loading algorithms…" : "No algorithms yet. Type turns above, name them, and save them."}</li>`);

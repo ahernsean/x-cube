@@ -4,7 +4,7 @@
 // that each one, from its position, gives the stated result.
 
 import { parseAlg } from "./notation.ts";
-import { State, applyTurns } from "./puzzle.ts";
+import { CUBE3, State, applyTurns, invertTurns } from "./puzzle.ts";
 import { decodeState } from "./serialize.ts";
 
 export interface KnownAlgorithm {
@@ -16,7 +16,7 @@ export interface KnownAlgorithm {
   /** A position it applies to. */
   start: () => State;
   /** What it must achieve from `start` (checked by the tests). */
-  result: "x-shape" | "x-shape, white top kept" | "3-cycle";
+  result: "x-shape" | "x-shape, white top kept" | "3-cycle" | "solved";
 }
 
 const after = (setup: string) => () => {
@@ -106,3 +106,27 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
   },
 ];
 
+
+function cube3Algorithm(id: string, name: string, situation: string, alg: string): KnownAlgorithm {
+  return {
+    id: `cube3-${id}`, name, situation, alg, result: "solved",
+    start: () => {
+      const st = State.solved(CUBE3);
+      applyTurns(st, invertTurns(parseAlg(alg, CUBE3)));
+      return st;
+    },
+  };
+}
+
+/** Standard sequences used by the layer guide, with practice cases in the Lab. */
+export const CUBE3_ALGORITHMS = {
+  cornerTrigger: cube3Algorithm("corner-trigger", "Corner trigger from the back", "Work the top corner at the back right while keeping the top cross.", "R D R'"),
+  cornerTriggerFront: cube3Algorithm("corner-trigger-front", "Corner trigger from the front", "Work the top corner at the front right while keeping the top cross.", "R' D R"),
+  insertRight: cube3Algorithm("insert-right", "Right middle-layer insertion", "Line up the top-front edge with the front center, then insert it into the middle layer on the right.", "U R U' R' U' F' U F"),
+  insertLeft: cube3Algorithm("insert-left", "Left middle-layer insertion", "Line up the top-front edge with the front center, then insert it into the middle layer on the left.", "U' L' U L U F U' F'"),
+  edgeOrientation: cube3Algorithm("edge-orientation", "Edge orientation", "Hold the top cross's line from left to right, then orient the other two top edges.", "F R U R' U' F'"),
+  cornerCycle: cube3Algorithm("corner-cycle", "Corner cycle", "Keep the correctly positioned corner at top front right and cycle the other three top corners.", "U R U' L' U R' U' L"),
+  sune: cube3Algorithm("sune", "Sune", "Orient top corners while keeping the top cross and the first two layers.", "R U R' U R U2 R'"),
+  inverseSune: cube3Algorithm("inverse-sune", "Inverse Sune", "Orient top corners from the inverse Sune case while keeping the top cross and the first two layers.", "R U2 R' U' R U' R'"),
+  uPermutation: cube3Algorithm("u-permutation", "U-permutation", "Cycle three top edges while keeping all four corners in place.", "R U' R U R U R U' R' U' R2"),
+};
