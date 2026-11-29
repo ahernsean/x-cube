@@ -950,12 +950,24 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
 
 /** Next step during a solve, or a failure that says why it stayed grayed out (the cursor against the turns, the step's line, whether the Lab is idle). */
 async function nextStepOrSay(page) {
+  // Each tap on ▶ (play to the end), with the position and step just before and after it.
+  await page.evaluate(() => {
+    if (window.__playTaps) return;
+    window.__playTaps = [];
+    const at = () => { const d = JSON.parse(window.xcubeProbe.debugInfo()); return `${d.cursor}/${d.turns.split(" ").filter(Boolean).length} step ${window.xcubeProbe.guide()?.index ?? "-"}`; };
+    document.getElementById("last").addEventListener("click", () => {
+      const tap = { before: at(), label: document.getElementById("last").textContent, after: "" };
+      window.__playTaps.push(tap);
+      if (window.__playTaps.length > 6) window.__playTaps.shift();
+      setTimeout(() => (tap.after = at()), 0);
+    }, true);
+  });
   try {
     await page.click("#next-step", { timeout: 15000 });
   } catch (e) {
     const state = await page.evaluate(() => {
       const d = JSON.parse(window.xcubeProbe.debugInfo());
-      return { cursor: d.cursor, turns: d.turns.split(" ").filter(Boolean).length, steps: d.steps.slice(-3), line: document.getElementById("guide-line").textContent, button: document.getElementById("next-step").textContent, idle: window.xcubeProbe.idle(), solved: document.getElementById("status").dataset.solved };
+      return { cursor: d.cursor, turns: d.turns.split(" ").filter(Boolean).length, steps: d.steps.slice(-3), line: document.getElementById("guide-line").textContent, button: document.getElementById("next-step").textContent, idle: window.xcubeProbe.idle(), solved: document.getElementById("status").dataset.solved, playTaps: window.__playTaps };
     });
     throw new Error(`Next step stayed grayed out: ${JSON.stringify(state)}`, { cause: e });
   }
