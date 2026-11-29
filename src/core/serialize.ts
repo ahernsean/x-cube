@@ -16,7 +16,7 @@
 // X1 (read always; written only for positions turns can't reach): "X1:" followed by 80
 // pairs of characters, one pair per slot in slot order. First char: piece id (alphabet
 // below) or "." for empty. Second char: orientation a..x.
-// C1 uses the same pairs for the 3x3x3's 26 filled slots.
+// C1 uses the same pairs for the 3x3x3's 26 filled slots, followed by a CRC-32.
 //
 // Index. Every move turns a piece's position and its orientation by the same rotation,
 // so ROTATIONS[ori] maps a piece's home position to its slot. A reachable position is
@@ -123,18 +123,16 @@ export const rotsTo = (id: number, s: number): readonly number[] => ROTS_TO[id][
  * Corner twist 0..2: where the piece's home up/down face points, counted around the
  * corner in one fixed turning sense (y axis first).
  */
-function twistOf(id: number, s: number, ori: number): number {
-  const p = SLOT_POS[s];
+function twistOf(home: Vec3, p: Vec3, ori: number): number {
   const cyc = p[0] * p[1] * p[2] > 0 ? [1, 0, 2] : [1, 2, 0];
-  const homeY = SLOT_POS[PIECES[id].home][1] > 0 ? 2 : 3;
+  const homeY = home[1] > 0 ? 2 : 3;
   return cyc.indexOf(axisOf(ROT_DIR[ori * 6 + homeY]));
 }
 
 /** Edge flip 0..1: whether the piece's main face misses the slot's main axis (y in the up and down layers, z in the middle). */
-function flipOf(id: number, s: number, ori: number): number {
-  const h = SLOT_POS[PIECES[id].home];
+function flipOf(h: Vec3, p: Vec3, ori: number): number {
   const main = h[1] ? (h[1] > 0 ? 2 : 3) : h[2] > 0 ? 4 : 5;
-  const slotAxis = SLOT_POS[s][1] ? 1 : 2;
+  const slotAxis = p[1] ? 1 : 2;
   return axisOf(ROT_DIR[ori * 6 + main]) === slotAxis ? 0 : 1;
 }
 
@@ -255,7 +253,7 @@ export function positionIndex(st: State): bigint {
     const s = normSlot(id);
     const i = CORNER_SLOTS.indexOf(s);
     corner[i] = CORNERS.indexOf(id);
-    twists[i] = twistOf(id, s, normOri(id));
+    twists[i] = twistOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], normOri(id));
   }
   const edge = new Array(12);
   const flips: number[] = [];
@@ -263,7 +261,7 @@ export function positionIndex(st: State): bigint {
     const s = normSlot(id);
     const i = EDGE_SLOTS.indexOf(s);
     edge[i] = EDGES.indexOf(id);
-    flips[i] = flipOf(id, s, normOri(id));
+    flips[i] = flipOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], normOri(id));
   }
   const spins = CENTERS.map((id) => spinOf(normOri(id), outwardDir(SLOT_POS[PIECES[id].home])));
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
@@ -350,11 +348,11 @@ export function positionAt(i: bigint): State {
   };
   CORNER_SLOTS.forEach((s, i) => {
     const id = CORNERS[corner[i]];
-    put(id, s, rotsTo(id, s).find((q) => twistOf(id, s, q) === twists[i])!);
+    put(id, s, rotsTo(id, s).find((q) => twistOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], q) === twists[i])!);
   });
   EDGE_SLOTS.forEach((s, i) => {
     const id = EDGES[edge[i]];
-    put(id, s, rotsTo(id, s).find((q) => flipOf(id, s, q) === flips[i])!);
+    put(id, s, rotsTo(id, s).find((q) => flipOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], q) === flips[i])!);
   });
   CENTERS.forEach((id, i) => put(id, PIECES[id].home, axisRotation(axisOf(outwardDir(SLOT_POS[PIECES[id].home])), spins[i])));
 
@@ -443,18 +441,81 @@ function decodeX2(code: string): State {
   return positionAt(unmix(mixed));
 }
 
+// ---------------------------------------------------------------- 3x3x3 codes
+
+/** CRC-32 of the case-sensitive ASCII slot payload. */
+function slotChecksum(payload: string): string {
+  let crc = 0xffffffff;
+  for (let i = 0; i < payload.length; i++) {
+    crc ^= payload.charCodeAt(i);
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, "0");
+}
+
+const CUBE3_CENTERS = CUBE3.pieces.filter((p) => p.kind === "center");
+const CUBE3_CORNERS = CUBE3.pieces.filter((p) => p.kind === "corner");
+const CUBE3_EDGES = CUBE3.pieces.filter((p) => p.kind === "edge");
+
+/**
+ * The 3x3x3 is a supercube for state codes because we retain center spins. A slice
+ * or wide turn equals a whole-puzzle rotation plus face turns, so undoing the
+ * centers' hold leaves the ordinary face-turn invariants of the X-Cube's core.
+ */
+function checkCube3Reachability(st: State) {
+  const positions = CUBE3.slotPos;
+  const slotOf = new Int16Array(CUBE3.numPieces);
+  st.occ.forEach((id, slot) => { slotOf[id] = slot; });
+  const hold = ROTATIONS.findIndex((_, r) => CUBE3_CENTERS.every(({ id, home }) =>
+    same(rotate(r, positions[home]), positions[slotOf[id]]),
+  ));
+  if (hold < 0) throw new Error("the centers are not in a turnable arrangement");
+
+  const inverse = ROT_INV[hold];
+  const normalizedPosition = (id: number) => rotate(inverse, positions[slotOf[id]]);
+  const normalizedOrientation = (id: number) => ROT_MUL[inverse * NUM_ROT + st.ori[slotOf[id]]];
+  const twists = CUBE3_CORNERS.reduce((sum, { id, home }) =>
+    sum + twistOf(positions[home], normalizedPosition(id), normalizedOrientation(id)), 0);
+  if (twists % 3) throw new Error("a corner is twisted");
+  const flips = CUBE3_EDGES.reduce((sum, { id, home }) =>
+    sum + flipOf(positions[home], normalizedPosition(id), normalizedOrientation(id)), 0);
+  if (flips % 2) throw new Error("an edge is flipped");
+
+  const cornerParity = parity(CUBE3_CORNERS.map(({ id }) => CUBE3.slotAt(normalizedPosition(id))));
+  const edgeParity = parity(CUBE3_EDGES.map(({ id }) => CUBE3.slotAt(normalizedPosition(id))));
+  if (cornerParity !== edgeParity) throw new Error("two pieces are swapped");
+
+  // The code preserves center orientations even though solid-color center stickers hide them.
+  const spins = CUBE3_CENTERS.reduce((sum, { id, home }) =>
+    sum + spinOf(normalizedOrientation(id), outwardDir(positions[home])), 0);
+  if ((spins & 1) !== cornerParity) throw new Error("a center is turned");
+}
+
+function decodeCube3(code: string): State {
+  const [slots, checksum, extra] = code.slice(C1_PREFIX.length).split("-");
+  if (slots.length !== CUBE3.numSlots * 2 || checksum?.length !== 8 || extra !== undefined)
+    throw new Error("C1 state code has the wrong length");
+  if (slotChecksum(slots) !== checksum.toLowerCase()) throw new Error("the code has a typo (its check doesn't match)");
+  const st = decodeSlots(slots, CUBE3, "C1");
+  checkCube3Reachability(st);
+  return st;
+}
+
 // ---------------------------------------------------------------- either format
 
 /** C1 for the 3x3x3. For the X-Cube, X2 for reachable positions and X1 otherwise. */
 export function encodeState(st: State): string {
-  if (st.puzzle === CUBE3) return encodeSlots(st, C1_PREFIX);
+  if (st.puzzle === CUBE3) {
+    const slots = encodeSlots(st, "");
+    return C1_PREFIX + slots + "-" + slotChecksum(slots);
+  }
   return unreachableReason(st) === null ? encodeX2(st) : encodeX1(st);
 }
 
 /** Read a state code and select its puzzle. */
 export function decodeState(code: string): State {
   const c = code.trim();
-  if (stateCodePuzzle(c) === CUBE3) return decodeSlots(c.slice(C1_PREFIX.length), CUBE3, "C1");
+  if (stateCodePuzzle(c) === CUBE3) return decodeCube3(c);
   if (c.startsWith(X1_PREFIX)) return decodeSlots(c.slice(X1_PREFIX.length), XCUBE, "X1");
   if (c.includes(":") && !/^x2:/i.test(c)) throw new Error("not an X-Cube state code");
   return decodeX2(c);

@@ -899,6 +899,7 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   check(view.stickers > 0 && !view.wrong.length, `3D stickers match the model (${JSON.stringify(view)})`);
 
   await page.locator('[data-tab="algs"]').click();
+  check(await page.locator("#known-list .saved-name").count() === 0, "the 3x3x3 list excludes X-Cube algorithms");
   await page.fill("#alg-name", "Wide turns");
   await page.click("#alg-save");
   await page.locator('[data-tab="start"]').click();
@@ -919,6 +920,10 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   check(await probe("state") === turned, "loading a saved position selects its puzzle");
   await pick("xcube");
   await page.locator('[data-tab="algs"]').click();
+  check(await page.locator("#known-list .saved-name").filter({ hasText: "Wide turns" }).count() === 0, "the X-Cube list excludes saved 3x3x3 algorithms");
+  await page.locator('[data-tab="start"]').click();
+  await pick("cube3");
+  await page.locator('[data-tab="algs"]').click();
   await page.locator("#known-list li").filter({ hasText: "Wide turns" }).getByRole("button", { name: "Load" }).click();
   check(await probe("state") === solved && JSON.parse(await probe("debugInfo")).turns === "R M 2Uw'", "a saved algorithm loads with its puzzle and notation");
   await page.click("#last");
@@ -934,6 +939,23 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   const shuffle = await probe("shuffleTurns");
   check(shuffle.split(" ").length === 30 && shuffle.split(" ").every((turn) => /^[RLUDFBMES][2']?$/.test(turn)), "shuffle uses the offered 3x3x3 layers");
 });
+
+labTest("multi-puzzle: the 3x3x3 fits the phone view from tilted angles", async ({ page, check, probe }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  const info = JSON.parse(await probe("debugInfo"));
+  const angles = [
+    [1, 0, 0, 45], [0, 1, 0, 45], [0, 0, 1, 45],
+    [1, 1, 1, 55], [1, -1, 0, 70], [-1, 0, 1, 100],
+  ];
+  for (const [x, y, z, degrees] of angles) {
+    const half = degrees * Math.PI / 360;
+    const scale = Math.sin(half) / Math.hypot(x, y, z);
+    info.view = [x * scale, y * scale, z * scale, Math.cos(half)];
+    await probe("restoreDebug", JSON.stringify(info));
+    const missing = await probe("missing3d");
+    check(!missing.length, `tilt ${[x, y, z, degrees].join("/")} keeps visible stickers in the viewport (${missing.join(", ")})`);
+  }
+}, { url: standaloneUrl, context: { viewport: { width: 320, height: 568 }, hasTouch: true, ...(engine === "chromium" ? { isMobile: true } : {}) } });
 
 // ---- Gestures on the 3D view, and the turn buttons.
 

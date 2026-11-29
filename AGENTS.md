@@ -116,6 +116,9 @@ read as the X-Cube.
   `unreachableReason` says why): `X1:` followed by 80 pairs of characters, one pair per
   slot in slot order: piece id (`A-Z a-z 0-9 - _`) or `.` for empty, then orientation
   `a..x` (index into the 24 cube rotations). Older saved states and test files hold X1 codes.
+- **C1** uses the same pairs for the 3x3x3’s 26 slots, followed by a hyphen and eight
+  hexadecimal CRC-32 digits. Import checks fit and reachability. The slot codec can
+  also represent unreachable positions for a future editor format.
 
 **A state code for another puzzle** follows the same principles as X2:
 

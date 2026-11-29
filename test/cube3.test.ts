@@ -2,6 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { matVec, ROTATIONS } from "../src/core/geometry.ts";
 import { CUBE3, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
@@ -107,14 +108,63 @@ test("cube3: search finds the way back from a few turns", () => {
 test("cube3: C1 codes preserve slots and orientations after face, slice and wide turns", () => {
   const state = after("R M E2 2Fw' y S");
   const code = encodeState(state);
-  assert.match(code, /^C1:[A-Z][a-x]/);
-  assert.equal(code.length, 55);
+  assert.match(code, /^C1:(?:[A-Z][a-x]){26}-[0-9a-f]{8}$/);
+  assert.equal(encodeState(solved), "C1:AaBaCaDaEaFaGaHaIaJaKaLaMaNaOaPaQaRaSaTaUaVaWaXaYaZa-02c2a852");
   const decoded = decodeState(`  c1:${code.slice(3)}  `);
   assert.equal(decoded.puzzle, CUBE3);
   assert.ok(decoded.equals(state));
   assert.throws(() => decodeState(code.slice(0, -1)), /wrong length/);
   const solvedCode = encodeState(solved);
-  assert.throws(() => decodeState(solvedCode.slice(0, 5) + solvedCode.slice(3, 5) + solvedCode.slice(7)), /appears twice/);
-  const rotated = encodeState(after("x"));
-  assert.throws(() => decodeState(solvedCode.slice(0, 4) + rotated[4] + solvedCode.slice(5)), /does not fit/);
+  for (let i = 3; i < solvedCode.length; i++) {
+    if (solvedCode[i] === "-") continue;
+    const changed = solvedCode[i] === "0" ? "1" : "0";
+    assert.throws(() => decodeState(solvedCode.slice(0, i) + changed + solvedCode.slice(i + 1)), /check doesn't match/);
+  }
+});
+
+test("cube3: a valid checksum still requires a complete set of fitting pieces", () => {
+  const duplicate = solved.clone();
+  duplicate.occ[1] = duplicate.occ[0];
+  assert.throws(() => decodeState(encodeState(duplicate)), /appears twice/);
+  const badFit = solved.clone();
+  badFit.ori[0] = after("x").ori[0];
+  assert.throws(() => decodeState(encodeState(badFit)), /does not fit/);
+});
+
+test("cube3: checked codes reject individually fitting pieces in unreachable positions", () => {
+  const change = (kind: "corner" | "edge" | "center") => {
+    const st = solved.clone();
+    const { home } = CUBE3.pieces.find((piece) => piece.kind === kind)!;
+    const p = CUBE3.slotPos[home];
+    st.ori[home] = ROTATIONS.findIndex((r, i) =>
+      i !== st.ori[home] && matVec(r, p).every((v, axis) => v === p[axis]) &&
+      (kind !== "center" || r[0] + r[4] + r[8] === 1),
+    );
+    return st;
+  };
+  assert.throws(() => decodeState(encodeState(change("corner"))), /corner is twisted/);
+  assert.throws(() => decodeState(encodeState(change("edge"))), /edge is flipped/);
+  assert.throws(() => decodeState(encodeState(change("center"))), /center is turned/);
+
+  const swapped = solved.clone();
+  const [a, b] = CUBE3.pieces.filter((piece) => piece.kind === "edge" && CUBE3.slotPos[piece.home][1] === -1);
+  for (const [from, to] of [[a, b], [b, a]]) {
+    const p = CUBE3.slotPos[to.home];
+    swapped.occ[to.home] = from.id;
+    swapped.ori[to.home] = ROTATIONS.findIndex((r) => matVec(r, CUBE3.slotPos[from.home]).every((v, axis) => v === p[axis]) &&
+      r[4] === 1);
+  }
+  assert.throws(() => decodeState(encodeState(swapped)), /pieces are swapped/);
+});
+
+test("cube3: checked codes accept mixed turns from every move definition", () => {
+  const st = solved.clone();
+  const names = CUBE3.moves.map((move) => move.name);
+  for (let pass = 0; pass < 8; pass++) {
+    for (let i = 0; i < names.length; i++) {
+      const name = names[(pass + i * 7) % names.length];
+      assert.ok(applyTurns(st, parseAlg(name + ["", "2", "'"][(pass + i) % 3], CUBE3)).ok);
+      assert.ok(decodeState(encodeState(st)).equals(st), name);
+    }
+  }
 });

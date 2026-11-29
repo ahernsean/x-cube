@@ -1317,8 +1317,11 @@ function resize() {
   // Back the camera off far enough that the puzzle (plus glow) fits the narrower dimension.
   const vHalf = (camera.fov * Math.PI) / 360;
   const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-  const scale = (P.range + 0.5) / (XCUBE.range + 0.5);
-  camera.position.set(0, 0, scale * Math.max(12.5, 3.35 / Math.sin(Math.min(vHalf, hHalf))));
+  // Allow for the 3x3x3's corner-to-corner radius in any orientation and leave
+  // room around the puzzle for overlays. Keep the X-Cube's existing framing.
+  const radius = P === XCUBE ? 3.35 : Math.sqrt(3) * (P.range + 0.5) + 0.65;
+  const distance = radius / Math.sin(Math.min(vHalf, hHalf));
+  camera.position.set(0, 0, P === XCUBE ? Math.max(12.5, distance) : distance);
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
@@ -2786,10 +2789,11 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  setHtml($("known-list"), algs.length
-    ? algs
+  const currentAlgorithms = algs.filter((a) => stateCodePuzzle(a.code) === P);
+  setHtml($("known-list"), currentAlgorithms.length
+    ? currentAlgorithms
         .map(
-          (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span>${puzzleTag(a.code)}<span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
+          (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span><span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
         <div class="saved-actions"><button class="btn small" data-alg-load="${a.id}">Load</button>
         ${pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
         )
