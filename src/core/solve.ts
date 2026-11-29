@@ -31,6 +31,8 @@ export interface SolveStep {
   stage: Stage;
   /** Presentation name when it depends on the plan, such as its target color. */
   label?: string;
+  /** Center colors a person uses as references in this step. */
+  referenceCenters?: Color[];
   /** Short checkpoints within one stage operation, in turn order. */
   lessons?: SolveLesson[];
   /** Piece IDs that the checkpoints teach the person to follow. */

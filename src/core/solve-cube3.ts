@@ -227,7 +227,11 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
         : "Position the highlighted edges for the next turns";
       return { turns: action.turns.length, goal, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
     });
-    return { stage: stage.stage, label, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids,
+    // Edges are placed by matching their stickers to the face centers.
+    const referenceCenters = stage.criterion === "solved" && stage.kind === "edge"
+      ? [...new Set(ids.flatMap((id) => CUBE3.pieces[id].stickers.filter((c): c is Color => c !== null)))]
+      : [];
+    return { stage: stage.stage, label, referenceCenters, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids,
       moved, free, parts: [{ name: "turns", turns: turns.length }], lands, regrip: "" };
   };
 }

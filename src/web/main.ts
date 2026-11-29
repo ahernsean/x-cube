@@ -5475,6 +5475,18 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   applyTurns(after, invertTurns(parseAlg(step.regrip)));
   const changed = (s: number) => st.occ[s] >= 0 && (after.occ[s] !== st.occ[s] || after.ori[s] !== st.ori[s]);
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
+  // Reference centers need their own colors even when they stay in place.
+  for (let d = 0; d < DIRS.length; d++) {
+    const color = centerColor(st, d);
+    if (!color || !step.referenceCenters?.includes(color)) continue;
+    for (let k = P.range; k >= 1; k -= P.step) {
+      const slot = P.slotAtXYZ(DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k);
+      if (slot >= 0 && st.occ[slot] >= 0 && isExposed(st, slot, d) && st.colorAt(slot, d) === color) {
+        focus.add(st.occ[slot]);
+        break;
+      }
+    }
+  }
   const free = new Set([...Array(P.numSlots).keys()].filter(changed).map((s) => st.occ[s]).filter((id) => !focus.has(id)));
   return { focus, free };
 }

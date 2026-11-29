@@ -972,6 +972,21 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
       check((await page.locator("#guide-line").innerText()).includes(label) &&
         (await page.locator("#history .step-tag").last().innerText()).includes(label),
       `step ${i + 1} names its target color in the heading and turn list (${label})`);
+      if (["cubeTopEdges", "cubeSideEdges", "cubeBottomEdgePositions"].includes(guide.stage)) {
+        const centers = ["U", "D", "R", "L", "F", "B"];
+        const expected = guide.stage === "cubeSideEdges" ? 4 : 5;
+        const focused = centers.filter((center) => guide.focus.includes(center));
+        check(focused.length === expected, `the ${guide.stage} step keeps its reference centers colored`);
+        if (guide.stage === "cubeTopEdges" && seen.length === 0) {
+          const at = await probe("sticker", "F", "F");
+          check((await probe("at3d", at.x, at.y))?.color === "G", "the front center is drawn in its green color during the first step");
+          await page.click("#guide-start");
+          await settle();
+          await page.click("#guide-start");
+          await settle();
+          check((await probe("guide")).focus.includes("F"), "going back to the step keeps the center colored");
+        }
+      }
       if (seen.at(-1) !== guide.stage) seen.push(guide.stage);
       if (await page.locator("#history .step-box.on .part-algorithm").count()) namedAlgorithms++;
       if (await page.locator("#history .step-box.on .part-setup").count()) setups++;
