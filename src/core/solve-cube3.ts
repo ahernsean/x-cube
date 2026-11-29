@@ -58,7 +58,10 @@ function taughtTurn(action: Action, rotation: number): number {
 }
 
 const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, CUBE3) }));
-const cornerPositions = variants(CUBE3_ALGORITHMS.cornerCycle.alg, "corner cycle", true);
+const cornerPositions = [
+  ...variants(CUBE3_ALGORITHMS.cornerCycle.alg, "corner cycle", true),
+  ...variants(CUBE3_ALGORITHMS.cornerSwap.alg, "corner swap", true),
+];
 
 type Criterion = "solved" | "down" | "position";
 interface LayerStage {
