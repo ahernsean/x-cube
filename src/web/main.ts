@@ -2060,12 +2060,13 @@ let anim: Anim | null = null;
  */
 const queue: { turn: Turn; forward: boolean; from?: State }[] = [];
 const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-// The speed slider, 0..100, in milliseconds per quarter turn, logarithmically: 5000 at the
-// slow end (for someone whose puzzle jams and falls behind), 30 at the fast end; the
-// default (63) is about 200.
-const SPEED_SLOWEST_MS = 5000, SPEED_FASTEST_MS = 30, SPEED_DEFAULT = 63;
-const speedFromSlider = (v: number) => SPEED_SLOWEST_MS * Math.pow(SPEED_FASTEST_MS / SPEED_SLOWEST_MS, v / 100);
-let speedMs = speedFromSlider(SPEED_DEFAULT);
+// Each half of the slider is logarithmic, with the default duration at the midpoint.
+const SPEED_SLOWEST_MS = 5000, SPEED_DEFAULT_MS = 500, SPEED_FASTEST_MS = 100;
+function speedFromSlider(value: number): number {
+  if (value <= 50) return SPEED_SLOWEST_MS * Math.pow(SPEED_DEFAULT_MS / SPEED_SLOWEST_MS, value / 50);
+  return SPEED_DEFAULT_MS * Math.pow(SPEED_FASTEST_MS / SPEED_DEFAULT_MS, (value - 50) / 50);
+}
+let speedMs = SPEED_DEFAULT_MS;
 
 /**
  * While the speed slider moves, a tip over its thumb says how long a turn takes ("1.5 s

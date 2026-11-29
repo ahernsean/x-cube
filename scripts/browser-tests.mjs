@@ -1333,6 +1333,7 @@ labTest("playback: load, step forward and back, and jump to the start", async ({
 });
 
 labTest("playback: play then stop plays no queued turn; the speed slider's range", async ({ page, check, probe, settle, counter }) => {
+  const initial = await probe("speed");
   await page.fill("#alg", "R U F");
   await page.click("#load");
   // Play, then stop at once (both from inside the page, so slow frames can't separate
@@ -1351,14 +1352,14 @@ labTest("playback: play then stop plays no queued turn; the speed slider's range
   await settle();
   const stoppedAt = await counter();
   check(stoppedAt === "0/3", `play, then stop, plays none of the queued turns (${stoppedAt})`);
-  const startValue = await page.$eval("#speed", (el) => el.defaultValue);
   await page.$eval("#speed", (el) => {
-    el.value = "63";
+    el.value = el.defaultValue;
     el.dispatchEvent(new Event("input"));
   });
   const usual = await probe("speed");
   const sliderWidth = await page.$eval("#speed", (el) => el.getBoundingClientRect().width);
-  check(Math.round(slowest) === 5000 && Math.round(usual) === 199 && startValue === "63" && sliderWidth >= 150, `the speed slider runs from 5000 ms a turn, default 199 ms, and is ${Math.round(sliderWidth)} px wide`);
+  check(slowest === 5000 && initial === 500 && usual === initial, `the slider starts at 500 ms per turn and runs as slowly as 5000 ms (${initial}, ${usual}, ${slowest})`);
+  check(sliderWidth >= 150, `the speed slider is ${Math.round(sliderWidth)} px wide`);
   // While it moves, a tip over the thumb says how long a turn takes; it fades once let go.
   const tip = () => page.$eval("#speed-tip", (el) => ({ text: el.textContent, on: el.classList.contains("on"), opacity: Number(getComputedStyle(el).opacity) }));
   const moving = await tip();
@@ -1370,8 +1371,11 @@ labTest("playback: play then stop plays no queued turn; the speed slider's range
     el.dispatchEvent(new Event("input"));
   });
   const edge = await page.$eval("#speed-tip", (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: innerWidth }; });
+  const fastest = await probe("speed");
+  const fastestTip = await tip();
+  check(fastest === 100 && fastestTip.text === "0.10 s per turn", `the fastest setting takes 100 ms per turn (${fastest}, ${fastestTip.text})`);
   check(edge.left >= 0 && edge.right <= edge.width, `at the slider's end the tip stays on the screen (${JSON.stringify(edge)})`);
-  check(moving.text === "0.20 s per turn" && moving.on && !after.on && after.opacity < 0.05, `the tip shows the seconds a turn takes while it moves, and fades after (${JSON.stringify({ moving, after })})`);
+  check(moving.text === "0.50 s per turn" && moving.on && !after.on && after.opacity < 0.05, `the tip shows the seconds a turn takes while it moves, and fades after (${JSON.stringify({ moving, after })})`);
 }, { motion: true });
 
 labTest("playback: ◀ plays the turns backward to the start and keeps them listed", async ({ page, check, probe, settle, status, waitForCounter }) => {
