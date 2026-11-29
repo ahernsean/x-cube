@@ -24,7 +24,10 @@ export type Mode = "kinds" | "layers";
 export interface SolveLesson {
   turns: number;
   goal: string;
-  part?: "setup" | "algorithm";
+  /** "regrip": a turn of the whole puzzle, so the next algorithm is held as taught. */
+  part?: "setup" | "algorithm" | "regrip";
+  /** Piece IDs solved after this checkpoint that stay solved through the operation; by default, those it leaves as the operation ends them. */
+  lands?: number[];
 }
 
 export interface SolveStep {
@@ -181,6 +184,11 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): G
     for (const lesson of lessons) {
       const turns = step.turns.slice(at, at + lesson.turns);
       at += lesson.turns;
+      if (lesson.part === "regrip") {
+        yield regripStep(st, METHODS.get(st.puzzle)!, turns);
+        applyTurns(st, turns);
+        continue;
+      }
       const before = st.clone();
       applyTurns(st, turns);
       const moved: SolveStep["moved"] = [], free: number[] = [], lands: number[] = [];
@@ -191,7 +199,7 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): G
         if (to === from && before.ori[from] === st.ori[to]) continue;
         if (focus.has(id)) {
           moved.push([from, to]);
-          if (solvedIds.has(id) && ending.occ[to] === id && ending.ori[to] === st.ori[to]) lands.push(from);
+          if (lesson.lands ? lesson.lands.includes(id) : solvedIds.has(id) && ending.occ[to] === id && ending.ori[to] === st.ori[to]) lands.push(from);
         } else free.push(from);
       }
       yield { ...step, goal: lesson.goal, alg: formatAlg(turns, st.puzzle), turns,

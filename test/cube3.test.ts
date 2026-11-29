@@ -7,6 +7,7 @@ import { matVec, ROTATIONS } from "../src/core/geometry.ts";
 import { CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
 import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
+import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
 import { planLessons, solveSteps } from "../src/core/solve.ts";
@@ -270,8 +271,9 @@ test("cube3 solver: all seven stages preserve earlier goals across regrips", () 
     let completed = -1;
     for (const step of steps) {
       assert.ok(applyTurns(st, step.turns).ok);
-      if (step.stage === "regrip") regrips.push(...step.turns);
-      else {
+      // Turns of the whole puzzle: regrip steps, and a step's own before a named algorithm.
+      regrips.push(...step.turns.filter((t) => CUBE3.moves[t.def].kind === "rotation"));
+      if (step.stage !== "regrip") {
         const i = stages.indexOf(step.stage);
         assert.ok(i > completed, "working stages advance in order");
         completed = i;
@@ -352,4 +354,27 @@ test("cube3 solver: a named algorithm is chosen by its turns' ease, not by where
   applyTurns(st, parseAlg("R2 U F' L' U2 F U D2 R' D R L' D' L D' R D R' F' D F x2 y2 U' R' U R U B U' B' U R U' R' U' F' U F U' L' U L U F U' F' L U L' U' B' U' B U B U B' U' R' U' R U", CUBE3));
   const steps = [...planLessons(st, "kinds", "O")].slice(0, 2);
   assert.deepEqual(steps.map((s) => s.alg), ["y2", "F U R U' R' F'"]);
+});
+
+test("cube3 solver: the puzzle is turned before a named algorithm so it is played as taught", () => {
+  // Taught: as listed, inverted, or the same held the other way up (x2 swaps U and D, F and B).
+  const flip = (alg: string) => alg.replace(/[UDFB]/g, (f) => ({ U: "D", D: "U", F: "B", B: "F" })[f]!);
+  const taught = new Set(Object.values(CUBE3_ALGORITHMS).flatMap(({ alg }) => {
+    const inverse = formatAlg(invertTurns(parseAlg(alg, CUBE3)), CUBE3);
+    return [alg, inverse, flip(alg), flip(inverse)];
+  }));
+  let named = 0, turned = 0;
+  for (const scramble of ["R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'", "B R2 D' L F2 U' R B'", "L2 D F' U2 R' B L' D2"]) {
+    const st = after(scramble);
+    const lessons = [...planLessons(st)];
+    lessons.forEach((step, i) => {
+      if (step.parts[0].name !== "algorithm") return;
+      named++;
+      assert.ok(taught.has(step.alg), `${scramble}: ${step.alg} is played as taught`);
+      if (lessons[i - 1]?.stage === "regrip") turned++;
+    });
+    for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
+    assert.ok(isSolved(st));
+  }
+  assert.ok(named > 20 && turned > 0, `${named} named algorithms, ${turned} after a turn of the puzzle`);
 });

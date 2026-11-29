@@ -24,16 +24,37 @@ function turnAsHeld(t: Turn, rotation: number): Turn {
 interface Action {
   turns: Turn[];
   name?: string;
+  /** A named algorithm's forms as taught, as held: as written or inverted, either way up. */
+  taught?: Set<string>;
 }
+/** The algorithm with its faces carried by a rotation. */
+const turned = (algorithm: string, rotation: number) => parseAlg(algorithm.replace(/[RLUDFB]/g, (face) =>
+  FACES[ROT_DIR[rotation * 6 + FACES.indexOf(face)]],
+), CUBE3);
 function variants(algorithm: string, name: string, upsideDown = false): Action[] {
   const flip = upsideDown ? axisRotation(0, 2) : 0;
+  const taught = new Set([0, axisRotation(0, 2)].flatMap((r) => {
+    const turns = turned(algorithm, r);
+    return [formatAlg(turns, CUBE3), formatAlg(invertTurns(turns), CUBE3)];
+  }));
   return [0, 1, 2, 3].flatMap((n) => {
-    const rotation = ROT_MUL[axisRotation(1, n) * NUM_ROT + flip];
-    const turns = parseAlg(algorithm.replace(/[RLUDFB]/g, (face) =>
-      FACES[ROT_DIR[rotation * 6 + FACES.indexOf(face)]],
-    ), CUBE3);
-    return [{ turns, name }, { turns: invertTurns(turns), name: name === "Sune" ? "inverse Sune" : name }];
+    const turns = turned(algorithm, ROT_MUL[axisRotation(1, n) * NUM_ROT + flip]);
+    return [{ turns, name, taught }, { turns: invertTurns(turns), name: name === "Sune" ? "inverse Sune" : name, taught }];
   });
+}
+
+/**
+ * Which turn of the whole puzzle about its vertical axis (an index into GRIPS: none, y, y2,
+ * y') shows a named algorithm as it is taught, held this way; -1 if none does (it needs the
+ * puzzle flipped over). A person turns the puzzle so the pieces are where the algorithm
+ * expects them, then plays it.
+ */
+function taughtTurn(action: Action, rotation: number): number {
+  for (let k = 0; k < 4; k++) {
+    const r = ROT_MUL[GRIPS[k].rotation * NUM_ROT + rotation];
+    if (action.taught!.has(formatAlg(action.turns.map((t) => turnAsHeld(t, r)), CUBE3))) return k;
+  }
+  return -1;
 }
 
 const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, CUBE3) }));
@@ -99,10 +120,15 @@ function transitions(ids: number[], turns: Turn[], rotation: number, watched: bo
 /** Compare every route at the first successful depth and keep the easiest one. */
 function findTurns(stage: LayerStage, ids: number[], start: number, goal: (key: number) => boolean, rotation: number) {
   const workingBelow = stage.level !== 0 && ROT_DIR[rotation * 6 + (stage.level > 0 ? UP : DOWN)] === DOWN;
-  const actions = stage.moves.map(({ turns, name }) => ({
-    pieces: transitions(ids, turns, rotation, !name),
-    cost: turns.reduce((sum, turn) => sum + turnEase(CUBE3, turnAsHeld(turn, rotation)) + workingLayerCost(workingBelow, 1), 0),
-  }));
+  // A named algorithm held otherwise than as taught costs the turn of the puzzle that shows
+  // it as taught, and is then played in that form (the ease is the same in every hold).
+  const actions = stage.moves.map((action) => {
+    const k = action.name ? taughtTurn(action, rotation) : 0;
+    const r = k > 0 ? ROT_MUL[GRIPS[k].rotation * NUM_ROT + rotation] : rotation;
+    const cost = k < 0 ? Infinity : (k > 0 ? GRIPS[k].cost : 0) +
+      action.turns.reduce((sum, turn) => sum + turnEase(CUBE3, turnAsHeld(turn, r)) + workingLayerCost(workingBelow, 1), 0);
+    return { pieces: transitions(ids, action.turns, rotation, !action.name), cost };
+  });
   const queue = new Int32Array(CAPACITY);
   const parent = new Int32Array(CAPACITY);
   const depth = new Uint8Array(CAPACITY);
@@ -118,6 +144,7 @@ function findTurns(stage: LayerStage, ids: number[], start: number, goal: (key: 
     const a = poseAt(key, 0), b = poseAt(key, 1), c = poseAt(key, 2), d = poseAt(key, 3);
     for (let i = 0; i < actions.length; i++) {
       const { pieces: [p, q, r, s], cost } = actions[i];
+      if (cost === Infinity) continue;
       const next = p[a].key + q[b].key + r[c].key + s[d].key;
       const total = costs[key] + cost + p[a].cost + q[b].cost + r[c].cost + s[d].cost;
       if (depth[next] && (depth[next] <= depth[key] || costs[next] <= total)) continue;
@@ -135,24 +162,41 @@ function findTurns(stage: LayerStage, ids: number[], start: number, goal: (key: 
   return { actions: steps.reverse(), cost: costs[best] };
 }
 
-/** Keep known algorithms intact and group only the short positioning turns. */
-function lessonActions(route: Action[], rotation: number, cross: boolean, achieved: (turns: Turn[]) => boolean): Action[] {
-  const out: Action[] = [];
+interface Lesson extends Action {
+  /** The lesson's effect on the pieces as the operation began held (no turn of the whole puzzle). */
+  effect: Turn[];
+  /** A turn of the whole puzzle, so the next algorithm is held as taught. */
+  regrip?: boolean;
+}
+
+/**
+ * Keep known algorithms intact and group only the short positioning turns. Before a named
+ * algorithm the puzzle is turned, as its own lesson, to the hold it is taught in, and the
+ * turns after it are named as the puzzle is then held.
+ */
+function lessonActions(route: Action[], rotation: number, cross: boolean, achieved: (turns: Turn[]) => boolean): Lesson[] {
+  const out: Lesson[] = [];
+  let held = rotation;
   let setup: Turn[] = [];
   const flush = () => {
-    const turns = simplify(setup);
-    if (turns.length) out.push({ turns });
+    const turns = simplify(setup.map((t) => turnAsHeld(t, held)));
+    if (turns.length) out.push({ turns, effect: setup.map((t) => turnAsHeld(t, rotation)) });
     setup = [];
   };
   for (const action of route) {
-    const turns = action.turns.map((t) => turnAsHeld(t, rotation));
+    const effect = action.turns.map((t) => turnAsHeld(t, rotation));
     if (action.name) {
+      const k = taughtTurn(action, held);
+      if (k > 0) {
+        out.push({ turns: GRIPS[k].turns, effect: [], regrip: true });
+        held = ROT_MUL[GRIPS[k].rotation * NUM_ROT + held];
+      }
       flush();
-      achieved(turns);
-      out.push({ turns, name: action.name });
+      achieved(effect);
+      out.push({ turns: action.turns.map((t) => turnAsHeld(t, held)), effect, name: action.name });
     } else {
-      setup.push(...turns);
-      if (achieved(turns) || setup.length >= (cross ? 2 : 3)) flush();
+      setup.push(...action.turns);
+      if (achieved(effect) || setup.length >= (cross ? 2 : 3)) flush();
     }
   }
   flush();
@@ -194,18 +238,20 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
       findTurns(stage, ids, start, goal, ROT_MUL[rotation * NUM_ROT + normalize.rotation]),
     )!;
     if (best.regrip) return { grip: GRIPS[best.regrip].turns };
+    const route = best.candidate.actions;
     const cross = stage.stage === "cubeTopEdges";
     const progress = actual.clone();
     const isComplete = (st: State, id: number) =>
       accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + st.ori[st.occ.indexOf(id)]]);
-    const actions = lessonActions(best.candidate.actions, normalize.rotation, cross, (turns) => {
+    const actions = lessonActions(route, normalize.rotation, cross, (turns) => {
       const unfinished = ids.filter((id) => !isComplete(progress, id));
       applyTurns(progress, turns);
       return unfinished.some((id) => isComplete(progress, id));
     });
     const turns = actions.flatMap((action) => action.turns);
+    // Where the pieces go, as the puzzle was held when the operation began.
     const after = actual.clone();
-    applyTurns(after, turns);
+    applyTurns(after, actions.flatMap((action) => action.effect));
     const moved: SolveStep["moved"] = [];
     const free: number[] = [];
     const lands: number[] = [];
@@ -222,30 +268,34 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
     const label = stage.level === 0 ? stage.name : `${color[0].toUpperCase()}${color.slice(1)} ${stage.name}`;
     const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
     const goalText = stage.goal(color, facing);
+    const stageDone = ids.every((id) => isComplete(progress, id));
     const lessonState = actual.clone();
     const complete = (id: number) => accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]]);
+    const lessonSolved = ids.filter((id) => ROT_MUL[normalize.rotation * NUM_ROT + after.ori[after.occ.indexOf(id)]] === hold);
     const lessons: SolveLesson[] = actions.map((action, index) => {
+      if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
       const unfinished = ids.filter((id) => !complete(id));
-      applyTurns(lessonState, action.turns);
+      applyTurns(lessonState, action.effect);
+      const lands = lessonSolved.filter(complete);
       // A piece is named only when it is the one piece this checkpoint finishes.
       const finished = stage.criterion === "solved" ? unfinished.filter(complete) : [];
       const placed = finished.length === 1 ? finished[0] : undefined;
       const piece = placed === undefined ? "" : CUBE3.pieces[placed].stickers.filter((c) => c !== null).map((c) => COLOR_NAME[c]).join("-");
+      const last = index === actions.length - 1 && stageDone;
       const result = piece ? ` to line up the ${piece} ${stage.kind}`
-        : index === actions.length - 1 ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
+        : last ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
       const next = actions.slice(index + 1).find((a) => a.name)?.name;
       const goal = action.name ? `Use the ${action.name}${result}`
         : piece ? `Line up the ${piece} ${stage.kind} with its centers`
-        : index === actions.length - 1 ? goalText
+        : last ? goalText
         : next ? `Turn the working layer to set up the ${next}`
         : "Position the highlighted edges for the next turns";
-      return { turns: action.turns.length, goal, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
+      return { turns: action.turns.length, goal, lands, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
     });
     // Edges are placed by matching their stickers to the face centers.
     const referenceCenters = stage.criterion === "solved" && stage.kind === "edge"
       ? [...new Set(ids.flatMap((id) => CUBE3.pieces[id].stickers.filter((c): c is Color => c !== null)))]
       : [];
-    const lessonSolved = ids.filter((id) => ROT_MUL[normalize.rotation * NUM_ROT + after.ori[after.occ.indexOf(id)]] === hold);
     return { stage: stage.stage, label, referenceCenters, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids, lessonSolved,
       moved, free, parts: [{ name: "turns", turns: turns.length }], lands, regrip: "" };
   };
