@@ -378,3 +378,26 @@ test("cube3 solver: the puzzle is turned before a named algorithm so it is playe
   }
   assert.ok(named > 20 && turned > 0, `${named} named algorithms, ${turned} after a turn of the puzzle`);
 });
+
+test("cube3 solver: a checkpoint marks a piece as landing only when it is solved, not when it only meets the stage's goal", () => {
+  // Codex's case: the first edge orientation orients the orange-yellow edge but leaves it
+  // at the front, where it doesn't belong.
+  const st = after("L2 L2 U B2 B U2 B F2 R2 U' B' R' F2 L2 R U L2 D R L'");
+  for (const step of planLessons(st)) {
+    for (const from of step.lands) {
+      const id = st.occ[from];
+      const to = step.moved.find(([f]) => f === from)![1];
+      const next = st.clone();
+      applyTurns(next, step.turns);
+      // Solved here: the piece shows the same colors on the same faces as where it belongs, held as the puzzle is.
+      const home = CUBE3.pieces[id].home;
+      const centers = (s: State) => [0, 1, 2, 3, 4, 5].map((d) => s.colorAt(CUBE3.slotAt([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][d] as [number, number, number]), d));
+      const c = centers(next);
+      for (let d = 0; d < 6; d++) {
+        const color = next.colorAt(to, d);
+        if (color) assert.equal(color, c[d], `${step.alg}: a piece marked as landing shows the center's color on every face (piece ${id}, home ${home})`);
+      }
+    }
+    applyTurns(st, step.turns);
+  }
+});

@@ -280,7 +280,9 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
       if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
       const unfinished = ids.filter((id) => !complete(id));
       applyTurns(lessonState, action.effect);
-      const lands = lessonSolved.filter(complete);
+      // Landing means solved, in place and turned, not only meeting the stage's goal (an
+      // edge oriented, a corner in position), and staying so through the operation.
+      const lands = lessonSolved.filter((id) => ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]] === hold);
       // A piece is named only when it is the one piece this checkpoint finishes.
       const finished = stage.criterion === "solved" ? unfinished.filter(complete) : [];
       const placed = finished.length === 1 ? finished[0] : undefined;
