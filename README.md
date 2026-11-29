@@ -188,7 +188,9 @@ node --test scripts/browser-tests.mjs             # browser tests of the built L
 ```
 
 The Lab supports turning, shuffling, 3D and flat views, and saving positions and algorithms
-for both puzzles. The editor and step-by-step solver are available for the X-Cube.
+for both puzzles. **Edit puzzle** lets you set sticker colors on either puzzle. The X-Cube
+also has the Shape tool and step-by-step solver. Debug info can save and restore an
+unfinished or invalid edit.
 3x3x3 state codes are 24 letters, written after `C2:` (solved is `C2:NKID DJIB PENZ YRJU
 IMTM WLXQ`); like the X-Cube's, a typo is refused rather than read as another position.
 Loading a code selects its puzzle, including when passed to the CLI with `--state`.

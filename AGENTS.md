@@ -124,6 +124,8 @@ read as the X-Cube.
   read as C2.
 - **C1** (the 3x3x3's, written only for positions turns can't reach): `C1:` and X1's pairs
   for its 26 slots. An older C1 code's CRC-32, after a hyphen, is checked when present.
+  An invalid editor draft is kept in debug info as sticker colors alongside a state code for
+  its starting position.
 
 **A state code for another puzzle** follows the same principles as X2:
 
@@ -272,7 +274,7 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   state reads the slots, pieces and moves from it; notation takes the puzzle too (on the
   3x3x3 a typed wide turn is `Rw` and there is no `r`; see "Moves and notation"). The module's `PIECES`, `SLOT_POS`,
   `MOVE_DEFS` and the like are the X-Cube's, for the code that is the X-Cube's alone: its
-  X1 and X2 codes (`serialize.ts`), editor (`edit.ts`) and solver (`solve.ts`). The Lab reads
+  X1 and X2 codes (`serialize.ts`), shape editor (`edit.ts`) and solver (`solve.ts`). The Lab reads
   the selected definition from `P` in `main.ts`. The picker, saved positions, algorithms
   and state codes can switch it. The two grids share the rendering and turn controls.
 - `src/core/notation.ts`: parser and formatter.
@@ -280,7 +282,8 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   flat-view rim data (`faceRimView`).
 - `src/core/algorithms.ts`: the known algorithms the Lab lists, each with an example position.
 - `src/core/edit.ts`: the Lab's editor: fitting painted sticker colors to real pieces
-  (`fitColors`), and editing the shape (`draftTap` and the other `draft` functions).
+  (`fitColors`) for both puzzles, and editing the X-Cube shape (`draftTap` and the other
+  shape draft functions).
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
   based on appearance (look-alike twins compare equal).
 - `src/core/solve.ts`: the step-by-step solver (see "Solving method" above).

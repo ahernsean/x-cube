@@ -529,6 +529,7 @@ export function cube3Index(st: State): bigint {
   for (let s = 0; s < CUBE3.numSlots; s++) {
     const id = st.occ[s];
     if (id < 0) continue;
+    if (id >= CUBE3.numPieces || !ROTATIONS[st.ori[s]]) throw new Error(`slot ${s} holds no piece of the puzzle`);
     if (slotOf[id] >= 0) throw new Error("a piece appears twice");
     if (!same(rotate(st.ori[s], pos[CUBE3.pieces[id].home]), pos[s])) throw new Error(`piece in ${s} is turned in a way no move turns it`);
     slotOf[id] = s;

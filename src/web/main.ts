@@ -3410,7 +3410,7 @@ function infoHelp(): string[] {
         : "Tap a sticker to give it the picked color. Tap one that already has that color to clear it.";
     return [
       `<strong>Editing the puzzle.</strong> ${tool} Drag anywhere to tumble the view; two fingers spin it.`,
-      'The message under the colors says whether the puzzle as shown is a valid one. The shape or the colors could be invalid. Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
+      'The message under the colors says whether the puzzle as shown is a valid one. ' + (P === XCUBE ? 'The shape or the colors could be invalid. ' : '') + 'Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
     ];
   }
   const gestures = solving
@@ -3708,7 +3708,13 @@ function isDebugInfo(text: string): boolean {
     if (d?.lab !== "x-cube debug 1") return false;
     const base = decodeState(d.base);
     parseAlgOf(d.turns ?? "", base.puzzle);
-    if (base.puzzle !== XCUBE && (d.edit || d.solving || d.lost)) return false;
+    if (base.puzzle !== XCUBE) {
+      if (d.solving || d.lost) return false;
+      if (d.edit && (!Array.isArray(d.edit.removed) || d.edit.removed.length ||
+          !Array.isArray(d.edit.added) || d.edit.added.length || Object.keys(d.edit.faces ?? {}).length ||
+          !/^[WYGBRO]$/.test(d.edit.tool) || typeof d.edit.colors !== "string" ||
+          d.edit.colors.length !== base.puzzle.numSlots * 6 || /[^WYGBRO.]/.test(d.edit.colors))) return false;
+    }
     if (d.edit && decodeState(d.edit.shape).puzzle !== base.puzzle) return false;
     return true;
   } catch {
@@ -3955,7 +3961,8 @@ function updatePuzzleControls() {
   $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
   $("face-turn-label").textContent = xcube ? "Inner" : "Faces";
   $("outer-turns").hidden = $("outer-grid").hidden = !xcube;
-  $("edit-start").hidden = !xcube;
+  $("shape-tool").hidden = !xcube;
+  $("edit-start").title = xcube ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
   $("guide").classList.toggle("unavailable", !xcube);
   fillNotationHelp();
 }
@@ -4032,7 +4039,7 @@ function bindUI() {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-paint]")) {
     if (b.dataset.paint !== "shape") b.style.background = NET_COLOR[b.dataset.paint!];
     const pick = () => {
-      if (!edit || edit.paint === b.dataset.paint) return;
+      if (!edit || b.hidden || edit.paint === b.dataset.paint) return;
       edit.paint = b.dataset.paint as Color | "shape";
       if (edit.paint === "shape") stopShapeFlash();
       renderEdit();
@@ -4311,7 +4318,7 @@ interface Edit {
 let edit: Edit | null = null;
 
 function startEdit() {
-  if (P !== XCUBE || edit) return;
+  if (edit) return;
   // Lost?'s gray puzzle and its locks belong to the interview, not to the editor.
   if (lost) cancelLost();
   flushAnimations();
@@ -7466,7 +7473,7 @@ function renderEdit() {
   endShapeAnim();
   renderInfo();
   $("edit-bar").hidden = !edit;
-  $("edit-start").hidden = P !== XCUBE || !!edit;
+  $("edit-start").hidden = !!edit;
   if (!edit) $("halo-hide").hidden = true;
   if (!edit) return;
   updateHighlight();

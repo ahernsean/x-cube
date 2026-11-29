@@ -2,6 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, ROTATIONS } from "../src/core/geometry.ts";
 import { CUBE3, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
 import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
@@ -209,4 +210,34 @@ test("cube3: checked codes accept mixed turns from every move definition", () =>
       assert.ok(decodeState(encodeState(st)).equals(st), name);
     }
   }
+});
+
+test("cube3 editor: colors fit legal positions, including invisible center spins", () => {
+  for (const algorithm of ["", "R", "F2 R' M E2 2Uw' y S", "x U R2 D' B E"]) {
+    const target = after(algorithm);
+    const fit = fitColors(solved, visibleColors(target));
+    assert.equal(fit.level, "reachable");
+    assert.equal(fit.state!.appearanceKey(), target.appearanceKey());
+    assert.ok(decodeState(encodeState(fit.state!)).equals(fit.state!));
+    assert.ok(fitColors(target, visibleColors(target)).state!.equals(target));
+  }
+});
+
+test("cube3 editor: reports color conflicts and unreachable sticker arrangements", () => {
+  const flipped = solved.clone();
+  const edge = CUBE3.pieces.find(({ kind }) => kind === "edge")!;
+  const p = CUBE3.slotPos[edge.home];
+  flipped.ori[edge.home] = ROTATIONS.findIndex((r, i) => i !== solved.ori[edge.home] && matVec(r, p).every((v, j) => v === p[j]));
+  const fit = fitColors(solved, visibleColors(flipped));
+  assert.equal(fit.level, "possible");
+  assert.match(fit.problems[0].text, /edge is flipped/i);
+
+  const colors = visibleColors(solved);
+  const index = colors.findIndex((color) => color === "W");
+  colors[index] = "Y";
+  const conflict = fitColors(solved, colors);
+  assert.equal(conflict.level, null);
+  assert.ok(conflict.problems.some(({ slots }) => slots.includes(Math.floor(index / 6))));
+  colors[index] = UNPAINTED;
+  assert.equal(fitColors(solved, colors).level, "possible");
 });

@@ -887,7 +887,7 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   await pick("cube3");
   const solved = await probe("state");
   check(/^C2:/.test(solved), "the puzzle picker starts a solved 3x3x3");
-  check(await page.locator("#outer-turns").isHidden() && await page.locator("#edit-start").isHidden(), "X-Cube turn and edit controls are hidden");
+  check(await page.locator("#outer-turns").isHidden() && await page.locator("#shape-tool").isHidden(), "X-Cube extension controls are hidden");
 
   await page.locator('[data-tab="turn"]').click();
   await play("R M 2Uw'");
@@ -1795,6 +1795,42 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
 }, { motion: true });
 
 // ---- Color editing.
+
+labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async ({ page, check, probe, settle, gesture, play }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  const solved = await probe("state");
+  await page.click('[data-tab="turn"]');
+  await play("R");
+  await page.click('[data-tab="start"]');
+  await page.click("#edit-start");
+  const target = JSON.parse(await probe("debugInfo")).edit.colors;
+  await page.click("#edit-cancel");
+  await page.click("#reset");
+
+  await page.click("#edit-start");
+  check(await page.locator("#shape-tool").isHidden() && await page.locator("#edit-done").isEnabled(), "the 3x3x3 opens a valid color-only editor");
+  await page.evaluate(() => document.querySelector('[data-view="front"]').click());
+  await settle();
+  await page.click('[data-paint="R"]');
+  const at = await probe("sticker", "UF", "F");
+  await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
+  check(await page.locator("#edit-done").isDisabled() && /^Not valid/.test(await page.locator("#edit-status").innerText()), "a color conflict blocks Done");
+  check((await probe("at3d", at.x, at.y))?.color === "R", "the changed sticker is visible on the puzzle");
+  const draft = JSON.parse(await probe("debugInfo"));
+  await page.reload();
+  await page.locator("#resume-yes").click();
+  check(JSON.parse(await probe("debugInfo")).edit.colors === draft.edit.colors && await page.locator("#edit-done").isDisabled(), "an invalid draft survives a reload");
+  await page.click("#edit-cancel");
+  check(await probe("state") === solved, "Cancel keeps the original position");
+
+  draft.edit.colors = target;
+  await probe("restoreDebug", JSON.stringify(draft));
+  check(await page.locator("#edit-done").isEnabled(), "a reachable sticker arrangement enables Done");
+  await page.click("#edit-done");
+  check((await probe("state")) !== solved && await page.locator("#base-label").innerText() === "Edited", "Done makes the edited colors the start");
+  await page.click("#edit-start");
+  check(JSON.parse(await probe("debugInfo")).edit.colors === target, "the applied position shows the requested colors");
+});
 
 labTest("color editing: painting stickers, the validity line, Done and Cancel", async ({ page, check, probe, settle, gesture, swipe, sweep3d, flip }) => {
   // Tap stickers to repaint them; the line says whether the colors are real pieces that
