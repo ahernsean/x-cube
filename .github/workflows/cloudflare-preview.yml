@@ -1,0 +1,38 @@
+name: Build Cloudflare test page
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: cloudflare-test-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the PR
+    if: github.event.pull_request.head.repo.id != github.event.repository.id || github.event.pull_request.head.ref != 'main'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      # Run PR code only on this disposable runner, without persisted
+      # credentials, repository secrets, or access to shared caches.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build:web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pr-test-page
+          path: dist/index.html
+          if-no-files-found: error
+          retention-days: 1
