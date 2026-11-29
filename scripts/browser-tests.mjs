@@ -948,6 +948,19 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   check(await page.locator("#status").getAttribute("data-solved") === "true", "playing the built-in Sune solves the example");
 });
 
+/** Next step during a solve, or a failure that says why it stayed grayed out (the cursor against the turns, the step's line, whether the Lab is idle). */
+async function nextStepOrSay(page) {
+  try {
+    await page.click("#next-step", { timeout: 15000 });
+  } catch (e) {
+    const state = await page.evaluate(() => {
+      const d = JSON.parse(window.xcubeProbe.debugInfo());
+      return { cursor: d.cursor, turns: d.turns.split(" ").filter(Boolean).length, steps: d.steps.slice(-3), line: document.getElementById("guide-line").textContent, button: document.getElementById("next-step").textContent, idle: window.xcubeProbe.idle(), solved: document.getElementById("status").dataset.solved };
+    });
+    throw new Error(`Next step stayed grayed out: ${JSON.stringify(state)}`, { cause: e });
+  }
+}
+
 labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sticker of that layer's color", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click('[data-tab="turn"]');
@@ -957,7 +970,7 @@ labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sti
   // yellow layer's pieces by their yellow ones, wherever the puzzle is turned.
   const seen = { W: 0, Y: 0 }, wrong = [];
   for (let i = 0; i < 80 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
-    await page.click("#next-step");
+    await nextStepOrSay(page);
     await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
     const g = await probe("guide");
     const layer = /^cubeTop/.test(g.stage) ? "W" : /^cubeBottom/.test(g.stage) ? "Y" : null;
@@ -984,7 +997,7 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
   const seen = [];
   let flips = 0, resumed = false, namedAlgorithms = 0, setups = 0;
   for (let i = 0; i < 80 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
-    await page.click("#next-step");
+    await nextStepOrSay(page);
     await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
     const guide = await probe("guide");
     if (guide.stage === "regrip") {
