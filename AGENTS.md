@@ -1098,7 +1098,11 @@ context a cold reader doesn't have.
 - The description has a **Summary** section only, describing what changed and why.
 - Keep the title and description current with every push; never leave them describing
   only some of the commits.
-- After opening a pull request, subscribe to its activity if you can, and handle review
-  comments and CI failures.
+- When the environment supports GitHub event subscriptions, subscribe to pull request
+  activity and use those events to follow reviews and CI. Subscribe to each pull request's
+  GitHub notifications when available.
+- Respond directly in each pull request comment thread when considering its feedback.
+  Explain the fix or the evidence behind a different conclusion. Mark a thread resolved
+  once its feedback has been addressed, and handle CI failures.
 - Codex and Claude may both review pull requests. Treat a review finding as a claim to
   check: reproduce it, then fix it with a test or reply with the evidence that it's wrong.
