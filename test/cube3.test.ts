@@ -344,3 +344,12 @@ test("cube3 solver: a checkpoint marks every piece it leaves solved as landing, 
     });
   }
 });
+
+test("cube3 solver: a named algorithm is chosen by its turns' ease, not by where its pieces go", () => {
+  // The owner's debug session: the yellow cross's edge orientation. Watching the pieces made
+  // y' L U F U' F' L' look easier than y2 F U R U' R' F', which a person plays from memory.
+  const st = decodeState("C1:ThDlZjQsMcWkXcSnGbYwVxOqPuKuHwEsUjIpBhRsFhNwLwAjJjCk-a2488f87");
+  applyTurns(st, parseAlg("R2 U F' L' U2 F U D2 R' D R L' D' L D' R D R' F' D F x2 y2 U' R' U R U B U' B' U R U' R' U' F' U F U' L' U L U F U' F' L U L' U' B' U' B U B U B' U' R' U' R U", CUBE3));
+  const steps = [...planLessons(st, "kinds", "O")].slice(0, 2);
+  assert.deepEqual(steps.map((s) => s.alg), ["y2", "F U R U' R' F'"]);
+});

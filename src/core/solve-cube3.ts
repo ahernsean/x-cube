@@ -75,8 +75,11 @@ const CAPACITY = NUM_ROT ** POWERS.length;
 const pack = (poses: readonly number[]) => poses.reduce((key, pose, i) => key + pose * POWERS[i], 0);
 const poseAt = (key: number, i: number) => Math.floor(key / POWERS[i]) % NUM_ROT;
 
-/** Transform the four poses and count how visible each piece stays through an algorithm. */
-function transitions(ids: number[], turns: Turn[], rotation: number) {
+/**
+ * Transform the four poses and count how visible each piece stays through an action. A named
+ * algorithm is played from memory, not by watching the pieces, so only unnamed turns count.
+ */
+function transitions(ids: number[], turns: Turn[], rotation: number, watched: boolean) {
   const layers = turns.map((turn) => {
     const table = CUBE3.turnTables[turn.def * 3 + turn.amount - 1];
     return { slots: new Set(table.from), rot: table.rot };
@@ -85,6 +88,7 @@ function transitions(ids: number[], turns: Turn[], rotation: number) {
     let cost = 0;
     for (const { slots, rot } of layers) {
       if (slots.has(POSE_SLOT[id][pose])) pose = ROT_MUL[rot * NUM_ROT + pose];
+      if (!watched) continue;
       const held = ROT_MUL[rotation * NUM_ROT + pose];
       cost += pieceVisibilityCost(SLOTS[POSE_SLOT[id][held]]);
     }
@@ -95,8 +99,8 @@ function transitions(ids: number[], turns: Turn[], rotation: number) {
 /** Compare every route at the first successful depth and keep the easiest one. */
 function findTurns(stage: LayerStage, ids: number[], start: number, goal: (key: number) => boolean, rotation: number) {
   const workingBelow = stage.level !== 0 && ROT_DIR[rotation * 6 + (stage.level > 0 ? UP : DOWN)] === DOWN;
-  const actions = stage.moves.map(({ turns }) => ({
-    pieces: transitions(ids, turns, rotation),
+  const actions = stage.moves.map(({ turns, name }) => ({
+    pieces: transitions(ids, turns, rotation, !name),
     cost: turns.reduce((sum, turn) => sum + turnEase(CUBE3, turnAsHeld(turn, rotation)) + workingLayerCost(workingBelow, 1), 0),
   }));
   const queue = new Int32Array(CAPACITY);
