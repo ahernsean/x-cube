@@ -1,34 +1,85 @@
-import { NUM_ROT, ROT_MUL, type Vec3 } from "./geometry.ts";
+import { matVec, NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { parseAlg } from "./notation.ts";
 import type { PuzzleDef, Turn } from "./puzzle.ts";
 
-// Shared solve-guide costs for hand movement, visibility and changing grip.
-export const EASE: Record<string, number> = { U: 4, R: 4, L: 5, F: 7, r: 4, l: 5, f: 7, M: 4, D: 8, d: 8, u: 8, S: 12, E: 12, B: 16, b: 16, x: 8, y: 8, z: 8 };
-export const UNSEEN_DOWN = 4, UNSEEN_BACK = 2;
-export const LAYER_DOWN = 6;
-export const FLIP_COST = 16;
+// Shared costs for hand movement, visibility and changing grip.
+export const FACE_EASE = { U: 4, R: 4, L: 5, F: 7, M: 4, D: 8, S: 12, E: 12, B: 16, x: 8, y: 8, z: 8 };
+const UNSEEN_DOWN = 4, UNSEEN_BACK = 2;
+const LAYER_DOWN = 6;
+const FLIP_COST = 16;
 
-export const turnEase = (puzzle: PuzzleDef, turn: Turn) => EASE[puzzle.moves[turn.def].name];
-export const pieceVisibilityCost = ([, y, z]: Vec3) => (y < 0 ? UNSEEN_DOWN : 0) + (z < 0 ? UNSEEN_BACK : 0);
 export const workingLayerCost = (below: boolean, turns: number) => below ? LAYER_DOWN * turns : 0;
+const turnIndex = ({ def, amount }: Turn) => def * 3 + amount - 1;
 
-/** Upright and flipped holds, in tie-breaking order. */
-export function solveGrips(puzzle: PuzzleDef) {
-  return ["", "y", "y2", "y'", "x2", "x2 y", "x2 y2", "x2 y'"].map((alg, i) => {
+/** Turn and slot transforms stay in the puzzle's own notation and geometry. */
+export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, number>>) {
+  const turnCost = (turn: Turn) => {
+    const name = puzzle.moves[turn.def].name;
+    const cost = ease[name];
+    if (cost === undefined) throw new Error(`No solve effort for ${name}`);
+    return cost;
+  };
+  const cost = (turns: readonly Turn[]) => turns.reduce((sum, turn) => sum + turnCost(turn), 0);
+  const slots = puzzle.slotPos.map((_, s) => s);
+  const perms = puzzle.turnTables.map(({ from, to }) => {
+    const perm = Int16Array.from(slots);
+    from.forEach((s, i) => { perm[s] = to[i]; });
+    return perm;
+  });
+  const perm = (turn: Turn) => perms[turnIndex(turn)];
+  const rotatedSlots = ROTATIONS.map((r) => Int16Array.from(puzzle.slotPos, (p) => puzzle.slotAt(matVec(r, p))));
+  const poseSlots = puzzle.pieces.map(({ home }) => rotatedSlots.map((row) => row[home]));
+  const turns = puzzle.moves.flatMap((_, def) => ([1, 2, 3] as const).map((amount) => ({ def, amount })));
+  const signature = (kind: string, rot: number, layer: Iterable<number>) => `${kind}|${rot}|${[...layer].sort((a, b) => a - b).join()}`;
+  const byLayer = new Map<string, Turn>();
+  for (const turn of turns) {
+    const { from, rot } = puzzle.turnTables[turnIndex(turn)];
+    const key = signature(puzzle.moves[turn.def].kind, rot, from);
+    if (!byLayer.has(key)) byLayer.set(key, turn);
+  }
+  const renamed = ROTATIONS.map(() => new Map<number, Turn>());
+  function asHeld(turn: Turn, rotation: number): Turn {
+    if (!rotation) return turn;
+    const i = turnIndex(turn), cache = renamed[rotation], saved = cache.get(i);
+    if (saved) return saved;
+    const { from, rot } = puzzle.turnTables[i];
+    const conjugate = ROT_MUL[ROT_MUL[rotation * NUM_ROT + rot] * NUM_ROT + ROT_INV[rotation]];
+    const key = signature(puzzle.moves[turn.def].kind, conjugate, from.map((slot) => rotatedSlots[rotation][slot]));
+    const result = byLayer.get(key);
+    if (!result) throw new Error(`No equivalent ${puzzle.moves[turn.def].name} turn in this hold`);
+    cache.set(i, result);
+    return result;
+  }
+
+  // Upright and flipped holds, in tie-breaking order.
+  const grips = ["", "y", "y2", "y'", "x2", "x2 y", "x2 y2", "x2 y'"].map((alg, i) => {
     const turns = parseAlg(alg, puzzle);
     const rotation = turns.reduce((r, turn) =>
-      ROT_MUL[puzzle.turnTables[turn.def * 3 + turn.amount - 1].rot * NUM_ROT + r], 0);
-    const cost = turns.reduce((sum, turn) => sum + turnEase(puzzle, turn), i >= 4 ? FLIP_COST : 0);
-    return { turns, rotation, cost };
+      ROT_MUL[puzzle.turnTables[turnIndex(turn)].rot * NUM_ROT + r], 0);
+    return { turns, rotation, cost: cost(turns) + (i >= 4 ? FLIP_COST : 0), slots: rotatedSlots[rotation] };
   });
+  const visibility = Int8Array.from(puzzle.slotPos, ([, y, z]) => (y < 0 ? UNSEEN_DOWN : 0) + (z < 0 ? UNSEEN_BACK : 0));
+  const visibilityAt = (slot: number, rotation = 0) => visibility[rotatedSlots[rotation][slot]];
+  function visibilityAlong(at: readonly number[], perms: readonly Int16Array[], rotation = 0): number {
+    let result = 0;
+    for (let slot of at) {
+      result += visibilityAt(slot, rotation);
+      for (const move of perms) {
+        slot = move[slot];
+        result += visibilityAt(slot, rotation);
+      }
+    }
+    return result;
+  }
+  return { puzzle, grips, perm, poseSlots, asHeld, cost, turnCost, visibilityAt, visibilityAlong };
 }
 
-/**
- * Rank candidates by effort, including the cost of changing grip. The operation
- * supplies its own route and the cost of doing it in the proposed hold.
- */
+export type SolveMotion = ReturnType<typeof solveMotion>;
+type Grip = SolveMotion["grips"][number];
+
+/** Rank routes by effort, including the cost of changing grip. */
 export function bestSolveGrip<T extends { cost: number }>(
-  grips: ReturnType<typeof solveGrips>, score: (grip: ReturnType<typeof solveGrips>[number], index: number) => T | null,
+  grips: readonly Grip[], score: (grip: Grip, index: number) => T | null,
   best?: { candidate: T; regrip: number; cost: number },
 ) {
   for (const [regrip, grip] of grips.entries()) {

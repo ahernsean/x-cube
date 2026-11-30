@@ -14,7 +14,7 @@
 // Steps 2 and 3 scramble the outer pieces freely, and may trade look-alike core pieces; steps 4 to 6 change nothing but the
 // pieces they name.
 //
-// Ease. Turns are chosen for a person's hands, not for their number (EASE): the back
+// Ease. Turns are chosen for a person's hands, not for their number: the back
 // face and back extension are the hardest to turn, then the bottom, then the E and S
 // slices; M is fine. A step may begin with a regrip, a turn of the whole puzzle about its
 // vertical axis, when that makes the rest easier; a regrip is never in the middle of a
@@ -25,11 +25,15 @@
 // home turns with it.
 
 import { isHomeX } from "./analyze.ts";
-import { DIRS, ROT_DIR, ROTATIONS, axisRotation, matVec, type Vec3 } from "./geometry.ts";
+import { DIRS, ROT_DIR, type Vec3 } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
-import { COLOR_NAME, XCUBE, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, type Color, type Kind, type Turn } from "./puzzle.ts";
-import { bestSolveGrip, pieceVisibilityCost, solveGrips, turnEase, workingLayerCost } from "./solve-ease.ts";
-import type { Mode, SolveContext, SolveLesson, SolveOperation, SolveStep, Stage } from "./solve.ts";
+import { COLOR_NAME, XCUBE, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, slotAt, type Color, type Kind, type Turn } from "./puzzle.ts";
+import { positioningLessons } from "./solve-algorithms.ts";
+import { cycleSearch, parityCorrection } from "./solve-cycles.ts";
+import { bestSolveGrip, FACE_EASE, solveMotion, workingLayerCost } from "./solve-ease.ts";
+import { describeChanges } from "./solve-effects.ts";
+import { distancesTo, easiestFirst, projectedRoutes, reachableArrangements } from "./solve-search.ts";
+import type { Mode, SolveContext, SolveMethod, SolveOperation, SolveStep, Stage } from "./solve.ts";
 
 // ---------------------------------------------------------------- shared tables
 
@@ -43,55 +47,14 @@ const SOLVED = State.solved();
 const homeSlots = (kind: Kind) => PIECES.filter((c) => c.kind === kind).map((c) => c.home);
 const kindAt = (st: State, s: number) => PIECES[st.occ[s]].kind;
 
-/** Where a turn sends each slot's piece (the same for every position the turn is allowed in). */
-function slotPerm(t: Turn): Int16Array {
-  const d = MOVE_DEFS[t.def];
-  const m = ROTATIONS[axisRotation(d.axis, d.ccw * t.amount)];
-  const p = Int16Array.from(SLOTS);
-  for (const s of d.slots) p[s] = slotAt(matVec(m, SLOT_POS[s]));
-  return p;
-}
-
-// ---------------------------------------------------------------- ease and grip
-
-const ease = (turns: readonly Turn[]) => turns.reduce((sum, t) => sum + turnEase(XCUBE, t), 0);
-const ALL_TURNS: Turn[] = MOVE_DEFS.flatMap((_, def) => ([1, 2, 3] as const).map((amount) => ({ def, amount })));
-
-const compose = (first: Int16Array, then: Int16Array) => first.map((s) => then[s]);
-const Y = slotPerm(turn("y"));
-/** Y_POWER[m][s]: where the piece in slot s is after m regrips (y turns). */
-const Y_POWER = [Int16Array.from(SLOTS), Y, compose(Y, Y), compose(compose(Y, Y), Y)];
-const HOLDS = solveGrips(XCUBE);
-const REGRIP = HOLDS.slice(0, 4).map(({ turns }) => turns);
-const X2 = slotPerm(turn("x2"));
-/**
- * The ways a cycle step or a layer core step may begin, as the puzzle is held before it: a regrip about the
- * vertical axis, and each of them after flipping the puzzle over (x2), which puts the
- * bottom on top. GRIP_PERM[k][s]: where the piece in slot s is after GRIPS[k].
- */
+const motion = solveMotion(XCUBE, { ...FACE_EASE, r: 4, l: 5, f: 7, b: 16, u: 8, d: 8 });
+const { grips: HOLDS, perm: slotPerm, cost: ease, turnCost } = motion;
 const GRIPS = HOLDS.map(({ turns }) => turns);
-const GRIP_PERM = [...Y_POWER, ...Y_POWER.map((p) => compose(X2, p))];
-/** The turn that does, after one regrip, what t did before it: the same layer by its new name. */
-const AFTER_Y = new Map(
-  ALL_TURNS.map((t) => {
-    const want = compose(slotPerm(t), Y).join();
-    return [t, ALL_TURNS.find((u) => MOVE_DEFS[u.def].kind === MOVE_DEFS[t.def].kind && compose(Y, slotPerm(u)).join() === want)!] as const;
-  }),
-);
-const sameTurn = (t: Turn) => ALL_TURNS[t.def * 3 + t.amount - 1];
-/** The turns as named after m regrips. */
-const regripped = (turns: readonly Turn[], m: number): Turn[] => (m ? regripped(turns.map((t) => AFTER_Y.get(sameTurn(t))!), m - 1) : [...turns]);
-/** The same layer's name with the puzzle flipped over (x2): U and D trade names, F and B, y and y'. Flipping twice gives the name back. */
-const AFTER_X2 = new Map(
-  ALL_TURNS.map((t) => {
-    const x2 = slotPerm(turn("x2"));
-    const want = compose(slotPerm(t), x2).join();
-    return [t, ALL_TURNS.find((u) => MOVE_DEFS[u.def].kind === MOVE_DEFS[t.def].kind && compose(x2, slotPerm(u)).join() === want)!] as const;
-  }),
-);
-const flippedTurns = (turns: readonly Turn[]): Turn[] => turns.map((t) => AFTER_X2.get(sameTurn(t))!);
-/** The turns as named after GRIPS[k]. */
-const gripped = (turns: readonly Turn[], k: number): Turn[] => regripped(k >= 4 ? flippedTurns(turns) : turns, k % 4);
+const GRIP_PERM = HOLDS.map(({ slots }) => slots);
+const REGRIP = GRIPS.slice(0, 4);
+const X2 = GRIP_PERM[4];
+const gripped = (turns: readonly Turn[], k: number) => turns.map((turn) => motion.asHeld(turn, HOLDS[k].rotation));
+const flippedTurns = (turns: readonly Turn[]) => gripped(turns, 4);
 
 // ---------------------------------------------------------------- 1. hold
 
@@ -122,6 +85,13 @@ function holdTurns(st: State): Turn[] {
 // corners (3^8), edges (2^12), and the double edges' places (495).
 
 const FACE_TURNS = ["R", "L", "U", "D", "F", "B"].flatMap((f) => [f, f + "2", f + "'"]).map(turn);
+const FACE_TURN_COUNT = FACE_TURNS.length;
+/** Opposite faces commute, so only one order is needed. */
+const allowsFaceTurn = (previous: number, next: number) => {
+  if (previous < 0) return true;
+  const lastFace = (previous / 3) | 0, face = (next / 3) | 0;
+  return face !== lastFace && (face !== (lastFace ^ 1) || face > lastFace);
+};
 const N_TWIST = 3 ** 8, N_FLIP = 1 << 12;
 /** The axis an edge slot's marker is on when its bit is 0: up-down in the top and bottom layers, front-back in the middle. */
 const mainAxis = (s: number) => (SLOT_POS[s][1] ? 1 : 2);
@@ -163,10 +133,9 @@ interface ShapeTables {
 let shapeTables: ShapeTables | null = null;
 
 function buildShapeTables(): ShapeTables {
-  const twist = new Uint16Array(N_TWIST * 18), flip = new Uint16Array(N_FLIP * 18), place = new Uint16Array(N_PLACE * 18);
+  const twist = new Uint16Array(N_TWIST * FACE_TURN_COUNT), flip = new Uint16Array(N_FLIP * FACE_TURN_COUNT), place = new Uint16Array(N_PLACE * FACE_TURN_COUNT);
   FACE_TURNS.forEach((t, m) => {
-    const d = MOVE_DEFS[t.def];
-    const rot = axisRotation(d.axis, d.ccw * t.amount);
+    const { rot } = XCUBE.turnTables[t.def * 3 + t.amount - 1];
     const perm = slotPerm(t);
     const axisTo = [0, 1, 2].map((a) => ROT_DIR[rot * 6 + a * 2] >> 1);
     const cTo = CORNER_SLOTS.map((s) => CORNER_SLOTS.indexOf(perm[s]));
@@ -174,7 +143,7 @@ function buildShapeTables(): ShapeTables {
     for (let c = 0; c < N_TWIST; c++) {
       let out = 0;
       for (let i = 0, rest = c; i < 8; i++, rest = (rest / 3) | 0) out += (cTo[i] === i ? rest % 3 : axisTo[rest % 3]) * 3 ** cTo[i];
-      twist[c * 18 + m] = out;
+      twist[c * FACE_TURN_COUNT + m] = out;
     }
     for (let c = 0; c < N_FLIP; c++) {
       let out = 0;
@@ -183,37 +152,22 @@ function buildShapeTables(): ShapeTables {
         const axis = eTo[i] === i ? before : axisTo[before]; // only the turned layer's pieces turn
         if (axis !== mainAxis(EDGE_SLOTS[eTo[i]])) out |= 1 << eTo[i];
       });
-      flip[c * 18 + m] = out;
+      flip[c * FACE_TURN_COUNT + m] = out;
     }
     PLACE_MASKS.forEach((mask, c) => {
       let out = 0;
       for (let i = 0; i < 12; i++) if (mask & (1 << i)) out |= 1 << eTo[i];
-      place[c * 18 + m] = PLACE_INDEX[out];
+      place[c * FACE_TURN_COUNT + m] = PLACE_INDEX[out];
     });
   });
   // The X shape: every corner's marker up or down, the double edges in the middle layer,
   // and every single edge's marker up or down. A double edge may face either way.
   const goalPlace = PLACE_INDEX[MIDDLE_MASK];
-  const distances = (n: number, moves: Uint16Array, goals: number[]) => {
-    const dist = new Uint8Array(n * N_PLACE).fill(255);
-    let frontier = goals.map((g) => g * N_PLACE + goalPlace);
-    for (const g of frontier) dist[g] = 0;
-    for (let depth = 1; frontier.length; depth++) {
-      const next: number[] = [];
-      for (const at of frontier) {
-        const a = (at / N_PLACE) | 0, p = at % N_PLACE;
-        for (let m = 0; m < 18; m++) {
-          const to = moves[a * 18 + m] * N_PLACE + place[p * 18 + m];
-          if (dist[to] === 255) {
-            dist[to] = depth;
-            next.push(to);
-          }
-        }
-      }
-      frontier = next;
-    }
-    return dist;
-  };
+  const distances = (n: number, moves: Uint16Array, goals: number[]) =>
+    distancesTo(n * N_PLACE, goals.map((g) => g * N_PLACE + goalPlace), FACE_TURN_COUNT, (state, move) => {
+      const a = (state / N_PLACE) | 0, p = state % N_PLACE;
+      return moves[a * FACE_TURN_COUNT + move] * N_PLACE + place[p * FACE_TURN_COUNT + move];
+    });
   const upright = [...Array(8).keys()].reduce((sum, i) => sum + 3 ** i, 0);
   const flipGoals = [...Array(N_FLIP).keys()].filter((f) => (f & ~MIDDLE_MASK) === 0);
   return { twist, flip, place, twistDist: distances(N_TWIST, twist, [upright]), flipDist: distances(N_FLIP, flip, flipGoals) };
@@ -226,40 +180,19 @@ function buildShapeTables(): ShapeTables {
  */
 function shapeTurns(st: State): { turns: Turn[]; regrip: number } {
   const T = (shapeTables ??= buildShapeTables());
-  const [twist0, flip0, place0] = shapeCoords(st);
-  const left = (tw: number, fl: number, pl: number) => Math.max(T.twistDist[tw * N_PLACE + pl], T.flipDist[fl * N_PLACE + pl]);
-  const fewest = left(twist0, flip0, place0);
-  if (fewest === 255) throw new Error("no face turns bring this core to the X shape");
-  const path: number[] = [];
-  const found: number[][] = [];
-  let nodes = 0;
-  const dfs = (tw: number, fl: number, pl: number, budget: number, lastFace: number) => {
-    const h = left(tw, fl, pl);
-    if (h === 0) {
-      if (budget === 0) found.push([...path]);
-      return;
-    }
-    if (h > budget || found.length >= 4000 || nodes++ > 400000) return;
-    for (let m = 0; m < 18; m++) {
-      const face = (m / 3) | 0;
-      // One turn per face in a row, and opposite faces (which commute) in one order only.
-      if (face === lastFace || (face === (lastFace ^ 1) && face < lastFace)) continue;
-      path.push(m);
-      dfs(T.twist[tw * 18 + m], T.flip[fl * 18 + m], T.place[pl * 18 + m], budget - 1, face);
-      path.pop();
-    }
-  };
-  let budget = fewest;
-  for (; !found.length && budget <= 14; budget++) dfs(twist0, flip0, place0, budget, -1);
+  const found = projectedRoutes({
+    states: shapeCoords(st),
+    bounds: [T.twistDist, T.flipDist],
+    transitions: [T.twist, T.flip, T.place],
+    distanceIndex: (coordinate, state) => state[coordinate] * N_PLACE + state[2],
+  }, FACE_TURN_COUNT, allowsFaceTurn, { depth: 14, routes: 4000, nodes: 400000, extraThrough: 15 });
   if (!found.length) throw new Error("no face turns bring this core to the X shape");
-  nodes = 0;
-  dfs(twist0, flip0, place0, budget, -1); // one turn more than the fewest
   const grips = HOLDS.slice(0, REGRIP.length);
   let best: ReturnType<typeof bestSolveGrip<{ turns: Turn[]; cost: number }>> | undefined;
   for (const way of found) {
     const pathTurns = way.map((i) => FACE_TURNS[i]);
     best = bestSolveGrip(grips, (_, m) => {
-      const turns = regripped(pathTurns, m);
+      const turns = gripped(pathTurns, m);
       return { turns, cost: ease(turns) };
     }, best);
   }
@@ -286,23 +219,12 @@ function buildCoreTable(): Int8Array {
   const table = new Int8Array(256 * 256).fill(-2);
   const goal = upMask(CORNER_SLOTS) * 256 + upMask(SINGLE_SLOTS);
   const inverse = KEEP_TURNS.map((t) => KEEP_TURNS.findIndex((u) => u.def === t.def && u.amount === 4 - t.amount));
-  // Easiest first (Dijkstra, with the states waiting at each cost in its own list).
-  const cost = new Int32Array(256 * 256).fill(1 << 30);
-  const waiting: number[][] = [[goal]];
-  cost[goal] = 0;
   table[goal] = -1;
-  for (let c = 0; c < waiting.length; c++)
-    for (const at of waiting[c] ?? []) {
-      if (cost[at] !== c) continue;
-      KEEP_PERMS.forEach((p, m) => {
-        const from = moveMask(at >> 8, p.corners) * 256 + moveMask(at & 255, p.edges);
-        const to = c + ease([KEEP_TURNS[m]]);
-        if (cost[from] <= to) return;
-        cost[from] = to;
-        table[from] = inverse[m]; // turn m led away from `at`, so its inverse leads back
-        (waiting[to] ??= []).push(from);
-      });
-    }
+  const next = (state: number, move: number) =>
+    moveMask(state >> 8, KEEP_PERMS[move].corners) * 256 + moveMask(state & 255, KEEP_PERMS[move].edges);
+  for (const { state, via } of easiestFirst(goal, KEEP_TURNS.map(turnCost), (state) => state, next)) {
+    if (via) table[state] = inverse[via.move];
+  }
   return table;
 }
 
@@ -385,10 +307,10 @@ function buildLayerTables(): LayerTables {
   TRACKED.forEach((t, k) => {
     const B = base(k);
     // Where each code goes under each face turn.
-    const step = new Uint8Array(18 * B);
+    const step = new Uint8Array(FACE_TURN_COUNT * B);
     FACE_TURNS.forEach((turnDef, m) => {
       const d = MOVE_DEFS[turnDef.def];
-      const rot = axisRotation(d.axis, d.ccw * turnDef.amount);
+      const { rot } = XCUBE.turnTables[turnDef.def * 3 + turnDef.amount - 1];
       const perm = slotPerm(turnDef);
       const axisTo = [0, 1, 2].map((a) => ROT_DIR[rot * 6 + a * 2] >> 1);
       t.slots.forEach((s, i) => {
@@ -397,35 +319,15 @@ function buildLayerTables(): LayerTables {
       });
     });
     // Every arrangement reachable from solved, numbered as found, and its moves.
-    const id = new Map<number, number>();
-    const all: number[][] = [];
-    const add = (codes: number[]) => {
-      const i = tupleIndex(k, codes);
-      if (!id.has(i)) (id.set(i, all.length), all.push(codes));
-      return id.get(i)!;
-    };
-    add(codesOf(State.solved(), k));
-    const moves: number[] = [];
-    for (let n = 0; n < all.length; n++) for (let m = 0; m < 18; m++) moves.push(add(all[n].map((c) => step[m * B + c])));
-    const table = Uint16Array.from(moves);
-    const good = all.map((codes) => countGood(k, codes));
-    const perCount: Uint8Array[] = [];
-    for (let j = 0; j <= 4; j++) {
-      const dj = new Uint8Array(all.length).fill(255);
-      let frontier: number[] = [];
-      good.forEach((g, n) => g >= j && (dj[n] = 0, frontier.push(n)));
-      for (let depth = 1; frontier.length; depth++) {
-        const more: number[] = [];
-        for (const n of frontier)
-          for (let m = 0; m < 18; m++) {
-            const to = table[n * 18 + m];
-            if (dj[to] === 255) (dj[to] = depth, more.push(to));
-          }
-        frontier = more;
-      }
-      perCount.push(dj);
-    }
-    ids.push(id);
+    const { states, index, edges } = reachableArrangements(codesOf(SOLVED, k), FACE_TURN_COUNT,
+      (codes) => tupleIndex(k, codes), (codes, m) => codes.map((code) => step[m * B + code]));
+    const table = Uint16Array.from(edges);
+    const good = states.map((codes) => countGood(k, codes));
+    const perCount = Array.from({ length: 5 }, (_, count) => {
+      const goals = good.flatMap((n, i) => n >= count ? [i] : []);
+      return distancesTo(states.length, goals, FACE_TURN_COUNT, (state, move) => table[state * FACE_TURN_COUNT + move]);
+    });
+    ids.push(index);
     next.push(table);
     dist.push(perCount);
   });
@@ -445,32 +347,9 @@ function layerCoreStep(st: State, flipped: boolean): SolveStep | null {
   const at = kinds.map((i) => T.id[i].get(tupleIndex(i, codes[i]))!);
   const tables = kinds.map((i, n) => T.dist[i][need[n]]);
   const nexts = kinds.map((i) => T.next[i]);
-  const bound = (cs: number[]) => {
-    let h = 0;
-    for (let n = 0; n < cs.length; n++) h = Math.max(h, tables[n][cs[n]]);
-    return h;
-  };
-  const found: number[][] = [];
-  const path: number[] = [];
-  const dfs = (cs: number[], budget: number, lastFace: number) => {
-    const h = bound(cs);
-    if (h === 0) {
-      if (budget === 0) found.push([...path]);
-      return;
-    }
-    if (h > budget || found.length >= 200) return;
-    for (let m = 0; m < 18; m++) {
-      const face = (m / 3) | 0;
-      if (face === lastFace || (face === (lastFace ^ 1) && face < lastFace)) continue;
-      path.push(m);
-      dfs(cs.map((c, n) => nexts[n][c * 18 + m]), budget - 1, face);
-      path.pop();
-    }
-  };
-  let depth = bound(at);
-  for (; !found.length && depth <= 16; depth++) dfs(at, depth, -1);
+  const found = projectedRoutes({ states: at, bounds: tables, transitions: nexts },
+    FACE_TURN_COUNT, allowsFaceTurn, { depth: 16, routes: 200, extraThrough: 8 });
   if (!found.length) throw new Error("no face turns place the next core piece");
-  if (depth <= 8) dfs(at, depth, -1); // and the ways one turn longer, which may be easier
   const t = TRACKED[k];
   // The step is for the pieces of kind k not yet where they belong.
   const wrong = t.ids.map((id) => st.occ.indexOf(id)).filter((s) => !t.good(s, ROT_DIR[st.ori[s] * 6 + t.marker(st.occ[s])] >> 1));
@@ -484,7 +363,7 @@ function layerCoreStep(st: State, flipped: boolean): SolveStep | null {
       const turns = gripped(pathTurns, m);
       const cost = ease(flipped ? flippedTurns(turns) : turns) + layerDown(t.target, flipped !== m >= 4, turns.length);
       if (best && cost + grip.cost >= best.cost) return null;
-      return { turns, cost: cost + unseen(wrong.map((s) => GRIP_PERM[m][s]), turns.map(turnPerm), flipped) };
+      return { turns, cost: cost + motion.visibilityAlong(wrong.map((s) => grip.slots[s]), turns.map(slotPerm), flipped ? HOLDS[4].rotation : 0) };
     }, best);
   }
   const { candidate: { turns }, regrip } = best!;
@@ -496,6 +375,7 @@ function layerCoreStep(st: State, flipped: boolean): SolveStep | null {
   const goal = LAYER_GOAL[k](countGood(k, codesOf(result, k)));
   return {
     stage: t.stage,
+    ...(t.target ? { followColor: layerColor(t.target) } : {}),
     goal: regrip >= 4 ? otherWayUp(goal) : goal,
     alg: formatAlg(all),
     turns: all,
@@ -529,60 +409,13 @@ const LAYER_GOAL: ((n: number) => string)[] = [
  * first is its mirror image, left for right, with R inside for a right-handed person.
  * A step takes whichever, with its setup, is easiest; on a tie, the first.
  */
-export const CYCLES: Record<"outerCorner" | "outerEdge", { a: string; o: string }[]> = {
+const CYCLES: Record<"outerCorner" | "outerEdge", { a: string; o: string }[]> = {
   outerCorner: [{ a: "F R F'", o: "l'" }, { a: "F' L' F", o: "r" }],
   outerEdge: [{ a: "F M' F'", o: "l'" }, { a: "F' M' F", o: "r" }],
 };
-/** A cycle, or its inverse, in notation. */
-function cycleAlg(kind: "outerCorner" | "outerEdge", v: number, inverse: boolean): string {
-  const a = parseAlg(CYCLES[kind][v].a), o = parseAlg(CYCLES[kind][v].o);
-  const [A, Au, O, Ou] = [a, invertTurns(a), o, invertTurns(o)].map((t) => formatAlg(t));
-  return inverse ? `${O} (${A}) ${Ou} (${Au})` : `(${A}) ${O} (${Au}) ${Ou}`;
-}
-
-/** Turns allowed in a setup: they keep the X shape, so the cycle that follows does what it does from solved. */
+/** Setup turns keep the shape, so a taught cycle has the same effect as from solved. */
 const SETUP_TURNS = [...KEEP_TURNS, ...["r", "l", "f", "b"].flatMap((f) => [f, f + "2", f + "'"]).map(turn)];
-
-interface CycleTable {
-  /** For a triple of slots a, b, c (key a,b,c): the easiest setup after which the cycle, or its inverse, sends a to b, b to c and c to a. */
-  setups: Map<string, { setup: Turn[]; inverse: boolean; cost: number }>;
-}
-const cycleTables = new Map<string, CycleTable>();
-
-function cycleTable(kind: "outerCorner" | "outerEdge", v: number): CycleTable {
-  const known = cycleTables.get(kind + v);
-  if (known) return known;
-  const after = SOLVED.clone();
-  applyTurns(after, parseAlg(cycleAlg(kind, v, false)));
-  const to = (s: number) => after.occ.indexOf(SOLVED.occ[s]);
-  const first = SLOTS.find((s) => SOLVED.occ[s] >= 0 && to(s) !== s)!;
-  const triple = [first, to(first), to(to(first))];
-  const perms = SETUP_TURNS.map(slotPerm);
-  const setups: CycleTable["setups"] = new Map();
-  // Easiest first over where a run of setup turns, undone, would take the cycle's three
-  // spots: the run that takes them to a, b, c is the inverse of the setup for a, b, c.
-  for (const inverse of [false, true]) {
-    const start = inverse ? [triple[0], triple[2], triple[1]] : triple;
-    const best = new Map([[start.join(), 0]]);
-    const waiting: { at: number[]; path: Turn[] }[][] = [[{ at: start, path: [] }]];
-    for (let c = 0; c < waiting.length; c++)
-      for (const { at, path } of waiting[c] ?? []) {
-        if (best.get(at.join()) !== c) continue;
-        const known = setups.get(at.join());
-        if (!known || known.cost > c) setups.set(at.join(), { setup: invertTurns(path), inverse, cost: c });
-        perms.forEach((p, m) => {
-          const moved = at.map((s) => p[s]);
-          const cost = c + ease([SETUP_TURNS[m]]);
-          if ((best.get(moved.join()) ?? 1 << 30) <= cost) return;
-          best.set(moved.join(), cost);
-          (waiting[cost] ??= []).push({ at: moved, path: [...path, SETUP_TURNS[m]] });
-        });
-      }
-  }
-  const table = { setups };
-  cycleTables.set(kind + v, table);
-  return table;
-}
+const outerCycles = cycleSearch(motion, SOLVED, SETUP_TURNS);
 
 const OUTER_NAME = { outerCorner: ["X-face corners", "corners"], outerEdge: ["extension edges", "edges"] } as const;
 
@@ -591,17 +424,6 @@ const homes = (st: State, kind: Kind) => {
   const turned = GRIP_PERM[gripOf(st)];
   return new Map(homeSlots(kind).map((s) => [s, turned[PIECES[st.occ[s]].home]]));
 };
-
-function isOdd(home: Map<number, number>): boolean {
-  let swaps = 0;
-  const seen = new Set<number>();
-  for (const start of home.keys())
-    for (let s = start, n = 0; !seen.has(s); s = home.get(s)!, n++) {
-      seen.add(s);
-      if (n) swaps++;
-    }
-  return swaps % 2 === 1;
-}
 
 /** A set of outer spots solved together, as one stage. */
 interface Group {
@@ -629,106 +451,38 @@ const GROUPS: Record<Mode, Group[]> = {
   ],
 };
 
-/** The cost of a step of `turns` turns for a target layer (1 white, -1 yellow, 0 none), with yellow up after the regrip or not. */
+const layerColor = (target: number): Color | undefined => target > 0 ? "W" : target < 0 ? "Y" : undefined;
+/** The cost of working on a target layer held on the bottom. */
 const layerDown = (target: number, yellowUp: boolean, turns: number) => workingLayerCost(target !== 0 && target > 0 === yellowUp, turns);
-const UNSEEN_HELD = Float32Array.from(SLOTS, (s) => pieceVisibilityCost(SLOT_POS[s]));
-/**
- * By slot, as the solver sees the puzzle (always white up): for a puzzle held white up,
- * and for one held yellow up, whose bottom and back are the solver's top and front.
- */
-const UNSEEN = [UNSEEN_HELD, UNSEEN_HELD.map((_, s) => UNSEEN_HELD[X2[s]])];
-const TURN_PERMS = new Map(ALL_TURNS.map((t) => [t.def * 3 + t.amount - 1, slotPerm(t)]));
-const turnPerm = (t: Turn) => TURN_PERMS.get(t.def * 3 + t.amount - 1)!;
-/** What it costs that the pieces in slots `at` are hard to see before and after each turn; `flipped` when the puzzle is held yellow up. */
-function unseen(at: number[], perms: Int16Array[], flipped: boolean): number {
-  const cost1 = UNSEEN[+flipped];
-  let cost = 0;
-  for (let s of at) {
-    cost += cost1[s];
-    for (const p of perms) cost += cost1[(s = p[s])];
-  }
-  return cost;
-}
-
 /** The next 3-cycle step for this group, or null when all of it is home. */
 function cycleStep(st: State, group: Group): SolveStep | null {
   const { kind } = group;
   const home = homes(st, kind);
   const toRef = GRIP_PERM[gripOf(st)];
-  const has = (slot: number) => group.has(toRef.indexOf(slot));
-  const unsolved = [...home.keys()].filter((s) => home.get(s) !== s);
-  if (!unsolved.some((s) => has(home.get(s)!))) return null;
-  const variants = CYCLES[kind].map((_, v) => ({
-    table: cycleTable(kind, v),
-    perms: [false, true].map((inverse) => parseAlg(cycleAlg(kind, v, inverse)).map(turnPerm)),
-    ease: ease(parseAlg(cycleAlg(kind, v, false))),
-  }));
   const yellowUp = centerAt(st, DOWN) === UP;
-  // Each candidate sends the piece in a home (to b), the one in b on to c, and the one in
-  // c back to a, for any other unsolved spot c: a piece already home is never moved. It
-  // must bring a piece of this group home. Prefer the step that sends the most pieces
-  // home, then the easiest: its setup, done and undone, the regrip it begins with, and how
-  // much of the step its three pieces spend where they are hard to see (unseen).
-  type Cycle = { triple: number[]; setup: Turn[]; inverse: boolean; v: number; landing: number; cost: number };
-  let best: ReturnType<typeof bestSolveGrip<Cycle>>;
-  for (const a of unsolved) {
-    const b = home.get(a)!;
-    for (const c of unsolved) {
-      if (c === a || c === b) continue;
-      const lands = [b, c, a].filter((to, i) => home.get([a, b, c][i]) === to);
-      if (!lands.some((to) => has(to))) continue;
-      const landing = lands.length;
-      if (best && landing < best.candidate.landing) continue;
-      for (const [v, variant] of variants.entries()) {
-        const incumbent = best?.candidate.landing === landing ? best : undefined;
-        const choice = bestSolveGrip(HOLDS, (grip, m) => {
-          let route: Cycle | null = null;
-          for (const t of [[a, b, c], [b, c, a], [c, a, b]]) {
-            const at = t.map((s) => GRIP_PERM[m][s]);
-            const found = variant.table.setups.get(at.join());
-            if (!found) continue;
-            let cost = variant.ease + 2 * found.cost + layerDown(group.target, yellowUp !== m >= 4, 2 * found.setup.length + 8);
-            if ((incumbent && cost + grip.cost >= incumbent.cost) || (route && cost >= route.cost)) continue;
-            const setup = found.setup.map(turnPerm);
-            cost += unseen(at, [...setup, ...variant.perms[+found.inverse], ...invertTurns(found.setup).map(turnPerm)], false);
-            if (!route || cost < route.cost)
-              route = { triple: [a, b, c], setup: found.setup, inverse: found.inverse, v, landing, cost };
-          }
-          return route;
-        }, incumbent);
-        if (choice) best = choice;
-      }
-    }
-  }
-  if (!best) throw new Error(`no setup reaches the next three ${OUTER_NAME[kind][1]}`);
-  const { candidate, regrip } = best;
-  const cycle = cycleAlg(kind, candidate.v, candidate.inverse);
-  const [a, b, c] = candidate.triple;
-  const { landing } = candidate;
-  const moved: [number, number][] = [[a, b], [b, c], [c, a]];
-  const alg = `${formatAlg(GRIPS[regrip])} ${candidate.setup.length ? `[${formatAlg(candidate.setup)}: ${cycle}]` : cycle}`.trim();
+  const result = outerCycles(home, (slot) => group.has(toRef.indexOf(slot)), CYCLES[kind],
+    (grip, turns) => layerDown(group.target, yellowUp !== grip >= 4, turns));
+  if (!result) return null;
+  const landing = result.lands.length;
   return {
+    ...result,
     stage: group.stage,
+    ...(group.target ? { followColor: layerColor(group.target) } : {}),
     goal: `${group.name ? `For ${group.name}: cycle` : "Cycle"} three ${OUTER_NAME[kind][0]}. ${landing === 3 ? "All three end up solved" : landing === 2 ? "Two end up solved" : "One ends up solved"}`,
-    alg,
-    turns: parseAlg(alg),
-    parts: ([["regrip", GRIPS[regrip].length], ["setup", candidate.setup.length], ["cycle", 8], ["undo", candidate.setup.length]] as const).filter(([, n]) => n).map(([name, turns]) => ({ name, turns })),
-    moved,
     free: [],
-    lands: moved.filter(([from, to]) => home.get(from) === to).map(([from]) => from),
-    regrip: formatAlg(GRIPS[regrip]),
   };
 }
 
+const parityOrbits = (["outerCorner", "outerEdge"] as const).map((kind) => (st: State) => homes(st, kind));
+// U changes the edge parity. An outer turn changes both.
+const parityAlgorithms = ["r", "U", "U r"].map((alg) => parseAlg(alg));
+
 function parityStep(st: State): SolveStep | null {
-  const corners = isOdd(homes(st, "outerCorner")), edges = isOdd(homes(st, "outerEdge"));
-  if (!corners && !edges) return null;
-  // U moves eight outer corners in two rings of four (an even change) and four outer
-  // edges in one ring (an odd one); an outer turn moves four of each in a ring.
-  const alg = corners && edges ? "r" : edges ? "U" : "U r";
-  const turns = parseAlg(alg);
-  const after = st.clone();
-  applyTurns(after, turns);
+  const correction = parityCorrection(st, parityOrbits, parityAlgorithms);
+  if (!correction) return null;
+  const { turns, after, parities: [corners, edges] } = correction;
+  const alg = formatAlg(turns);
+  const changed = SLOTS.filter((s) => st.occ[s] >= 0 && !isCore(s) && after.occ[s] !== st.occ[s]);
   const what = corners && edges ? "The X-face corners and the extension edges each need" : `The ${OUTER_NAME[corners ? "outerCorner" : "outerEdge"][0]} need`;
   return {
     stage: "parity",
@@ -736,9 +490,7 @@ function parityStep(st: State): SolveStep | null {
     alg,
     turns,
     parts: [{ name: "turns", turns: turns.length }],
-    moved: SLOTS.filter((s) => st.occ[s] >= 0 && !isCore(s) && after.occ[s] !== st.occ[s]).map((s) => [s, after.occ.indexOf(st.occ[s])]),
-    free: [],
-    lands: [],
+    ...describeChanges(st, after, changed, () => true),
     regrip: "",
   };
 }
@@ -752,7 +504,7 @@ function parityStep(st: State): SolveStep | null {
 const others = (st: State, wrong: number[]) => SLOTS.filter((s) => st.occ[s] >= 0 && !wrong.includes(s) && !["center", "extCenter"].includes(kindAt(st, s)));
 
 /** Operations offered in the X-Cube's stage order, with the core upright when needed. */
-export function* xcubeOperations(st: State, { mode }: SolveContext): Generator<SolveOperation> {
+function* xcubeOperations(st: State, { mode }: SolveContext): Generator<SolveOperation> {
   if (centerAt(st, DOWN) === UP) {
     const upright = st.clone();
     applyTurns(upright, parseAlg("x2"));
@@ -778,7 +530,7 @@ export function* xcubeOperations(st: State, { mode }: SolveContext): Generator<S
   yield* outerOperations(st, mode);
 }
 
-export function xcubeCenter(st: State, direction: number): Color {
+function xcubeCenter(st: State, direction: number): Color {
   const home = PIECES[st.occ[slotAt(DIRS[direction])]].home;
   return FACE_COLOR[DIRS.findIndex((d) => slotAt(d) === home)];
 }
@@ -800,15 +552,6 @@ function asFlipped(step: SolveStep): SolveStep {
     lands: step.lands.map(at),
     regrip: rename(step.regrip),
   };
-}
-
-/** Keep a long positioning route in short groups, after any whole-puzzle regrip. */
-function positioningLessons(turns: number, setupGoal: string, finishGoal: string): SolveLesson[] | undefined {
-  if (turns <= 3) return undefined;
-  const lessons: SolveLesson[] = [];
-  for (let left = turns; left > 0; left -= 3)
-    lessons.push({ turns: Math.min(left, 3), goal: left > 3 ? setupGoal : finishGoal });
-  return lessons;
 }
 
 function shapeOperation(st: State): SolveStep {
@@ -840,3 +583,8 @@ function* outerOperations(st: State, mode: Mode): Generator<SolveOperation> {
   yield () => parityStep(st);
   for (const group of GROUPS[mode]) yield () => cycleStep(st, group);
 }
+
+export const xcubeMethod: SolveMethod = {
+  center: xcubeCenter,
+  operations: xcubeOperations,
+};

@@ -5,9 +5,10 @@ import { isHomeX, isSolved } from "../src/core/analyze.ts";
 import { fitColors, visibleColors } from "../src/core/edit.ts";
 import { DIRS } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
+import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
 import { nextStep, planLessons, planSteps, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
+import { guideMotion } from "../src/core/solve-effects.ts";
 import { planMessages } from "../src/web/planner.ts";
 
 const after = (alg: string) => {
@@ -126,6 +127,65 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
   }
   return st;
 }
+
+test("solve: both puzzle guides keep their operation order, lesson counts and turn counts", () => {
+  const xcube = after("R E' L F M L M M M F D R E' M U E' E' S");
+  const cube3 = State.solved(CUBE3);
+  assert.ok(applyTurns(cube3, parseAlg("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F", CUBE3)).ok);
+  const fixtures = [
+    {
+      state: xcube, mode: "kinds", lessons: 28, turns: 168,
+      operations: [
+        "hold:1 shape:10 core:6",
+        "corners:12 regrip:1 corners:12 regrip:1 corners:10 regrip:1 corners:12 regrip:1 corners:10 regrip:1 corners:12",
+        "edges:12 regrip:1 edges:14 regrip:1 edges:10 regrip:1 edges:12 regrip:1 edges:14 edges:12",
+      ],
+    },
+    {
+      state: xcube, mode: "layers", lessons: 34, turns: 201,
+      operations: [
+        "hold:1 coreTop:1 regrip:1 coreTop:1 coreTop:3 coreTop:3 coreTopC:3 regrip:1 coreTopC:3 coreTopC:7",
+        "regrip:1 coreMiddle:5 coreMiddle:6 coreMiddle:7 coreBottom:8 coreBottomC:7 regrip:1 coreBottomC:9",
+        "parity:1 regrip:2 topEdges:16 topCorners:12 regrip:1 topCorners:12",
+        "sideEdges:14 regrip:1 sideEdges:10 sideEdges:12 sideEdges:12 sideEdges:12 regrip:1 bottomCorners:12 regrip:1 bottomCorners:14",
+      ],
+    },
+    {
+      state: cube3, mode: "kinds", lessons: 31, turns: 106,
+      operations: [
+        "cubeTopEdges:6 cubeTopCorners:23 regrip:1 cubeSideEdges:34 cubeBottomEdgeOrientation:7",
+        "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:14 cubeBottomEdgePositions:12",
+      ],
+    },
+  ] as const;
+  for (const { state, mode, operations, lessons, turns } of fixtures) {
+    const name = `${state.puzzle.name} ${mode}`;
+    const steps = [...planSteps(state, mode)];
+    assert.deepEqual(steps.map((s) => `${s.stage}:${s.turns.length}`), operations.join(" ").split(" "), name);
+    const checkpoints = [...planLessons(state, mode)];
+    assert.equal(checkpoints.length, lessons, name);
+    assert.equal(checkpoints.reduce((sum, step) => sum + step.turns.length, 0), turns, name);
+    assert.deepEqual(checkpoints.flatMap((s) => s.turns), steps.flatMap((s) => s.turns), name);
+  }
+});
+
+test("solve: a twisting corner's guide path follows the working layer's sticker", () => {
+  const solution = "(R U R' U R U2 R')2";
+  const turns = parseAlg(solution, CUBE3);
+  const st = State.solved(CUBE3);
+  assert.ok(applyTurns(st, invertTurns(turns)).ok);
+  const corner = CUBE3.slotAt([1, 1, 1]);
+  const step: SolveStep = {
+    stage: "cubeBottomCornerOrientation", followColor: "W", goal: "Orient the white corners",
+    alg: solution, turns, moved: [[corner, corner]], free: [], lands: [corner],
+    regrip: "", parts: [{ name: "algorithm", turns: turns.length }],
+  };
+  const { after, pieces } = guideMotion(st, step);
+  assert.equal(after.ori[corner], 0);
+  assert.deepEqual(pieces, [{
+    from: corner, to: corner, stickers: [{ color: "W", face: 2 }], lands: true, dashed: false,
+  }]);
+});
 
 test("solve: scrambled positions are solved, each step changing only what it reports", () => {
   const rnd = random(11);

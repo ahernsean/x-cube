@@ -8,6 +8,7 @@ import { COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, tur
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
+import { guideMotion } from "../core/solve-effects.ts";
 import { solveSteps, type Mode, type SolveStep } from "../core/solve.ts";
 import { Planner, type Plan } from "./planner.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
@@ -6548,7 +6549,7 @@ function layerArrow(st: State, turn: Turn): StickerPath[] {
  * outermost corner or edge (a spot with two coordinates of +/-2 is not a slot), so the stem
  * is always clear. It follows the piece's own sticker, or none (a core double edge).
  */
-function twistPath(st: State, s: number, ori: number, unit: { piece: number; ori: number; offset: Vec3 }[], dashed: boolean, lands: boolean): StickerPath {
+function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: number; ori: number; offset: Vec3 }[], dashed: boolean, lands: boolean): StickerPath {
   const pos = P.slotPos[s];
   const axis = new THREE.Vector3(...pos).normalize();
   // The turn, as the piece sees it from outside: about the axis out through it. It never
@@ -6558,7 +6559,6 @@ function twistPath(st: State, s: number, ori: number, unit: { piece: number; ori
   if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
   if (angle < -Math.PI + 1e-6) angle += 2 * Math.PI;
   const c = P.pieces[st.occ[s]];
-  const d = c.stickers.findIndex((color) => !!color);
   const fromDir = d >= 0 ? ROT_DIR[st.ori[s] * 6 + d] : dirIndex(pos.map((v, k) => (k === pos.findIndex((x) => x !== 0) ? Math.sign(v) : 0)) as unknown as Vec3);
   const toDir = d >= 0 ? ROT_DIR[ori * 6 + d] : fromDir;
   const tip = new THREE.Vector3(...pos.map((v) => v + Math.sign(v) * 0.5));
@@ -6571,38 +6571,27 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
   // A parity step turns whole layers: paths for every piece in them would only tangle.
   // Each turn has one neutral arrow instead, around the face of the layer it turns.
   if (step.stage === "parity") return step.turns.flatMap((turn) => layerArrow(st, turn));
-  // Where everything ends, as the puzzle is held before the step: the regrip undone.
-  const after = st.clone();
-  applyTurns(after, step.turns);
-  applyTurns(after, invertTurns(parseAlg(step.regrip)));
+  const { after, pieces } = guideMotion(st, step);
   const shown = [2, 4, 0];
   const out: StickerPath[] = [];
   const spins = singleTurnSpins(st, step, after);
-  // In a cycle step the solver says where each piece goes. In a shape or core step it
-  // names the pieces that are wrong, and where each goes is read from the result.
-  const cycle = !(["shape", "core"].includes(step.stage) || step.stage.startsWith("core"));
-  for (const [from, named] of step.moved) {
-    const to = cycle ? named : after.occ.indexOf(st.occ[from]);
-    if (to === from && after.ori[to] === st.ori[from]) continue;
+  for (const { from, to, stickers, lands, dashed } of pieces) {
     const c = P.pieces[st.occ[from]];
     const unit = attached(st, from);
     const offsets = (around: number, xs: number[]) => xs.map((x) => ({ piece: st.occ[x], ori: st.ori[x], offset: [P.slotPos[x][0] - P.slotPos[around][0], P.slotPos[x][1] - P.slotPos[around][1], P.slotPos[x][2] - P.slotPos[around][2]] as Vec3 }));
     if (to === from) {
-      out.push(twistPath(st, from, after.ori[to], offsets(from, unit), cycle && !step.lands.includes(from), step.lands.includes(from)));
+      out.push(twistPath(st, from, after.ori[to], stickers[0]?.face ?? -1, offsets(from, unit), dashed, lands));
       continue;
     }
     let best: StickerPath | null = null, bestScore = Infinity;
-    // A step that builds a layer follows the piece's sticker of that layer's color.
-    const follow = step.followColor && c.stickers.includes(step.followColor) ? step.followColor : null;
     const spin = spins.get(c.id);
-    c.stickers.forEach((color, d) => {
-      if (!color || (follow && color !== follow)) return;
+    for (const { color, face: d } of stickers) {
       const fromDir = ROT_DIR[st.ori[from] * 6 + d], toDir = ROT_DIR[after.ori[to] * 6 + d];
       const r = route(st, from, fromDir, to, toDir, spin);
       // A route clear of the puzzle first, then the shortest, then one on faces the Home view shows.
       const score = r.cost - (shown.includes(fromDir) ? 0.6 : 0) - (shown.includes(toDir) ? 0.3 : 0);
-      if (score < bestScore) [best, bestScore] = [{ from, fromDir, to, toDir, color, lands: step.lands.includes(from), dashed: cycle && !step.lands.includes(from), piece: c.id, fromOri: st.ori[from], toOri: after.ori[to], unit: unit.length ? offsets(from, unit) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend }, score];
-    });
+      if (score < bestScore) [best, bestScore] = [{ from, fromDir, to, toDir, color, lands, dashed, piece: c.id, fromOri: st.ori[from], toOri: after.ori[to], unit: unit.length ? offsets(from, unit) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend }, score];
+    }
     // A core double edge has no sticker: its unit's path follows the outward sticker of
     // one of the extension pieces against it, in a neutral color.
     if (c.kind === "doubleEdge") for (const u of unit) {
