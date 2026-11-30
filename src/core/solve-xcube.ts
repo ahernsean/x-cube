@@ -163,14 +163,11 @@ function buildShapeTables(): ShapeTables {
   // The X shape: every corner's marker up or down, the double edges in the middle layer,
   // and every single edge's marker up or down. A double edge may face either way.
   const goalPlace = PLACE_INDEX[MIDDLE_MASK];
-  const distances = (n: number, moves: Uint16Array, goals: number[]) =>
-    distancesTo(n * N_PLACE, goals.map((g) => g * N_PLACE + goalPlace), FACE_TURN_COUNT, (state, move) => {
-      const a = (state / N_PLACE) | 0, p = state % N_PLACE;
-      return moves[a * FACE_TURN_COUNT + move] * N_PLACE + place[p * FACE_TURN_COUNT + move];
-    });
+  const distances = (moves: Uint16Array, goals: number[]) =>
+    distancesTo(moves, goals.map((g) => g * N_PLACE + goalPlace), FACE_TURN_COUNT, place);
   const upright = [...Array(8).keys()].reduce((sum, i) => sum + 3 ** i, 0);
   const flipGoals = [...Array(N_FLIP).keys()].filter((f) => (f & ~MIDDLE_MASK) === 0);
-  return { twist, flip, place, twistDist: distances(N_TWIST, twist, [upright]), flipDist: distances(N_FLIP, flip, flipGoals) };
+  return { twist, flip, place, twistDist: distances(twist, [upright]), flipDist: distances(flip, flipGoals) };
 }
 
 /**
@@ -325,7 +322,7 @@ function buildLayerTables(): LayerTables {
     const good = states.map((codes) => countGood(k, codes));
     const perCount = Array.from({ length: 5 }, (_, count) => {
       const goals = good.flatMap((n, i) => n >= count ? [i] : []);
-      return distancesTo(states.length, goals, FACE_TURN_COUNT, (state, move) => table[state * FACE_TURN_COUNT + move]);
+      return distancesTo(table, goals, FACE_TURN_COUNT);
     });
     ids.push(index);
     next.push(table);

@@ -7,18 +7,26 @@ import type { SolveMotion } from "./solve-ease.ts";
 
 const UNREACHED = 255;
 
-/** Breadth-first distances from a set of goals over reversible transitions. */
-export function distancesTo(capacity: number, goals: number[], moves: number, next: (state: number, move: number) => number) {
-  const distance = new Uint8Array(capacity).fill(UNREACHED);
+/**
+ * Breadth-first distances from goals over reversible transitions. A paired table
+ * packs two coordinates together and advances both for each move.
+ */
+export function distancesTo(table: Uint16Array, goals: number[], moves: number, paired?: Uint16Array) {
+  const width = paired ? paired.length / moves : 1;
+  const distance = new Uint8Array(table.length / moves * width).fill(UNREACHED);
   let frontier = goals;
   for (const goal of goals) distance[goal] = 0;
   for (let depth = 1; frontier.length; depth++) {
     const more: number[] = [];
-    for (const state of frontier) for (let move = 0; move < moves; move++) {
-      const to = next(state, move);
-      if (distance[to] !== UNREACHED) continue;
-      distance[to] = depth;
-      more.push(to);
+    for (const state of frontier) {
+      const row = Math.floor(state / width) * moves;
+      const pairedRow = state % width * moves;
+      for (let move = 0; move < moves; move++) {
+        const to = table[row + move] * width + (paired ? paired[pairedRow + move] : 0);
+        if (distance[to] !== UNREACHED) continue;
+        distance[to] = depth;
+        more.push(to);
+      }
     }
     frontier = more;
   }
