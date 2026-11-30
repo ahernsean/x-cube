@@ -1557,6 +1557,36 @@ labTest("playback: a tap on ▶ or a turn in the list still counts when the Lab 
   check(played === "3/3" && jumped === "1/3", `▶ played to the end (${played}), and the first turn in the list went to it (${jumped})`);
 });
 
+labTest("playback: a half turn turns the way its face's quarter turn does, and back the other way", async ({ page, check, probe, settle }) => {
+  // R2 is R twice: clockwise seen from the right, about -x. L2 as L, about +x. Undoing
+  // one turns the other way. (The step's arrows take the same direction.)
+  await page.$eval("#speed", (el) => {
+    el.value = "0"; // 5 s a turn
+    el.dispatchEvent(new Event("input"));
+  });
+  const angleOf = async (alg, button) => {
+    await page.fill("#alg", alg);
+    await page.click("#load");
+    await page.click(button);
+    await page.waitForFunction(() => window.xcubeProbe.turning().angle !== null);
+    const { angle } = await probe("turning");
+    await settle();
+    return angle;
+  };
+  const r2 = await angleOf("R2", "#fwd");
+  const l2 = await angleOf("L2", "#fwd");
+  await page.click("#clear");
+  await page.fill("#alg", "R2");
+  await page.click("#load");
+  await page.click("#last");
+  await settle();
+  await page.click("#back");
+  await page.waitForFunction(() => window.xcubeProbe.turning().angle !== null);
+  const back = (await probe("turning")).angle;
+  const half = Math.PI;
+  check(Math.abs(r2 + half) < 1e-6 && Math.abs(l2 - half) < 1e-6 && Math.abs(back - half) < 1e-6, `R2 turns about -x as R does, L2 about +x as L does, and R2 undone turns back (${[r2, l2, back].map((a) => a?.toFixed(2)).join(", ")})`);
+}, { motion: true });
+
 labTest("playback: play then stop plays no queued turn; the speed slider's range", async ({ page, check, probe, settle, counter }) => {
   const initial = await probe("speed");
   await page.fill("#alg", "R U F");
@@ -3087,6 +3117,30 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   check(c.stage === "corners" && /Fx\.UR\/F > Fx\.DL\/F/.test(hop ?? "") && sharpest(c) < 50, `a corner moving across the front face is followed by its front sticker, with no hairpin (${c.alg}; ${c.paths.join("; ")}; ${sharpest(c).toFixed(0)} degrees)`);
 }, { motion: true });
 
+labTest("guide: a piece whose move is one turn has its path along that turn, in its layer", async ({ page, check, probe, settle }) => {
+  // The owner's saved solve: step 6 is a single R, carrying the white-green edge from the
+  // front of the right layer to its top. The shortest way around the puzzle cut over the
+  // corner beside the right face; the turn keeps the sticker in the right layer.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "C2:OCZZ QROY VNGF LEIS YDOF UOLG", turns: "y' U2 R2 U' L' F R", cursor: 6, current: "C2:FGMK ZNQR UNNV GNEU KWMG WLHU", view: [0.25707, -0.00725, -0.00193, 0.96636], solving: true, solveTop: "W", order: "kinds",
+    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y'" }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U2 R2" }, { index: 3, stage: "cubeTopEdges", start: 3, alg: "U'" }, { index: 4, stage: "cubeTopEdges", start: 4, alg: "L'" }, { index: 5, stage: "cubeTopEdges", start: 5, alg: "F" }, { index: 6, stage: "cubeTopEdges", start: 6, alg: "R", shown: true }], lost: null, edit: null }));
+  await settle();
+  const g = await probe("guide");
+  const pts = g?.pathPoints?.[0] ?? [];
+  const offLayer = Math.max(...pts.map((p) => Math.abs(p[0] - 1)));
+  check(g?.alg === "R" && g.paths[0] === "W FR/F > UR/U lands" && pts.length && offLayer < 0.05, `the path stays in the right layer (${g?.alg}; ${g?.paths}; at most ${offLayer.toFixed(2)} off it)`);
+  // Another saved solve: R D R' takes a corner where a B turn would, turned as a B turn
+  // turns it, so its path goes around the back layer (a corner's side sticker, lifted off
+  // its own face as it turns, not away from the axis).
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "C2:WNYD SUAZ FEGE PWNF JGXI WPHL", turns: "L U2 F2 U R D R' y R D R'", cursor: 8, current: "C2:IEAR ZZQU DVYT UUDT FXAL BYFU", view: [-0.11795, 0.83439, 0.19631, -0.50133], solving: true, solveTop: "W", order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "L U2" }, { index: 2, stage: "cubeTopEdges", start: 2, alg: "F2 U" }, { index: 3, stage: "cubeTopCorners", start: 4, alg: "R D R'" }, { index: 4, stage: "regrip", start: 7, alg: "y" }, { index: 5, stage: "cubeTopCorners", start: 8, alg: "R D R'", shown: true }], lost: null, edit: null }));
+  await settle();
+  const h = await probe("guide");
+  const i = h?.paths?.indexOf("W DBR/R > UBR/U lands") ?? -1;
+  const corner = h?.pathPoints?.[i] ?? [];
+  const offBack = Math.max(...corner.map((p) => Math.abs(p[2] + 1)));
+  check(h?.alg === "R D R'" && i >= 0 && corner.length && offBack < 0.05, `the corner R D R' puts where B would goes around the back layer (${h?.paths}; at most ${offBack.toFixed(2)} off it)`);
+});
+
 labTest("guide: paths leave and arrive nearly straight out, never bow in, and copies keep a level sticker level", async ({ page, check, probe, settle }) => {
   // Top to bottom from the owner's position: the first step (R2), and later the third
   // white core corner (U R' D2 R) and a core double edge (R2 U2 L U2 R2).
@@ -3557,6 +3611,47 @@ labTest("session: after a reload the Lab offers to pick up where it left off, so
   await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
   check(await page.$eval("#resume", (e) => e.hidden), "with nothing worth keeping (solved, no turns), a reload offers nothing");
 });
+
+labTest(
+  "session: a republish during a solve goes on from the same step, and an older page's handover offers the kept copy",
+  async ({ page, check, probe, settle, play }) => {
+    // The artifact host's hot reload, stubbed: the page hands over its snapshot, and the
+    // next version starts from it (kept in sessionStorage across the reload).
+    await play("R U R' F");
+    await page.click(`[data-tab="solve"]`);
+    await page.click("#next-step");
+    await settle();
+    const before = JSON.parse(await probe("debugInfo"));
+    const republish = async (snapshot, keepCopy) => {
+      await page.evaluate(([snap, keep]) => {
+        sessionStorage.setItem("hotData", JSON.stringify(snap ?? window.__hotSnapshot()));
+        if (!keep) localStorage.clear(); // the kept copy alone must not be what brings the solve back
+      }, [snapshot, keepCopy]);
+      await page.reload();
+      await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+      await settle();
+    };
+    await republish(null, false);
+    const after = JSON.parse(await probe("debugInfo"));
+    const offered = await page.$eval("#resume", (e) => !e.hidden);
+    check(after.solving && after.turns === before.turns && after.cursor === before.cursor && JSON.stringify(after.steps) === JSON.stringify(before.steps) && !offered, `the new version goes on from step ${after.steps.at(-1)?.index}, at ${after.cursor}, without asking`);
+    // A page from before hands over only the position: the kept copy is offered.
+    await page.waitForTimeout(1800); // kept a moment after things settle
+    await republish({ base: before.base, baseLabel: "Restored", history: before.turns, cursor: before.cursor }, true);
+    const offer = await page.evaluate(() => ({ shown: !document.getElementById("resume").hidden, what: document.getElementById("resume-what").textContent }));
+    check(offer.shown && /^Solving, step 1 · /.test(offer.what), `an older page's handover offers the copy kept on the device (${JSON.stringify(offer)})`);
+  },
+  {
+    initScript: () => {
+      window.claude = {
+        hot: {
+          snapshot: (take) => (window.__hotSnapshot = take),
+          ready: (start) => start(JSON.parse(sessionStorage.getItem("hotData") ?? "{}")),
+        },
+      };
+    },
+  },
+);
 
 labTest("session: an edit is kept on the device as it changes, not only when the page is hidden", async ({ page, check, play, settle }) => {
   await play("R U");

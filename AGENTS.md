@@ -430,6 +430,10 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   when: "Solving, step 10 · Nov 26, 2026, 3:46:46 AM"); **Pick up** restores it as Paste
   debug info does, **Start fresh** (or a tap anywhere else) drops it. Nothing worth keeping
   (no turns, a solved start, no solve, Lost? or edit) keeps nothing; kept for 7 days.
+  A republish while the page is open (the artifact host's hot reload, `claude.hot`) hands
+  the new version the same JSON, put back as Paste debug info does, so a solve goes on from
+  the same step without asking; where that fails, or a page from before handed over only the
+  position (which lost a solve in progress), the copy kept on the device is offered.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
   and Gloss switches, over the view and over the edge labels.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
@@ -471,7 +475,7 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   turn just before it; only if the step is too long does its right end go off the edge. The turn list ends in a ✕ (while there are turns): one tap turns
   it into "Clear?", a second within 3 seconds clears the list as Start from here does. ⏮ back to the start (drawn as a bar and the same ◀ as its neighbors, since iOS
   draws the ⏮ character as an emoji), ◀ play backward to the start, ◀1 back one turn, ▶1
-  forward one, ▶ play to the end; the slider sets 5000 to 30 ms per quarter turn (about
+  forward one, ▶ play to the end (a half turn is animated the way its face's quarter turn goes, R2 as R twice, and backward the other way, `turnAngle`, as the step's arrows draw it); the slider sets 5000 to 30 ms per quarter turn (about
   200 by default; play-testers whose puzzle jams fell behind even at 1600), and while it
   moves a tip over its thumb says how long a turn takes ("0.20 s per turn"), fading a
   moment after it is let go.
@@ -798,7 +802,14 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   flying piece (with its unit) rises along the stem to just past the disc, turns there
   the same way the disc shows, and drops back in, each of the three eased at both ends.
   A path goes
-  around the puzzle, never through it (`route`). It starts as an arc well outside the
+  around the puzzle, never through it (`route`). A piece whose move through the step is one quarter or half
+  turn about the x, y or z axis (however many turns the step makes) has its path along
+  that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
+  layer, lifted off the sticker along the sticker's own facing as it turns (away from the
+  axis left a corner's side sticker at a slant, and the arc was dropped), just enough to
+  clear the puzzle and to leave and arrive within 45 degrees of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
+  which the owner read as a swing out of the layer). Where that arc would leave the room the
+  view shows (an X-Cube layer's extension in the way), the short way around is taken. It starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six
   directions) and is pulled tight like an elastic band: each point moves toward the
   middle of its neighbors and back out of whatever it is pulled into, keeping a margin
