@@ -2449,6 +2449,20 @@ function jump(to: number) {
   render();
 }
 
+// WebKit drops a click when what was pressed is replaced before the finger lifts (a
+// button's text, or the list holding it), and a render can come between the two (the
+// planner's progress, a turn ending). So renders write text and markup only when it changes.
+function setText(el: Element, text: string) {
+  if (el.textContent !== text) el.textContent = text;
+}
+const writtenHtml = new WeakMap<Element, { src: string; html: string }>();
+function setHtml(el: Element, src: string) {
+  const w = writtenHtml.get(el);
+  if (w && w.src === src && w.html === el.innerHTML) return;
+  el.innerHTML = src;
+  writtenHtml.set(el, { src, html: el.innerHTML });
+}
+
 function playToEnd(to = app.history.length) {
   flushAnimations();
   for (let i = app.cursor; i < Math.min(to, app.history.length); i++) enqueue(app.history[i], true);
@@ -2724,7 +2738,7 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  $("known-list").innerHTML = algs.length
+  setHtml($("known-list"), algs.length
     ? algs
         .map(
           (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span><span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
@@ -2732,7 +2746,7 @@ function renderAlgorithms() {
         ${pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
         )
         .join("")
-    : `<li class="hint">${storeKind === "loading" ? "Loading algorithms…" : "No algorithms yet. Type turns above, name them, and save them."}</li>`;
+    : `<li class="hint">${storeKind === "loading" ? "Loading algorithms…" : "No algorithms yet. Type turns above, name them, and save them."}</li>`);
 }
 
 function bindAlgorithms() {
@@ -2789,15 +2803,15 @@ function render() {
   // One chip for the shape: "Solved", or "X shape" lit when in shape and gray when not.
   const solvedNow = isSolved(st), inShape = isXShape(st);
   const shapeChip = $("shape-chip");
-  shapeChip.textContent = solvedNow ? "Solved" : "X shape";
+  setText(shapeChip, solvedNow ? "Solved" : "X shape");
   shapeChip.className = `chip ${inShape ? "good" : "off"}`;
   shapeChip.title = solvedNow ? "Solved" : isHomeX(st) ? "In the X shape" : inShape ? "In the X shape, tipped" : "Out of shape";
   $("status").dataset.shape = isHomeX(st) ? "in" : inShape ? "tipped" : "out";
   $("status").dataset.solved = String(solvedNow);
   // A letter for each outer turn, green when it can turn.
-  $("outer-grid").innerHTML = outerAvailability(st)
+  setHtml($("outer-grid"), outerAvailability(st)
     .map(([n, c]) => `<span class="chip ${c === 9 ? "on" : "off-plain"}" data-outer="${n}" title="${c === 9 ? `${n} can turn` : `${n} refuses: ${c} of 9 pieces`}">${n}</span>`)
-    .join("");
+    .join(""));
   // Undo, over the 3D view's corner, only while there is a turn to undo.
   $("undo").hidden = app.cursor <= 0 || shuffling;
 
@@ -2806,7 +2820,7 @@ function render() {
     const c = faceCenterColor(st, d);
     return c ? COLOR_NAME[c] : "?";
   };
-  $("hold").innerHTML = `<span class="hold-pre">Hold: </span>${side(2)} up, ${side(4)} front, ${side(0)} right`;
+  setHtml($("hold"), `<span class="hold-pre">Hold: </span>${side(2)} up, ${side(4)} front, ${side(0)} right`);
   $("hold").title = "Up, toward you, and on your right, by the center colors as they are now";
 
   // message
@@ -2835,23 +2849,23 @@ function render() {
   const hist = turnListHtml();
   // A shuffle's turns would give the way back away, so they are not shown while it plays.
   const keepScroll = $("history").scrollLeft; // rebuilding the row would reset it
-  $("history").innerHTML = shuffling ? `<span class="hint">Shuffling…</span>` : hist || `<span class="hint">Turns you make or load appear here; tap one to go to it.</span>`;
+  setHtml($("history"), shuffling ? `<span class="hint">Shuffling…</span>` : hist || `<span class="hint">Turns you make or load appear here; tap one to go to it.</span>`);
   $("history").scrollLeft = keepScroll;
   keepTurnInSight();
-  $("counter").textContent = `${app.cursor}/${app.history.length}`;
-  $("load").textContent = editingTurns ? "Update" : "Load";
-  $("alg-edit").textContent = editingTurns ? "Cancel" : "Edit";
+  setText($("counter"), `${app.cursor}/${app.history.length}`);
+  setText($("load"), editingTurns ? "Update" : "Load");
+  setText($("alg-edit"), editingTurns ? "Cancel" : "Edit");
   ($("alg-edit") as HTMLButtonElement).disabled = !editingTurns && !app.history.length;
   if (!playing) playingBack = false;
   const play = $("last");
-  play.textContent = playing && !playingBack ? "■" : "▶";
+  setText(play, playing && !playingBack ? "■" : "▶");
   play.setAttribute("aria-label", playing && !playingBack ? "Stop" : "Play to the end");
   play.classList.toggle("stop", playing && !playingBack);
   const back = $("rewind");
-  back.textContent = playing && playingBack ? "■" : "◀";
+  setText(back, playing && playingBack ? "■" : "◀");
   back.setAttribute("aria-label", playing && playingBack ? "Stop" : "Play backward to the start");
   back.classList.toggle("stop", playing && playingBack);
-  $("base-label").textContent = app.baseLabel;
+  setText($("base-label"), app.baseLabel);
   // Each button is grayed out when it can't do anything right now.
   const len = app.history.length, at = app.cursor;
   const dis = (id: string, off: boolean) => (($(id) as HTMLButtonElement).disabled = off);
@@ -2877,7 +2891,7 @@ function render() {
     const blocked = blockedReason(st, { def, amount: 1 });
     b.classList.toggle("blocked", !!blocked);
     const held = b.classList.contains("inverted");
-    b.textContent = b.dataset.move! + suffixFor(held ? invertAmount(app.modifier) : app.modifier);
+    setText(b, b.dataset.move! + suffixFor(held ? invertAmount(app.modifier) : app.modifier));
   }
 
   // flat view
@@ -2885,8 +2899,8 @@ function render() {
 
   // saved list
   const where = storeKind === "shared" ? "Shared with Claude" : storeKind === "device" ? "This device only" : "Loading";
-  $("store-kind").textContent = where;
-  $("saved-list").innerHTML = saved.length
+  setText($("store-kind"), where);
+  setHtml($("saved-list"), saved.length
     ? saved
         .map(
           (s) => `<li>
@@ -2898,7 +2912,7 @@ function render() {
         </div></li>`,
         )
         .join("")
-    : `<li class="hint">No saved states yet. Save the current position to come back to it later.</li>`;
+    : `<li class="hint">No saved states yet. Save the current position to come back to it later.</li>`);
   // The field shows this position's code, except while a code is being typed or pasted.
   // Typed text is thrown away when the position changes, and the field says so.
   const code = encodeState(st);
@@ -2914,7 +2928,7 @@ function render() {
   codeShown = code;
   const blankForTyping = !codeTyped && codeBlank;
   if (!codeTyped && !blankForTyping) codeField.value = code;
-  $("code-readout").textContent = code;
+  setText($("code-readout"), code);
   codeBox.classList.toggle("showing", !codeTyped && !blankForTyping);
   fitCodeReadout();
   const typedOk = codeTyped && codeIsValid(codeField.value);
@@ -3112,7 +3126,7 @@ function bindMoveButtons() {
     const show = (inverted: boolean) => {
       if (refused) inverted = false;
       const amount = inverted ? invertAmount(app.modifier) : app.modifier;
-      b.textContent = name + suffixFor(amount);
+      setText(b, name + suffixFor(amount));
       b.classList.toggle("inverted", inverted);
       // Under a finger the key is highlighted the whole time it is touched, as a phone keyboard's is.
       b.classList.toggle("pressed", touch && active !== null && !refused);
@@ -5322,9 +5336,9 @@ function renderLost() {
     text = `${slipWords(l.cands[0])} Does your puzzle look like this one now?`;
     answers = ["yes", "no"];
   }
-  $("lost-q").textContent = text;
-  $("lost-count").textContent = l.phase === "ask" ? `Question ${l.asked + 1}` : l.phase === "giveup" ? "Not found" : "";
-  $("lost-opts").innerHTML = answers
+  setText($("lost-q"), text);
+  setText($("lost-count"), l.phase === "ask" ? `Question ${l.asked + 1}` : l.phase === "giveup" ? "Not found" : "");
+  setHtml($("lost-opts"), answers
     .map((a) => {
       if (a.startsWith("t:")) {
         const k = Number(a.slice(2));
@@ -5339,7 +5353,7 @@ function renderLost() {
       const label = l.phase === "confirm" ? (a === "yes" ? "Yes" : "No") : LOST_ANSWER_NAME[a as Answer];
       return `<button class="btn small lost-text${l.phase === "confirm" && a === "yes" ? " primary" : ""}" data-lost="${a}">${label}</button>`;
     })
-    .join("");
+    .join(""));
 }
 
 /**
@@ -5488,17 +5502,17 @@ function renderSteps() {
   if (key === stepsKey) return;
   const grew = trail.length > list.children.length && list.children.length > 0;
   stepsKey = key;
-  $("steps-head").textContent = head;
+  setText($("steps-head"), head);
   // Where each row was, so the older ones can slide down from there to make room for a new one.
   const before = new Map([...list.querySelectorAll<HTMLElement>(".step-row")].map((r) => [r.dataset.step, r.getBoundingClientRect().top]));
-  list.innerHTML = [...trail]
+  setHtml(list, [...trail]
     .reverse()
     .map((g) => {
       const done = app.cursor >= g.start + g.step.turns.length;
       const n = g.step.turns.length;
       return `<li><button class="step-row ${g === guide ? "on" : ""}" data-step="${g.start}" title="Go to the start of this step"><span>${g.index}. ${STAGE_NAME[g.step.stage]}${done ? " ✓" : ""}</span><span class="n">${n} ${n === 1 ? "turn" : "turns"}</span></button><button class="btn small step-save" data-step-save="${g.start}" title="Save this step as an algorithm">Save…</button></li>`;
     })
-    .join("");
+    .join(""));
   if (!grew || reduceMotion) return;
   for (const li of list.children as HTMLCollectionOf<HTMLElement>) {
     const row = li.querySelector<HTMLElement>(".step-row")!;
@@ -5607,7 +5621,7 @@ function refreshGuide() {
   $("guide-colors").setAttribute("aria-pressed", String(guideFullColor));
   ($("guide-stop") as HTMLButtonElement).disabled = !solving;
   $("guide").classList.toggle("solving", solving);
-  $("next-step").textContent = working ? "Working…" : solving ? "Next step" : "Start solving";
+  setText($("next-step"), working ? "Working…" : solving ? "Next step" : "Start solving");
   for (const id of ["next-step", "strip-next"]) $(id).classList.toggle("working", !!working);
   // In the playback strip, once a solve's turns have all played, ▶ gives way to Next step.
   const atEnd = app.cursor >= app.history.length;
@@ -5622,7 +5636,7 @@ function refreshGuide() {
   updateSolveBar(showNext, solvedNow);
   // At the step's start the button plays the step; anywhere else it goes back to the start.
   const atStepStart = !!guide && app.cursor === guide.start;
-  $("guide-start").textContent = atStepStart ? "Play step" : "Step start";
+  setText($("guide-start"), atStepStart ? "Play step" : "Step start");
   $("guide-start").classList.toggle("primary", atStepStart); // the next thing to press
   $("guide-start").title = atStepStart ? "Play this step's turns" : "Go back to where this step begins";
   ($("guide-start") as HTMLButtonElement).disabled = !guide || (atStepStart && playing);

@@ -1332,6 +1332,26 @@ labTest("playback: load, step forward and back, and jump to the start", async ({
   );
 });
 
+labTest("playback: a tap on ▶ or a turn in the list still counts when the Lab redraws between press and release", async ({ page, check, settle, counter }) => {
+  // WebKit drops a click when the pressed button's text, or the list holding it, is
+  // replaced before release; the planner's progress can redraw at any moment.
+  await page.fill("#alg", "R U F");
+  await page.click("#load");
+  const tap = async (selector) => {
+    const box = await page.locator(selector).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.evaluate(() => document.getElementById("alg").dispatchEvent(new Event("input"))); // a render
+    await page.mouse.up();
+    await settle();
+  };
+  await tap("#last");
+  const played = await counter();
+  await tap('#history [data-jump="1"]');
+  const jumped = await counter();
+  check(played === "3/3" && jumped === "1/3", `▶ played to the end (${played}), and the first turn in the list went to it (${jumped})`);
+});
+
 labTest("playback: play then stop plays no queued turn; the speed slider's range", async ({ page, check, probe, settle, counter }) => {
   const initial = await probe("speed");
   await page.fill("#alg", "R U F");
