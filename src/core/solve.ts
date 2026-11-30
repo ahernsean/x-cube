@@ -22,6 +22,16 @@ export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop"
  */
 export type Mode = "kinds" | "layers";
 
+export interface SolveQuestion {
+  id: string;
+  label: string;
+  answers: readonly { id: string; label: string; title?: string }[];
+  default: string;
+  remember: boolean;
+}
+
+export type SolveAnswers = Readonly<Partial<Record<string, string>>>;
+
 export interface SolveLesson {
   turns: number;
   goal: string;
@@ -87,6 +97,8 @@ export interface SolveContext {
 export type SolveOperation = () => SolveStep | { grip: Turn[] } | null;
 
 export interface SolveMethod {
+  questions: readonly SolveQuestion[];
+  setup(st: State, answers: SolveAnswers): Partial<SolveContext>;
   center(st: State, direction: number): Color;
   operations(st: State, ctx: SolveContext): Iterable<SolveOperation>;
   initialTop?(st: State): Color;
@@ -96,6 +108,26 @@ const METHODS = new Map<PuzzleDef, SolveMethod>([
   [XCUBE, xcubeMethod],
   [CUBE3, cube3Method],
 ]);
+
+export function solveQuestions(puzzle: PuzzleDef): readonly SolveQuestion[] {
+  return METHODS.get(puzzle)?.questions ?? [];
+}
+
+/** Read only answers this puzzle's method recognizes, filling in its defaults. */
+export function readSolveAnswers(puzzle: PuzzleDef, values: unknown): SolveAnswers {
+  const source = values as Record<string, unknown> | null | undefined;
+  return Object.fromEntries(solveQuestions(puzzle).map((question) => {
+    const value = source?.[question.id];
+    return [question.id, question.answers.find((answer) => answer.id === value)?.id ?? question.default];
+  }));
+}
+
+/** Resolve the answers once, against the position where the solve begins. */
+export function solveContext(st: State, answers: SolveAnswers): SolveContext {
+  const method = METHODS.get(st.puzzle);
+  const setup = method?.setup(st, answers);
+  return { mode: setup?.mode ?? "kinds", top: setup?.top ?? method?.initialTop?.(st) };
+}
 
 function firstOperation(method: SolveMethod, st: State, context: SolveContext) {
   for (const run of method.operations(st, context)) {

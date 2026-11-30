@@ -7,7 +7,7 @@ import { DIRS } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
-import { nextStep, planLessons, planSteps, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
+import { nextStep, planLessons, planSteps, readSolveAnswers, solveContext, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
 import { guideMotion } from "../src/core/solve-effects.ts";
 import { planMessages } from "../src/web/planner.ts";
 
@@ -396,6 +396,28 @@ test("solve: the guide's plan gives the solve's steps one at a time, each with t
       applyTurns(walk, m.step.turns);
       assert.equal(m.at, encodeState(walk));
     });
+  }
+});
+
+test("solve: method questions select the order or starting layer", () => {
+  const xcube = State.solved();
+  const cube = State.solved(CUBE3);
+  applyTurns(cube, parseAlg("R U F x", CUBE3));
+  assert.equal(solveContext(xcube, readSolveAnswers(xcube.puzzle, { order: "layers" })).mode, "layers");
+  assert.deepEqual(readSolveAnswers(xcube.puzzle, { order: "unknown", startFrom: "top" }), { order: "kinds" });
+  for (const [values, expectedTop, expectedEdges] of [
+    [{ startFrom: "top" }, "G", "Green edges"],
+    [{ startFrom: "unknown", order: "layers" }, "W", "White edges"],
+  ] as const) {
+    const answers = readSolveAnswers(CUBE3, values);
+    assert.deepEqual(answers, { startFrom: expectedTop === "W" ? "white" : "top" });
+    const { mode, top } = solveContext(cube, answers);
+    assert.equal(top, expectedTop);
+    const steps = [...planLessons(cube, mode, top)];
+    assert.equal(steps.find((step) => step.stage === "cubeTopEdges")?.label, expectedEdges);
+    const end = cube.clone();
+    for (const step of steps) assert.ok(applyTurns(end, step.turns).ok);
+    assert.ok(isSolved(end));
   }
 });
 

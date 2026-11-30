@@ -169,7 +169,7 @@ async function setOrder(page, mode) {
     await page.click("#guide-stop");
     await page.click("#confirm-yes");
   }
-  await page.click(`[data-guide-mode="${mode}"]`);
+  await page.click(`[data-guide-answer="${mode}"]`);
 }
 
 /** The step guide's line, and Next step (opening the guide first if it is closed). */
@@ -431,7 +431,7 @@ labTest(
         return els.every(Boolean) && els.every((el, i) => i === 0 || els[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
       }, [secId, qs]);
     check(await inOrder("panel-start", ["#shuffle", "#reset", "#edit-start", "#clear", "#saved-list", "details.code-box"]), "the Start panel has Shuffle, Solved, Edit puzzle and Start from here, then saved positions and the state code");
-    check(await inOrder("guide", [".guide-modes", "#next-step", "#guide-line"]), "the Solve panel has the order, Start solving, then the step's text");
+    check(await inOrder("guide", [".guide-answers", "#next-step", "#guide-line"]), "the Solve panel has the order, Start solving, then the step's text");
     check(await page.$eval("#next-step", (b) => b.disabled), "with the puzzle solved, Start solving is grayed out");
     await page.fill("#alg", "R U");
     await page.click("#load");
@@ -1033,12 +1033,77 @@ labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sti
   check(seen.W > 0 && seen.Y > 0 && wrong.length === 0, `every path in a layer step follows that layer's color (${JSON.stringify(seen)}; ${wrong.slice(0, 3).join("; ")})`);
 });
 
+labTest("guide: start-of-solve answers apply to the chosen puzzle and survive debug restore and reload", async ({ page, check, probe, play, settle }) => {
+  const showSolve = () => page.click('[data-tab="solve"]');
+  const white = page.getByRole("button", { name: "White", exact: true });
+  const top = page.getByRole("button", { name: "The color on top now" });
+  const order = page.getByRole("button", { name: "Top to bottom" });
+  const debug = async () => JSON.parse(await probe("debugInfo"));
+  const stop = async () => {
+    await page.click("#guide-stop");
+    await page.click("#confirm-yes");
+  };
+
+  await showSolve();
+  check(await order.getAttribute("aria-pressed") === "true", "the Order toggle reads the existing X-Cube preference");
+  await page.selectOption("#puzzle-picker", "cube3");
+  await showSolve();
+  check(await white.getAttribute("aria-pressed") === "true" && await order.count() === 0, "the 3x3x3 asks where to start and defaults to White");
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the Solve panel fits the phone width");
+  await page.click('[data-tab="turn"]');
+  await play("R U F x");
+  await showSolve();
+  const idle = await probe("debugInfo");
+  await page.click("#next-step");
+  await settle();
+  check(await top.isHidden() && (await debug()).solveTop === "W" && /white is up/.test(await page.locator("#guide-line").innerText()),
+    "White starts with a regrip and the answer controls are hidden during the solve");
+
+  await probe("restoreDebug", idle);
+  await top.click();
+  await page.click("#next-step");
+  await settle();
+  const saved = await debug();
+  check(saved.solveAnswers.startFrom === "top" && saved.solveTop === "G", "starting from the color on top uses green in the same position");
+  await stop();
+  await white.click();
+  await probe("restoreDebug", JSON.stringify(saved));
+  await settle();
+  const restored = await debug();
+  check(restored.solving && restored.solveAnswers.startFrom === "top" && restored.solveTop === "G" && (await probe("guide"))?.alg === saved.steps[0].alg,
+    "debug restore brings back the choice, layer and shown step");
+  await stop();
+  check(await top.getAttribute("aria-pressed") === "true", "stopping shows the restored answer");
+  await page.selectOption("#puzzle-picker", "xcube");
+  await showSolve();
+  check(await order.getAttribute("aria-pressed") === "true", "restoring the 3x3x3 answer leaves the X-Cube order intact");
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  await showSolve();
+  check(await top.getAttribute("aria-pressed") === "true", "the last answer is remembered after a reload without resuming the solve");
+
+  await page.click('[data-tab="turn"]');
+  await play("R U F");
+  await showSolve();
+  await page.click("#next-step");
+  await settle();
+  const fromWhiteTop = await debug();
+  await stop();
+  await white.click();
+  await page.click("#next-step");
+  await settle();
+  const byChoice = await debug();
+  check(fromWhiteTop.current === byChoice.current && fromWhiteTop.solveTop === "W" && byChoice.solveTop === "W" && !!await probe("planWhere"),
+    "changing the answer starts a new plan even at the same position with the same starting layer");
+}, { initScript: () => localStorage.setItem("xcube.guideMode", "layers") });
+
 labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click('[data-tab="turn"]');
   await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
   await page.click('[data-tab="solve"]');
-  check(await page.locator(".solve-idle").isHidden(), "the 3x3x3 guide has one stage order");
+  await page.getByRole("button", { name: "The color on top now" }).click();
   const stages = ["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
     "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"];
   const labels = ["White edges", "White corners", "Side edges", "Yellow edge orientation",
@@ -1080,10 +1145,12 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
     await page.click("#guide-start");
     await settle();
     if (flips && !resumed) {
+      await page.evaluate(() => localStorage.setItem("xcube.solve.cube3.startFrom", "white"));
       await page.reload();
       await page.click("#resume-yes");
       await page.waitForFunction(() => window.xcubeProbe.guide()?.stage === "regrip" && window.xcubeProbe.idle());
-      check(JSON.parse(await probe("debugInfo")).solveTop === "W", "restoring after a flip keeps the original top color");
+      const restored = JSON.parse(await probe("debugInfo"));
+      check(restored.solveTop === "W" && restored.solveAnswers.startFrom === "top", "restoring after a flip keeps the answer and original top color");
       resumed = true;
     }
   }
@@ -2999,7 +3066,7 @@ labTest("guide: the solve is planned in a worker, and a step the plan has loads 
 
 labTest("guide: on the page, where no worker runs, the plan is made between frames, its counts shown once known", async ({ page, check, probe, settle, play }) => {
   await probe("planInPage");
-  await page.click('[data-guide-mode="layers"]');
+  await page.click('[data-guide-answer="layers"]');
   await play("R U F r U' R2 f");
   await page.evaluate(() => (document.getElementById("guide").open = true));
   await page.click("#next-step");
@@ -3903,11 +3970,11 @@ labTest("guide: on a wide screen the big buttons sit straight under the 3D view,
 labTest("guide: the order is chosen between solves; once a step has played, Next step takes ▶'s place in the strip", async ({ probe, page, check, settle, play, counter }) => {
   await play("R U");
   await page.click(`[data-tab="solve"]`);
-  const idle = await page.evaluate(() => ({ order: !!document.querySelector(".guide-modes").getClientRects().length, btn: document.getElementById("next-step").textContent, stop: !!document.getElementById("guide-stop").getClientRects().length }));
+  const idle = await page.evaluate(() => ({ order: !!document.querySelector(".guide-answers").getClientRects().length, btn: document.getElementById("next-step").textContent, stop: !!document.getElementById("guide-stop").getClientRects().length }));
   check(idle.order && idle.btn === "Start solving" && !idle.stop, `before a solve: the order and Start solving show, Stop doesn't (${JSON.stringify(idle)})`);
   await page.click("#next-step");
   await settle();
-  const solving = await page.evaluate(() => ({ order: !!document.querySelector(".guide-modes").getClientRects().length, btn: document.getElementById("next-step").textContent, stop: !!document.getElementById("guide-stop").getClientRects().length, play: !document.getElementById("last").hidden, next: !document.getElementById("strip-next").hidden }));
+  const solving = await page.evaluate(() => ({ order: !!document.querySelector(".guide-answers").getClientRects().length, btn: document.getElementById("next-step").textContent, stop: !!document.getElementById("guide-stop").getClientRects().length, play: !document.getElementById("last").hidden, next: !document.getElementById("strip-next").hidden }));
   check(!solving.order && solving.btn === "Next step" && solving.stop && solving.play && !solving.next, `while solving: no order, Next step and Stop show; with turns to play, ▶ is there (${JSON.stringify(solving)})`);
   const before = await counter();
   await page.click("#last");
@@ -3926,7 +3993,7 @@ labTest("guide: the order is chosen between solves; once a step has played, Next
   check(asked.shown && asked.text === "End the solve in progress?" && asked.solving && kept, `Stop solving asks first, and Keep solving keeps the solve (${JSON.stringify({ ...asked, kept })})`);
   await page.click("#guide-stop");
   await page.click("#confirm-yes");
-  const stopped = await page.evaluate(() => ({ order: !!document.querySelector(".guide-modes").getClientRects().length, btn: document.getElementById("next-step").textContent, next: !document.getElementById("strip-next").hidden }));
+  const stopped = await page.evaluate(() => ({ order: !!document.querySelector(".guide-answers").getClientRects().length, btn: document.getElementById("next-step").textContent, next: !document.getElementById("strip-next").hidden }));
   check(stopped.order && stopped.btn === "Start solving" && !stopped.next, `Stop ends the solve: the order and Start solving are back (${JSON.stringify(stopped)})`);
 });
 

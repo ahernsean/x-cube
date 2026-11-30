@@ -175,7 +175,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 @keyframes shape-flash { 0%, 100% { box-shadow: 0 0 0 5px var(--accent); } 50% { box-shadow: 0 0 0 1px var(--accent); } }
 @media (prefers-reduced-motion: reduce) { .swatch.shape-tool.flash { animation: none; box-shadow: 0 0 0 5px var(--accent); } }
 @media (prefers-reduced-motion: reduce) { .btn.working { animation: none; } }
-/* The Solve panel: the order and Start solving until a solve starts; then the step's controls. */
+/* The Solve panel: questions and Start solving before a solve, then the step's controls. */
 #guide:not(.solving) .solve-only, #guide.solving .solve-idle { display: none; }
 /* Lost?: the interview takes the panel's place while it asks. */
 #guide.lost-on > :not(.lost-box):not(h2) { display: none !important; }
@@ -292,7 +292,6 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .mods button.sel { background: var(--accent); color: var(--accent-ink); }
 .pad { display: grid; gap: 10px; margin-top: 10px; }
 #outer-turns[hidden], #outer-grid[hidden], #shape-chip[hidden] { display: none; }
-#guide.cube3 .solve-idle { display: none; }
 .pad-group { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; }
 .pad-label { font-family: var(--f-display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 13px; color: var(--muted); }
 .pad-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -382,7 +381,8 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 /* The four step buttons share one row, even on a phone. */
 .guide-btns { flex-wrap: nowrap; gap: 6px; }
 .guide-btns .btn { flex: 1 1 auto; min-width: 0; padding-inline: 6px; white-space: nowrap; }
-.guide-modes button { font: 600 13px var(--f-body); padding: 6px 10px; min-height: 34px; }
+.guide-answers button { font: 600 13px var(--f-body); padding: 6px 10px; min-height: 34px; }
+#guide-questions .row + .row { margin-top: 8px; }
 .guide-line { margin: 6px 0 0; font-size: 14px; line-height: 1.35; }
 .guide-line:empty::before { content: "Start solving loads the first step, ready to play with ▶ above. Once a step has played, ▶ becomes Next step. The ⓘ on the 3D view explains the paths."; color: var(--muted); font-size: 13px; }
 #guide.solving .guide-line:empty::before { content: "Next step loads one step toward solved, from the position shown."; }
@@ -689,8 +689,7 @@ details[open] summary { margin-bottom: 8px; }
 
     <section class="panel" data-sec="solve" id="guide" role="tabpanel">
       <h2>Solve step by step</h2>
-      <!-- Not solving: pick the order, then start. Solving: the step's buttons and its text. -->
-      <div class="row solve-idle"><span class="pad-label">Order</span><div class="mods guide-modes" role="group" aria-label="Order of the steps"><button data-guide-mode="kinds" title="Every X-face corner, then every extension edge">Corners, then edges</button><button data-guide-mode="layers" title="White X-face edges and corners, the side edges, then the yellow X-face">Top to bottom</button></div></div>
+      <div class="solve-idle" id="guide-questions"></div>
       <div class="row guide-btns"><button class="btn primary" id="next-step">Start solving</button><button class="btn solve-only" id="guide-start" title="Go back to where this step begins">Step start</button><button class="btn solve-only" id="guide-show" title="Turn the view to where this step's paths begin and end">Show step</button><button class="btn solve-only lost-btn" id="lost" title="Your puzzle doesn't match? Answer a few questions about it to get back on track">Lost?</button></div>
       <div class="lost-box" id="lost-box" hidden><p class="lost-q"><span class="lost-count" id="lost-count"></span><span id="lost-q"></span></p><div class="lost-opts" id="lost-opts"></div><button class="link-btn lost-cancel" data-lost="cancel">Cancel</button></div>
       <p class="guide-line" id="guide-line" aria-live="polite"></p>
