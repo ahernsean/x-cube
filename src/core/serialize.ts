@@ -16,7 +16,13 @@
 // X1 (read always; written only for positions turns can't reach): "X1:" followed by 80
 // pairs of characters, one pair per slot in slot order. First char: piece id (alphabet
 // below) or "." for empty. Second char: orientation a..x.
-// C1 uses the same pairs for the 3x3x3's 26 filled slots, followed by a CRC-32.
+//
+// C2 (the 3x3x3's, for every position turns can reach): "C2:" and 24 letters in groups of 4,
+// made as X2 is from the index of the core alone (the first two kinds of digit below).
+// The prefix may be left out. Its check prime is about 4.3 billion, with X2's guarantees
+// (6 neighboring letters, any swap).
+// C1 (the 3x3x3's, written only for positions turns can't reach): "C1:" and the same
+// pairs for its 26 slots. An older C1 code's CRC-32, after a hyphen, is checked when present.
 //
 // Index. Every move turns a piece's position and its orientation by the same rotation,
 // so ROTATIONS[ori] maps a piece's home position to its slot. A reachable position is
@@ -43,12 +49,12 @@ const ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
 const ORI_ALPHABET = "abcdefghijklmnopqrstuvwx";
 const X1_PREFIX = "X1:";
 
-// C1 uses the same slot encoding with its own prefix and slot order.
-const C1_PREFIX = "C1:";
+/** Letters alone, as a code without a prefix is typed. */
+const bare = (code: string) => code.toUpperCase().replace(/[\s-]/g, "");
 
-/** Identify the puzzle for a saved code, including legacy unprefixed X2 codes. */
+/** The puzzle a code is for: C1 and C2 are the 3x3x3's, as is a code of 24 letters alone; anything else the X-Cube's. */
 export function stateCodePuzzle(code: string): PuzzleDef {
-  return /^\s*C1:/i.test(code) ? CUBE3 : XCUBE;
+  return /^\s*C[12]:/i.test(code) || /^[A-Z]{24}$/.test(bare(code)) ? CUBE3 : XCUBE;
 }
 
 function encodeSlots(st: State, prefix: string): string {
@@ -210,16 +216,139 @@ const fact = (n: number) => {
   for (let i = 2n; i <= BigInt(n); i++) r *= i;
   return r;
 };
+// ---------------------------------------------------------------- the core as a supercube
+
+/**
+ * A puzzle's 3x3x3 core, numbered as the "Index" notes above say: the X-Cube's core and the
+ * 3x3x3 itself. Corners and edges are listed in slot order, which fixes the digits.
+ */
+interface Core {
+  puzzle: PuzzleDef;
+  corners: number[];
+  edges: number[];
+  centers: number[];
+  cornerSlots: number[];
+  edgeSlots: number[];
+  up: number;
+  front: number;
+}
+function core(puzzle: PuzzleDef, corner: string[], edge: string[], center: string): Core {
+  const pos = puzzle.slotPos;
+  const inCore = (s: number) => pos[s].every((c) => Math.abs(c) <= 1);
+  const count = (s: number) => pos[s].filter((c) => c !== 0).length;
+  const slots = [...Array(puzzle.numSlots).keys()].filter(inCore);
+  const of = (kinds: string[]) => puzzle.pieces.filter((p) => kinds.includes(p.kind)).map((p) => p.id);
+  const centers = of([center]);
+  const at = (axis: number) => centers.find((id) => pos[puzzle.pieces[id].home][axis] === 1)!;
+  return {
+    puzzle,
+    corners: of(corner),
+    edges: of(edge),
+    centers,
+    cornerSlots: slots.filter((s) => count(s) === 3),
+    edgeSlots: slots.filter((s) => count(s) === 2),
+    up: at(1),
+    front: at(2),
+  };
+}
+const XCORE = core(XCUBE, ["coreCorner"], ["singleEdge", "doubleEdge"], "center");
+const CCORE = core(CUBE3, ["corner"], ["edge"], "center");
+/** The core's share of an index: 24 * 8! * 3^7 * 12!/2 * 2^11 * 4^5 * 2. */
+const CORE_POSITIONS = 24n * fact(8) * 3n ** 7n * (fact(12) / 2n) * 2n ** 11n * 4n ** 5n * 2n;
+
+/** The core's digits, most significant first; throws with the reason if turns can't reach it. */
+function coreDigits(c: Core, st: State, slotOf: Int16Array): { out: Digits; parity: number } {
+  const pos = c.puzzle.slotPos;
+  const home = (id: number) => pos[c.puzzle.pieces[id].home];
+  const o = [...Array(NUM_ROT).keys()].find(
+    (r) => same(rotate(r, [0, 1, 0]), pos[slotOf[c.up]]) && same(rotate(r, [0, 0, 1]), pos[slotOf[c.front]]),
+  );
+  if (o === undefined) throw new Error("the core centers are not in a turnable arrangement");
+  const oi = ROT_INV[o];
+  const normSlot = (id: number) => c.puzzle.slotAt(rotate(oi, pos[slotOf[id]]));
+  const normOri = (id: number) => ROT_MUL[oi * NUM_ROT + st.ori[slotOf[id]]];
+
+  const corner = new Array(8);
+  const twists: number[] = [];
+  for (const id of c.corners) {
+    const s = normSlot(id);
+    const i = c.cornerSlots.indexOf(s);
+    corner[i] = c.corners.indexOf(id);
+    twists[i] = twistOf(home(id), pos[s], normOri(id));
+  }
+  const edge = new Array(12);
+  const flips: number[] = [];
+  for (const id of c.edges) {
+    const s = normSlot(id);
+    const i = c.edgeSlots.indexOf(s);
+    edge[i] = c.edges.indexOf(id);
+    flips[i] = flipOf(home(id), pos[s], normOri(id));
+  }
+  const spins = c.centers.map((id) => spinOf(normOri(id), outwardDir(home(id))));
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+  if (sum(twists) % 3) throw new Error("the core corners are twisted");
+  if (sum(flips) % 2) throw new Error("a core edge is flipped");
+  if (parity(corner) !== parity(edge)) throw new Error("two core pieces are swapped");
+  if (spins.includes(-1) || (sum(spins) & 1) !== parity(corner)) throw new Error("a core center is turned");
+
+  const out = new Digits();
+  out.push(o, 24);
+  out.pushPerm(corner, false);
+  twists.slice(0, 7).forEach((t) => out.push(t, 3));
+  out.pushPerm(edge, true);
+  flips.slice(0, 11).forEach((f) => out.push(f, 2));
+  spins.slice(0, 5).forEach((k) => out.push(k, 4));
+  out.push(spins[5] >> 1, 2);
+  return { out, parity: parity(corner) };
+}
+
+/** Reads the core's digits (the most significant, so read last) and places its pieces in st. */
+function popCore(c: Core, r: Reader, st: State) {
+  const pos = c.puzzle.slotPos;
+  const home = (id: number) => pos[c.puzzle.pieces[id].home];
+  const spin5 = r.pop(2);
+  const spins = [0, 0, 0, 0, 0].map(() => r.pop(4)).reverse();
+  const flips = new Array(11).fill(0).map(() => r.pop(2)).reverse();
+  const edge0 = r.popPerm(12, true);
+  const twists = new Array(7).fill(0).map(() => r.pop(3)).reverse();
+  const corner = r.popPerm(8, false);
+  const o = r.pop(24);
+
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+  const cp = parity(corner);
+  const edge = parity(edge0) === cp ? edge0 : [...edge0.slice(0, 10), edge0[11], edge0[10]];
+  twists.push((3 - (sum(twists) % 3)) % 3);
+  flips.push(sum(flips) & 1);
+  spins.push(spin5 * 2 + ((sum(spins) & 1) ^ cp));
+
+  const fits = (id: number, s: number) => [...Array(NUM_ROT).keys()].filter((q) => same(rotate(q, home(id)), pos[s]));
+  const put = (id: number, normSlot: number, normOri: number) => {
+    const s = c.puzzle.slotAt(rotate(o, pos[normSlot]));
+    st.occ[s] = id;
+    st.ori[s] = ROT_MUL[o * NUM_ROT + normOri];
+  };
+  c.cornerSlots.forEach((s, i) => {
+    const id = c.corners[corner[i]];
+    put(id, s, fits(id, s).find((q) => twistOf(home(id), pos[s], q) === twists[i])!);
+  });
+  c.edgeSlots.forEach((s, i) => {
+    const id = c.edges[edge[i]];
+    put(id, s, fits(id, s).find((q) => flipOf(home(id), pos[s], q) === flips[i])!);
+  });
+  c.centers.forEach((id, i) => put(id, c.puzzle.pieces[id].home, axisRotation(axisOf(outwardDir(home(id))), spins[i])));
+}
+
 /** Number of reachable positions: the X2 index runs 0..N-1. */
 export const X2_POSITIONS: bigint =
-  24n * fact(8) * 3n ** 7n * (fact(12) / 2n) * 2n ** 11n * 4n ** 5n * 2n * fact(16) * (fact(16) / 2n) * 4n ** 3n * 2n;
+  CORE_POSITIONS * fact(16) * (fact(16) / 2n) * 4n ** 3n * 2n;
 
 // ---------------------------------------------------------------- position <-> index
 
-/** Why a state can't be reached by turning, or null if it can. */
+/** Why a state of either puzzle can't be reached by turning, or null if it can. */
 export function unreachableReason(st: State): string | null {
   try {
-    positionIndex(st);
+    if (st.puzzle === CUBE3) cube3Index(st);
+    else positionIndex(st);
     return null;
   } catch (e) {
     return (e as Error).message;
@@ -238,37 +367,7 @@ export function positionIndex(st: State): bigint {
   }
   if (slotOf.some((s) => s < 0)) throw new Error("a piece is missing");
 
-  // Whole-puzzle rotation, from the up and front centers.
-  const o = [...Array(NUM_ROT).keys()].find(
-    (r) => same(rotate(r, [0, 1, 0]), SLOT_POS[slotOf[U_CENTER]]) && same(rotate(r, [0, 0, 1]), SLOT_POS[slotOf[F_CENTER]]),
-  );
-  if (o === undefined) throw new Error("the core centers are not in a turnable arrangement");
-  const oi = ROT_INV[o];
-  const normSlot = (id: number) => slotAt(rotate(oi, SLOT_POS[slotOf[id]]));
-  const normOri = (id: number) => ROT_MUL[oi * NUM_ROT + st.ori[slotOf[id]]];
-
-  const corner = new Array(8);
-  const twists: number[] = [];
-  for (const id of CORNERS) {
-    const s = normSlot(id);
-    const i = CORNER_SLOTS.indexOf(s);
-    corner[i] = CORNERS.indexOf(id);
-    twists[i] = twistOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], normOri(id));
-  }
-  const edge = new Array(12);
-  const flips: number[] = [];
-  for (const id of EDGES) {
-    const s = normSlot(id);
-    const i = EDGE_SLOTS.indexOf(s);
-    edge[i] = EDGES.indexOf(id);
-    flips[i] = flipOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], normOri(id));
-  }
-  const spins = CENTERS.map((id) => spinOf(normOri(id), outwardDir(SLOT_POS[PIECES[id].home])));
-  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-  if (sum(twists) % 3) throw new Error("the core corners are twisted");
-  if (sum(flips) % 2) throw new Error("a core edge is flipped");
-  if (parity(corner) !== parity(edge)) throw new Error("two core pieces are swapped");
-  if (spins.includes(-1) || (sum(spins) & 1) !== parity(corner)) throw new Error("a core center is turned");
+  const core = coreDigits(XCORE, st, slotOf);
 
   const siteIndex = new Map<number, number>();
   const where = (id: number) => {
@@ -296,17 +395,11 @@ export function positionIndex(st: State): bigint {
     return spinOf(ROT_MUL[ROT_INV[st.ori[slotOf[site.core]]] * NUM_ROT + st.ori[slotOf[id]]], site.face);
   });
 
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
   if (parity(oc) !== parity(oe)) throw new Error("two outer pieces are swapped");
   if (extSpins.includes(-1) || (sum(extSpins) & 1) !== parity(oc)) throw new Error("an extension center is turned");
 
-  const out = new Digits();
-  out.push(o, 24);
-  out.pushPerm(corner, false);
-  twists.slice(0, 7).forEach((t) => out.push(t, 3));
-  out.pushPerm(edge, true);
-  flips.slice(0, 11).forEach((f) => out.push(f, 2));
-  spins.slice(0, 5).forEach((k) => out.push(k, 4));
-  out.push(spins[5] >> 1, 2);
+  const out = core.out;
   out.pushPerm(oc, false);
   out.pushPerm(oe, true);
   extSpins.slice(0, 3).forEach((k) => out.push(k, 4));
@@ -322,39 +415,12 @@ export function positionAt(i: bigint): State {
   const extSpins = [0, 0, 0].map(() => r.pop(4)).reverse();
   const oe0 = r.popPerm(16, true); // parity fixed below
   const oc = r.popPerm(16, false);
-  const spin5 = r.pop(2);
-  const spins = [0, 0, 0, 0, 0].map(() => r.pop(4)).reverse();
-  const flips = new Array(11).fill(0).map(() => r.pop(2)).reverse();
-  const edge0 = r.popPerm(12, true);
-  const twists = new Array(7).fill(0).map(() => r.pop(3)).reverse();
-  const corner = r.popPerm(8, false);
-  const o = r.pop(24);
-
+  const st = new State();
+  popCore(XCORE, r, st);
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-  const cp = parity(corner);
-  const edge = parity(edge0) === cp ? edge0 : [...edge0.slice(0, 10), edge0[11], edge0[10]];
-  twists.push((3 - (sum(twists) % 3)) % 3);
-  flips.push(sum(flips) & 1);
-  spins.push(spin5 * 2 + ((sum(spins) & 1) ^ cp));
   const ocp = parity(oc);
   const oe = parity(oe0) === ocp ? oe0 : [...oe0.slice(0, 14), oe0[15], oe0[14]];
   extSpins.push(ext3 * 2 + ((sum(extSpins) & 1) ^ ocp));
-
-  const st = new State();
-  const put = (id: number, normSlot: number, normOri: number) => {
-    const s = slotAt(rotate(o, SLOT_POS[normSlot]));
-    st.occ[s] = id;
-    st.ori[s] = ROT_MUL[o * NUM_ROT + normOri];
-  };
-  CORNER_SLOTS.forEach((s, i) => {
-    const id = CORNERS[corner[i]];
-    put(id, s, rotsTo(id, s).find((q) => twistOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], q) === twists[i])!);
-  });
-  EDGE_SLOTS.forEach((s, i) => {
-    const id = EDGES[edge[i]];
-    put(id, s, rotsTo(id, s).find((q) => flipOf(SLOT_POS[PIECES[id].home], SLOT_POS[s], q) === flips[i])!);
-  });
-  CENTERS.forEach((id, i) => put(id, PIECES[id].home, axisRotation(axisOf(outwardDir(SLOT_POS[PIECES[id].home])), spins[i])));
 
   const coreSlot = new Map<number, number>();
   for (let s = 0; s < NUM_SLOTS; s++) if (st.occ[s] >= 0) coreSlot.set(st.occ[s], s);
@@ -376,74 +442,118 @@ export function positionAt(i: bigint): State {
   return st;
 }
 
-// ---------------------------------------------------------------- X2 letters
+// ---------------------------------------------------------------- letters
 
-const LETTERS = 44;
-/** Largest prime no greater than 26^44 / X2_POSITIONS (checked in the tests). */
-export const CHECK_PRIME = 3046917721n;
-/** The remainder that marks an X-Cube code. Another puzzle can use another remainder. */
-const CHECK_REMAINDER = 1n;
-const N = X2_POSITIONS;
-const OFFSET = (N * 414213562373095048n) / 10n ** 18n;
-const FOLD = 2n ** 32n; // divides N
-const gcd = (a: bigint, b: bigint): bigint => (b ? gcd(b, a % b) : a);
-const MIX = (() => {
-  let m = (N * 618033988749894848n) / 10n ** 18n;
-  while (gcd(m, N) !== 1n) m++;
-  return m;
-})();
-const MIX_INV = (() => {
-  let [r0, r1, s0, s1] = [MIX, N, 1n, 0n];
+/**
+ * Index codes: an index 0..n-1, shuffled, times a check prime plus a remainder, written in
+ * base 26. `prime` is the largest that fits `letters` letters, which the tests check.
+ */
+function letterCode(n: bigint, letters: number, prime: bigint, remainder: bigint, prefix: string) {
+  const offset = (n * 414213562373095048n) / 10n ** 18n;
+  const fold = 2n ** 32n; // divides n
+  const gcd = (a: bigint, b: bigint): bigint => (b ? gcd(b, a % b) : a);
+  let m = (n * 618033988749894848n) / 10n ** 18n;
+  while (gcd(m, n) !== 1n) m++;
+  let [r0, r1, s0, s1] = [m, n, 1n, 0n];
   while (r1) {
     const q = r0 / r1;
     [r0, r1, s0, s1] = [r1, r0 - q * r1, s1, s0 - q * s1];
   }
-  return ((s0 % N) + N) % N;
-})();
-const mod = (a: bigint, m: bigint) => ((a % m) + m) % m;
-// Each round multiplies (which spreads low digits upward) and then adds the high part
-// into the low 32 bits (which a multiply alone can't change for indexes with trailing zeros).
-function mix(x: bigint): bigint {
-  for (let round = 0; round < 2; round++) {
-    x = (x * MIX + OFFSET) % N;
-    x = x - (x % FOLD) + mod(x + x / FOLD, FOLD);
-  }
-  return x;
+  const mInv = ((s0 % n) + n) % n;
+  const mod = (a: bigint, k: bigint) => ((a % k) + k) % k;
+  // Each round multiplies (which spreads low digits upward) and then adds the high part
+  // into the low 32 bits (which a multiply alone can't change for indexes with trailing zeros).
+  const mix = (x: bigint) => {
+    for (let round = 0; round < 2; round++) {
+      x = (x * m + offset) % n;
+      x = x - (x % fold) + mod(x + x / fold, fold);
+    }
+    return x;
+  };
+  const unmix = (x: bigint) => {
+    for (let round = 0; round < 2; round++) {
+      x = x - (x % fold) + mod(x - x / fold, fold);
+      x = mod((x - offset) * mInv, n);
+    }
+    return x;
+  };
+  const strip = new RegExp(`^${prefix}`, "i");
+  return {
+    encode(index: bigint): string {
+      let v = mix(index) * prime + remainder;
+      let s = "";
+      for (let i = 0; i < letters; i++) {
+        s = String.fromCharCode(65 + Number(v % 26n)) + s;
+        v /= 26n;
+      }
+      return s.replace(/(.{4})(?=.)/g, "$1 ");
+    },
+    decode(code: string): bigint {
+      const t = code.trim().replace(strip, "").toUpperCase().replace(/[\s-]/g, "");
+      const bad = t.match(/[^A-Z]/);
+      if (bad) throw new Error(`"${bad[0]}" is not a letter`);
+      if (t.length !== letters) throw new Error(`a state code has ${letters} letters, this has ${t.length}`);
+      let v = 0n;
+      for (const ch of t) v = v * 26n + BigInt(ch.charCodeAt(0) - 65);
+      if (v % prime !== remainder) throw new Error("the code has a typo (its check doesn't match)");
+      const mixed = v / prime;
+      if (mixed >= n) throw new Error("the code has a typo (it is out of range)");
+      return unmix(mixed);
+    },
+  };
 }
-function unmix(x: bigint): bigint {
-  for (let round = 0; round < 2; round++) {
-    x = x - (x % FOLD) + mod(x - x / FOLD, FOLD);
-    x = mod((x - OFFSET) * MIX_INV, N);
-  }
-  return x;
-}
+
+/** Largest prime no greater than 26^44 / X2_POSITIONS (checked in the tests). */
+export const CHECK_PRIME = 3046917721n;
+const X2 = letterCode(X2_POSITIONS, 44, CHECK_PRIME, 1n, "X2:");
 
 export function encodeX2(st: State): string {
-  let v = mix(positionIndex(st)) * CHECK_PRIME + CHECK_REMAINDER;
-  let s = "";
-  for (let i = 0; i < LETTERS; i++) {
-    s = String.fromCharCode(65 + Number(v % 26n)) + s;
-    v /= 26n;
-  }
-  return s.replace(/(.{4})(?=.)/g, "$1 ");
-}
-
-function decodeX2(code: string): State {
-  const t = code.toUpperCase().replace(/^X2:/, "").replace(/[\s-]/g, "");
-  const bad = t.match(/[^A-Z]/);
-  if (bad) throw new Error(`"${bad[0]}" is not a letter`);
-  if (t.length !== LETTERS) throw new Error(`a state code has ${LETTERS} letters, this has ${t.length}`);
-  let v = 0n;
-  for (const ch of t) v = v * 26n + BigInt(ch.charCodeAt(0) - 65);
-  if (v % CHECK_PRIME !== CHECK_REMAINDER) throw new Error("the code has a typo (its check doesn't match)");
-  const mixed = v / CHECK_PRIME;
-  if (mixed >= N) throw new Error("the code has a typo (it is out of range)");
-  return positionAt(unmix(mixed));
+  return X2.encode(positionIndex(st));
 }
 
 // ---------------------------------------------------------------- 3x3x3 codes
 
-/** CRC-32 of the case-sensitive ASCII slot payload. */
+/** Number of reachable 3x3x3 positions, center spins and the whole puzzle's rotation kept. */
+export const C2_POSITIONS = CORE_POSITIONS;
+/** Largest prime no greater than 26^24 / C2_POSITIONS (checked in the tests). */
+export const C2_CHECK_PRIME = 4283639641n;
+const C2_PREFIX = "C2:";
+const C2 = letterCode(C2_POSITIONS, 24, C2_CHECK_PRIME, 2n, C2_PREFIX);
+const C1_PREFIX = "C1:";
+
+/** The C2 index of a 3x3x3 state; throws with the reason if turns can't reach it. */
+export function cube3Index(st: State): bigint {
+  if (st.puzzle !== CUBE3) throw new Error("C2 is a 3x3x3 state code");
+  const pos = CUBE3.slotPos;
+  const slotOf = new Int16Array(CUBE3.numPieces).fill(-1);
+  for (let s = 0; s < CUBE3.numSlots; s++) {
+    const id = st.occ[s];
+    if (id < 0) continue;
+    if (slotOf[id] >= 0) throw new Error("a piece appears twice");
+    if (!same(rotate(st.ori[s], pos[CUBE3.pieces[id].home]), pos[s])) throw new Error(`piece in ${s} is turned in a way no move turns it`);
+    slotOf[id] = s;
+  }
+  if (slotOf.some((s) => s < 0)) throw new Error("a piece is missing");
+  return coreDigits(CCORE, st, slotOf).out.value;
+}
+
+/** The 3x3x3 state with C2 index i (0 <= i < C2_POSITIONS). */
+export function cube3At(i: bigint): State {
+  if (i < 0n || i >= C2_POSITIONS) throw new RangeError("position index out of range");
+  const st = new State(undefined, undefined, CUBE3);
+  popCore(CCORE, new Reader(i), st);
+  return st;
+}
+
+/** C1: slot by slot, for 3x3x3 positions turns can't reach. A CRC-32 after a hyphen is checked if present. */
+function decodeC1(code: string): State {
+  const [slots, checksum, extra] = code.slice(C1_PREFIX.length).split("-");
+  if (extra !== undefined || (checksum !== undefined && checksum.length !== 8)) throw new Error("C1 state code has the wrong length");
+  if (checksum !== undefined && slotChecksum(slots) !== checksum.toLowerCase()) throw new Error("the code has a typo (its check doesn't match)");
+  return decodeSlots(slots, CUBE3, "C1");
+}
+
+/** CRC-32 of the case-sensitive ASCII slot payload, which older C1 codes carry. */
 function slotChecksum(payload: string): string {
   let crc = 0xffffffff;
   for (let i = 0; i < payload.length; i++) {
@@ -453,70 +563,20 @@ function slotChecksum(payload: string): string {
   return ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, "0");
 }
 
-const CUBE3_CENTERS = CUBE3.pieces.filter((p) => p.kind === "center");
-const CUBE3_CORNERS = CUBE3.pieces.filter((p) => p.kind === "corner");
-const CUBE3_EDGES = CUBE3.pieces.filter((p) => p.kind === "edge");
-
-/**
- * The 3x3x3 is a supercube for state codes because we retain center spins. A slice
- * or wide turn equals a whole-puzzle rotation plus face turns, so undoing the
- * centers' hold leaves the ordinary face-turn invariants of the X-Cube's core.
- */
-function checkCube3Reachability(st: State) {
-  const positions = CUBE3.slotPos;
-  const slotOf = new Int16Array(CUBE3.numPieces);
-  st.occ.forEach((id, slot) => { slotOf[id] = slot; });
-  const hold = ROTATIONS.findIndex((_, r) => CUBE3_CENTERS.every(({ id, home }) =>
-    same(rotate(r, positions[home]), positions[slotOf[id]]),
-  ));
-  if (hold < 0) throw new Error("the centers are not in a turnable arrangement");
-
-  const inverse = ROT_INV[hold];
-  const normalizedPosition = (id: number) => rotate(inverse, positions[slotOf[id]]);
-  const normalizedOrientation = (id: number) => ROT_MUL[inverse * NUM_ROT + st.ori[slotOf[id]]];
-  const twists = CUBE3_CORNERS.reduce((sum, { id, home }) =>
-    sum + twistOf(positions[home], normalizedPosition(id), normalizedOrientation(id)), 0);
-  if (twists % 3) throw new Error("a corner is twisted");
-  const flips = CUBE3_EDGES.reduce((sum, { id, home }) =>
-    sum + flipOf(positions[home], normalizedPosition(id), normalizedOrientation(id)), 0);
-  if (flips % 2) throw new Error("an edge is flipped");
-
-  const cornerParity = parity(CUBE3_CORNERS.map(({ id }) => CUBE3.slotAt(normalizedPosition(id))));
-  const edgeParity = parity(CUBE3_EDGES.map(({ id }) => CUBE3.slotAt(normalizedPosition(id))));
-  if (cornerParity !== edgeParity) throw new Error("two pieces are swapped");
-
-  // The code preserves center orientations even though solid-color center stickers hide them.
-  const spins = CUBE3_CENTERS.reduce((sum, { id, home }) =>
-    sum + spinOf(normalizedOrientation(id), outwardDir(positions[home])), 0);
-  if ((spins & 1) !== cornerParity) throw new Error("a center is turned");
-}
-
-function decodeCube3(code: string): State {
-  const [slots, checksum, extra] = code.slice(C1_PREFIX.length).split("-");
-  if (slots.length !== CUBE3.numSlots * 2 || checksum?.length !== 8 || extra !== undefined)
-    throw new Error("C1 state code has the wrong length");
-  if (slotChecksum(slots) !== checksum.toLowerCase()) throw new Error("the code has a typo (its check doesn't match)");
-  const st = decodeSlots(slots, CUBE3, "C1");
-  checkCube3Reachability(st);
-  return st;
-}
-
 // ---------------------------------------------------------------- either format
 
-/** C1 for the 3x3x3. For the X-Cube, X2 for reachable positions and X1 otherwise. */
+/** An index code (X2, C2) for positions turns can reach, a slot-by-slot one (X1, C1) otherwise. */
 export function encodeState(st: State): string {
-  if (st.puzzle === CUBE3) {
-    const slots = encodeSlots(st, "");
-    return C1_PREFIX + slots + "-" + slotChecksum(slots);
-  }
+  if (st.puzzle === CUBE3) return unreachableReason(st) === null ? C2_PREFIX + C2.encode(cube3Index(st)) : encodeSlots(st, C1_PREFIX);
   return unreachableReason(st) === null ? encodeX2(st) : encodeX1(st);
 }
 
 /** Read a state code and select its puzzle. */
 export function decodeState(code: string): State {
   const c = code.trim();
-  if (stateCodePuzzle(c) === CUBE3) return decodeCube3(c);
+  if (/^C1:/i.test(c)) return decodeC1(c);
+  if (/^C2:/i.test(c) || /^[A-Z]{24}$/.test(bare(c))) return cube3At(C2.decode(c));
   if (c.startsWith(X1_PREFIX)) return decodeSlots(c.slice(X1_PREFIX.length), XCUBE, "X1");
   if (c.includes(":") && !/^x2:/i.test(c)) throw new Error("not an X-Cube state code");
-  return decodeX2(c);
+  return positionAt(X2.decode(c));
 }

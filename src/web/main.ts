@@ -2994,9 +2994,9 @@ function render() {
   const typedOk = codeTyped && codeIsValid(codeField.value);
   codeField.classList.toggle("invalid", codeTyped && !typedOk);
   ($("import") as HTMLButtonElement).disabled = !typedOk;
-  // Only a position turns can't reach (from an X1 code or edited colors) has no letter
-  // code. The note keeps its line either way, so the page doesn't shift.
-  const why = P === XCUBE ? unreachableReason(st) : null;
+  // Only a position turns can't reach (from an X1 or C1 code or edited colors) has no
+  // letter code. The note keeps its line either way, so the page doesn't shift.
+  const why = unreachableReason(st);
   const note = $("code-note");
   note.textContent = why === null ? "" : "No letter code: turns can't reach this position.";
   note.title = why ?? "";

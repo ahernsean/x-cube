@@ -116,9 +116,14 @@ read as the X-Cube.
   `unreachableReason` says why): `X1:` followed by 80 pairs of characters, one pair per
   slot in slot order: piece id (`A-Z a-z 0-9 - _`) or `.` for empty, then orientation
   `a..x` (index into the 24 cube rotations). Older saved states and test files hold X1 codes.
-- **C1** uses the same pairs for the 3x3x3’s 26 slots, followed by a hyphen and eight
-  hexadecimal CRC-32 digits. Import checks fit and reachability. The slot codec can
-  also represent unreachable positions for a future editor format.
+- **C2** (the 3x3x3's, for every position turns can reach): `C2:` and 24 letters in 6
+  groups of 4, e.g. solved is `C2:NKID DJIB PENZ YRJU IMTM WLXQ`. Made as X2 is, from the
+  index of the core alone (`cube3Index`, `cube3At`; the X-Cube's core and the 3x3x3 share
+  that numbering, center spins and the whole puzzle's rotation included). Its check prime is
+  about 4.3 billion, with X2's guarantees. The prefix may be left out: 24 letters alone are
+  read as C2.
+- **C1** (the 3x3x3's, written only for positions turns can't reach): `C1:` and X1's pairs
+  for its 26 slots. An older C1 code's CRC-32, after a hyphen, is checked when present.
 
 **A state code for another puzzle** follows the same principles as X2:
 

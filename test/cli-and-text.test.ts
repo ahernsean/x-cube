@@ -46,11 +46,11 @@ test("cli: --puzzle cube3 turns a 3x3x3, reading its own notation", () => {
   assert.match(xc("show", "R", "--puzzle", "megaminx").err, /unknown puzzle megaminx/);
 });
 
-test("cli: C1 selects the puzzle before reading turns", () => {
+test("cli: a 3x3x3 code selects the puzzle before reading turns", () => {
   const enc = xc("encode", "Rw E2", "--puzzle", "cube3");
   assert.equal(enc.status, 0);
   const code = enc.out.trim();
-  assert.match(code, /^C1:/);
+  assert.match(code, /^C2:/);
   const restored = xc("show", "2Uw", "--state", code);
   assert.equal(restored.status, 0);
   assert.equal(restored.out, xc("show", "2Uw", "--puzzle", "cube3", "--from", "Rw E2").out);

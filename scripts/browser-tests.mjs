@@ -886,7 +886,7 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   const original = await probe("state");
   await pick("cube3");
   const solved = await probe("state");
-  check(/^C1:/.test(solved), "the puzzle picker starts a solved 3x3x3");
+  check(/^C2:/.test(solved), "the puzzle picker starts a solved 3x3x3");
   check(await page.locator("#outer-turns").isHidden() && await page.locator("#edit-start").isHidden(), "X-Cube turn and edit controls are hidden");
 
   await page.locator('[data-tab="turn"]').click();
@@ -914,7 +914,7 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   await page.locator(".code-box summary").click();
   await page.fill("#code", turned);
   await page.click("#import");
-  check(await probe("state") === turned && await page.inputValue("#puzzle-picker") === "cube3", "loading a C1 code switches puzzles automatically");
+  check(await probe("state") === turned && await page.inputValue("#puzzle-picker") === "cube3", "loading a 3x3x3 code switches puzzles automatically");
   await pick("xcube");
   await page.locator("#saved-list li").filter({ hasText: "Turned 3x3x3" }).getByRole("button", { name: "Load" }).click();
   check(await probe("state") === turned, "loading a saved position selects its puzzle");

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { matVec, ROTATIONS } from "../src/core/geometry.ts";
 import { CUBE3, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
-import { decodeState, encodeState } from "../src/core/serialize.ts";
+import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
@@ -105,33 +105,57 @@ test("cube3: search finds the way back from a few turns", () => {
   assert.equal(formatAlg(r.solutions[0], CUBE3), "F U' R'");
 });
 
-test("cube3: C1 codes preserve slots and orientations after face, slice and wide turns", () => {
+test("cube3: C2 codes keep slots and orientations after face, slice and wide turns", () => {
   const state = after("R M E2 2Fw' y S");
   const code = encodeState(state);
-  assert.match(code, /^C1:(?:[A-Z][a-x]){26}-[0-9a-f]{8}$/);
-  assert.equal(encodeState(solved), "C1:AaBaCaDaEaFaGaHaIaJaKaLaMaNaOaPaQaRaSaTaUaVaWaXaYaZa-02c2a852");
-  const decoded = decodeState(`  c1:${code.slice(3)}  `);
-  assert.equal(decoded.puzzle, CUBE3);
-  assert.ok(decoded.equals(state));
-  assert.throws(() => decodeState(code.slice(0, -1)), /wrong length/);
-  const solvedCode = encodeState(solved);
-  for (let i = 3; i < solvedCode.length; i++) {
-    if (solvedCode[i] === "-") continue;
-    const changed = solvedCode[i] === "0" ? "1" : "0";
-    assert.throws(() => decodeState(solvedCode.slice(0, i) + changed + solvedCode.slice(i + 1)), /check doesn't match/);
+  assert.match(code, /^C2:(?:[A-Z]{4} ){5}[A-Z]{4}$/);
+  assert.equal(encodeState(solved), "C2:NKID DJIB PENZ YRJU IMTM WLXQ");
+  for (const typed of [code, `  c2:${code.slice(3).toLowerCase()}  `, code.slice(3).replace(/ /g, "-"), code.slice(3).replace(/ /g, "")]) {
+    const decoded = decodeState(typed);
+    assert.equal(decoded.puzzle, CUBE3, typed);
+    assert.ok(decoded.equals(state), typed);
+    assert.equal(stateCodePuzzle(typed), CUBE3, typed);
+  }
+  assert.throws(() => decodeState(code.slice(0, -1)), /24 letters/);
+  assert.throws(() => decodeState("C2:" + code.slice(3, -1) + "1"), /not a letter/);
+});
+
+test("cube3: the C2 index numbers exactly the reachable positions", () => {
+  assert.equal(C2_POSITIONS, 24n * 43252003274489856000n * 2048n);
+  for (const i of [0n, 1n, 12345678901234567n, C2_POSITIONS - 1n]) assert.equal(cube3Index(cube3At(i)), i);
+  assert.throws(() => cube3At(C2_POSITIONS), /out of range/);
+});
+
+test("cube3: the C2 check's prime is the largest that fits, and its guarantees hold", () => {
+  const isPrime = (n: bigint) => {
+    for (let d = 2n; d * d <= n; d++) if (n % d === 0n) return false;
+    return n > 1n;
+  };
+  assert.ok(isPrime(C2_CHECK_PRIME));
+  for (let p = C2_CHECK_PRIME + 1n; p <= 26n ** 24n / C2_POSITIONS; p++) assert.ok(!isPrime(p), `${p} is a larger prime that fits`);
+  assert.ok((C2_POSITIONS - 1n) * C2_CHECK_PRIME + C2_CHECK_PRIME - 1n < 26n ** 24n, "every value fits in 24 letters");
+  assert.ok(26n ** 6n < C2_CHECK_PRIME, "a change within 6 neighboring letters");
+  let x = 1n;
+  for (let d = 1; d < 24; d++) {
+    x = (x * 26n) % C2_CHECK_PRIME;
+    assert.notEqual(x, 1n, `26^${d} = 1 mod p, so a swap ${d} apart could pass`);
   }
 });
 
-test("cube3: a valid checksum still requires a complete set of fitting pieces", () => {
-  const duplicate = solved.clone();
-  duplicate.occ[1] = duplicate.occ[0];
-  assert.throws(() => decodeState(encodeState(duplicate)), /appears twice/);
-  const badFit = solved.clone();
-  badFit.ori[0] = after("x").ori[0];
-  assert.throws(() => decodeState(encodeState(badFit)), /does not fit/);
+test("cube3: the C2 check refuses one wrong letter and any swap", () => {
+  const code = encodeState(after("R U2 F' Lw D S'")).slice(3).replace(/ /g, "");
+  const at = (c: string, i: number, ch: string) => c.slice(0, i) + ch + c.slice(i + 1);
+  for (let i = 0; i < 24; i++)
+    for (let c = 65; c < 91; c++) {
+      const ch = String.fromCharCode(c);
+      if (ch !== code[i]) assert.throws(() => decodeState(at(code, i, ch)), /typo/, `one wrong letter at ${i}`);
+    }
+  for (let i = 0; i < 24; i++)
+    for (let j = i + 1; j < 24; j++)
+      if (code[i] !== code[j]) assert.throws(() => decodeState(at(at(code, i, code[j]), j, code[i])), /typo/, `swap of ${i} and ${j}`);
 });
 
-test("cube3: checked codes reject individually fitting pieces in unreachable positions", () => {
+test("cube3: positions turns can't reach are written as C1, slot by slot, and read back", () => {
   const change = (kind: "corner" | "edge" | "center") => {
     const st = solved.clone();
     const { home } = CUBE3.pieces.find((piece) => piece.kind === kind)!;
@@ -142,10 +166,6 @@ test("cube3: checked codes reject individually fitting pieces in unreachable pos
     );
     return st;
   };
-  assert.throws(() => decodeState(encodeState(change("corner"))), /corner is twisted/);
-  assert.throws(() => decodeState(encodeState(change("edge"))), /edge is flipped/);
-  assert.throws(() => decodeState(encodeState(change("center"))), /center is turned/);
-
   const swapped = solved.clone();
   const [a, b] = CUBE3.pieces.filter((piece) => piece.kind === "edge" && CUBE3.slotPos[piece.home][1] === -1);
   for (const [from, to] of [[a, b], [b, a]]) {
@@ -154,7 +174,29 @@ test("cube3: checked codes reject individually fitting pieces in unreachable pos
     swapped.ori[to.home] = ROTATIONS.findIndex((r) => matVec(r, CUBE3.slotPos[from.home]).every((v, axis) => v === p[axis]) &&
       r[4] === 1);
   }
-  assert.throws(() => decodeState(encodeState(swapped)), /pieces are swapped/);
+  const cases: [State, RegExp][] = [
+    [change("corner"), /corners are twisted/],
+    [change("edge"), /edge is flipped/],
+    [change("center"), /center is turned/],
+    [swapped, /pieces are swapped/],
+  ];
+  for (const [st, why] of cases) {
+    assert.match(unreachableReason(st) ?? "", why);
+    const code = encodeState(st);
+    assert.match(code, /^C1:(?:[A-Z][a-x]){26}$/);
+    assert.ok(decodeState(code).equals(st));
+  }
+  assert.equal(unreachableReason(solved), null);
+});
+
+test("cube3: a C1 code needs a complete set of fitting pieces, and an older one's CRC is checked", () => {
+  const body = "AaBaCaDaEaFaGaHaIaJaKaLaMaNaOaPaQaRaSaTaUaVaWaXaYaZa";
+  assert.ok(decodeState("C1:" + body).equals(solved));
+  assert.ok(decodeState("C1:" + body + "-02c2a852").equals(solved));
+  assert.throws(() => decodeState("C1:" + body + "-02c2a853"), /check doesn't match/);
+  assert.throws(() => decodeState("C1:" + body.replace("Ba", "Aa")), /appears twice/);
+  const x = after("x");
+  assert.throws(() => decodeState("C1:" + body.replace(/^Aa/, "A" + "abcdefghijklmnopqrstuvwx"[x.ori[0]])), /does not fit/);
 });
 
 test("cube3: checked codes accept mixed turns from every move definition", () => {
