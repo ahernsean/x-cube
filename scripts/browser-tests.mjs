@@ -950,17 +950,28 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
 
 /** Next step during a solve, or a failure that says why it stayed grayed out (the cursor against the turns, the step's line, whether the Lab is idle). */
 async function nextStepOrSay(page) {
-  // Each tap on ▶ (play to the end), with the position and step just before and after it.
+  // Every press and click anywhere (capture, so nothing can swallow it first), with what it
+  // landed on and the position and step just before and after it.
   await page.evaluate(() => {
     if (window.__playTaps) return;
     window.__playTaps = [];
-    const at = () => { const d = JSON.parse(window.xcubeProbe.debugInfo()); return `${d.cursor}/${d.turns.split(" ").filter(Boolean).length} step ${window.xcubeProbe.guide()?.index ?? "-"}`; };
-    document.getElementById("last").addEventListener("click", () => {
-      const tap = { before: at(), label: document.getElementById("last").textContent, after: "" };
-      window.__playTaps.push(tap);
-      if (window.__playTaps.length > 6) window.__playTaps.shift();
-      setTimeout(() => (tap.after = at()), 0);
-    }, true);
+    const at = () => {
+      try {
+        const d = JSON.parse(window.xcubeProbe.debugInfo());
+        return `${d.cursor}/${d.turns.split(" ").filter(Boolean).length} step ${window.xcubeProbe.guide()?.index ?? "-"}`;
+      } catch (e) {
+        return `probe failed: ${e}`;
+      }
+    };
+    for (const type of ["pointerdown", "click"])
+      document.addEventListener(type, (e) => {
+        const t = e.target instanceof Element ? e.target.closest("[id]") : null;
+        const last = document.getElementById("last");
+        const tap = { type, on: t?.id ?? String(e.target), lastDisabled: last.disabled, lastHidden: last.hidden, before: at(), after: "" };
+        window.__playTaps.push(tap);
+        if (window.__playTaps.length > 8) window.__playTaps.shift();
+        setTimeout(() => (tap.after = at()), 0);
+      }, true);
   });
   try {
     await page.click("#next-step", { timeout: 15000 });
@@ -992,6 +1003,9 @@ labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sti
     }
     await page.click("#last");
     await settle();
+    // A tap on ▶ plays the step to its end (once in CI it didn't: say what the tap met).
+    const played = await page.evaluate(() => { const d = JSON.parse(window.xcubeProbe.debugInfo()); return { cursor: d.cursor, turns: d.turns.split(" ").filter(Boolean).length, taps: window.__playTaps }; });
+    if (played.cursor !== played.turns) throw new Error(`▶ didn't play step ${i + 1} to its end: ${JSON.stringify(played)}`);
   }
   check(seen.W > 0 && seen.Y > 0 && wrong.length === 0, `every path in a layer step follows that layer's color (${JSON.stringify(seen)}; ${wrong.slice(0, 3).join("; ")})`);
 });
