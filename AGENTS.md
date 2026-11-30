@@ -116,6 +116,29 @@ The notation, which of it is the WCA's standard, and Baum's grip are in `README.
   slot in slot order: piece id (`A-Z a-z 0-9 - _`) or `.` for empty, then orientation
   `a..x` (index into the 24 cube rotations). Older saved states and test files hold X1 codes.
 
+**A state code for another puzzle** follows the same principles as X2:
+
+- **An index, as short as it can be.** The code is the position's rank among the positions
+  turns can reach: its pieces' arrangement and turns, counted with the puzzle's own
+  invariants (parities, twist and flip sums), so no unreachable position has a number and
+  the code has the fewest letters that hold them all. Look-alike pieces and center spins
+  that the model keeps count too, so a decoded position equals the one encoded, not only
+  looks like it.
+- **A typo is refused, never read as another position.** The index is multiplied by a check
+  prime before it is written, chosen so that any error within a few neighboring letters and
+  any swap of two letters leaves a number that isn't a multiple of it, and nearly every other
+  change does too. Say how strong the check is, as the X2 bullet does.
+- **Easy to read aloud, type and paste on a phone.** Letters A to Z only, in groups of 4;
+  case, spaces and dashes are ignored. A short prefix names the puzzle and its format
+  version (`X2:`); for the X-Cube it may be left out.
+- **Unreachable positions get a separate, slot-by-slot format** (as X1), written only when
+  the index can't hold the position, so an editor's draft can still be saved and shared.
+
+A slot-by-slot list with a hash appended (case-sensitive pairs of characters and a CRC) is
+the X1 kind of format, not the X2 kind: for a 3x3x3 with its center spins kept, 64
+characters, where an index needs about 17 letters before the check; harder to type; and it
+holds positions turns can't reach.
+
 ## Wording
 
 `WORDING.md` says which words the Lab uses in anything a user sees or hears (color, never
