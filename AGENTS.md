@@ -805,8 +805,9 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   around the puzzle, never through it (`route`). A piece whose move through the step is one quarter or half
   turn about the x, y or z axis (however many turns the step makes) has its path along
   that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
-  layer, lifted just enough to clear the puzzle and to leave and arrive within 45 degrees
-  of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
+  layer, lifted off the sticker along the sticker's own facing as it turns (away from the
+  axis left a corner's side sticker at a slant, and the arc was dropped), just enough to
+  clear the puzzle and to leave and arrive within 45 degrees of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
   which the owner read as a swing out of the layer). Where that arc would leave the room the
   view shows (an X-Cube layer's extension in the way), the short way around is taken. It starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six

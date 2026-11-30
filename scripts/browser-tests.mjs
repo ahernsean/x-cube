@@ -3128,6 +3128,17 @@ labTest("guide: a piece whose move is one turn has its path along that turn, in 
   const pts = g?.pathPoints?.[0] ?? [];
   const offLayer = Math.max(...pts.map((p) => Math.abs(p[0] - 1)));
   check(g?.alg === "R" && g.paths[0] === "W FR/F > UR/U lands" && pts.length && offLayer < 0.05, `the path stays in the right layer (${g?.alg}; ${g?.paths}; at most ${offLayer.toFixed(2)} off it)`);
+  // Another saved solve: R D R' takes a corner where a B turn would, turned as a B turn
+  // turns it, so its path goes around the back layer (a corner's side sticker, lifted off
+  // its own face as it turns, not away from the axis).
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "C2:WNYD SUAZ FEGE PWNF JGXI WPHL", turns: "L U2 F2 U R D R' y R D R'", cursor: 8, current: "C2:IEAR ZZQU DVYT UUDT FXAL BYFU", view: [-0.11795, 0.83439, 0.19631, -0.50133], solving: true, solveTop: "W", order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "L U2" }, { index: 2, stage: "cubeTopEdges", start: 2, alg: "F2 U" }, { index: 3, stage: "cubeTopCorners", start: 4, alg: "R D R'" }, { index: 4, stage: "regrip", start: 7, alg: "y" }, { index: 5, stage: "cubeTopCorners", start: 8, alg: "R D R'", shown: true }], lost: null, edit: null }));
+  await settle();
+  const h = await probe("guide");
+  const i = h?.paths?.indexOf("W DBR/R > UBR/U lands") ?? -1;
+  const corner = h?.pathPoints?.[i] ?? [];
+  const offBack = Math.max(...corner.map((p) => Math.abs(p[2] + 1)));
+  check(h?.alg === "R D R'" && i >= 0 && corner.length && offBack < 0.05, `the corner R D R' puts where B would goes around the back layer (${h?.paths}; at most ${offBack.toFixed(2)} off it)`);
 });
 
 labTest("guide: paths leave and arrive nearly straight out, never bow in, and copies keep a level sticker level", async ({ page, check, probe, settle }) => {

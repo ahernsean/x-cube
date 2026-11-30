@@ -6413,20 +6413,16 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
   // the puzzle is taken instead.
   const spinRoute = spin ? (() => {
     const axis = new THREE.Vector3(...spin.axis);
-    const base = axis.clone().multiplyScalar(a.dot(axis));
-    const radial = a.clone().sub(base);
-    const r0 = radial.length();
-    // A sticker facing along the axis lifts off its face along the axis; any other, away
-    // from it. The lift rises fast off the sticker (four times as steep as a sine), runs
-    // level, and drops fast onto the new face: a gentler rise met the 45 degree cone
-    // only by going far out of the puzzle.
-    const along = Math.abs(n0.dot(axis)) > 0.9;
+    // The sticker's middle turned about the axis, lifted along the sticker's own facing as
+    // it turns with the piece: straight out of the sticker at the start and straight onto
+    // the face it lands on at the end, which the turn carries the one to. (Lifting away
+    // from the axis instead leaves a corner's side sticker at a slant.) The lift rises
+    // fast (four times as steep as a sine), runs level, and drops fast onto the new face:
+    // a gentler rise met the 45 degree cone only by going far out of the puzzle.
     const arc = (lift: number) => Array.from({ length: POINTS }, (_, i) => {
       const t = i / (POINTS - 1), bump = lift * (1 - (1 - Math.sin(Math.PI * t)) ** 4);
       const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * t);
-      const r = radial.clone().applyQuaternion(q);
-      if (along) return base.clone().addScaledVector(axis, Math.sign(a.dot(axis)) * bump).add(r);
-      return r.setLength(r0 + bump).add(base);
+      return a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), bump);
     });
     const clear = (pts: any[]) => pts.every((p) => clearance(p) >= Math.min(MARGIN, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
     // Off straight out at most 44 degrees, where the guide's checks sample it: a
@@ -6436,9 +6432,9 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
       const c = new THREE.CatmullRomCurve3(pts, false, "centripetal");
       return c.getPointAt(1 / 24).sub(a).normalize().dot(n0) >= COS44 && c.getPointAt(23 / 24).sub(b).normalize().dot(n1) >= COS44;
     };
-    const reach = (lift: number) => (along ? Math.hypot(Math.abs(a.dot(axis)) + lift, r0) : Math.hypot(a.dot(axis), r0 + lift));
-    for (let lift = 0.3; reach(lift) <= ROOM + SLACK; lift += 0.05) {
+    for (let lift = 0.3; lift < ROOM; lift += 0.05) {
       const pts = arc(lift);
+      if (pts.some((p) => p.length() > ROOM + SLACK)) break;
       if (clear(pts) && steep(pts)) return pts;
     }
     return null;
