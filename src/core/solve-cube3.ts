@@ -78,7 +78,7 @@ interface LayerStage {
 // inverted variants express them in the starting layer order before the search
 // prices each route in the hold a person would actually use.
 const STAGES: LayerStage[] = [
-  { stage: "cubeTopEdges", name: "edges", goal: (color) => `Make the ${color} cross and line it up with the side centers`, kind: "edge", level: 1, criterion: "solved",
+  { stage: "cubeTopEdges", name: "edges", goal: (color) => `Make the ${color} cross with every edge solved`, kind: "edge", level: 1, criterion: "solved",
     moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, CUBE3) }))) },
   { stage: "cubeTopCorners", name: "corners", goal: (color) => `Place and orient the ${color} corners`, kind: "corner", level: 1, criterion: "solved",
     moves: [...bottom, ...variants(CUBE3_ALGORITHMS.cornerTrigger.alg, "corner trigger"), ...variants(CUBE3_ALGORITHMS.cornerTriggerFront.alg, "corner trigger")] },
@@ -90,7 +90,7 @@ const STAGES: LayerStage[] = [
     moves: [...bottom, ...cornerPositions] },
   { stage: "cubeBottomCornerOrientation", name: "corner orientations", goal: (color, facing) => `Turn the ${color} corners so ${color} faces ${facing}`, kind: "corner", level: -1, criterion: "solved",
     moves: [...bottom, ...cornerPositions, ...variants(CUBE3_ALGORITHMS.sune.alg, "Sune", true)] },
-  { stage: "cubeBottomEdgePositions", name: "edge positions", goal: (color) => `Line up the ${color} edges with the side centers`, kind: "edge", level: -1, criterion: "solved",
+  { stage: "cubeBottomEdgePositions", name: "edge positions", goal: (color) => `Solve the ${color} edges`, kind: "edge", level: -1, criterion: "solved",
     moves: variants(CUBE3_ALGORITHMS.uPermutation.alg, "U-permutation", true) },
 ];
 
@@ -288,11 +288,11 @@ export function* cube3Operations(state: State, { top = cube3Center(state, UP) }:
       const placed = finished.length === 1 ? finished[0] : undefined;
       const piece = placed === undefined ? "" : CUBE3.pieces[placed].stickers.filter((c) => c !== null).map((c) => COLOR_NAME[c]).join("-");
       const last = index === actions.length - 1 && stageDone;
-      const result = piece ? ` to line up the ${piece} ${stage.kind}`
+      const result = piece ? ` to solve the ${piece} ${stage.kind}`
         : last ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
       const next = actions.slice(index + 1).find((a) => a.name)?.name;
       const goal = action.name ? `Use the ${action.name}${result}`
-        : piece ? `Line up the ${piece} ${stage.kind} with its centers`
+        : piece ? `Solve the ${piece} ${stage.kind}`
         : last ? goalText
         : next ? `Turn the working layer to set up the ${next}`
         : "Position the highlighted edges for the next turns";
