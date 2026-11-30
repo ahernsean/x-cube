@@ -2141,6 +2141,15 @@ function enqueue(turn: Turn, forward: boolean) {
   queue.push({ turn, forward });
 }
 
+/**
+ * How far a turn goes about the + direction of its axis, in radians. A half turn goes the
+ * way its face's quarter turn goes (R2 as R twice, clockwise seen from the right), so the
+ * animation and the step's arrows agree.
+ */
+function turnAngle(t: Turn): number {
+  return P.moves[t.def].ccw * (t.amount === 3 ? -1 : t.amount) * (Math.PI / 2);
+}
+
 function startNext() {
   const job = queue.shift();
   if (!job) return;
@@ -2164,8 +2173,7 @@ function startNext() {
     if (id >= 0) group.attach(meshes[id]);
   }
   const axis = new THREE.Vector3(d.axis === 0 ? 1 : 0, d.axis === 1 ? 1 : 0, d.axis === 2 ? 1 : 0);
-  const q = ((d.ccw * amount) % 4 + 4) % 4;
-  const angle = (q === 3 ? -1 : q) * (Math.PI / 2);
+  const angle = forward ? turnAngle(turn) : -turnAngle(turn);
   anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before };
   render();
 }
@@ -6247,7 +6255,7 @@ function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, 
     // A half turn goes either way: the way the step's first turn about that axis goes.
     if (Math.abs(Math.abs(angle) - Math.PI) < 1e-3) {
       const turn = step.turns.find((x) => P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k);
-      if (turn) angle = Math.PI * Math.sign(P.moves[turn.def].ccw * (turn.amount === 3 ? -1 : turn.amount));
+      if (turn) angle = Math.PI * Math.sign(turnAngle(turn));
     }
     spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle });
   });
@@ -6527,8 +6535,7 @@ function layerArrow(st: State, turn: Turn): StickerPath[] {
   const level = Math.min(...filled.map((s) => P.slotPos[s][def.axis] * out)) * out;
   const rim = Math.max(...filled.filter((s) => P.slotPos[s][def.axis] === level).map((s) => Math.hypot(Math.abs(P.slotPos[s][u]) + 0.5, Math.abs(P.slotPos[s][v]) + 0.5)));
   const axis = new THREE.Vector3().setComponent(def.axis, out);
-  const quarters = def.ccw * (turn.amount === 3 ? -1 : turn.amount);
-  const whole = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().setComponent(def.axis, 1), (quarters * Math.PI) / 2);
+  const whole = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().setComponent(def.axis, 1), turnAngle(turn));
   const toward = new THREE.Vector3(1, 0.8, 1).projectOnPlane(axis).normalize().multiplyScalar(Math.min(rim + 0.25, 3.2));
   const start = toward.applyQuaternion(new THREE.Quaternion().slerp(whole, 0.5).invert());
   const curve = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, k) => start.clone().applyQuaternion(new THREE.Quaternion().slerp(whole, k / 16)).addScaledVector(axis, level * out)), false, "centripetal");
@@ -7920,7 +7927,7 @@ function installProbe() {
       return (Math.atan2(-(b.y - a.y) * r.height, (b.x - a.x) * r.width) * 180) / Math.PI;
     },
     /** The turn in progress, how far along (0 to 1), and whether the turns are paused. */
-    turning: () => ({ done: anim ? Math.min(1, ((pausedAt ?? performance.now()) - anim.start) / (anim.duration || 1)) : null, paused: pausedAt !== null, queued: queue.length }),
+    turning: () => ({ angle: anim ? anim.angle : null, done: anim ? Math.min(1, ((pausedAt ?? performance.now()) - anim.start) / (anim.duration || 1)) : null, paused: pausedAt !== null, queued: queue.length }),
     /** While editing colors: how the painted colors fit, and the color of a painted face. */
     editing: () => edit && { level: edit.fit.level, problems: edit.fit.problems.map((p) => p.text), paint: edit.paint },
     // The slots with a halo, how many of a slot's faces the 3D view shows unblocked, and

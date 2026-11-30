@@ -1557,6 +1557,36 @@ labTest("playback: a tap on ▶ or a turn in the list still counts when the Lab 
   check(played === "3/3" && jumped === "1/3", `▶ played to the end (${played}), and the first turn in the list went to it (${jumped})`);
 });
 
+labTest("playback: a half turn turns the way its face's quarter turn does, and back the other way", async ({ page, check, probe, settle }) => {
+  // R2 is R twice: clockwise seen from the right, about -x. L2 as L, about +x. Undoing
+  // one turns the other way. (The step's arrows take the same direction.)
+  await page.$eval("#speed", (el) => {
+    el.value = "0"; // 5 s a turn
+    el.dispatchEvent(new Event("input"));
+  });
+  const angleOf = async (alg, button) => {
+    await page.fill("#alg", alg);
+    await page.click("#load");
+    await page.click(button);
+    await page.waitForFunction(() => window.xcubeProbe.turning().angle !== null);
+    const { angle } = await probe("turning");
+    await settle();
+    return angle;
+  };
+  const r2 = await angleOf("R2", "#fwd");
+  const l2 = await angleOf("L2", "#fwd");
+  await page.click("#clear");
+  await page.fill("#alg", "R2");
+  await page.click("#load");
+  await page.click("#last");
+  await settle();
+  await page.click("#back");
+  await page.waitForFunction(() => window.xcubeProbe.turning().angle !== null);
+  const back = (await probe("turning")).angle;
+  const half = Math.PI;
+  check(Math.abs(r2 + half) < 1e-6 && Math.abs(l2 - half) < 1e-6 && Math.abs(back - half) < 1e-6, `R2 turns about -x as R does, L2 about +x as L does, and R2 undone turns back (${[r2, l2, back].map((a) => a?.toFixed(2)).join(", ")})`);
+}, { motion: true });
+
 labTest("playback: play then stop plays no queued turn; the speed slider's range", async ({ page, check, probe, settle, counter }) => {
   const initial = await probe("speed");
   await page.fill("#alg", "R U F");
