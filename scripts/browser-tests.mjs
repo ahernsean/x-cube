@@ -3087,6 +3087,19 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   check(c.stage === "corners" && /Fx\.UR\/F > Fx\.DL\/F/.test(hop ?? "") && sharpest(c) < 50, `a corner moving across the front face is followed by its front sticker, with no hairpin (${c.alg}; ${c.paths.join("; ")}; ${sharpest(c).toFixed(0)} degrees)`);
 }, { motion: true });
 
+labTest("guide: a piece whose move is one turn has its path along that turn, in its layer", async ({ page, check, probe, settle }) => {
+  // The owner's saved solve: step 6 is a single R, carrying the white-green edge from the
+  // front of the right layer to its top. The shortest way around the puzzle cut over the
+  // corner beside the right face; the turn keeps the sticker in the right layer.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "C2:OCZZ QROY VNGF LEIS YDOF UOLG", turns: "y' U2 R2 U' L' F R", cursor: 6, current: "C2:FGMK ZNQR UNNV GNEU KWMG WLHU", view: [0.25707, -0.00725, -0.00193, 0.96636], solving: true, solveTop: "W", order: "kinds",
+    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y'" }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U2 R2" }, { index: 3, stage: "cubeTopEdges", start: 3, alg: "U'" }, { index: 4, stage: "cubeTopEdges", start: 4, alg: "L'" }, { index: 5, stage: "cubeTopEdges", start: 5, alg: "F" }, { index: 6, stage: "cubeTopEdges", start: 6, alg: "R", shown: true }], lost: null, edit: null }));
+  await settle();
+  const g = await probe("guide");
+  const pts = g?.pathPoints?.[0] ?? [];
+  const offLayer = Math.max(...pts.map((p) => Math.abs(p[0] - 1)));
+  check(g?.alg === "R" && g.paths[0] === "W FR/F > UR/U lands" && pts.length && offLayer < 0.05, `the path stays in the right layer (${g?.alg}; ${g?.paths}; at most ${offLayer.toFixed(2)} off it)`);
+});
+
 labTest("guide: paths leave and arrive nearly straight out, never bow in, and copies keep a level sticker level", async ({ page, check, probe, settle }) => {
   // Top to bottom from the owner's position: the first step (R2), and later the third
   // white core corner (U R' D2 R) and a core double edge (R2 U2 L U2 R2).

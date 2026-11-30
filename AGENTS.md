@@ -798,7 +798,13 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   flying piece (with its unit) rises along the stem to just past the disc, turns there
   the same way the disc shows, and drops back in, each of the three eased at both ends.
   A path goes
-  around the puzzle, never through it (`route`). It starts as an arc well outside the
+  around the puzzle, never through it (`route`). A piece whose move through the step is one quarter or half
+  turn about the x, y or z axis (however many turns the step makes) has its path along
+  that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
+  layer, lifted just enough to clear the puzzle and to leave and arrive within 45 degrees
+  of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
+  which the owner read as a swing out of the layer). Where that arc would leave the room the
+  view shows (an X-Cube layer's extension in the way), the short way around is taken. It starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six
   directions) and is pulled tight like an elastic band: each point moves toward the
   middle of its neighbors and back out of whatever it is pulled into, keeping a margin

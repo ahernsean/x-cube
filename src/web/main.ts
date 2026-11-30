@@ -6214,6 +6214,46 @@ interface StickerPath {
   bend: number;
 }
 
+/**
+ * A piece's move through a step as one turn: about this axis (a unit vector along x, y or
+ * z) by this angle (radians, right-handed). Its path then follows that turn, as a hand
+ * turning the layer would move it, rather than the shortest way around the puzzle.
+ */
+interface Spin {
+  axis: Vec3;
+  angle: number;
+}
+
+/**
+ * For each piece whose move through a step, from where it starts to where it ends (the
+ * regrip undone), is one quarter or half turn about the x, y or z axis, that turn: a turn
+ * of its layer would take it there, however many turns the step really makes.
+ */
+function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, Spin> {
+  const spins = new Map<number, Spin>();
+  st.occ.forEach((id, s) => {
+    if (id < 0) return;
+    const to = after.occ.indexOf(id);
+    const q = oriQuaternion(after.ori[to]).multiply(oriQuaternion(st.ori[s]).invert());
+    const v = new THREE.Vector3(q.x, q.y, q.z);
+    const sin = v.length();
+    if (sin < 1e-6) return;
+    v.divideScalar(sin);
+    const k = [0, 1, 2].find((i) => Math.abs(v.getComponent(i)) > 0.999);
+    if (k === undefined) return;
+    let angle = 2 * Math.atan2(sin, q.w) * Math.sign(v.getComponent(k));
+    if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
+    if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
+    // A half turn goes either way: the way the step's first turn about that axis goes.
+    if (Math.abs(Math.abs(angle) - Math.PI) < 1e-3) {
+      const turn = step.turns.find((x) => P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k);
+      if (turn) angle = Math.PI * Math.sign(P.moves[turn.def].ccw * (turn.amount === 3 ? -1 : turn.amount));
+    }
+    spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle });
+  });
+  return spins;
+}
+
 /** A piece orientation (an index into ROTATIONS) as a quaternion. */
 function oriQuaternion(ori: number) {
   const m = ROTATIONS[ori];
@@ -6230,7 +6270,7 @@ function oriQuaternion(ori: number) {
  * points that are inside the puzzle, away from the route's ends; `effort` is the route's
  * place in the list; `length` its length; `turning` how much it turns in all.
  */
-function route(st: State, from: number, fromDir: number, to: number, toDir: number) {
+function route(st: State, from: number, fromDir: number, to: number, toDir: number, spin?: Spin) {
   const n0 = new THREE.Vector3(...DIRS[fromDir]), n1 = new THREE.Vector3(...DIRS[toDir]);
   const a = new THREE.Vector3(...P.slotPos[from]).addScaledVector(n0, 0.52);
   const b = new THREE.Vector3(...P.slotPos[to]).addScaledVector(n1, 0.52);
@@ -6358,11 +6398,48 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
     }
     return pts;
   };
+  // A piece whose move is one turn: the sticker's own way around that turn's axis, staying
+  // in its layer, lifted off the puzzle just enough to clear it and to leave and arrive
+  // within 45 degrees of straight out (see Spin). Where that would take it out of the
+  // room the view shows (an X-Cube layer's extension in the way), the short way around
+  // the puzzle is taken instead.
+  const spinRoute = spin ? (() => {
+    const axis = new THREE.Vector3(...spin.axis);
+    const base = axis.clone().multiplyScalar(a.dot(axis));
+    const radial = a.clone().sub(base);
+    const r0 = radial.length();
+    // A sticker facing along the axis lifts off its face along the axis; any other, away
+    // from it. The lift rises fast off the sticker (four times as steep as a sine), runs
+    // level, and drops fast onto the new face: a gentler rise met the 45 degree cone
+    // only by going far out of the puzzle.
+    const along = Math.abs(n0.dot(axis)) > 0.9;
+    const arc = (lift: number) => Array.from({ length: POINTS }, (_, i) => {
+      const t = i / (POINTS - 1), bump = lift * (1 - (1 - Math.sin(Math.PI * t)) ** 4);
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * t);
+      const r = radial.clone().applyQuaternion(q);
+      if (along) return base.clone().addScaledVector(axis, Math.sign(a.dot(axis)) * bump).add(r);
+      return r.setLength(r0 + bump).add(base);
+    });
+    const clear = (pts: any[]) => pts.every((p) => clearance(p) >= Math.min(MARGIN, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
+    // Off straight out at most 44 degrees, where the guide's checks sample it: a
+    // twenty-fourth of the way along, at each end.
+    const COS44 = Math.cos((44 * Math.PI) / 180);
+    const steep = (pts: any[]) => {
+      const c = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+      return c.getPointAt(1 / 24).sub(a).normalize().dot(n0) >= COS44 && c.getPointAt(23 / 24).sub(b).normalize().dot(n1) >= COS44;
+    };
+    const reach = (lift: number) => (along ? Math.hypot(Math.abs(a.dot(axis)) + lift, r0) : Math.hypot(a.dot(axis), r0 + lift));
+    for (let lift = 0.3; reach(lift) <= ROOM + SLACK; lift += 0.05) {
+      const pts = arc(lift);
+      if (clear(pts) && steep(pts)) return pts;
+    }
+    return null;
+  })() : null;
   // The arcs to start from: the short way around, and for ends on opposite sides of the
   // puzzle, by way of each of the six directions.
   const u0 = a.clone().normalize(), u1 = b.clone().normalize();
   const opposite = u0.dot(u1) < -0.3;
-  const vias = [null, ...DIRS.map((v) => new THREE.Vector3(...v)).filter((v) => opposite && v.dot(u0) < 0.8 && v.dot(u1) < 0.8)];
+  const vias = spinRoute ? [] : [null, ...DIRS.map((v) => new THREE.Vector3(...v)).filter((v) => opposite && v.dot(u0) < 0.8 && v.dot(u1) < 0.8)];
   const routes: any[][] = [];
   for (const via of vias) {
     if (!via && u0.dot(u1) < -0.95) continue; // straight across: no short way around
@@ -6407,9 +6484,10 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
     const cost = Math.max(0, out) * 5 + (hits / 48) * length * 8 + length + turning * 0.6;
     return { curve, hits, effort, length, cost, out: Math.max(0, out), turning, bend };
   };
+  const curve = (pts: any[]) => new THREE.CatmullRomCurve3(pts, false, "centripetal");
+  if (spinRoute) return score(curve(spinRoute), 0);
   // Stiffening is the slow part, and it changes a route's cost little, so only the two
   // routes cheapest when pulled tight are stiffened, and the cheaper of those is taken.
-  const curve = (pts: any[]) => new THREE.CatmullRomCurve3(pts, false, "centripetal");
   const tight = routes.map((pts, k) => ({ pts, cost: score(curve(pts), k).cost, k })).sort((x, y) => x.cost - y.cost);
   return tight.slice(0, 2).map(({ pts, k }) => score(curve(stiffen(pts)), k)).reduce((x, y) => (y.cost < x.cost ? y : x));
 }
@@ -6496,6 +6574,7 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
   applyTurns(after, invertTurns(parseAlg(step.regrip)));
   const shown = [2, 4, 0];
   const out: StickerPath[] = [];
+  const spins = singleTurnSpins(st, step, after);
   // In a cycle step the solver says where each piece goes. In a shape or core step it
   // names the pieces that are wrong, and where each goes is read from the result.
   const cycle = !(["shape", "core"].includes(step.stage) || step.stage.startsWith("core"));
@@ -6512,10 +6591,11 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     let best: StickerPath | null = null, bestScore = Infinity;
     // A step that builds a layer follows the piece's sticker of that layer's color.
     const follow = step.followColor && c.stickers.includes(step.followColor) ? step.followColor : null;
+    const spin = spins.get(c.id);
     c.stickers.forEach((color, d) => {
       if (!color || (follow && color !== follow)) return;
       const fromDir = ROT_DIR[st.ori[from] * 6 + d], toDir = ROT_DIR[after.ori[to] * 6 + d];
-      const r = route(st, from, fromDir, to, toDir);
+      const r = route(st, from, fromDir, to, toDir, spin);
       // A route clear of the puzzle first, then the shortest, then one on faces the Home view shows.
       const score = r.cost - (shown.includes(fromDir) ? 0.6 : 0) - (shown.includes(toDir) ? 0.3 : 0);
       if (score < bestScore) [best, bestScore] = [{ from, fromDir, to, toDir, color, lands: step.lands.includes(from), dashed: cycle && !step.lands.includes(from), piece: c.id, fromOri: st.ori[from], toOri: after.ori[to], unit: unit.length ? offsets(from, unit) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend }, score];
@@ -6527,7 +6607,7 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
       const fromDir = dirIndex([pu[0] - pf[0], pu[1] - pf[1], pu[2] - pf[2]]);
       const local = [0, 1, 2, 3, 4, 5].find((d) => ROT_DIR[st.ori[u] * 6 + d] === fromDir)!;
       const toU = after.occ.indexOf(st.occ[u]), toDir = ROT_DIR[after.ori[toU] * 6 + local];
-      const r = route(st, u, fromDir, toU, toDir);
+      const r = route(st, u, fromDir, toU, toDir, spins.get(c.id));
       const score = r.cost - (shown.includes(fromDir) ? 0.6 : 0) - (shown.includes(toDir) ? 0.3 : 0);
       const others = offsets(u, [from, ...unit.filter((x) => x !== u)]);
       if (score < bestScore) [best, bestScore] = [{ from: u, fromDir, to: toU, toDir, color: null, lands: false, dashed: false, piece: st.occ[u], fromOri: st.ori[u], toOri: after.ori[toU], unit: others, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend }, score];
