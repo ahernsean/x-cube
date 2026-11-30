@@ -1,8 +1,8 @@
 // Every algorithm the Lab lists (src/core/algorithms.ts) does what it says from its position.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KNOWN_ALGORITHMS } from "../src/core/algorithms.ts";
-import { effect, faceView, isHomeX } from "../src/core/analyze.ts";
+import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS } from "../src/core/algorithms.ts";
+import { effect, faceView, isHomeX, isSolved } from "../src/core/analyze.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { PIECES, applyTurns } from "../src/core/puzzle.ts";
 
@@ -39,3 +39,12 @@ test("algorithms: the corner 3-cycle moves X-face corners, the edge 3-cycle oute
   assert.deepEqual(kinds("baum-corner"), ["outerCorner"]);
   assert.deepEqual(kinds("baum-edge"), ["outerEdge"]);
 });
+
+for (const a of Object.values(CUBE3_ALGORITHMS)) {
+  test(`algorithms: the 3x3x3 ${a.name} solves its practice position`, () => {
+    const st = a.start();
+    assert.ok(!isSolved(st));
+    assert.ok(applyTurns(st, parseAlg(a.alg, st.puzzle)).ok);
+    assert.ok(isSolved(st));
+  });
+}

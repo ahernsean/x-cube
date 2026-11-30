@@ -881,6 +881,211 @@ labTest("drawing: the flat view shows each face's cells in the model's colors, l
   check((await probe("turns")) === MIXED && fl.wrong.length === 0, `flat view after ${MIXED}: every cell in the model's color (${JSON.stringify(fl.counts)})${fl.wrong.length ? ": " + fl.wrong.slice(0, 4).join("; ") : ""}`);
 });
 
+labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
+  const pick = (id) => page.selectOption("#puzzle-picker", id);
+  const original = await probe("state");
+  await pick("cube3");
+  const solved = await probe("state");
+  check(/^C2:/.test(solved), "the puzzle picker starts a solved 3x3x3");
+  check(await page.locator("#outer-turns").isHidden() && await page.locator("#shape-tool").isHidden(), "X-Cube extension controls are hidden");
+
+  await page.locator('[data-tab="turn"]').click();
+  await play("R M 2Uw'");
+  const turned = await probe("state");
+  check(turned !== solved && await probe("turns") === "R M 2Uw'", "face, slice and typed wide turns play");
+  const flat = await sweepFlat();
+  const view = await sweep3d();
+  check(Object.values(flat.counts).every((count) => count === 9) && !flat.wrong.length, `flat view draws the model's nine stickers per face (${JSON.stringify(flat)})`);
+  check(view.stickers > 0 && !view.wrong.length, `3D stickers match the model (${JSON.stringify(view)})`);
+
+  await page.locator('[data-tab="algs"]').click();
+  check(await page.locator("#known-list .saved-name").filter({ hasText: /^Sune$/ }).count() === 1 &&
+    await page.locator("#known-list .saved-name").filter({ hasText: /Baum/ }).count() === 0,
+  "the 3x3x3 list offers practice algorithms and excludes X-Cube algorithms");
+  await page.fill("#alg-name", "Wide turns");
+  await page.click("#alg-save");
+  await page.locator('[data-tab="start"]').click();
+  await page.fill("#save-name", "Turned 3x3x3");
+  await page.click("#save");
+  await pick("xcube");
+  check(await probe("state") === original, "the picker returns to the X-Cube position");
+  await pick("cube3");
+  check(await probe("state") === turned && await probe("turns") === "R M 2Uw'", "switching back restores the 3x3x3 position and turns");
+
+  await pick("xcube");
+  await page.locator(".code-box summary").click();
+  await page.fill("#code", turned);
+  await page.click("#import");
+  check(await probe("state") === turned && await page.inputValue("#puzzle-picker") === "cube3", "loading a 3x3x3 code switches puzzles automatically");
+  await pick("xcube");
+  await page.locator("#saved-list li").filter({ hasText: "Turned 3x3x3" }).getByRole("button", { name: "Load" }).click();
+  check(await probe("state") === turned, "loading a saved position selects its puzzle");
+  await pick("xcube");
+  await page.locator('[data-tab="algs"]').click();
+  check(await page.locator("#known-list .saved-name").filter({ hasText: "Wide turns" }).count() === 0, "the X-Cube list excludes saved 3x3x3 algorithms");
+  await page.locator('[data-tab="start"]').click();
+  await pick("cube3");
+  await page.locator('[data-tab="algs"]').click();
+  await page.locator("#known-list li").filter({ hasText: "Wide turns" }).getByRole("button", { name: "Load" }).click();
+  check(await probe("state") === solved && JSON.parse(await probe("debugInfo")).turns === "R M 2Uw'", "a saved algorithm loads with its puzzle and notation");
+  await page.click("#last");
+  await settle();
+  await page.reload();
+  await page.locator("#resume-yes").click();
+  await settle();
+  check(await probe("state") === turned && await probe("turns") === "R M 2Uw'", "the restart offer restores the 3x3x3 position and turns");
+
+  await page.locator('[data-tab="start"]').click();
+  await page.click("#shuffle");
+  await settle();
+  const shuffle = await probe("shuffleTurns");
+  check(shuffle.split(" ").length === 30 && shuffle.split(" ").every((turn) => /^[RLUDFBMES][2']?$/.test(turn)), "shuffle uses the offered 3x3x3 layers");
+  await page.locator('[data-tab="algs"]').click();
+  await page.locator("#known-list li").filter({ has: page.locator(".saved-name").filter({ hasText: /^Sune$/ }) }).getByRole("button", { name: "Load" }).click();
+  check(await page.locator("#status").getAttribute("data-solved") === "false", "Sune loads an unsolved practice position");
+  await page.click("#last");
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "playing the built-in Sune solves the example");
+});
+
+/** Next step during a solve, or a failure that says why it stayed grayed out (the cursor against the turns, the step's line, whether the Lab is idle). */
+async function nextStepOrSay(page) {
+  // Every press and click anywhere (capture, so nothing can swallow it first), with what it
+  // landed on and the position and step just before and after it.
+  await page.evaluate(() => {
+    if (window.__playTaps) return;
+    window.__playTaps = [];
+    const at = () => {
+      try {
+        const d = JSON.parse(window.xcubeProbe.debugInfo());
+        return `${d.cursor}/${d.turns.split(" ").filter(Boolean).length} step ${window.xcubeProbe.guide()?.index ?? "-"}`;
+      } catch (e) {
+        return `probe failed: ${e}`;
+      }
+    };
+    for (const type of ["pointerdown", "click"])
+      document.addEventListener(type, (e) => {
+        const t = e.target instanceof Element ? e.target.closest("[id]") : null;
+        const last = document.getElementById("last");
+        const tap = { type, on: t?.id ?? String(e.target), lastDisabled: last.disabled, lastHidden: last.hidden, before: at(), after: "" };
+        window.__playTaps.push(tap);
+        if (window.__playTaps.length > 8) window.__playTaps.shift();
+        setTimeout(() => (tap.after = at()), 0);
+      }, true);
+  });
+  try {
+    await page.click("#next-step", { timeout: 15000 });
+  } catch (e) {
+    const state = await page.evaluate(() => {
+      const d = JSON.parse(window.xcubeProbe.debugInfo());
+      return { cursor: d.cursor, turns: d.turns.split(" ").filter(Boolean).length, steps: d.steps.slice(-3), line: document.getElementById("guide-line").textContent, button: document.getElementById("next-step").textContent, idle: window.xcubeProbe.idle(), solved: document.getElementById("status").dataset.solved, playTaps: window.__playTaps };
+    });
+    throw new Error(`Next step stayed grayed out: ${JSON.stringify(state)}`, { cause: e });
+  }
+}
+
+labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sticker of that layer's color", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
+  await page.click('[data-tab="solve"]');
+  // White on top: the white edges and corners are followed by their white stickers, the
+  // yellow layer's pieces by their yellow ones, wherever the puzzle is turned.
+  const seen = { W: 0, Y: 0 }, wrong = [];
+  for (let i = 0; i < 80 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
+    await nextStepOrSay(page);
+    await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
+    const g = await probe("guide");
+    const layer = /^cubeTop/.test(g.stage) ? "W" : /^cubeBottom/.test(g.stage) ? "Y" : null;
+    for (const path of layer ? g.paths : []) {
+      if (path[0] === layer) seen[layer]++;
+      else wrong.push(`${g.stage} ${g.alg}: ${path}`);
+    }
+    await page.click("#last");
+    await settle();
+    // A tap on ▶ plays the step to its end (once in CI it didn't: say what the tap met).
+    const played = await page.evaluate(() => { const d = JSON.parse(window.xcubeProbe.debugInfo()); return { cursor: d.cursor, turns: d.turns.split(" ").filter(Boolean).length, taps: window.__playTaps }; });
+    if (played.cursor !== played.turns) throw new Error(`▶ didn't play step ${i + 1} to its end: ${JSON.stringify(played)}`);
+  }
+  check(seen.W > 0 && seen.Y > 0 && wrong.length === 0, `every path in a layer step follows that layer's color (${JSON.stringify(seen)}; ${wrong.slice(0, 3).join("; ")})`);
+});
+
+labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
+  await page.click('[data-tab="solve"]');
+  check(await page.locator(".solve-idle").isHidden(), "the 3x3x3 guide has one stage order");
+  const stages = ["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
+    "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"];
+  const labels = ["White edges", "White corners", "Side edges", "Yellow edge orientation",
+    "Yellow corner positions", "Yellow corner orientations", "Yellow edge positions"];
+  const seen = [];
+  let flips = 0, resumed = false, namedAlgorithms = 0, setups = 0;
+  for (let i = 0; i < 80 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
+    await nextStepOrSay(page);
+    await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
+    const guide = await probe("guide");
+    if (guide.stage === "regrip") {
+      if (guide.alg.includes("x2")) flips++;
+      check(guide.paths.length === 0, "a regrip appears as a separate whole-puzzle step");
+    } else {
+      const label = labels[stages.indexOf(guide.stage)];
+      check((await page.locator("#guide-line").innerText()).includes(label) &&
+        (await page.locator("#history .step-tag").last().innerText()).includes(label),
+      `step ${i + 1} names its target color in the heading and turn list (${label})`);
+      if (["cubeTopEdges", "cubeSideEdges", "cubeBottomEdgePositions"].includes(guide.stage)) {
+        const centers = ["U", "D", "R", "L", "F", "B"];
+        const expected = guide.stage === "cubeSideEdges" ? 4 : 5;
+        const focused = centers.filter((center) => guide.focus.includes(center));
+        check(focused.length === expected, `the ${guide.stage} step keeps its reference centers colored`);
+        if (guide.stage === "cubeTopEdges" && seen.length === 0) {
+          const at = await probe("sticker", "F", "F");
+          check((await probe("at3d", at.x, at.y))?.color === "G", "the front center is drawn in its green color during the first step");
+          await page.click("#guide-start");
+          await settle();
+          await page.click("#guide-start");
+          await settle();
+          check((await probe("guide")).focus.includes("F"), "going back to the step keeps the center colored");
+        }
+      }
+      if (seen.at(-1) !== guide.stage) seen.push(guide.stage);
+      if (await page.locator("#history .step-box.on .part-algorithm").count()) namedAlgorithms++;
+      if (await page.locator("#history .step-box.on .part-setup").count()) setups++;
+      check(guide.paths.length > 0, `step ${i + 1} shows ${guide.stage} and its piece paths`);
+    }
+    await page.click("#guide-start");
+    await settle();
+    if (flips && !resumed) {
+      await page.reload();
+      await page.click("#resume-yes");
+      await page.waitForFunction(() => window.xcubeProbe.guide()?.stage === "regrip" && window.xcubeProbe.idle());
+      check(JSON.parse(await probe("debugInfo")).solveTop === "W", "restoring after a flip keeps the original top color");
+      resumed = true;
+    }
+  }
+  check(namedAlgorithms > 1 && setups > 0, "the guide presents setup turns and named algorithms as separate steps");
+  check(flips > 0 && seen.join() === stages.join(), `the guide flips the puzzle and keeps stage order (${seen.join(", ")})`);
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "the final step solves the puzzle");
+});
+
+labTest("multi-puzzle: the 3x3x3 fits the phone view from tilted angles", async ({ page, check, probe }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  const info = JSON.parse(await probe("debugInfo"));
+  const angles = [
+    [1, 0, 0, 45], [0, 1, 0, 45], [0, 0, 1, 45],
+    [1, 1, 1, 55], [1, -1, 0, 70], [-1, 0, 1, 100],
+  ];
+  for (const [x, y, z, degrees] of angles) {
+    const half = degrees * Math.PI / 360;
+    const scale = Math.sin(half) / Math.hypot(x, y, z);
+    info.view = [x * scale, y * scale, z * scale, Math.cos(half)];
+    await probe("restoreDebug", JSON.stringify(info));
+    const missing = await probe("missing3d");
+    check(!missing.length, `tilt ${[x, y, z, degrees].join("/")} keeps visible stickers in the viewport (${missing.join(", ")})`);
+  }
+}, { url: standaloneUrl, context: { viewport: { width: 320, height: 568 }, hasTouch: true, ...(engine === "chromium" ? { isMobile: true } : {}) } });
+
 // ---- Gestures on the 3D view, and the turn buttons.
 
 labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ check, probe, startFresh, gesture, swipe }) => {
@@ -1720,6 +1925,42 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
 
 // ---- Color editing.
 
+labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async ({ page, check, probe, settle, gesture, play }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  const solved = await probe("state");
+  await page.click('[data-tab="turn"]');
+  await play("R");
+  await page.click('[data-tab="start"]');
+  await page.click("#edit-start");
+  const target = JSON.parse(await probe("debugInfo")).edit.colors;
+  await page.click("#edit-cancel");
+  await page.click("#reset");
+
+  await page.click("#edit-start");
+  check(await page.locator("#shape-tool").isHidden() && await page.locator("#edit-done").isEnabled(), "the 3x3x3 opens a valid color-only editor");
+  await page.evaluate(() => document.querySelector('[data-view="front"]').click());
+  await settle();
+  await page.click('[data-paint="R"]');
+  const at = await probe("sticker", "UF", "F");
+  await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
+  check(await page.locator("#edit-done").isDisabled() && /^Not valid/.test(await page.locator("#edit-status").innerText()), "a color conflict blocks Done");
+  check((await probe("at3d", at.x, at.y))?.color === "R", "the changed sticker is visible on the puzzle");
+  const draft = JSON.parse(await probe("debugInfo"));
+  await page.reload();
+  await page.locator("#resume-yes").click();
+  check(JSON.parse(await probe("debugInfo")).edit.colors === draft.edit.colors && await page.locator("#edit-done").isDisabled(), "an invalid draft survives a reload");
+  await page.click("#edit-cancel");
+  check(await probe("state") === solved, "Cancel keeps the original position");
+
+  draft.edit.colors = target;
+  await probe("restoreDebug", JSON.stringify(draft));
+  check(await page.locator("#edit-done").isEnabled(), "a reachable sticker arrangement enables Done");
+  await page.click("#edit-done");
+  check((await probe("state")) !== solved && await page.locator("#base-label").innerText() === "Edited", "Done makes the edited colors the start");
+  await page.click("#edit-start");
+  check(JSON.parse(await probe("debugInfo")).edit.colors === target, "the applied position shows the requested colors");
+});
+
 labTest("color editing: painting stickers, the validity line, Done and Cancel", async ({ page, check, probe, settle, gesture, swipe, sweep3d, flip }) => {
   // Tap stickers to repaint them; the line says whether the colors are real pieces that
   // can face those ways, and Done makes the result the start.
@@ -2022,25 +2263,25 @@ labTest("info: Paste debug info puts back an edit that isn't valid", async ({ pa
 
 labTest("info: Paste debug info puts a solve's steps back, so Next step and Lost? go on from there", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, ten steps in (corners, then edges), with the last step shown.
-  const debug = {"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R U2 F L B R","shown":false},{"index":2,"stage":"core","start":8,"alg":"U' L2 U2 L2 U R2","shown":false},{"index":3,"stage":"parity","start":14,"alg":"U","shown":false},{"index":4,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":5,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":6,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":7,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":8,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":9,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":10,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null};
+  const debug = {"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null};
   await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(debug));
   const back = await page.waitForFunction(() => {
     const steps = JSON.parse(window.xcubeProbe.debugInfo()).steps;
-    return steps.length === 10 && steps;
+    return steps.length === 13 && steps;
   }, null, { timeout: 20000 }).then((h) => h.jsonValue(), () => null);
   await settle();
   const info = JSON.parse(await probe("debugInfo"));
   check(JSON.stringify(back) === JSON.stringify(debug.steps) && info.solving && info.cursor === 66 && info.current === debug.current, `the steps, the turns and the position come back (${JSON.stringify({ steps: back?.length, solving: info.solving, cursor: info.cursor })})`);
   const said = await page.$eval("#message", (e) => e.textContent);
-  check(/Solve restored: 10 steps/.test(said), `a message says so ("${said}")`);
+  check(/Solve restored: 13 steps/.test(said), `a message says so ("${said}")`);
   await page.evaluate(() => (document.getElementById("guide").open = true));
   check(await page.$eval("#lost", (b) => !b.disabled && !b.hidden), "Lost? can be asked from there");
   await guideHelpers(page, settle).next();
   const next = await page.waitForFunction(() => {
     const steps = JSON.parse(window.xcubeProbe.debugInfo()).steps;
-    return steps.length === 11 && steps[10];
+    return steps.length === 14 && steps[13];
   }, null, { timeout: 20000 }).then((h) => h.jsonValue(), () => null);
-  check(next?.index === 11 && next.start === 66, `Next step goes on with step 11 (${JSON.stringify(next)})`);
+  check(next?.index === 14 && next.start === 66, `Next step goes on with step 14 (${JSON.stringify(next)})`);
 });
 
 labTest("info: the help says what taps and drags do in each mode, and Copy debug info puts an edit back", async ({ page, check, probe, play, settle, gesture }) => {
@@ -2832,12 +3073,16 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   await page.click("#guide-stop");
   await page.click("#confirm-yes");
   await setOrder(page, "kinds");
-  for (let i = 0; i < 3; i++) {
+  // The first corners step, after the shape, core and parity steps (each played through).
+  let c = null;
+  for (let i = 0; i < 30; i++) {
     await page.click("#next-step");
     await settle();
-    if (i < 2) (await page.click("#last"), await settle());
+    c = await probe("guide");
+    if (c.stage === "corners") break;
+    await page.click("#last");
+    await settle();
   }
-  const c = await probe("guide");
   const hop = c.paths.find((t) => /Fx\.UR\/. > Fx\.DL\//.test(t));
   check(c.stage === "corners" && /Fx\.UR\/F > Fx\.DL\/F/.test(hop ?? "") && sharpest(c) < 50, `a corner moving across the front face is followed by its front sticker, with no hairpin (${c.alg}; ${c.paths.join("; ")}; ${sharpest(c).toFixed(0)} degrees)`);
 }, { motion: true });
@@ -3071,14 +3316,14 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
 
 labTest("lost: giving up says so, and Edit puzzle opens Edit puzzle in full color with the solve kept", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, restored from debug info, then a sticker with a color no way gives.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R U2 F L B R","shown":false},{"index":2,"stage":"core","start":8,"alg":"U' L2 U2 L2 U R2","shown":false},{"index":3,"stage":"parity","start":14,"alg":"U","shown":false},{"index":4,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":5,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":6,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":7,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":8,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":9,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":10,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
-  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 10, null, { timeout: 20000 });
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
   await page.click("#lost");
   await settle();
   const first = await probe("lost");
-  check(first.phase === "last" && /Which turn of step 10 did you make last\?/.test(first.text) && first.answers.length === 13 && first.answers.at(-1) === "unknown", `it first asks which turn of step 10 was made last, or I don't know (${JSON.stringify(first)})`);
+  check(first.phase === "last" && /Which turn of step 13 did you make last\?/.test(first.text) && first.answers.length === 13 && first.answers.at(-1) === "unknown", `it first asks which turn of step 10 was made last, or I don't know (${JSON.stringify(first)})`);
   await probe("lostPick", 1);
   for (let k = 0; k < 10 && !(await probe("lost")).answers.includes("none"); k++) {
     await page.click(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`);
@@ -3105,7 +3350,7 @@ labTest("lost: giving up says so, and Edit puzzle opens Edit puzzle in full colo
   await settle();
   const back = JSON.parse(await probe("debugInfo"));
   const label = await page.$eval("#edit-done", (b) => b.textContent);
-  check(back.solving && back.steps.length === 10 && back.cursor === 66 && !(await probe("lostEdit")) && label === "Done", `Cancel puts the solve back as it was (${back.steps.length} steps, at ${back.cursor}; the editor's button reads ${label} again)`);
+  check(back.solving && back.steps.length === 13 && back.cursor === 66 && !(await probe("lostEdit")) && label === "Done", `Cancel puts the solve back as it was (${back.steps.length} steps, at ${back.cursor}; the editor's button reads ${label} again)`);
 });
 
 labTest("lost: after Edit puzzle, Continue search finds the slip from the puzzle edited and carries on with the solve", async ({ page, check, probe, settle, play }) => {
@@ -3155,8 +3400,8 @@ labTest("lost: Lost? asked while End the solve? waits takes that question away",
 });
 
 labTest("lost: a puzzle stopped partway through a step, with no slip, carries on from the turn made last", async ({ page, check, probe, settle }) => {
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R U2 F L B R","shown":false},{"index":2,"stage":"core","start":8,"alg":"U' L2 U2 L2 U R2","shown":false},{"index":3,"stage":"parity","start":14,"alg":"U","shown":false},{"index":4,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":5,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":6,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":7,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":8,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":9,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":10,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
-  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 10, null, { timeout: 20000 });
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
   await page.click("#lost");
@@ -3171,16 +3416,16 @@ labTest("lost: a puzzle stopped partway through a step, with no slip, carries on
     await settle();
   }
   const found = await probe("lost");
-  check(found?.phase === "confirm" && /turn 6 of step 10/.test(found.text), `it finds the puzzle where turn 6 of step 10 leaves it (${found?.text})`);
+  check(found?.phase === "confirm" && /turn 6 of step 13/.test(found.text), `it finds the puzzle where turn 6 of step 13 leaves it (${found?.text})`);
   await page.click(`#lost-opts [data-lost="yes"]`);
   await settle();
   const info = JSON.parse(await probe("debugInfo"));
-  check(info.cursor === 60 && info.steps.length === 10 && info.solving, `Yes goes to that turn in the turn list, with the steps kept (${JSON.stringify({ cursor: info.cursor, steps: info.steps.length })})`);
+  check(info.cursor === 60 && info.steps.length === 13 && info.solving, `Yes goes to that turn in the turn list, with the steps kept (${JSON.stringify({ cursor: info.cursor, steps: info.steps.length })})`);
 });
 
 labTest("lost: debug info saved during Lost? puts back the solve and the interview where they were", async ({ page, check, probe, settle }) => {
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R U2 F L B R","shown":false},{"index":2,"stage":"core","start":8,"alg":"U' L2 U2 L2 U R2","shown":false},{"index":3,"stage":"parity","start":14,"alg":"U","shown":false},{"index":4,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":5,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":6,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":7,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":8,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":9,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":10,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
-  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 10, null, { timeout: 20000 });
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
   await page.click("#lost");
@@ -3200,7 +3445,7 @@ labTest("lost: debug info saved during Lost? puts back the solve and the intervi
   const after = await probe("lost");
   const info = JSON.parse(await probe("debugInfo"));
   check(after.phase === before.phase && after.question === before.question && after.cands === before.cands && after.known === before.known && after.text === before.text, `the interview is back at the same question, with what was told (${JSON.stringify({ before, after })})`);
-  check(info.solving && info.steps.length === 10 && info.lost.answers.length === 5, `the solve's 10 steps and the 5 answers are back (${info.steps.length} steps, ${info.lost?.answers.length} answers)`);
+  check(info.solving && info.steps.length === 13 && info.lost.answers.length === 5, `the solve's 13 steps and the 5 answers are back (${info.steps.length} steps, ${info.lost?.answers.length} answers)`);
 
   // Saved again from Lost?'s Edit puzzle: the editor, its changes and Continue search come back over the solve.
   await page.click(`#lost-opts [data-lost="none"]`);
@@ -3215,11 +3460,11 @@ labTest("lost: debug info saved during Lost? puts back the solve and the intervi
   await page.waitForFunction(() => window.xcubeProbe.lostEdit(), null, { timeout: 30000 });
   await settle();
   const e = { done: await page.$eval("#edit-done", (b) => b.textContent), cancel: await page.$eval("#edit-cancel", (b) => b.textContent), info: JSON.parse(await probe("debugInfo")) };
-  check(e.done === "Continue search" && e.cancel === "Cancel edit" && e.info.solving && e.info.steps.length === 10 && e.info.edit && e.info.edit.tool === JSON.parse(editSaved).edit.tool, `Edit puzzle from Lost? is back over the solve, with Continue search (${JSON.stringify({ done: e.done, cancel: e.cancel, solving: e.info.solving, steps: e.info.steps.length, tool: e.info.edit?.tool })})`);
+  check(e.done === "Continue search" && e.cancel === "Cancel edit" && e.info.solving && e.info.steps.length === 13 && e.info.edit && e.info.edit.tool === JSON.parse(editSaved).edit.tool, `Edit puzzle from Lost? is back over the solve, with Continue search (${JSON.stringify({ done: e.done, cancel: e.cancel, solving: e.info.solving, steps: e.info.steps.length, tool: e.info.edit?.tool })})`);
   await page.click("#edit-cancel");
   await settle();
   const back = JSON.parse(await probe("debugInfo"));
-  check(back.solving && back.steps.length === 10 && back.cursor === 66 && !back.lost, `Cancel edit then puts the solve back as it was before Lost? (${back.steps.length} steps, at ${back.cursor})`);
+  check(back.solving && back.steps.length === 13 && back.cursor === 66 && !back.lost, `Cancel edit then puts the solve back as it was before Lost? (${back.steps.length} steps, at ${back.cursor})`);
 });
 
 /** Lost? on a one-turn step from solved followed by r (the solve's first step is that r), as if its turn went as candidate i (0 no slip, 1 r2, 3 left out), then Yes. */
@@ -3329,9 +3574,9 @@ labTest("session: an edit is kept on the device as it changes, not only when the
 });
 
 labTest("lost: a slip, then two more while putting it right, is still found (two stacked mistakes)", async ({ page, check, probe, settle }) => {
-  // A play-tester's solve: a slip in step 10, found; then, following the Back on track step, two more.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R U2 F L B R","shown":false},{"index":2,"stage":"core","start":8,"alg":"U' L2 U2 L2 U R2","shown":false},{"index":3,"stage":"parity","start":14,"alg":"U","shown":false},{"index":4,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":5,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":6,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":7,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":8,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":9,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":10,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
-  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 10, null, { timeout: 20000 });
+  // A play-tester's solve: a slip in step 13, found; then, following the Back on track step, two more.
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
   const answerAll = async () => {
@@ -3365,8 +3610,8 @@ labTest("lost: a slip, then two more while putting it right, is still found (two
 });
 
 labTest("lost: I don't know the last turn: any turn of the step may have been, and the puzzle is still found", async ({ page, check, probe, settle }) => {
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R U2 F L B R","shown":false},{"index":2,"stage":"core","start":8,"alg":"U' L2 U2 L2 U R2","shown":false},{"index":3,"stage":"parity","start":14,"alg":"U","shown":false},{"index":4,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":5,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":6,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":7,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":8,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":9,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":10,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
-  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 10, null, { timeout: 20000 });
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
   await page.click("#lost");

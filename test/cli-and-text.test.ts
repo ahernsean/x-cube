@@ -40,10 +40,21 @@ test("cli: --puzzle cube3 turns a 3x3x3, reading its own notation", () => {
   assert.match(r.out, /^not solved$/m);
   assert.match(r.out, /^ {2}L {6}F {6}R {6}B$/m, "a net of 3 by 3 faces");
   assert.equal(xc("order", "R U", "--puzzle", "cube3").out.trim(), "looks identical to the start after 105 repetitions");
-  const no = xc("solve", "R", "--puzzle", "cube3");
-  assert.notEqual(no.status, 0);
-  assert.match(no.err, /X-Cube's only/);
+  const solve = xc("solve", "R", "--puzzle", "cube3");
+  assert.equal(solve.status, 0, solve.err);
+  assert.match(solve.out, /cubeTopEdges +R'/);
   assert.match(xc("show", "R", "--puzzle", "megaminx").err, /unknown puzzle megaminx/);
+});
+
+test("cli: a 3x3x3 code selects the puzzle before reading turns", () => {
+  const enc = xc("encode", "Rw E2", "--puzzle", "cube3");
+  assert.equal(enc.status, 0);
+  const code = enc.out.trim();
+  assert.match(code, /^C2:/);
+  const restored = xc("show", "2Uw", "--state", code);
+  assert.equal(restored.status, 0);
+  assert.equal(restored.out, xc("show", "2Uw", "--puzzle", "cube3", "--from", "Rw E2").out);
+  assert.match(xc("show", "R", "--state", code, "--puzzle", "xcube").err, /state code is for 3x3x3/);
 });
 
 test("cli: steps prints a status line per turn, stopping at a refused turn", () => {

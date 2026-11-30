@@ -1,13 +1,13 @@
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
-import { isHomeX, isSolved, isXShape, isExposed, outerAvailability } from "../core/analyze.ts";
+import { gridWidth, isHomeX, isSolved, isXShape, isExposed, outerAvailability } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
-import { COLOR_NAME, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
-import { decodeState, encodeState, unreachableReason } from "../core/serialize.ts";
+import { COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
+import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
-import { KNOWN_ALGORITHMS } from "../core/algorithms.ts";
+import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { solveSteps, type Mode, type SolveStep } from "../core/solve.ts";
 import { Planner, type Plan } from "./planner.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
@@ -53,6 +53,7 @@ const STICKER: Record<Color, number> = {
 
 let renderer: any, scene: any, camera: any, pivot: any;
 const meshes: any[] = []; // indexed by piece id
+let buildPieceMeshes: () => void;
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 // Preset views are orientations of the pivot. "Home" is the three-quarter view.
 type Quat = [number, number, number, number]; // x, y, z, w
@@ -430,90 +431,102 @@ function initScene(canvas: HTMLCanvasElement) {
     const r = (v: any): Vec3 => [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
     FACE_AXES[d] = { ux: r(new THREE.Vector3(1, 0, 0).applyEuler(e)), uy: r(new THREE.Vector3(0, 1, 0).applyEuler(e)) };
   }
-  for (const c of P.pieces) {
-    const g = new THREE.Group();
-    const bodyMesh = new THREE.Mesh(withAoColors(body), bodyMat);
-    bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
-    g.add(bodyMesh);
-    registerBody(c.id, bodyMesh, 0.985);
-    probeInfo.set(bodyMesh, { id: c.id, d: 6 });
-    const aoList: AoFace[] = [];
-    aoFaces[c.id] = aoList;
-    c.stickers.forEach((col, d) => {
-      if (!col) return;
-      const m = new THREE.Mesh(varyFilm(withAoColors(plane), c.id * 6 + d), matFor(col));
-      m.receiveShadow = true;
-      probeInfo.set(m, { id: c.id, d });
-      stickerMesh3d[c.id * 6 + d] = m;
-      const [px, py, pz, rx, ry] = faceXform[d];
-      m.position.set(px, py, pz);
-      m.rotation.set(rx, ry, 0);
-      g.add(m);
-      aoList.push(aoFace(m, d, "3d"));
-    });
-    // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
-    // in front of the piece's dark backing, which also hides deeper pieces.
-    const occluder = new THREE.Mesh(netBody, netOccluderMat);
-    probeInfo.set(occluder, { id: c.id, d: 6 });
-    occluder.layers.set(NET_LAYER);
-    occluder.renderOrder = -1;
-    g.add(occluder);
-    for (let d = 0; d < 6; d++) {
-      const col = c.stickers[d];
-      const m = new THREE.Mesh(flatSquareGeometry(), col ? netMatFor(col) : netDarkMat);
-      probeInfo.set(m, { id: c.id, d });
-      if (col) tileMesh[c.id * 6 + d] = m;
-      const [px, py, pz, rx, ry] = faceXform[d];
-      m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
-      m.rotation.set(rx, ry, 0);
-      m.layers.set(NET_LAYER);
-      g.add(m);
-      aoList.push(aoFace(m, d, "flat"));
-    }
-    // Edge glow: for every pair of adjacent faces (a, b), a soft band lying in face a's
-    // plane, starting at the shared edge and fading outward, in face b's color. It is
-    // shown only when both faces are exposed, i.e. where face a steps down to something
-    // deeper or to empty space. Seen by the 3D view (layer 3) and the flat view (layer 4).
-    // Each end of the band reaches the piece face beside it (lo at -X, hi at +X); where
-    // that face is exposed too, the band in its plane carries the same glow around the
-    // corner, joined to this one by a rounded corner joint (made here for the hi end).
-    const list: GlowBand[] = [];
-    for (let a = 0; a < 6; a++)
-      for (let b = 0; b < 6; b++) {
-        if (a >> 1 === b >> 1) continue;
-        // No glow for unstickered side faces: no glow at an edge means the face is black.
-        const col = c.stickers[b];
-        if (!col) continue;
-        const A = new THREE.Vector3(...DIRS[a]);
-        const B = new THREE.Vector3(...DIRS[b]);
-        const X = new THREE.Vector3().crossVectors(B, A);
-        const mats = [0, 1, 2, 3].map((open) => glowMatFor(col, open));
-        const m = new THREE.Mesh(glowPlane, mats[0]);
-        m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, B, A));
-        m.position.copy(A.clone().multiplyScalar(GLOW_DEPTH)).add(B.clone().multiplyScalar(GLOW_START + GLOW_WIDTH / 2));
-        m.layers.set(GLOW3D_LAYER);
-        m.layers.enable(GLOWNET_LAYER);
-        m.renderOrder = 2;
-        m.visible = false;
-        g.add(m);
-        const lo = dirIndex([-X.x, -X.y, -X.z]), hi = dirIndex([X.x, X.y, X.z]);
-        // The corner joint's frame: x along A, y along B, so the band at the hi end lies at -z.
-        const corner = new THREE.Mesh(glowCorner, mats[0]);
-        corner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(A, B, new THREE.Vector3().crossVectors(A, B)));
-        corner.layers.set(GLOW3D_LAYER);
-        corner.renderOrder = 2;
-        corner.visible = false;
-        g.add(corner);
-        list.push({ mesh: m, a, b, lo, hi, mats, corner });
+  buildPieceMeshes = () => {
+    for (const group of meshes) {
+      for (const mesh of group.children) {
+        probeInfo.delete(mesh);
+        const geo = mesh.geometry;
+        if (geo !== netBody && geo !== glowPlane && geo !== glowCorner) geo.dispose();
       }
-    glows[c.id] = list;
-    aoList.sort((a, b) => a.d - b.d);
-    pivot.add(g);
-    meshes[c.id] = g;
-  }
+      pivot.remove(group);
+    }
+    for (const list of [meshes, bodyAo, aoFaces, glows, stickerMesh3d, tileMesh]) list.length = 0;
+    for (const c of P.pieces) {
+      const g = new THREE.Group();
+      const bodyMesh = new THREE.Mesh(withAoColors(body), bodyMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      g.add(bodyMesh);
+      registerBody(c.id, bodyMesh, 0.985);
+      probeInfo.set(bodyMesh, { id: c.id, d: 6 });
+      const aoList: AoFace[] = [];
+      aoFaces[c.id] = aoList;
+      c.stickers.forEach((col, d) => {
+        if (!col) return;
+        const m = new THREE.Mesh(varyFilm(withAoColors(plane), c.id * 6 + d), matFor(col));
+        m.receiveShadow = true;
+        probeInfo.set(m, { id: c.id, d });
+        stickerMesh3d[c.id * 6 + d] = m;
+        const [px, py, pz, rx, ry] = faceXform[d];
+        m.position.set(px, py, pz);
+        m.rotation.set(rx, ry, 0);
+        g.add(m);
+        aoList.push(aoFace(m, d, "3d"));
+      });
+      // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
+      // in front of the piece's dark backing, which also hides deeper pieces.
+      const occluder = new THREE.Mesh(netBody, netOccluderMat);
+      probeInfo.set(occluder, { id: c.id, d: 6 });
+      occluder.layers.set(NET_LAYER);
+      occluder.renderOrder = -1;
+      g.add(occluder);
+      for (let d = 0; d < 6; d++) {
+        const col = c.stickers[d];
+        const m = new THREE.Mesh(flatSquareGeometry(), col ? netMatFor(col) : netDarkMat);
+        probeInfo.set(m, { id: c.id, d });
+        if (col) tileMesh[c.id * 6 + d] = m;
+        const [px, py, pz, rx, ry] = faceXform[d];
+        m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
+        m.rotation.set(rx, ry, 0);
+        m.layers.set(NET_LAYER);
+        g.add(m);
+        aoList.push(aoFace(m, d, "flat"));
+      }
+      // Edge glow: for every pair of adjacent faces (a, b), a soft band lying in face a's
+      // plane, starting at the shared edge and fading outward, in face b's color. It is
+      // shown only when both faces are exposed, i.e. where face a steps down to something
+      // deeper or to empty space. Seen by the 3D view (layer 3) and the flat view (layer 4).
+      // Each end of the band reaches the piece face beside it (lo at -X, hi at +X); where
+      // that face is exposed too, the band in its plane carries the same glow around the
+      // corner, joined to this one by a rounded corner joint (made here for the hi end).
+      const list: GlowBand[] = [];
+      for (let a = 0; a < 6; a++)
+        for (let b = 0; b < 6; b++) {
+          if (a >> 1 === b >> 1) continue;
+          // No glow for unstickered side faces: no glow at an edge means the face is black.
+          const col = c.stickers[b];
+          if (!col) continue;
+          const A = new THREE.Vector3(...DIRS[a]);
+          const B = new THREE.Vector3(...DIRS[b]);
+          const X = new THREE.Vector3().crossVectors(B, A);
+          const mats = [0, 1, 2, 3].map((open) => glowMatFor(col, open));
+          const m = new THREE.Mesh(glowPlane, mats[0]);
+          m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, B, A));
+          m.position.copy(A.clone().multiplyScalar(GLOW_DEPTH)).add(B.clone().multiplyScalar(GLOW_START + GLOW_WIDTH / 2));
+          m.layers.set(GLOW3D_LAYER);
+          m.layers.enable(GLOWNET_LAYER);
+          m.renderOrder = 2;
+          m.visible = false;
+          g.add(m);
+          const lo = dirIndex([-X.x, -X.y, -X.z]), hi = dirIndex([X.x, X.y, X.z]);
+          // The corner joint's frame: x along A, y along B, so the band at the hi end lies at -z.
+          const corner = new THREE.Mesh(glowCorner, mats[0]);
+          corner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(A, B, new THREE.Vector3().crossVectors(A, B)));
+          corner.layers.set(GLOW3D_LAYER);
+          corner.renderOrder = 2;
+          corner.visible = false;
+          g.add(corner);
+          list.push({ mesh: m, a, b, lo, hi, mats, corner });
+        }
+      glows[c.id] = list;
+      aoList.sort((a, b) => a.d - b.d);
+      pivot.add(g);
+      meshes[c.id] = g;
+    }
+    applyGloss();
+  };
+  buildPieceMeshes();
   applyGlowSettings();
-  applyGloss();
   initNetAnimation();
   bindOrbit(canvas);
   resize();
@@ -1304,7 +1317,11 @@ function resize() {
   // Back the camera off far enough that the puzzle (plus glow) fits the narrower dimension.
   const vHalf = (camera.fov * Math.PI) / 360;
   const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-  camera.position.set(0, 0, Math.max(12.5, 3.35 / Math.sin(Math.min(vHalf, hHalf))));
+  // Allow for the 3x3x3's corner-to-corner radius in any orientation and leave
+  // room around the puzzle for overlays. Keep the X-Cube's existing framing.
+  const radius = P === XCUBE ? 3.35 : Math.sqrt(3) * (P.range + 0.5) + 0.65;
+  const distance = radius / Math.sin(Math.min(vHalf, hHalf));
+  camera.position.set(0, 0, P === XCUBE ? Math.max(12.5, distance) : distance);
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
@@ -1408,7 +1425,7 @@ function updateCompass() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   // Contents (letter + center color) change only when the position changes.
-  const key = app.cursor + "|" + app.baseLabel + "|" + app.history.length;
+  const key = `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
   const refreshText = key !== compassKey;
   compassKey = key;
   const toScreenXY = (v: any) => {
@@ -1510,8 +1527,8 @@ function updateCompass() {
 
 /** Color of the center sticker currently showing on puzzle face d (outermost center along that axis). */
 function faceCenterColor(st: State, d: number): Color | null {
-  for (const k of [2, 1]) {
-    const s = P.slotAt([DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k]);
+  for (let k = st.puzzle.range; k > 0; k -= st.puzzle.step) {
+    const s = st.puzzle.slotAt([DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k]);
     if (s >= 0 && st.occ[s] >= 0) return st.colorAt(s, d);
   }
   return null;
@@ -1710,7 +1727,8 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
   const n = hit.normal, m = best.m;
   const r: Vec3 = [n[1] * m[2] - n[2] * m[1], n[2] * m[0] - n[0] * m[2], n[0] * m[1] - n[1] * m[0]];
   const axis = r.findIndex((v) => v !== 0);
-  const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]])!;
+  const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
+  if (def === undefined) return null;
   const why = blockedReason(app.current, { def, amount: 1 });
   if (why) {
     setMessage(`${P.moves[def].name} refused: ${why.replace(/^\w+ blocked: /, "")}`, "error");
@@ -1816,13 +1834,13 @@ let shuffleAlg = "";
  */
 function shuffle() {
   flushAnimations();
-  const names = ["R", "L", "U", "D", "F", "B", "r", "l", "u", "d", "f", "b", "M", "E", "S"];
+  const moves = P.moves.flatMap((m, def) => m.typedOnly || m.kind === "rotation" ? [] : [def]);
   const st = app.current.clone();
   const turns: Turn[] = [];
   let prevDef = -1;
   let guard = 0;
   while (turns.length < SHUFFLE_TURNS && guard++ < 10000) {
-    const def = P.moveByName.get(names[Math.floor(Math.random() * names.length)])!;
+    const def = moves[Math.floor(Math.random() * moves.length)];
     if (def === prevDef) continue;
     const t: Turn = { def, amount: (1 + Math.floor(Math.random() * 3)) as 1 | 2 | 3 };
     if (blockedReason(st, t)) continue;
@@ -2212,15 +2230,14 @@ function showNetAnimation(_on: boolean) {
   /* the flat view is always drawn by the cameras now */
 }
 
-const NET_HALF = 3.15; // world units from the center to the edge of each face box (room for the glow)
+// World units from the center to the edge of each face box, with room for glow and turns.
+const netHalf = () => P.range + 1.15;
 
 /** Points a flat-view camera straight at its face, for the puzzle's current orientation q. */
 function aimNetCam(nc: (typeof netCams)[number], q: any) {
   const cam = nc.cam;
-  cam.left = -NET_HALF;
-  cam.right = NET_HALF;
-  cam.top = NET_HALF;
-  cam.bottom = -NET_HALF;
+  cam.left = cam.bottom = -netHalf();
+  cam.right = cam.top = netHalf();
   cam.updateProjectionMatrix();
   cam.position.copy(new THREE.Vector3(nc.view[0], nc.view[1], nc.view[2]).multiplyScalar(10).applyQuaternion(q));
   cam.up.set(nc.up[0], nc.up[1], nc.up[2]).applyQuaternion(q);
@@ -2487,8 +2504,41 @@ function stopPlaying() {
   render();
 }
 
+const PUZZLE_KEY = "xcube-lab-puzzle";
+const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor">>();
+
+/** Switch definitions after flushing old motion and before recomputing with the new turns. */
+function changePuzzle(next: PuzzleDef) {
+  if (P === next) return;
+  puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor });
+  P = next;
+  trail = [];
+  codeTyped = codeBlank = editingTurns = false;
+  algField().value = "";
+  app.modifier = 1;
+  buildPieceMeshes();
+  resize();
+  updatePuzzleControls();
+  try {
+    localStorage.setItem(PUZZLE_KEY, P.id);
+  } catch {
+    // The choice lasts for this visit.
+  }
+}
+
+function pickPuzzle(next: PuzzleDef) {
+  flushAnimations();
+  changePuzzle(next);
+  Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0 });
+  recompute();
+  syncMeshes(app.current);
+  dismissMessage();
+  render();
+}
+
 function setBase(st: State, label: string) {
   flushAnimations();
+  changePuzzle(st.puzzle);
   app.base = st.clone();
   app.baseLabel = label;
   app.history = [];
@@ -2622,7 +2672,7 @@ async function deleteSaved(id: string) {
 // Algorithms: named turns with the position they apply to, kept like saved states (the
 // shared database's "algorithms" collection, or this device). On a device the list starts
 // as the known algorithms (src/core/algorithms.ts); the shared collection is seeded with
-// them by Claude. Any of them can be deleted.
+// them by Claude. Saved entries can be deleted.
 interface SavedAlg {
   id: string;
   name: string;
@@ -2636,6 +2686,11 @@ let algs: SavedAlg[] = [];
 const ALG_LS_KEY = "xcube-lab-algorithms";
 let pendingAlgDelete: string | null = null;
 
+const algorithmEntry = (a: KnownAlgorithm, i: number): SavedAlg =>
+  ({ id: a.id, name: a.name, alg: a.alg, code: encodeState(a.start()), note: a.situation, savedAt: i + 1, source: "claude" });
+// The layer-guide practice cases are part of the Lab, alongside the saved algorithms.
+const cube3Practice = Object.values(CUBE3_ALGORITHMS).map(algorithmEntry);
+
 function readDeviceAlgs(): SavedAlg[] {
   try {
     const raw = localStorage.getItem(ALG_LS_KEY);
@@ -2643,7 +2698,7 @@ function readDeviceAlgs(): SavedAlg[] {
   } catch {
     /* unreadable: start from the known algorithms */
   }
-  return KNOWN_ALGORITHMS.map((a, i) => ({ id: a.id, name: a.name, alg: a.alg, code: encodeState(a.start()), note: a.situation, savedAt: i + 1, source: "claude" }));
+  return KNOWN_ALGORITHMS.map(algorithmEntry);
 }
 function writeDeviceAlgs(list: SavedAlg[]): string | null {
   try {
@@ -2683,7 +2738,7 @@ async function saveAlgorithm(name: string) {
     return render();
   }
   const entry = step
-    ? { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(step.from), note: `${STAGE_NAME[step.step.stage]} step of a solve`, savedAt: Date.now(), source: "page" }
+    ? { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(step.from), note: `${stageName(step.step)} step of a solve`, savedAt: Date.now(), source: "page" }
     : { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(app.base), note: `From ${app.baseLabel}`, savedAt: Date.now(), source: "page" };
   if (db) {
     try {
@@ -2722,11 +2777,12 @@ async function deleteAlgorithm(id: string) {
 }
 
 function loadAlgorithm(id: string) {
-  const a = algs.find((x) => x.id === id);
+  const a = cube3Practice.find((x) => x.id === id) ?? algs.find((x) => x.id === id);
   if (!a) return;
   let start: State;
   try {
     start = decodeState(a.code);
+    parseAlgOf(a.alg, start.puzzle);
   } catch (e) {
     setMessage(`Couldn't load "${a.name}": ${(e as Error).message}`, "error");
     return render();
@@ -2738,12 +2794,13 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  setHtml($("known-list"), algs.length
-    ? algs
+  const currentAlgorithms = (P === CUBE3 ? [...cube3Practice, ...algs] : algs).filter((a) => stateCodePuzzle(a.code) === P);
+  setHtml($("known-list"), currentAlgorithms.length
+    ? currentAlgorithms
         .map(
           (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span><span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
         <div class="saved-actions"><button class="btn small" data-alg-load="${a.id}">Load</button>
-        ${pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
+        ${cube3Practice.includes(a) ? "" : pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
         )
         .join("")
     : `<li class="hint">${storeKind === "loading" ? "Loading algorithms…" : "No algorithms yet. Type turns above, name them, and save them."}</li>`);
@@ -2793,6 +2850,11 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
+function puzzleTag(code: string): string {
+  const puzzle = stateCodePuzzle(code);
+  return puzzle === P ? "" : `<span class="hint">${escapeHtml(puzzle.name)}</span>`;
+}
+
 function render() {
   requestDraw();
   scheduleSession();
@@ -2803,10 +2865,12 @@ function render() {
   // One chip for the shape: "Solved", or "X shape" lit when in shape and gray when not.
   const solvedNow = isSolved(st), inShape = isXShape(st);
   const shapeChip = $("shape-chip");
+  shapeChip.hidden = P !== XCUBE && !solvedNow;
   setText(shapeChip, solvedNow ? "Solved" : "X shape");
   shapeChip.className = `chip ${inShape ? "good" : "off"}`;
   shapeChip.title = solvedNow ? "Solved" : isHomeX(st) ? "In the X shape" : inShape ? "In the X shape, tipped" : "Out of shape";
-  $("status").dataset.shape = isHomeX(st) ? "in" : inShape ? "tipped" : "out";
+  if (P === XCUBE) $("status").dataset.shape = isHomeX(st) ? "in" : inShape ? "tipped" : "out";
+  else delete $("status").dataset.shape;
   $("status").dataset.solved = String(solvedNow);
   // A letter for each outer turn, green when it can turn.
   setHtml($("outer-grid"), outerAvailability(st)
@@ -2878,7 +2942,7 @@ function render() {
   if (savingStep && !trail.includes(savingStep)) savingStep = null;
   dis("alg-save", !len && !savingStep);
   $("alg-save-note").hidden = !savingStep;
-  if (savingStep) $("alg-save-what").textContent = `step ${savingStep.index}, ${STAGE_NAME[savingStep.step.stage]}: its ${savingStep.step.turns.length} turns, from where it starts`;
+  if (savingStep) $("alg-save-what").textContent = `step ${savingStep.index}, ${stageName(savingStep.step)}: its ${savingStep.step.turns.length} turns, from where it starts`;
   dis("clear", !len);
   dis("reset", !len && isSolved(app.current));
   $("list-clear").hidden = !len || shuffling;
@@ -2887,7 +2951,8 @@ function render() {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-mod]")) b.classList.toggle("sel", Number(b.dataset.mod) === app.modifier);
   // outer move buttons: show disabled when blocked
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-move]")) {
-    const def = P.moveByName.get(b.dataset.move!)!;
+    const def = P.moveByName.get(b.dataset.move!);
+    if (def === undefined) continue;
     const blocked = blockedReason(st, { def, amount: 1 });
     b.classList.toggle("blocked", !!blocked);
     const held = b.classList.contains("inverted");
@@ -2904,7 +2969,7 @@ function render() {
     ? saved
         .map(
           (s) => `<li>
-        <div class="saved-main"><span class="saved-name">${escapeHtml(s.name)}</span>
+        <div class="saved-main"><span class="saved-name">${escapeHtml(s.name)}</span>${puzzleTag(s.code)}
         <span class="saved-note">${escapeHtml(s.note ?? "")}${s.source === "claude" ? " · from Claude" : ""}</span></div>
         <div class="saved-actions">
           <button class="btn small" data-load="${s.id}" title="Make this position the start">Load</button>
@@ -2934,8 +2999,8 @@ function render() {
   const typedOk = codeTyped && codeIsValid(codeField.value);
   codeField.classList.toggle("invalid", codeTyped && !typedOk);
   ($("import") as HTMLButtonElement).disabled = !typedOk;
-  // Only a position turns can't reach (from an X1 code or edited colors) has no letter
-  // code. The note keeps its line either way, so the page doesn't shift.
+  // Only a position turns can't reach (from an X1 or C1 code or edited colors) has no
+  // letter code. The note keeps its line either way, so the page doesn't shift.
   const why = unreachableReason(st);
   const note = $("code-note");
   note.textContent = why === null ? "" : "No letter code: turns can't reach this position.";
@@ -3068,8 +3133,10 @@ const suffixFor = (a: 1 | 2 | 3) => (a === 1 ? "" : a === 2 ? "2" : "'");
 const invertAmount = (a: 1 | 2 | 3) => (4 - a) as 1 | 2 | 3;
 
 function pressMove(name: string, inverted: boolean) {
+  const def = P.moveByName.get(name);
+  if (def === undefined) return;
   const amount = inverted ? invertAmount(app.modifier) : app.modifier;
-  doTurn({ def: P.moveByName.get(name)!, amount });
+  doTurn({ def, amount });
   if (app.modifier !== 1 && !($("sticky-mod") as HTMLInputElement).checked) app.modifier = 1;
   render();
 }
@@ -3348,7 +3415,7 @@ function infoHelp(): string[] {
         : "Tap a sticker to give it the picked color. Tap one that already has that color to clear it.";
     return [
       `<strong>Editing the puzzle.</strong> ${tool} Drag anywhere to tumble the view; two fingers spin it.`,
-      'The message under the colors says whether the puzzle as shown is a valid one. The shape or the colors could be invalid. Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
+      'The message under the colors says whether the puzzle as shown is a valid one. ' + (P === XCUBE ? 'The shape or the colors could be invalid. ' : '') + 'Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
     ];
   }
   const gestures = solving
@@ -3391,6 +3458,7 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       solving,
+      solveTop,
       order: guideMode,
       // During Lost?, the solve's steps are the ones it set aside (the turn list shown is a guess at the person's).
       steps: ((lost ?? lostEdit)?.saved.trail ?? trail).map((g) => ({ index: g.index, stage: g.step.stage, start: g.start, alg: g.step.alg, shown: g === ((lost ?? lostEdit) ? (lost ?? lostEdit)!.saved.guide : guide) })),
@@ -3644,9 +3712,15 @@ function isDebugInfo(text: string): boolean {
   try {
     const d = JSON.parse(jsonIn(text));
     if (d?.lab !== "x-cube debug 1") return false;
-    decodeState(d.base);
-    parseAlg(d.turns ?? "");
-    if (d.edit) decodeState(d.edit.shape);
+    const base = decodeState(d.base);
+    parseAlgOf(d.turns ?? "", base.puzzle);
+    if (base.puzzle !== XCUBE) {
+      if (d.edit && (!Array.isArray(d.edit.removed) || d.edit.removed.length ||
+          !Array.isArray(d.edit.added) || d.edit.added.length || Object.keys(d.edit.faces ?? {}).length ||
+          !/^[WYGBRO]$/.test(d.edit.tool) || typeof d.edit.colors !== "string" ||
+          d.edit.colors.length !== base.puzzle.numSlots * 6 || /[^WYGBRO.]/.test(d.edit.colors))) return false;
+    }
+    if (d.edit && decodeState(d.edit.shape).puzzle !== base.puzzle) return false;
     return true;
   } catch {
     return false;
@@ -3705,11 +3779,20 @@ function restoreDebug(json: string) {
   if (solving) stopGuide();
   // During Lost?, the turn list shown is a guess at the person's; the solve's own is kept with it.
   const L = d.lost && Array.isArray(d.lost.answers) ? d.lost : null;
-  app.base = decodeState(d.base);
+  const base = decodeState(d.base);
+  if (base.puzzle !== P) setBase(base, "Restored");
+  app.base = base;
   app.history = parseAlg((L ? L.turns : d.turns) ?? "");
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
   trail = [];
+  if (P === CUBE3 && d.solving) {
+    const start = app.base.clone();
+    const first = Number.isInteger(d.steps?.[0]?.start) ? d.steps[0].start : app.cursor;
+    applyTurns(start, app.history.slice(0, first));
+    solveTop = typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)
+      ? d.solveTop as Color : faceCenterColor(start, 2) ?? undefined;
+  }
   if (d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) restoreSolve(d.order === "layers" ? "layers" : "kinds", d.steps, L ? () => restoreLost(d) : undefined);
   else if (d.edit) restoreEdit(d.edit);
   render();
@@ -3787,7 +3870,7 @@ function restoreNext() {
       applyTurns(after, back);
       const goes = encodeState(after);
       const plan = planner.plan;
-      const at = planner.indexOf(goes, guideMode);
+      const at = planner.indexOf(goes, guideMode, solveTop);
       const holds = formatAlg(app.history.slice(s.start, s.start + back.length)) === s.alg;
       if (plan && at >= 0 && holds && back.length) {
         const g: Guide = { step: recoverStep(back, s.index), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
@@ -3800,7 +3883,7 @@ function restoreNext() {
       if (holds && back.length && planner.running) return;
       if (holds && back.length && !r.planned.has(goes)) {
         r.planned.add(goes);
-        planner.start(after, guideMode);
+        planner.start(after, guideMode, solveTop);
         return;
       }
       r.steps.shift();
@@ -3808,7 +3891,7 @@ function restoreNext() {
     }
     const code = encodeState(from);
     const plan = planner.plan;
-    const i = planner.indexOf(code, guideMode);
+    const i = planner.indexOf(code, guideMode, solveTop);
     if (plan && i >= 0 && i < plan.steps.length) {
       const step = plan.steps[i];
       const turns = formatAlg(app.history.slice(s.start, s.start + step.turns.length));
@@ -3825,7 +3908,7 @@ function restoreNext() {
     if (planner.running) return;
     if (!r.planned.has(code)) {
       r.planned.add(code);
-      planner.start(from, guideMode);
+      planner.start(from, guideMode, solveTop);
       return;
     }
     r.steps.shift();
@@ -3857,7 +3940,6 @@ function bindViewTools() {
     ["flat-info-btn", "flat-info-pop"],
     ["turn-info-btn", "turn-info-pop"],
   ];
-  fillNotationHelp();
   const close = (except?: string) => {
     for (const [b, p] of pairs)
       if (p !== except) {
@@ -3885,7 +3967,27 @@ function bindViewTools() {
   $("message").addEventListener("click", dismissMessage);
 }
 
+function updatePuzzleControls() {
+  const xcube = P === XCUBE;
+  ($("puzzle-picker") as HTMLSelectElement).value = P.id;
+  $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
+  $("face-turn-label").textContent = xcube ? "Inner" : "Faces";
+  $("outer-turns").hidden = $("outer-grid").hidden = !xcube;
+  $("shape-tool").hidden = !xcube;
+  $("edit-start").title = xcube ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
+  $("guide").classList.toggle("cube3", !xcube);
+  fillNotationHelp();
+}
+
 function bindUI() {
+  const picker = $("puzzle-picker") as HTMLSelectElement;
+  for (const puzzle of PUZZLES) picker.add(new Option(puzzle.name, puzzle.id));
+  picker.addEventListener("change", () => {
+    const next = PUZZLES.find((p) => p.id === picker.value);
+    picker.value = P.id;
+    if (next && next !== P) endingSolve(() => pickPuzzle(next));
+  });
+  updatePuzzleControls();
   bindAlgorithms();
   $("next-step").addEventListener("click", () => nextStep());
   $("copy-debug").addEventListener("click", () => void copyDebug());
@@ -3949,7 +4051,7 @@ function bindUI() {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-paint]")) {
     if (b.dataset.paint !== "shape") b.style.background = NET_COLOR[b.dataset.paint!];
     const pick = () => {
-      if (!edit || edit.paint === b.dataset.paint) return;
+      if (!edit || b.hidden || edit.paint === b.dataset.paint) return;
       edit.paint = b.dataset.paint as Color | "shape";
       if (edit.paint === "shape") stopShapeFlash();
       renderEdit();
@@ -3980,7 +4082,7 @@ function bindUI() {
       if (!g) return;
       savingStep = g;
       const field = $("alg-name") as HTMLInputElement;
-      field.value = `${STAGE_NAME[g.step.stage]} (step ${g.index})`;
+      field.value = `${stageName(g.step)} (step ${g.index})`;
       render();
       showTab("algs");
       // Focus while the tap still counts as the person's own, so iOS brings up the keyboard.
@@ -4607,11 +4709,12 @@ function drawEdit() {
 // turn list behind a tag; the tag, or Step start, goes back to where the step begins.
 
 // Stages are named by color, not by place: the puzzle may be held either way up.
-const STAGE_NAME: Record<SolveStep["stage"], string> = {
+const STAGE_NAME: Partial<Record<SolveStep["stage"], string>> = {
   recover: "Back on track", hold: "Regrip", regrip: "Regrip", shape: "Shape", core: "Core", parity: "Parity", corners: "Corners", edges: "Edges",
   coreTop: "White core edges", coreTopC: "White core corners", coreMiddle: "Middle core edges", coreBottom: "Yellow core edges", coreBottomC: "Yellow core corners",
   topEdges: "White edges", topCorners: "White corners", sideEdges: "Side edges", bottomCorners: "Yellow corners", bottomEdges: "Yellow edges",
 };
+const stageName = (step: SolveStep) => step.label ?? STAGE_NAME[step.stage] ?? "Solve step";
 /** A step that only turns the whole puzzle: it grays nothing and has no paths to show. */
 const turnsWhole = (step: SolveStep) => step.stage === "hold" || step.stage === "regrip";
 /** A step with nothing to gray and no paths: one that turns the whole puzzle, or one that undoes a slip. */
@@ -4721,6 +4824,7 @@ function nothingToSolve(): boolean {
 
 /** A solve is under way: from Start solving until Stop. The order can be chosen only between solves. */
 let solving = false;
+let solveTop: Color | undefined; // The original top layer of the 3x3x3 solve.
 const SOLVED_LINE = "Solved. Nothing left to do.";
 /**
  * Next step was tapped and its step is being worked out, from this position. Until it
@@ -4753,6 +4857,7 @@ planner.onChange = () => {
 function nextStep() {
   if (edit || working) return;
   flushAnimations();
+  if (!solving && P === CUBE3) solveTop = faceCenterColor(app.current, 2) ?? undefined;
   solving = true;
   working = app.current.clone();
   if (takeStep()) return;
@@ -4764,7 +4869,7 @@ function nextStep() {
     render();
   }, WORKING_MESSAGE_MS);
   // Unless the plan reaches this position and is still working toward its step, plan from here.
-  if (planner.indexOf(encodeState(app.current), guideMode) < 0) planner.start(app.current, guideMode);
+  if (planner.indexOf(encodeState(app.current), guideMode, solveTop) < 0) planner.start(app.current, guideMode, solveTop);
   render();
 }
 
@@ -4778,7 +4883,7 @@ function takeStep(): boolean {
     return true;
   }
   if (!working || !plan || !solving || !app.current.equals(working)) return false;
-  const i = planner.indexOf(encodeState(working), guideMode);
+  const i = planner.indexOf(encodeState(working), guideMode, solveTop);
   if (i < 0 || (i === plan.steps.length && !plan.done && !plan.error)) return false;
   stopWorking();
   guideLine = "";
@@ -4820,7 +4925,7 @@ function guideRest(g: Guide): { after: number; planned: number } | null {
 function planningText(g: Guide): string {
   if (planner.plan !== g.plan || !planner.running) return "";
   const stage = [...g.plan.steps].reverse().find((s) => !turnsWhole(s));
-  return `Planning${stage ? `: ${STAGE_NAME[stage.stage]}` : ""}…`;
+  return `Planning${stage ? `: ${stageName(stage)}` : ""}…`;
 }
 
 // ------------------------------------------------------------------ Lost?
@@ -5370,6 +5475,18 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   applyTurns(after, invertTurns(parseAlg(step.regrip)));
   const changed = (s: number) => st.occ[s] >= 0 && (after.occ[s] !== st.occ[s] || after.ori[s] !== st.ori[s]);
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
+  // Reference centers need their own colors even when they stay in place.
+  for (let d = 0; d < DIRS.length; d++) {
+    const color = centerColor(st, d);
+    if (!color || !step.referenceCenters?.includes(color)) continue;
+    for (let k = P.range; k >= 1; k -= P.step) {
+      const slot = P.slotAtXYZ(DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k);
+      if (slot >= 0 && st.occ[slot] >= 0 && isExposed(st, slot, d) && st.colorAt(slot, d) === color) {
+        focus.add(st.occ[slot]);
+        break;
+      }
+    }
+  }
   const free = new Set([...Array(P.numSlots).keys()].filter(changed).map((s) => st.occ[s]).filter((id) => !focus.has(id)));
   return { focus, free };
 }
@@ -5402,6 +5519,7 @@ function stopGuide() {
   planner.stop();
   restoring = null;
   solving = false;
+  solveTop = undefined;
   clearGuide();
   guideLine = "";
   render();
@@ -5510,7 +5628,7 @@ function renderSteps() {
     .map((g) => {
       const done = app.cursor >= g.start + g.step.turns.length;
       const n = g.step.turns.length;
-      return `<li><button class="step-row ${g === guide ? "on" : ""}" data-step="${g.start}" title="Go to the start of this step"><span>${g.index}. ${STAGE_NAME[g.step.stage]}${done ? " ✓" : ""}</span><span class="n">${n} ${n === 1 ? "turn" : "turns"}</span></button><button class="btn small step-save" data-step-save="${g.start}" title="Save this step as an algorithm">Save…</button></li>`;
+      return `<li><button class="step-row ${g === guide ? "on" : ""}" data-step="${g.start}" title="Go to the start of this step"><span>${g.index}. ${stageName(g.step)}${done ? " ✓" : ""}</span><span class="n">${n} ${n === 1 ? "turn" : "turns"}</span></button><button class="btn small step-save" data-step-save="${g.start}" title="Save this step as an algorithm">Save…</button></li>`;
     })
     .join(""));
   if (!grew || reduceMotion) return;
@@ -5538,7 +5656,7 @@ function goToStep(g: Guide | undefined) {
   jump(g.start);
 }
 
-const PART_TITLE = { regrip: "Regrip: rotate the whole puzzle", setup: "Setup", cycle: "The cycle", undo: "The setup, undone", turns: "" };
+const PART_TITLE = { regrip: "Regrip: rotate the whole puzzle", setup: "Setup", algorithm: "Standard algorithm", cycle: "The cycle", undo: "The setup, undone", turns: "" };
 
 /** The turn list's chips, with each step the guide put there in a box behind a tag that goes to its start. */
 function turnListHtml(): string {
@@ -5550,7 +5668,7 @@ function turnListHtml(): string {
       out += chip(app.history[i], i++);
       continue;
     }
-    out += `<span class="step-box ${g === guide ? "on" : ""}"><button class="step-tag" data-step="${i}" title="Go to the start of this step">${g.index}. ${STAGE_NAME[g.step.stage]}</button>`;
+    out += `<span class="step-box ${g === guide ? "on" : ""}"><button class="step-tag" data-step="${i}" title="Go to the start of this step">${g.index}. ${stageName(g.step)}</button>`;
     // A cycle step's parts are told apart: the setup, the cycle, and the setup undone.
     for (const part of g.step.parts) for (let k = 0; k < part.turns; k++, i++) out += chip(app.history[i], i).replace('class="tok ', `title="${PART_TITLE[part.name]}" class="tok part-${part.name} `);
     out += "</span>";
@@ -5649,15 +5767,22 @@ function refreshGuide() {
   renderSteps();
   const line = $("guide-line");
   line.textContent = "";
+  const instructions = $("guide-instructions");
+  instructions.hidden = true;
   if (guide) {
     const { step, index } = guide;
     const rest = guideRest(guide);
     const of = rest ? ` of ${index + rest.after}` : planningText(guide) ? " of …" : "";
     const head = document.createElement("strong");
-    head.textContent = `Step ${index}${of} — ${STAGE_NAME[step.stage]}: `;
+    head.textContent = `Step ${index}${of} — ${stageName(step)}: `;
     const alg = document.createElement("span");
     alg.className = "known-alg";
     alg.textContent = step.alg;
+    const setup = step.parts.find((part) => part.name === "setup");
+    if (setup && step.parts.some((part) => part.name === "cycle")) {
+      instructions.textContent = "Use the setup turns to position the highlighted pieces. Do the 3-cycle, then undo the setup.";
+      instructions.hidden = false;
+    }
     // Two parts: how far along, the stage and what the step does; then its turns.
     line.append(head, `${step.goal}. `, document.createElement("br"), Object.assign(document.createElement("b"), { textContent: "Turns:" }), " ", alg);
   } else line.textContent = guideLine;
@@ -6385,8 +6510,10 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
       continue;
     }
     let best: StickerPath | null = null, bestScore = Infinity;
+    // A step that builds a layer follows the piece's sticker of that layer's color.
+    const follow = step.followColor && c.stickers.includes(step.followColor) ? step.followColor : null;
     c.stickers.forEach((color, d) => {
-      if (!color) return;
+      if (!color || (follow && color !== follow)) return;
       const fromDir = ROT_DIR[st.ori[from] * 6 + d], toDir = ROT_DIR[after.ori[to] * 6 + d];
       const r = route(st, from, fromDir, to, toDir);
       // A route clear of the puzzle first, then the shortest, then one on faces the Home view shows.
@@ -8017,7 +8144,7 @@ function installProbe() {
       }
       return out;
     },
-    /** One face of the flat view as 5 rows of 5 cells, top row first, as that face is seen. */
+    /** One face of the flat view as a grid of cells, top row first, as that face is seen. */
     flatFace(face: string) {
       const nc = netCams.find((c) => c.face === face);
       if (!nc) return null;
@@ -8025,8 +8152,9 @@ function installProbe() {
       const n = 210;
       const ids = probeImage(cam, NET_LAYER, n, n, "id");
       const colors = probeImage(cam, NET_LAYER, n, n, "color");
-      const toPx = (u: number) => ((u + NET_HALF) / (2 * NET_HALF)) * n;
-      return [0, 1, 2, 3, 4].map((row) => [0, 1, 2, 3, 4].map((col) => probeDecode(ids, colors, n, n, toPx(col - 2), toPx(row - 2))));
+      const toPx = (u: number) => ((u + netHalf()) / (2 * netHalf())) * n;
+      const cells = Array.from({ length: gridWidth(app.current) }, (_, i) => i * P.step - P.range);
+      return cells.map((row) => cells.map((col) => probeDecode(ids, colors, n, n, toPx(col), toPx(row))));
     },
   };
   // Tests change what is shown through the probe, with no input event, so every call asks
@@ -8101,8 +8229,10 @@ function offerSession() {
   let what = "";
   try {
     const d = JSON.parse(saved.json);
+    if (!isDebugInfo(saved.json)) return;
+    const puzzle = stateCodePuzzle(d.base);
     const step = Array.isArray(d.steps) && d.steps.length ? d.steps[d.steps.length - 1].index : 0;
-    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlg(d.turns ?? "").length} turns`;
+    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlgOf(d.turns ?? "", puzzle).length} turns`;
   } catch {
     return;
   }
@@ -8130,10 +8260,17 @@ function hotBoot() {
   const start = (data: any) => {
     try {
       if (data?.base) {
-        app.base = decodeState(data.base);
+        const base = decodeState(data.base);
+        const history = parseAlgOf(data.history ?? "", base.puzzle);
+        P = base.puzzle;
+        app.base = base;
         app.baseLabel = data.baseLabel ?? "Restored";
-        app.history = parseAlg(data.history ?? "");
-        app.cursor = Math.min(app.history.length, data.cursor ?? 0);
+        app.history = history;
+        app.cursor = Math.min(history.length, data.cursor ?? 0);
+      } else {
+        const choice = localStorage.getItem(PUZZLE_KEY);
+        P = PUZZLES.find((p) => p.id === choice) ?? XCUBE;
+        app.base = State.solved(P);
       }
     } catch {
       /* fall back to solved */
@@ -8155,5 +8292,4 @@ function hotBoot() {
   else start(hot?.data ?? {});
 }
 
-void P.faceColor;
 hotBoot();

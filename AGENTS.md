@@ -103,7 +103,8 @@ The notation, which of it is the WCA's standard, and Baum's grip are in `README.
 
 ## State codes
 
-`src/core/serialize.ts`. Two formats; `decodeState` reads both.
+`src/core/serialize.ts`. The prefix identifies the puzzle, with an unprefixed X2 code
+read as the X-Cube.
 
 - **X2** (written for every position turns can reach): 44 letters A-Z in 11 groups of 4,
   e.g. solved is `VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS`. Case, spaces,
@@ -115,6 +116,16 @@ The notation, which of it is the WCA's standard, and Baum's grip are in `README.
   `unreachableReason` says why): `X1:` followed by 80 pairs of characters, one pair per
   slot in slot order: piece id (`A-Z a-z 0-9 - _`) or `.` for empty, then orientation
   `a..x` (index into the 24 cube rotations). Older saved states and test files hold X1 codes.
+- **C2** (the 3x3x3's, for every position turns can reach): `C2:` and 24 letters in 6
+  groups of 4, e.g. solved is `C2:NKID DJIB PENZ YRJU IMTM WLXQ`. Made as X2 is, from the
+  index of the core alone (`cube3Index`, `cube3At`; the X-Cube's core and the 3x3x3 share
+  that numbering, center spins and the whole puzzle's rotation included). Its check prime is
+  about 4.3 billion, with X2's guarantees. The prefix may be left out: 24 letters alone are
+  read as C2.
+- **C1** (the 3x3x3's, written only for positions turns can't reach): `C1:` and X1's pairs
+  for its 26 slots. An older C1 code's CRC-32, after a hyphen, is checked when present.
+  An invalid editor draft is kept in debug info as sticker colors alongside a state code for
+  its starting position.
 
 **A state code for another puzzle** follows the same principles as X2:
 
@@ -190,7 +201,7 @@ brings at least one piece of the current group home, and its third piece may be 
 unsolved one. A step's `lands` says which of the three end up solved (in place and turned as solved; the goal says "Two end up solved", since "home" is the Home view). Sampled over 200
 positions, the two modes come out about the same length (177 and 180 turns on average).
 
-**Ease, the owner's priorities for turns** (`EASE` in `solve.ts`), most important first:
+**Ease, the owner's priorities for turns** (`EASE` in `solve-ease.ts`), most important first:
 avoid the back (`B`, `b`); then the bottom (`D`); then `E` and `S`; `M` is fine (a person
 does it as `L' R x'`); `R` is preferred to `F` (F costs 7 to R's 4, so `y' R U R' U R U2 R'`
 beats `F U F' U F U2 F'`); the owner is right-handed, so `L` is a little harder than `R`;
@@ -263,18 +274,24 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   state reads the slots, pieces and moves from it; notation takes the puzzle too (on the
   3x3x3 a typed wide turn is `Rw` and there is no `r`; see "Moves and notation"). The module's `PIECES`, `SLOT_POS`,
   `MOVE_DEFS` and the like are the X-Cube's, for the code that is the X-Cube's alone: its
-  state codes (`serialize.ts`), editor (`edit.ts`) and solver (`solve.ts`). The Lab reads
-  the puzzle it shows from `P` in `main.ts` (always the X-Cube so far); its drawing still
-  assumes the X-Cube's 5 by 5 by 5 grid in places (shading, paths, Show).
+  X1 and X2 codes (`serialize.ts`), shape editor (`edit.ts`) and X-Cube operations (`solve-xcube.ts`). The Lab reads
+  the selected definition from `P` in `main.ts`. The picker, saved positions, algorithms
+  and state codes can switch it. The two grids share the rendering and turn controls.
 - `src/core/notation.ts`: parser and formatter.
 - `src/core/analyze.ts`: shape and solved tests, effect (cycles and twists), text face views,
   flat-view rim data (`faceRimView`).
 - `src/core/algorithms.ts`: the known algorithms the Lab lists, each with an example position.
 - `src/core/edit.ts`: the Lab's editor: fitting painted sticker colors to real pieces
-  (`fitColors`), and editing the shape (`draftTap` and the other `draft` functions).
+  (`fitColors`) for both puzzles, and editing the X-Cube shape (`draftTap` and the other
+  shape draft functions).
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
   based on appearance (look-alike twins compare equal).
-- `src/core/solve.ts`: the step-by-step solver (see "Solving method" above).
+- `src/core/solve.ts`: the shared step-by-step engine. It chooses the first applicable
+  stage operation, presents regrips and plays short positioning or algorithm checkpoints
+  in the Lab and CLI. The registered methods supply
+  their operations in order. `solve-xcube.ts` supplies the shape, core and cycle operations.
+  `solve-cube3.ts` supplies the seven layer stages and tracks the starting top color.
+  Both use the same hold candidates and effort ranking in `solve-ease.ts`.
 - `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
   in a Web Worker.
 - `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.
@@ -1081,7 +1098,11 @@ context a cold reader doesn't have.
 - The description has a **Summary** section only, describing what changed and why.
 - Keep the title and description current with every push; never leave them describing
   only some of the commits.
-- After opening a pull request, subscribe to its activity if you can, and handle review
-  comments and CI failures.
+- When the environment supports GitHub event subscriptions, subscribe to pull request
+  activity and use those events to follow reviews and CI. Subscribe to each pull request's
+  GitHub notifications when available.
+- Respond directly in each pull request comment thread when considering its feedback.
+  Explain the fix or the evidence behind a different conclusion. Mark a thread resolved
+  once its feedback has been addressed, and handle CI failures.
 - Codex and Claude may both review pull requests. Treat a review finding as a claim to
   check: reproduce it, then fix it with a test or reply with the evidence that it's wrong.

@@ -36,7 +36,7 @@
 
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { isExposed } from "./analyze.ts";
-import { COLOR_NAME, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind } from "./puzzle.ts";
+import { COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind } from "./puzzle.ts";
 import { rotsTo, unreachableReason } from "./serialize.ts";
 
 /** A sticker that hasn't been painted: it may be any color. */
@@ -50,8 +50,8 @@ export type FaceColors = (Color | typeof UNPAINTED | null | undefined)[];
 
 /** What the owner sees on the state st: its visible faces' colors. */
 export function visibleColors(st: State): FaceColors {
-  const out: FaceColors = new Array(NUM_SLOTS * 6).fill(undefined);
-  for (let s = 0; s < NUM_SLOTS; s++) {
+  const out: FaceColors = new Array(st.puzzle.numSlots * 6).fill(undefined);
+  for (let s = 0; s < st.puzzle.numSlots; s++) {
     if (st.occ[s] < 0) continue;
     for (let d = 0; d < 6; d++) if (isExposed(st, s, d)) out[s * 6 + d] = st.colorAt(s, d);
   }
@@ -181,17 +181,23 @@ type Rule = "none" | "outward" | "turned";
 
 /** Every (piece, orientation) that could sit in slot s and show these colors there. */
 function candidates(shape: State, colors: FaceColors, s: number, rule: Rule): [number, number][] {
-  const kind = PIECES[shape.occ[s]].kind;
+  const { pieces, slotPos } = shape.puzzle;
+  const kind = pieces[shape.occ[s]].kind;
   const out: [number, number][] = [];
-  const outDir = outwardDir(s);
+  const outDir = rule === "outward" ? outwardDir(s) : -1;
   // Try the current occupant and orientation first, so an unchanged slot keeps its piece.
-  const ids = [shape.occ[s], ...PIECES.filter((c) => c.kind === kind && c.id !== shape.occ[s]).map((c) => c.id)];
+  const ids = [shape.occ[s], ...pieces.filter((c) => c.kind === kind && c.id !== shape.occ[s]).map((c) => c.id)];
   for (const id of ids) {
-    const c = PIECES[id];
+    const c = pieces[id];
     const oris = [shape.ori[s], ...[...Array(NUM_ROT).keys()].filter((o) => o !== shape.ori[s])];
     for (const o of oris) {
       if (rule === "outward" && c.outward !== null && ROT_DIR[o * 6 + c.outward] !== outDir) continue;
-      if (rule === "turned" && !rotsTo(id, s).includes(o)) continue;
+      if (rule === "turned") {
+        const fits = shape.puzzle === XCUBE
+          ? rotsTo(id, s).includes(o)
+          : matVec(ROTATIONS[o], slotPos[c.home]).every((v, axis) => v === slotPos[s][axis]);
+        if (!fits) continue;
+      }
       let ok = true;
       for (let d = 0; d < 6 && ok; d++) {
         const want = colors[s * 6 + d];
@@ -238,12 +244,12 @@ function match(slots: number[], cand: Map<number, [number, number][]>) {
 
 /** A matching of the filled slots to pieces; with `finished`, of only those whose stickers all have a color. */
 function attempt(shape: State, colors: FaceColors, rule: Rule, finished = false) {
-  const slots = [...Array(NUM_SLOTS).keys()].filter((s) => shape.occ[s] >= 0 && !(finished && unfinished(colors, [s])));
+  const slots = [...Array(shape.puzzle.numSlots).keys()].filter((s) => shape.occ[s] >= 0 && !(finished && unfinished(colors, [s])));
   const cand = new Map(slots.map((s) => [s, candidates(shape, colors, s, rule)] as const));
   const m = match(slots, cand);
   let state: State | null = null;
   if (m.unmatched.length === 0) {
-    state = new State();
+    state = new State(undefined, undefined, shape.puzzle);
     for (const [s, [id, o]] of m.choice) {
       state.occ[s] = id;
       state.ori[s] = o;
@@ -277,6 +283,45 @@ function competing(a: ReturnType<typeof attempt>) {
     else groups.push({ slots, ids });
   }
   return groups;
+}
+
+/** Fit a fixed grid of unique pieces, then check the resulting position. */
+function fitCube3(shape: State, colors: FaceColors): Fit {
+  const fit = attempt(shape, colors, "turned");
+  const incomplete = unfinished(colors, fit.slots);
+  if (!fit.state) {
+    const problems: Problem[] = fit.slots.filter((s) => !fit.cand.get(s)!.length).map((s) => {
+      const kind = shape.puzzle.pieces[shape.occ[s]].kind;
+      return { text: `No ${kind} can show ${listColors(shownColors(colors, s))} arranged this way`, slots: [s] };
+    });
+    if (!problems.length) {
+      for (const group of competing(incomplete ? attempt(shape, colors, "turned", true) : fit)) {
+        problems.push({ text: "These pieces can't all have these colors. One of them has a sticker with the wrong color", slots: [...group.slots] });
+      }
+    }
+    return { level: null, state: null, problems };
+  }
+  if (incomplete) return { level: "possible", state: null, problems: [] };
+
+  const state = fit.state;
+  let reason = unreachableReason(state);
+  if (reason) {
+    // A center spin is invisible. Try the other parity before blaming the sticker colors.
+    const center = fit.slots.find((s) => shape.puzzle.pieces[state.occ[s]].kind === "center")!;
+    const original = state.ori[center];
+    for (const [id, ori] of fit.cand.get(center)!) {
+      if (id !== state.occ[center] || ori === original) continue;
+      state.ori[center] = ori;
+      if (unreachableReason(state) === null) {
+        reason = null;
+        break;
+      }
+    }
+    if (reason) state.ori[center] = original;
+  }
+  return reason
+    ? { level: "possible", state, problems: [{ text: cap(reason), slots: [] }] }
+    : { level: "reachable", state, problems: [] };
 }
 
 const SOLVED = State.solved();
@@ -727,6 +772,7 @@ function fixesText(colors: FaceColors, spots: number[], options: { spot: number;
  * through all six colors, told each time about the pair or a count.
  */
 export function fitColors(shape: State, colors: FaceColors): Fit {
+  if (shape.puzzle === CUBE3) return fitCube3(shape, colors);
   const facing: Problem[] = [];
   for (let s = 0; s < NUM_SLOTS; s++) {
     const id = shape.occ[s], out = outwardDir(s);
@@ -1269,6 +1315,11 @@ function unitOf(s: number): number[] {
  * pieces on both sides has none). A sticker without paint is UNPAINTED.
  */
 export function draftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
+  if (d.shape.puzzle === CUBE3) {
+    return Array.from({ length: d.shape.puzzle.numSlots * 6 }, (_, i) =>
+      isExposed(d.shape, Math.floor(i / 6), i % 6) ? (paint[i] ?? UNPAINTED) : undefined,
+    );
+  }
   const out: FaceColors = new Array(NUM_SLOTS * 6).fill(undefined);
   const hinted = hintedSpots(d);
   for (const s of ALL_SLOTS()) {
@@ -1332,7 +1383,7 @@ function hintedSpots(d: Draft): Map<number, number> {
  * could be on either); else -1.
  */
 export function stickerChoice(d: Draft, s: number, dir: number): number {
-  if (outwardDir(s) >= 0 || !draftFilled(d, s)) return -1;
+  if (d.shape.puzzle !== XCUBE || outwardDir(s) >= 0 || !draftFilled(d, s)) return -1;
   const n = SLOT_NEIGHBOR[s * 6 + dir];
   const bare = outerOf(s).filter((t) => !draftFilled(d, t));
   return bare.length > 1 && bare.includes(n) ? n : -1;

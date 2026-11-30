@@ -42,7 +42,7 @@ Regulations, Article 12, version of April 1, 2026); `x` turns like `R`. `M`, `E`
 not in the Regulations; they are the usual names for the middle slices. No standard covers the X-Cube's
 extensions, so `r l u d f b` are this project's own.
 
-On the 3x3x3 (`--puzzle cube3`), lowercase letters are refused. The WCA has no
+On the 3x3x3 (choose **Puzzle** in the Lab’s **Start** panel, or use `--puzzle cube3`), lowercase letters are refused. The WCA has no
 lowercase wide turns (it reads `r` as `R`, Regulation E2c6+), and on the X-Cube `r` is an
 outer turn. The WCA's wide turns `Rw` (`R M'`, or `L x`) and `2Rw` (the same turn on a
 3x3x3, Regulation 12a2+) are accepted when typed, so standard algorithms paste as written;
@@ -181,11 +181,25 @@ node src/cli/xc.ts solve  "R U F' l"              # steps from that position to 
 node src/cli/xc.ts solve  "R U F' l" --mode layers   # ... solving the outer pieces top to bottom
 node src/cli/xc.ts show "U" --from "R"            # start from solved + setup
 node src/cli/xc.ts show "U" --state "VLTM DWOP ..."        # start from a saved state code
-node src/cli/xc.ts show "R U M'" --puzzle cube3             # a traditional 3x3x3 (turning only, so far)
+node src/cli/xc.ts show "R U M'" --puzzle cube3             # a traditional 3x3x3
 node scripts/build-web.ts                         # build dist/index.html and dist/x-cube-lab.html
 node --test scripts/browser-tests.mjs             # browser tests of the built Lab (needs Playwright;
                                                   # BROWSER=webkit for WebKit)
 ```
+
+The Lab supports turning, shuffling, 3D and flat views, and saving positions and algorithms
+for both puzzles. **Edit puzzle** lets you set sticker colors on either puzzle. The X-Cube
+also has the Shape tool. Debug info can save and restore an unfinished or invalid edit.
+The 3x3x3 solve guide uses the starting center colors to choose its layers. It solves the top
+edges, top corners and side edges, orients the bottom edges, places and orients the
+bottom corners, then places the bottom edges. It skips completed stages and suggests
+separate regrips when they make the turns easier or bring the working pieces into view.
+The guide pauses after short positioning sequences and teaches each standard algorithm
+in its own step. On the X-Cube, longer shape and core corrections get checkpoints,
+and cycle steps explain their setup, 3-cycle and undo.
+3x3x3 state codes are 24 letters, written after `C2:` (solved is `C2:NKID DJIB PENZ YRJU
+IMTM WLXQ`); like the X-Cube's, a typo is refused rather than read as another position.
+Loading a code selects its puzzle, including when passed to the CLI with `--state`.
 
 The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).
 
