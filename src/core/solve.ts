@@ -1,11 +1,12 @@
-// Shared solve guide. Puzzle methods supply stage operations; this engine selects
-// the next applicable operation and presents changes of hold as separate steps.
+// Shared solve guide. Puzzle methods supply their stages and how to hold the puzzle.
+// The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
 import { COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
-import { cube3Center, cube3Operations } from "./solve-cube3.ts";
-import { xcubeCenter, xcubeOperations } from "./solve-xcube.ts";
+import { describeChanges } from "./solve-effects.ts";
+import { cube3Method } from "./solve-cube3.ts";
+import { xcubeMethod } from "./solve-xcube.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */
 export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges"
@@ -85,15 +86,15 @@ export interface SolveContext {
 /** A step, a change of hold before a step, or an already satisfied operation. */
 export type SolveOperation = () => SolveStep | { grip: Turn[] } | null;
 
-interface SolveMethod {
+export interface SolveMethod {
   center(st: State, direction: number): Color;
   operations(st: State, ctx: SolveContext): Iterable<SolveOperation>;
   initialTop?(st: State): Color;
 }
 
 const METHODS = new Map<PuzzleDef, SolveMethod>([
-  [XCUBE, { center: xcubeCenter, operations: xcubeOperations }],
-  [CUBE3, { center: cube3Center, operations: cube3Operations, initialTop: (st) => cube3Center(st, 2) }],
+  [XCUBE, xcubeMethod],
+  [CUBE3, cube3Method],
 ]);
 
 function firstOperation(method: SolveMethod, st: State, context: SolveContext) {
@@ -103,12 +104,6 @@ function firstOperation(method: SolveMethod, st: State, context: SolveContext) {
   }
   return null;
 }
-
-/** The X-Cube's stages that build the white or the yellow layer. */
-const LAYER_COLOR: Partial<Record<Stage, Color>> = {
-  coreTop: "W", coreTopC: "W", topEdges: "W", topCorners: "W",
-  coreBottom: "Y", coreBottomC: "Y", bottomCorners: "Y", bottomEdges: "Y",
-};
 
 function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
   const after = st.clone();
@@ -135,10 +130,9 @@ export function nextStep(st: State, mode: Mode = "kinds", top?: Color): SolveSte
   const why = unreachableReason(st);
   if (why) throw new Error(`turns can't reach this position (${why})`);
   const context = { mode, top: top ?? method.initialTop?.(st) };
-  const found = firstOperation(method, st, context);
-  if (!found) return null;
-  if ("grip" in found) return regripStep(st, method, found.grip);
-  const step: SolveStep = found.followColor || !LAYER_COLOR[found.stage] ? found : { ...found, followColor: LAYER_COLOR[found.stage] };
+  const step = firstOperation(method, st, context);
+  if (!step) return null;
+  if ("grip" in step) return regripStep(st, method, step.grip);
   if (!step.regrip) return step;
 
   // Operations with a combined setup and cycle can be split when replanning
@@ -200,19 +194,11 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): G
       }
       const before = st.clone();
       applyTurns(st, turns);
-      const moved: SolveStep["moved"] = [], free: number[] = [], lands: number[] = [];
-      for (let from = 0; from < before.occ.length; from++) {
-        const id = before.occ[from];
-        if (id < 0) continue;
-        const to = st.occ.indexOf(id);
-        if (to === from && before.ori[from] === st.ori[to]) continue;
-        if (focus.has(id)) {
-          moved.push([from, to]);
-          if (lesson.lands ? lesson.lands.includes(id) : solvedIds.has(id) && ending.occ[to] === id && ending.ori[to] === st.ori[to]) lands.push(from);
-        } else free.push(from);
-      }
-      yield { ...step, goal: lesson.goal, alg: formatAlg(turns, st.puzzle), turns,
-        parts: [{ name: lesson.part ?? "turns", turns: turns.length }], moved, free, lands };
+      const lessonLands = lesson.lands ? new Set(lesson.lands) : null;
+      const effects = describeChanges(before, st, before.occ.keys(), (id) => focus.has(id), (id, to) =>
+        lessonLands ? lessonLands.has(id) : solvedIds.has(id) && ending.occ[to] === id && ending.ori[to] === st.ori[to]);
+      yield { ...step, ...effects, goal: lesson.goal, alg: formatAlg(turns, st.puzzle), turns,
+        parts: [{ name: lesson.part ?? "turns", turns: turns.length }] };
     }
   }
 }

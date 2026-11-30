@@ -201,7 +201,7 @@ brings at least one piece of the current group home, and its third piece may be 
 unsolved one. A step's `lands` says which of the three end up solved (in place and turned as solved; the goal says "Two end up solved", since "home" is the Home view). Sampled over 200
 positions, the two modes come out about the same length (177 and 180 turns on average).
 
-**Ease, the owner's priorities for turns** (`EASE` in `solve-ease.ts`), most important first:
+**Ease, the owner's priorities for turns** (`FACE_EASE` in `solve-ease.ts`, plus the X-Cube's outer-turn weights), most important first:
 avoid the back (`B`, `b`); then the bottom (`D`); then `E` and `S`; `M` is fine (a person
 does it as `L' R x'`); `R` is preferred to `F` (F costs 7 to R's 4, so `y' R U R' U R U2 R'`
 beats `F U F' U F U2 F'`); the owner is right-handed, so `L` is a little harder than `R`;
@@ -289,12 +289,18 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   to tell whether turns can reach the fitted colors.
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
   based on appearance (look-alike twins compare equal).
-- `src/core/solve.ts`: the shared step-by-step engine. It chooses the first applicable
-  stage operation, presents regrips and plays short positioning or algorithm checkpoints
-  in the Lab and CLI. The registered methods supply
-  their operations in order. `solve-xcube.ts` supplies the shape, core and cycle operations.
-  `solve-cube3.ts` supplies the seven layer stages and tracks the starting top color.
-  Both use the same hold candidates and effort ranking in `solve-ease.ts`.
+- `src/core/solve.ts` selects the next stage operation and builds a plan of regrips and
+  checkpoints. The X-Cube method in `solve-xcube.ts` supplies its shape, core and outer
+  stages, turn sets, and commutators. The 3x3x3 method in `solve-cube3.ts` supplies its
+  seven layer goals and their allowed turns and algorithms, anchored on the starting top color.
+- `src/core/solve-search.ts` searches stage coordinates by iterative deepening, builds
+  distance tables, and finds routes by breadth-first or easiest-first search. The stage
+  chooses the goal and the representation of the pieces it tracks.
+- `src/core/solve-ease.ts` applies the puzzle's turn weights, grip changes and visibility
+  costs. `solve-algorithms.ts` matches taught forms and builds checkpoints, and
+  `solve-cycles.ts` finds commutator setups and parity corrections.
+- `src/core/solve-effects.ts` reports where the guide's pieces go, which land solved, and
+  which stickers the paths can follow.
 - `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
   in a Web Worker.
 - `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.

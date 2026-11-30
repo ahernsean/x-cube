@@ -1,0 +1,44 @@
+// Piece effects shared by the guide's stage operations, checkpoints, and paths.
+
+import { parseAlg } from "./notation.ts";
+import { applyTurns, invertTurns, type Color, type State } from "./puzzle.ts";
+import type { SolveStep } from "./solve.ts";
+
+/** Describe pieces in the chosen presentation order, by their positions before the step. */
+export function describeChanges(
+  before: State, after: State, slots: Iterable<number>, focuses: (id: number) => boolean,
+  solved: (id: number, to: number) => boolean = () => false,
+): Pick<SolveStep, "moved" | "free" | "lands"> {
+  const moved: SolveStep["moved"] = [], free: number[] = [], lands: number[] = [];
+  for (const from of slots) {
+    const id = before.occ[from];
+    if (id < 0) continue;
+    const to = after.occ.indexOf(id);
+    if (to === from && before.ori[from] === after.ori[to]) continue;
+    if (focuses(id)) {
+      moved.push([from, to]);
+      if (solved(id, to)) lands.push(from);
+    } else free.push(from);
+  }
+  return { moved, free, lands };
+}
+
+/** The pieces and stickers the rendered guide follows, as held before the step. */
+export function guideMotion(before: State, step: SolveStep) {
+  const after = before.clone();
+  applyTurns(after, step.turns);
+  if (step.regrip) applyTurns(after, invertTurns(parseAlg(step.regrip, before.puzzle)));
+  const positioning = step.stage === "shape" || step.stage.startsWith("core");
+  const pieces = step.moved.flatMap(([from, named]) => {
+    const id = before.occ[from];
+    const to = positioning ? after.occ.indexOf(id) : named;
+    if (to === from && after.ori[to] === before.ori[from]) return [];
+    const colors = before.puzzle.pieces[id].stickers;
+    const follow = step.followColor && colors.includes(step.followColor) ? step.followColor : null;
+    const stickers = colors.flatMap((color, face): { color: Color; face: number }[] =>
+      color && (!follow || color === follow) ? [{ color, face }] : []);
+    const lands = step.lands.includes(from);
+    return [{ from, to, stickers, lands, dashed: !positioning && !lands }];
+  });
+  return { after, pieces };
+}
