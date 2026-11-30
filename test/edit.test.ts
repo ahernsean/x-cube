@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type Draft } from "../src/core/edit.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
+import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
 
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
@@ -22,6 +22,45 @@ test("edit: unedited colors fit back to the same state, in and out of shape", ()
     assert.deepEqual(fit.problems, []);
     assert.ok(fit.state!.equals(st), "keeps every piece where it was");
   }
+});
+
+test("edit: duplicate 3x3x3 edges get a correction from the whole edge orbit", () => {
+  const st = State.solved(CUBE3);
+  const uf = CUBE3.slotAt([0, 1, 1]), df = CUBE3.slotAt([0, -1, 1]);
+  const colors = visibleColors(st);
+  colors[uf * 6 + U] = "Y";
+
+  const fit = fitColors(st, colors);
+  assert.equal(fit.level, null);
+  assert.equal(fit.problems.length, 1);
+  assert.deepEqual(new Set(fit.problems[0].slots), new Set([uf, df]));
+  assert.match(fit.problems[0].text, /Two edges are yellow and green.*the yellow sticker should probably be white/);
+
+  // A blank corner doesn't affect the edge count. A blank edge suppresses the hint
+  // while the duplicate finished edges are still reported.
+  colors[CUBE3.slotAt([1, 1, 1]) * 6 + U] = UNPAINTED;
+  assert.match(fitColors(st, colors).problems[0].text, /should probably be white/);
+  colors[CUBE3.slotAt([0, 1, -1]) * 6 + U] = UNPAINTED;
+  const partial = fitColors(st, colors);
+  assert.equal(partial.level, null);
+  assert.match(partial.problems[0].text, /^Two edges are yellow and green/);
+  assert.doesNotMatch(partial.problems[0].text, /should probably/);
+});
+
+test("edit: a 3x3x3 hint circles a repeated color when the legal poses identify its face", () => {
+  const st = State.solved(CUBE3);
+  const corner = CUBE3.slotAt([1, 1, 1]), edge = CUBE3.slotAt([0, 1, 1]);
+  const colors = visibleColors(st);
+  colors[corner * 6 + U] = "G";
+  const [certain] = fitColors(st, colors).problems;
+  assert.match(certain.text, /Its circled green sticker should probably be white/);
+  assert.deepEqual(certain.marks, [{ slot: corner, face: U }]);
+
+  colors[corner * 6 + U] = "W";
+  colors[edge * 6 + U] = "G";
+  const [ambiguous] = fitColors(st, colors).problems;
+  assert.match(ambiguous.text, /One of its green stickers should probably be white/);
+  assert.equal(ambiguous.marks, undefined);
 });
 
 test("edit: repainting two outer edges as each other moves those pieces", () => {

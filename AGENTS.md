@@ -284,6 +284,9 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
 - `src/core/edit.ts`: the Lab's editor: fitting painted sticker colors to real pieces
   (`fitColors`) for both puzzles, and editing the X-Cube shape (`draftTap` and the other
   shape draft functions).
+- `src/core/edit-reachability.ts` computes the joint permutation parities and orientation
+  totals that a fixed-grid puzzle's turns allow. The 3x3x3 editor uses those constraints
+  to tell whether turns can reach the fitted colors.
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
   based on appearance (look-alike twins compare equal).
 - `src/core/solve.ts`: the shared step-by-step engine. It chooses the first applicable
@@ -558,9 +561,12 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   dents, patches of more and less shine), turned and offset differently on each sticker. Only the
   coat carries the crinkles, so they show in reflections while the color stays smooth.
   The Gloss switch turns it off.
-- **Editing the puzzle:** **Edit puzzle** in the Start panel sets the shape and paints the
-  stickers to match the real puzzle, in either order. Its palette has the six colors and a
-  **Shape** tool; drags tumble the view, and the other controls are set aside.
+- **Editing the puzzle.** **Edit puzzle** in the Start panel has a six-color palette for
+  both puzzles. One editor engine matches colors to pieces by kind, reports problems, and
+  offers correction hints. The Lab uses the same halos, rings for circled stickers, and Show control on both
+  puzzles. Each puzzle supplies its piece kinds, color and orientation rules, and reachability
+  checks. The X-Cube also offers a **Shape** tool, so the shape and sticker colors can be
+  set in either order. Drags tumble the view, and the other controls are set aside.
   - **Shape tool:** a tap changes only what it taps (`draftTap`), as the owner thinks of
     a stack of pieces rather than of the rules behind it: an extension piece goes away,
     and an empty spot gets a piece. Every empty spot next to the core is marked while
@@ -648,7 +654,7 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   in mirrored order ("No piece has white, green, and red arranged this way", followed, where
   the counts can't say, by the trades of two of its stickers that make a real piece,
   `swapHint`: "Its white and red stickers should probably trade places"), more spots of a kind showing some colors than the puzzle has pieces for ("Three extension edges are green and orange, but there can be only two like that"; found among the spots whose stickers all have a color, since a spot still being colored fits many pieces and a group that takes one in can spread over most of a kind: a play-tester saw 13 X-face corners haloed, where two unfinished corners each needed the last red, white, and blue one; the halo marks every competing spot), or an outer
-  piece turned against the outward-color rule (a sign of a sticker painted wrong; the
+  piece turned against the X-Cube's outward-color rule (a sign of a sticker painted wrong; the
   physical cube can't do that). Outward-rule problems name only what the owner can check on
   the cube: "This piece's white sticker has the wrong color", or "This piece's circled
   white sticker ..." where another of its stickers is white too, always circled then (no
@@ -671,7 +677,7 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   arranged this way. One of its stickers has the wrong color", or "Two X-face corners
   look the same, but the puzzle has only one like that. One of them has a sticker with the
   wrong color"; none of them says "outward" or which color points out, which the owner
-  can't act on. Every problem that colors cause also says, where counting can tell, what a wrong spot should probably be (`missingColors`): once every sticker on the pieces of that kind has a color, the colors they show, piece by piece, must be exactly the puzzle's pieces of that kind, so a piece no spot shows is what a wrong one should be. The hint says which stickers to recolor to make a spot one of those pieces, turned as the outward-color rule allows (`fitAt`). Every spot of the kind must be a different piece of the kind, so the likeliest fixes are those that recolor the fewest stickers over all those spots together (two stickers trading places counts as one change), found as a least-cost assignment of spots to pieces (`assignCost`); a fix for the problem's spot is offered only if some such assignment uses it, so one that suits the spot alone but leaves another spot without the piece it needs is not: "Its red sticker should probably be orange", "Its blue and orange stickers should probably trade places", "Its white sticker should probably be yellow, and the green sticker should be blue". Options for one sticker merge ("should maybe be white or yellow"); other options get a sentence each, starting "Or". The halo marks only the spots the hint's options are for (`Hint.slots`): a fix that works on one look-alike spot may not on another, and a play-tester sim that picked any haloed spot went in circles. With one such spot it is "Its ..."; with several, "On one of these, ..." or, where they differ, "On the one that is blue and red, ...". Stickers of one color can't be told apart by color, so when the hint is sure which one it means it is "its circled yellow sticker", and the Lab circles that sticker as Lost? marks the sticker it asks about: a ring in the halo's purple with a dark casing (white was a color the puzzle has), drawn over everything, in the 3D view only while the sticker faces the viewer (so it never shows through the puzzle) and on its face in the flat view (`Problem.marks`, `markRing`); else "one of its yellow stickers" (or "its yellow stickers should be white and blue, one each"). A piece with one sticker (a core piece or a center) gets its color named, plainly when the counts leave one ("This sticker should be white", "One of these should be green"), and no hint when they leave every color its kind can have, which the problem already says ("must be white or yellow"). With nothing missing, a spot's own colors are right and only a swap is offered. A hint stays short: at most two stickers to recolor, and at most two ways, or three when each recolors one sticker (`HINT_STICKERS`, `HINT_OPTIONS`, `HINT_ONE_STICKER_OPTIONS`); a fix past that is more a guess than help, and the problem goes without one. Centers count by kind, each color on exactly one center: of the colors the spot's kind can have (white or yellow on a core center, a side color on an extension center), the ones no center of that kind shows, narrowed, when one center is wrong, to the one opposite the color across from a haloed center; when several are, each needs a different one, so all are named ("Three of these should be green, blue, and orange, one each") if the counts leave exactly that many ("This core center's sticker must be white or yellow, never red. This sticker should be yellow"; a play-tester was once told blue, a color only an extension center has). "Probably": the counts give the fewest stickers to change, and more may be wrong. No hint while a sticker of that kind has no color yet. Each names the problem
+  can't act on. Every problem that colors cause also says, where counting can tell, what a wrong spot should probably be (`missingColors`): once every sticker on the pieces of that kind has a color, the colors they show, piece by piece, must be exactly the puzzle's pieces of that kind, so a piece no spot shows is what a wrong one should be. The hint says which stickers to recolor to make a spot one of those pieces, turned as the puzzle's rules allow (`fitAt`). Every spot of the kind must be a different piece of the kind, so the likeliest fixes are those that recolor the fewest stickers over all those spots together (two stickers trading places counts as one change), found as a least-cost assignment of spots to pieces (`assignCost`); a fix for the problem's spot is offered only if some such assignment uses it, so one that suits the spot alone but leaves another spot without the piece it needs is not: "Its red sticker should probably be orange", "Its blue and orange stickers should probably trade places", "Its white sticker should probably be yellow, and the green sticker should be blue". Options for one sticker merge ("should maybe be white or yellow"); other options get a sentence each, starting "Or". The halo marks only the spots the hint's options are for (`Hint.slots`): a fix that works on one look-alike spot may not on another, and a play-tester sim that picked any haloed spot went in circles. With one such spot it is "Its ..."; with several, "On one of these, ..." or, where they differ, "On the one that is blue and red, ...". Stickers of one color can't be told apart by color, so when the hint is sure which one it means it is "its circled yellow sticker", and the Lab circles that sticker as Lost? marks the sticker it asks about: a ring in the halo's purple with a dark casing (white was a color the puzzle has), drawn over everything, in the 3D view only while the sticker faces the viewer (so it never shows through the puzzle) and on its face in the flat view (`Problem.marks`, `markRing`); else "one of its yellow stickers" (or "its yellow stickers should be white and blue, one each"). A piece with one sticker (a core piece or a center) gets its color named, plainly when the counts leave one ("This sticker should be white", "One of these should be green"), and no hint when they leave every color its kind can have, which the problem already says ("must be white or yellow"). With nothing missing, a spot's own colors are right and only a swap is offered. A hint stays short: at most two stickers to recolor, and at most two ways, or three when each recolors one sticker (`HINT_STICKERS`, `HINT_OPTIONS`, `HINT_ONE_STICKER_OPTIONS`); a fix past that is more a guess than help, and the problem goes without one. Centers count by kind, each color on exactly one center: of the colors the spot's kind can have (white or yellow on a core center, a side color on an extension center), the ones no center of that kind shows, narrowed, when one center is wrong, to the one opposite the color across from a haloed center; when several are, each needs a different one, so all are named ("Three of these should be green, blue, and orange, one each") if the counts leave exactly that many ("This core center's sticker must be white or yellow, never red. This sticker should be yellow"; a play-tester was once told blue, a color only an extension center has). "Probably": the counts give the fewest stickers to change, and more may be wrong. No hint while a sticker of that kind has no color yet. Each names the problem
   itself ("Red and orange can never be on the same piece"), not "a piece" (the halo
   marks it), and says what, not where: words for a spot proved unreliable (center colors move with
   slices, extensions leave their sides, left depends on the viewpoint), so the Lab points
@@ -729,10 +735,11 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   found it too much beside them, and the halo and the arrow already mark them), following
   the view and kept inside it. Done, available only when valid, makes the fitted position the start
   ("Edited"). **Valid means turns can reach it:** some position showing the paint can
-  be reached by turning, and Done gives that position (so it has an X2 code). Many positions
-  show the same paint, because look-alike core pieces can trade places and core double
-  edges are never seen; those choices absorb every swap and flip parity (the argument is at
-  the top of `src/core/edit.ts`, and `test/edit.test.ts` samples it). So two outer pieces
+  be reached by turning, and Done gives that position (X2 on the X-Cube, C2 on the 3x3x3).
+  On the X-Cube, many positions show the same paint because look-alike core pieces can trade
+  places and core double edges are never seen. Those choices absorb every swap and flip
+  parity (the argument is at the top of `src/core/edit.ts`, and `test/edit.test.ts` samples it).
+  So two outer pieces
   painted as each other are valid, and beyond the problems above the paint can be
   unreachable in only one way: the center colors arranged as no turns arrange them, either
   "Opposite centers must be red and orange, green and blue, or white and yellow" (halo on
@@ -742,8 +749,14 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   that show, so the hint names the centers to change for the rotations that change fewest,
   each center by its color, which is its own ("The green and red centers should probably
   trade places", "The red center should probably be blue"), up to three ways, and the halo
-  narrows to those centers. A cube painted as the real one shows is always
-  valid, so any problem means a sticker painted wrong.
+  narrows to those centers.
+  On the 3x3x3, the editor checks the center order first, with the same center hints.
+  It then checks corner twists, edge flips, and whether two pieces are swapped. If the
+  first fit fails the turn constraints, the editor tries other orientations of one
+  center before reporting the problem. A center's spin is invisible, and changing it
+  can make the fitted position reachable with the same colors. Twist, flip, and swap
+  problems show without a halo because the colors alone cannot identify which piece
+  was changed.
 - **Step guide:** the Solve panel, in two modes. Between solves it shows **Order** and
   **Start solving**; during a solve (from Start solving until **Stop solving**, across the
   panel's foot) it shows Next step, Step start and Show step, the step's line, and the

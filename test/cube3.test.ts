@@ -244,6 +244,30 @@ test("cube3 editor: reports color conflicts and unreachable sticker arrangements
   assert.equal(fitColors(solved, colors).level, "possible");
 });
 
+test("cube3 editor: turn constraints distinguish a corner twist, an odd swap and center order", () => {
+  const ufr = CUBE3.slotAt([1, 1, 1]), uf = CUBE3.slotAt([0, 1, 1]), ub = CUBE3.slotAt([0, 1, -1]);
+  const twisted = visibleColors(solved);
+  [twisted[ufr * 6], twisted[ufr * 6 + 2], twisted[ufr * 6 + 4]] =
+    [twisted[ufr * 6 + 2], twisted[ufr * 6 + 4], twisted[ufr * 6]];
+  const swapped = visibleColors(solved);
+  [swapped[uf * 6 + 4], swapped[ub * 6 + 5]] = [swapped[ub * 6 + 5], swapped[uf * 6 + 4]];
+  for (const [colors, message] of [[twisted, /corners.*needs to be rotated/], [swapped, /Two pieces are swapped/]] as const) {
+    const fit = fitColors(solved, colors);
+    assert.equal(fit.level, "possible");
+    assert.match(fit.problems[0].text, message);
+    assert.deepEqual(fit.problems[0].slots, []);
+    assert.ok(unreachableReason(fit.state!));
+  }
+
+  const centers = visibleColors(solved);
+  const r = CUBE3.slotAt([1, 0, 0]), l = CUBE3.slotAt([-1, 0, 0]);
+  [centers[r * 6], centers[l * 6 + 1]] = [centers[l * 6 + 1], centers[r * 6]];
+  const fit = fitColors(solved, centers);
+  assert.equal(fit.level, "possible");
+  assert.match(fit.problems[0].text, /Wrong center color order.*red and orange centers should/);
+  assert.ok(fit.problems[0].slots.includes(r) && fit.problems[0].slots.includes(l));
+});
+
 test("cube3 solver: all seven stages preserve earlier goals across regrips", () => {
   const scramble = "L L2 R2 U L U D2 B' L' B2 R D2 U D' D' F2 R2 B R' D'";
   const stages = [
