@@ -2014,6 +2014,36 @@ labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async 
   check(JSON.parse(await probe("debugInfo")).edit.colors === target, "the applied position shows the requested colors");
 });
 
+labTest("color editing: 3x3x3 correction hints highlight pieces and Show reveals the circled sticker", async ({ page, check, probe, settle, gesture }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click("#edit-start");
+  const view = async (name) => {
+    await page.evaluate((name) => document.querySelector(`[data-view="${name}"]`).click(), name);
+    await settle();
+  };
+  const colorSticker = async (color, slot, face) => {
+    await page.click(`[data-paint="${color}"]`);
+    await page.locator("#scene").scrollIntoViewIfNeeded();
+    const at = await probe("sticker", slot, face);
+    await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
+  };
+  const line = () => page.locator("#edit-status").innerText();
+  await view("top");
+  await colorSticker("Y", "UF", "U");
+  check(/yellow sticker should probably be white/.test(await line()), "the duplicate edges get a correction hint");
+  check((await probe("highlighted")).sort().join() === "DF,UF", "both edges get halos");
+  await colorSticker("W", "UF", "U");
+  check(await page.locator("#edit-done").isEnabled(), "the corrected coloring enables Done");
+
+  await colorSticker("G", "UFR", "U");
+  check(/circled green sticker should probably be white/.test(await line()), "the corner hint identifies one of its green stickers");
+  await view("bottom");
+  await page.locator("#edit-status").getByRole("button", { name: "Show", exact: true }).click();
+  await settle();
+  const { list, px } = await probe("marks");
+  check(list.length === 1 && list[0].slot === "UFR" && list[0].face === "U" && px > 0, "Show reveals the ring on the corner's up sticker");
+});
+
 labTest("color editing: painting stickers, the validity line, Done and Cancel", async ({ page, check, probe, settle, gesture, swipe, sweep3d, flip }) => {
   // Tap stickers to repaint them; the line says whether the colors are real pieces that
   // can face those ways, and Done makes the result the start.

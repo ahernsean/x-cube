@@ -9,8 +9,7 @@
 //
 // Three levels of validity:
 // - "pieces": every slot can hold a real piece showing those colors, each piece once;
-// - "possible": also obeys the outward-color rule (an outer piece always shows the same
-//   color away from the core), which no sequence of turns can break;
+// - "possible": also obeys the puzzle's local pose and color rules;
 // - "reachable": some state showing those colors can be reached by turning.
 //
 // Reachable. Many states show the same colors: look-alike core pieces can trade places,
@@ -31,12 +30,13 @@
 //   two look-alike core corners then fixes the core swap parity; a quarter turn of a
 //   white or yellow center, and of an extension center, fixes the two center spin sums.
 // So colors that are "possible" are reachable exactly when the centers are arranged
-// right. reachableFit doesn't rely on that argument: it builds the state and has
+// right. reachableXCube doesn't rely on that argument: it builds the state and has
 // unreachableReason check it.
 
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { isExposed } from "./analyze.ts";
-import { COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind } from "./puzzle.ts";
+import { fixedOrbitReachability } from "./edit-reachability.ts";
+import { COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
 import { rotsTo, unreachableReason } from "./serialize.ts";
 
 /** A sticker that hasn't been painted: it may be any color. */
@@ -63,7 +63,7 @@ export interface Fit {
   level: "pieces" | "possible" | "reachable" | null;
   /**
    * A state with the shape and these colors: one that turns can reach when level is
-   * "reachable", one obeying the outward-color rule when it is "possible".
+   * "reachable", one obeying the puzzle's local rules when it is "possible", if a fit is available.
    */
   state: State | null;
   /** Why the colors fall short of "reachable". Empty when level is "reachable". */
@@ -109,6 +109,7 @@ function listColors(cs: Color[], and = "and"): string {
 
 /** The order colors are listed in. */
 const COLOR_ORDER: Color[] = ["W", "Y", "G", "B", "R", "O"];
+const ALL_ROTS = [...Array(NUM_ROT).keys()];
 
 /** The colors showing on slot s (a color twice if painted twice), in COLOR_ORDER. */
 function shownColors(colors: FaceColors, s: number): Color[] {
@@ -120,43 +121,35 @@ function shownColors(colors: FaceColors, s: number): Color[] {
   return out.sort((a, b) => COLOR_ORDER.indexOf(a) - COLOR_ORDER.indexOf(b));
 }
 
-/** Why no piece of this kind can show these colors, as the problem's text. */
-/** Whether every piece of this kind shows at most one sticker (core corners and single edges, centers). */
-const oneSticker = (kind: Kind) => PIECES.filter((c) => c.kind === kind).every((c) => c.stickers.filter(Boolean).length <= 1);
+/** The pieces that can compete for a slot in the current shape. */
+const kindOf = (shape: State, s: number) => shape.puzzle.pieces[shape.occ[s]].kind;
+const piecesOf = (puzzle: PuzzleDef, kind: string) => puzzle.pieces.filter((c) => c.kind === kind);
+const oneSticker = (puzzle: PuzzleDef, kind: string) => piecesOf(puzzle, kind).every((c) => c.stickers.filter(Boolean).length <= 1);
 
-function noPiece(kind: Kind, cs: Color[]): string {
-  const sameKind = PIECES.filter((c) => c.kind === kind);
+function noPiece(shape: State, rules: EditorRules, s: number, cs: Color[]): string {
+  const { puzzle } = shape;
+  const kind = kindOf(shape, s);
+  const sameKind = piecesOf(puzzle, kind);
+  const [singular] = rules.kindNames[kind];
   const can = new Set(sameKind.flatMap((c) => c.stickers.filter((x): x is Color => !!x)));
+  const allowed = listColors(COLOR_ORDER.filter((c) => can.has(c)), "or");
   const cannot = [...new Set(cs)].filter((c) => !can.has(c));
   // A piece with one sticker: the problem is that sticker, named as such (and circled).
-  if (cannot.length && oneSticker(kind)) return `This ${KIND_NAME[kind][0]}'s sticker must be ${listColors(COLOR_ORDER.filter((c) => can.has(c)), "or")}, never ${listColors(cannot, "or")}`;
+  if (cannot.length && oneSticker(puzzle, kind)) return `This ${singular}'s sticker must be ${allowed}, never ${listColors(cannot, "or")}`;
   if (cannot.length)
-    return `${/^[aeiouX]/.test(KIND_NAME[kind][0]) ? "An" : "A"} ${KIND_NAME[kind][0]} must be ${listColors(COLOR_ORDER.filter((c) => can.has(c)), "or")}, never ${listColors(cannot, "or")}`;
+    return `${/^[aeiouX]/.test(singular) ? "An" : "A"} ${singular} must be ${allowed}, never ${listColors(cannot, "or")}`;
   const dup = cs.find((c, i) => cs.indexOf(c) !== i);
   if (dup) return `No piece has two ${COLOR_NAME[dup]} stickers`;
-  for (let k = 0; k < 6; k += 2)
-    if (cs.includes(FACE_COLOR[k]) && cs.includes(FACE_COLOR[k + 1]))
-      return `${cap(COLOR_NAME[FACE_COLOR[k]])} and ${COLOR_NAME[FACE_COLOR[k + 1]]} can never be on the same piece`;
-  // The colors are on a piece of this kind, but not in this arrangement: on a corner,
-  // the three colors go around it in a fixed order that no turn can mirror.
-  const holders = sameKind.filter((c) => cs.every((x) => c.stickers.includes(x))).length;
-  if (holders && cs.length === 3) return `No piece has ${listColors(cs)} arranged this way`;
-  if (holders) return `No piece in this position can show ${listColors(cs)} this way`;
+  const faceColors = puzzle.faceColor;
+  for (let k = 0; k < faceColors.length; k += 2)
+    if (cs.includes(faceColors[k]) && cs.includes(faceColors[k + 1]))
+      return `${cap(COLOR_NAME[faceColors[k]])} and ${COLOR_NAME[faceColors[k + 1]]} can never be on the same piece`;
+  // Three colors on a corner go around it in a fixed order that no turn can mirror.
+  const hasColors = sameKind.some((c) => cs.every((x) => c.stickers.includes(x)));
+  if (hasColors && cs.length === 3) return `No piece has ${listColors(cs)} arranged this way`;
+  if (hasColors) return `No piece in this position can show ${listColors(cs)} this way`;
   return `No piece in this position has ${listColors(cs)}`;
 }
-
-/** The owner's names for the kinds of piece (AGENTS.md), singular and plural. */
-const KIND_NAME: Record<Kind, [string, string]> = {
-  // Plural for counts: each center color shows on exactly one center of either kind.
-  center: ["core center", "centers"],
-  extCenter: ["extension center", "centers"],
-  coreCorner: ["core corner", "core corners"],
-  singleEdge: ["core single edge", "core single edges"],
-  doubleEdge: ["core double edge", "core double edges"],
-  outerCorner: ["X-face corner", "X-face corners"],
-  outerEdge: ["extension edge", "extension edges"],
-};
-const kindOf = (shape: State, s: number) => PIECES[shape.occ[s]].kind;
 
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
@@ -172,37 +165,45 @@ const hinted = (text: string, slots: number[], hint: Hint | null, fallback?: str
 const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"];
 const numberWord = (n: number) => NUMBER_WORDS[n] ?? String(n);
 
-/**
- * What a fit must obey besides the colors: nothing, the outward-color rule, or "turned":
- * each piece turned as some rotation of the whole puzzle would turn it into its slot,
- * which every turn keeps true (and which implies the outward-color rule).
- */
-type Rule = "none" | "outward" | "turned";
+type PoseRule = (puzzle: PuzzleDef, s: number, id: number, ori: number) => boolean;
+type ReachableFit = { state: State; problem?: undefined } | { state: null; problem: Problem };
+
+interface EditorRules {
+  kindNames: Readonly<Record<string, readonly [string, string]>>;
+  pose: PoseRule;
+  /** With a loose fit, report color-rule violations separately from impossible pieces. */
+  colorRuleFace?: (s: number) => number;
+  /** The kinds counted as centers and eligible for opposite-center hints. */
+  centerKinds: readonly string[];
+  priorityProblems?: (shape: State, colors: FaceColors) => Problem[];
+  reachable: (shape: State, colors: FaceColors, fit: MatchedFit) => ReachableFit;
+  needsEveryColor?: boolean;
+}
+
+const anyPose: PoseRule = () => true;
+const outwardPose: PoseRule = (puzzle, s, id, ori) => {
+  const outward = puzzle.pieces[id].outward;
+  return outward === null || ROT_DIR[ori * 6 + outward] === outwardDir(s);
+};
+const turnedPose: PoseRule = (puzzle, s, id, ori) =>
+  puzzle.slotAt(matVec(ROTATIONS[ori], puzzle.slotPos[puzzle.pieces[id].home])) === s;
 
 /** Every (piece, orientation) that could sit in slot s and show these colors there. */
-function candidates(shape: State, colors: FaceColors, s: number, rule: Rule): [number, number][] {
-  const { pieces, slotPos } = shape.puzzle;
-  const kind = pieces[shape.occ[s]].kind;
+function candidates(shape: State, colors: FaceColors, s: number, pose: PoseRule): [number, number][] {
+  const { puzzle } = shape;
+  const current = shape.occ[s], ori = shape.ori[s];
   const out: [number, number][] = [];
-  const outDir = rule === "outward" ? outwardDir(s) : -1;
   // Try the current occupant and orientation first, so an unchanged slot keeps its piece.
-  const ids = [shape.occ[s], ...pieces.filter((c) => c.kind === kind && c.id !== shape.occ[s]).map((c) => c.id)];
+  const ids = [current, ...piecesOf(puzzle, kindOf(shape, s)).map((c) => c.id).filter((id) => id !== current)];
+  const oris = [ori, ...ALL_ROTS.filter((o) => o !== ori)];
   for (const id of ids) {
-    const c = pieces[id];
-    const oris = [shape.ori[s], ...[...Array(NUM_ROT).keys()].filter((o) => o !== shape.ori[s])];
     for (const o of oris) {
-      if (rule === "outward" && c.outward !== null && ROT_DIR[o * 6 + c.outward] !== outDir) continue;
-      if (rule === "turned") {
-        const fits = shape.puzzle === XCUBE
-          ? rotsTo(id, s).includes(o)
-          : matVec(ROTATIONS[o], slotPos[c.home]).every((v, axis) => v === slotPos[s][axis]);
-        if (!fits) continue;
-      }
+      if (!pose(puzzle, s, id, o)) continue;
       let ok = true;
       for (let d = 0; d < 6 && ok; d++) {
         const want = colors[s * 6 + d];
         if (want === undefined) continue;
-        const has = c.stickers[ROT_DIR[ROT_INV[o] * 6 + d]];
+        const has = puzzle.pieces[id].stickers[ROT_DIR[ROT_INV[o] * 6 + d]];
         if (want === UNPAINTED ? has === null : has !== want) ok = false;
       }
       if (ok) out.push([id, o]);
@@ -243,9 +244,9 @@ function match(slots: number[], cand: Map<number, [number, number][]>) {
 }
 
 /** A matching of the filled slots to pieces; with `finished`, of only those whose stickers all have a color. */
-function attempt(shape: State, colors: FaceColors, rule: Rule, finished = false) {
+function attempt(shape: State, colors: FaceColors, pose: PoseRule, finished = false) {
   const slots = [...Array(shape.puzzle.numSlots).keys()].filter((s) => shape.occ[s] >= 0 && !(finished && unfinished(colors, [s])));
-  const cand = new Map(slots.map((s) => [s, candidates(shape, colors, s, rule)] as const));
+  const cand = new Map(slots.map((s) => [s, candidates(shape, colors, s, pose)] as const));
   const m = match(slots, cand);
   let state: State | null = null;
   if (m.unmatched.length === 0) {
@@ -285,44 +286,7 @@ function competing(a: ReturnType<typeof attempt>) {
   return groups;
 }
 
-/** Fit a fixed grid of unique pieces, then check the resulting position. */
-function fitCube3(shape: State, colors: FaceColors): Fit {
-  const fit = attempt(shape, colors, "turned");
-  const incomplete = unfinished(colors, fit.slots);
-  if (!fit.state) {
-    const problems: Problem[] = fit.slots.filter((s) => !fit.cand.get(s)!.length).map((s) => {
-      const kind = shape.puzzle.pieces[shape.occ[s]].kind;
-      return { text: `No ${kind} can show ${listColors(shownColors(colors, s))} arranged this way`, slots: [s] };
-    });
-    if (!problems.length) {
-      for (const group of competing(incomplete ? attempt(shape, colors, "turned", true) : fit)) {
-        problems.push({ text: "These pieces can't all have these colors. One of them has a sticker with the wrong color", slots: [...group.slots] });
-      }
-    }
-    return { level: null, state: null, problems };
-  }
-  if (incomplete) return { level: "possible", state: null, problems: [] };
-
-  const state = fit.state;
-  let reason = unreachableReason(state);
-  if (reason) {
-    // A center spin is invisible. Try the other parity before blaming the sticker colors.
-    const center = fit.slots.find((s) => shape.puzzle.pieces[state.occ[s]].kind === "center")!;
-    const original = state.ori[center];
-    for (const [id, ori] of fit.cand.get(center)!) {
-      if (id !== state.occ[center] || ori === original) continue;
-      state.ori[center] = ori;
-      if (unreachableReason(state) === null) {
-        reason = null;
-        break;
-      }
-    }
-    if (reason) state.ori[center] = original;
-  }
-  return reason
-    ? { level: "possible", state, problems: [{ text: cap(reason), slots: [] }] }
-    : { level: "reachable", state, problems: [] };
-}
+type MatchedFit = ReturnType<typeof attempt> & { state: State };
 
 const SOLVED = State.solved();
 /** The core center each extension center is fused to. */
@@ -391,21 +355,10 @@ function bits(n: number): number {
   return n ? (n & 1) + bits(n >> 1) : 0;
 }
 
-/** What's wrong with the arrangement of the center colors of st, or null if turns can arrange them so. */
-function centerProblem(st: State): Problem | null {
-  const ids = CENTER_SLOTS.map((s) => st.occ[s]);
-  if (ids.some((id) => id < 0 || PIECES[id].kind !== "center")) return null;
-  // The direction each center's piece faces when solved.
-  const home = ids.map((id) => CENTER_SLOTS.indexOf(PIECES[id].home));
-  const ok = [...Array(NUM_ROT).keys()].some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d));
-  if (ok) return null;
-  // The spot that shows a center's color: its extension center, if it has one.
-  const spot = (d: number) => {
-    const out = SLOT_NEIGHBOR[CENTER_SLOTS[d] * 6 + d];
-    return out >= 0 && st.occ[out] >= 0 ? out : CENTER_SLOTS[d];
-  };
-  const hint = centerHint(home, (d) => spot(d) === CENTER_SLOTS[d], spot);
-  // Opposite spots whose colors aren't an opposite pair.
+/** What's wrong with the center arrangement, using the slots that show the centers' colors. */
+function centerProblem(home: number[], spot: (d: number) => number, allows: (home: number, dir: number) => boolean): Problem | null {
+  if (ALL_ROTS.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) return null;
+  const hint = centerHint(home, allows, spot);
   const apart = [0, 2, 4].filter((d) => (home[d] ^ 1) !== home[d + 1]);
   if (apart.length) {
     const pairs = [0, 4, 2].map((h) => `${COLOR_NAME[FACE_COLOR[h]]} and ${COLOR_NAME[FACE_COLOR[h + 1]]}`);
@@ -414,21 +367,32 @@ function centerProblem(st: State): Problem | null {
   return hinted("Wrong center color order", [0, 1, 2, 3, 4, 5].map(spot), hint);
 }
 
+function xCenterProblem(st: State): Problem | null {
+  const ids = CENTER_SLOTS.map((s) => st.occ[s]);
+  if (ids.some((id) => id < 0 || PIECES[id].kind !== "center")) return null;
+  const home = ids.map((id) => CENTER_SLOTS.indexOf(PIECES[id].home));
+  // An extension center shows the color for the fused core center behind it.
+  const spot = (d: number) => {
+    const out = SLOT_NEIGHBOR[CENTER_SLOTS[d] * 6 + d];
+    return out >= 0 && st.occ[out] >= 0 ? out : CENTER_SLOTS[d];
+  };
+  return centerProblem(home, spot, (h, d) => (h === 2 || h === 3) === (spot(d) === CENTER_SLOTS[d]));
+}
+
 /**
  * Which centers should be which color. A real puzzle's center colors are always some
- * rotation of solved's, with white and yellow on the two core centers that show (`core`
- * says which directions have one). The likeliest are those rotations that change the
+ * rotation of solved's that satisfies the puzzle's color rules. The likeliest are those rotations that change the
  * fewest centers; each center shows a different color, so its color names it ("The red
  * center should probably be blue", "The red and orange centers should probably trade
  * places"). A center has one sticker, so up to three ways, as for one-sticker hints; else none.
  */
-function centerHint(home: number[], core: (d: number) => boolean, spot: (d: number) => number): Hint | null {
+function centerHint(home: number[], allows: (home: number, dir: number) => boolean, spot: (d: number) => number): Hint | null {
   const name = (h: number) => COLOR_NAME[FACE_COLOR[h]];
   let best = Infinity;
   let ways: [number, number, number][][] = []; // per rotation: (direction, color now, color then)
   for (let r = 0; r < NUM_ROT; r++) {
     const want = [0, 1, 2, 3, 4, 5].map((d) => [0, 1, 2, 3, 4, 5].find((h) => ROT_DIR[r * 6 + h] === d)!);
-    if (want.some((h, d) => (h === 2 || h === 3) !== core(d))) continue;
+    if (want.some((h, d) => !allows(h, d))) continue;
     const changes = [0, 1, 2, 3, 4, 5].filter((d) => want[d] !== home[d]).map((d): [number, number, number] => [d, home[d], want[d]]);
     if (changes.length > best) continue;
     if (changes.length < best) (best = changes.length), (ways = []);
@@ -456,8 +420,8 @@ function centerHint(home: number[], core: (d: number) => boolean, spot: (d: numb
  * A state turns can reach that has the shape and shows the colors, or the problem that
  * leaves none. Call it only for colors that fit under the outward-color rule.
  */
-function reachableFit(shape: State, colors: FaceColors): { state: State; problem?: undefined } | { state: null; problem: Problem } {
-  const a = attempt(shape, colors, "turned");
+function reachableXCube(shape: State, colors: FaceColors): ReachableFit {
+  const a = attempt(shape, colors, turnedPose);
   const start = "The position editing started from can't be reached by turning";
   if (!a.state) return { state: null, problem: problem(start, []) };
   const st = a.state;
@@ -470,7 +434,7 @@ function reachableFit(shape: State, colors: FaceColors): { state: State; problem
     if (behind < 0 || st.occ[behind] < 0 || PIECES[st.occ[behind]].kind !== "center") return { state: null, problem: problem(start, []) };
     if (at !== behind && !trade(st, at, behind)) return { state: null, problem: problem(start, []) };
   }
-  const centers = centerProblem(st);
+  const centers = xCenterProblem(st);
   if (centers) return { state: null, problem: centers };
   for (const set of CHANGE_SETS) {
     const t = st.clone();
@@ -483,7 +447,6 @@ function reachableFit(shape: State, colors: FaceColors): { state: State; problem
   return { state: null, problem: problem(`${start} (${unreachableReason(st)})`, []) };
 }
 
-/** Finds real pieces showing `colors` on the shape of `shape` (see the top of this file). */
 /**
  * What the spots should probably show instead, from counting. No sticker is ever covered,
  * so once every sticker on the pieces of one kind has a color, the colors they show,
@@ -502,6 +465,8 @@ export function missingColors(shape: State, colors: FaceColors, spots: number[],
 }
 
 function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: number): string | Hint | null {
+  const { puzzle } = shape;
+  const rules = editorRules(puzzle);
   const kind = kindOf(shape, spots[0]);
   const lead = spots.length === 1 ? "This sticker" : `${cap(numberWord(wrong))} of these`;
   // Single colors join with "or"; lists of colors each get a sentence, so their commas can't run together.
@@ -511,11 +476,11 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
       : names.some((n) => / and |,/.test(n))
         ? [`${lead} should maybe be ${names[0]}`, ...names.slice(1).map((n) => `It could also be ${n}`)].join(". ")
         : `${lead} should maybe be ${names.join(" or ")}`;
-  const centers = kind === "center" || kind === "extCenter";
-  const counted = (s: number) => shape.occ[s] >= 0 && (centers ? ["center", "extCenter"].includes(PIECES[shape.occ[s]].kind) : PIECES[shape.occ[s]].kind === kind);
-  const key = (cs: readonly (Color | null)[]) => COLOR_ORDER.filter((c) => cs.includes(c)).join("");
+  const centers = rules.centerKinds.includes(kind);
+  const counted = (s: number) => shape.occ[s] >= 0 && (centers ? rules.centerKinds.includes(kindOf(shape, s)) : kindOf(shape, s) === kind);
+  const key = (cs: readonly (Color | null)[]) => COLOR_ORDER.flatMap((c) => cs.filter((x) => c === x)).join("");
   const shown = new Map<string, number>();
-  for (let s = 0; s < NUM_SLOTS; s++) {
+  for (let s = 0; s < puzzle.numSlots; s++) {
     if (!counted(s)) continue;
     const cs: Color[] = [];
     for (let d = 0; d < 6; d++) {
@@ -529,21 +494,22 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
   if (centers) {
     // The colors a center of these spots' kind can have (white or yellow on a core center,
     // a side color on an extension center) that no center of that kind shows.
-    const kinds = new Set(spots.map((t) => PIECES[shape.occ[t]].kind));
-    const can = new Set(PIECES.filter((c) => kinds.has(c.kind)).flatMap((c) => c.stickers.filter((x): x is Color => !!x)));
+    const kinds = new Set(spots.map((t) => kindOf(shape, t)));
+    const can = new Set(puzzle.pieces.filter((c) => kinds.has(c.kind)).flatMap((c) => c.stickers.filter((x): x is Color => !!x)));
     const there = new Set<Color>();
-    for (let s = 0; s < NUM_SLOTS; s++) if (shape.occ[s] >= 0 && kinds.has(PIECES[shape.occ[s]].kind)) for (const c of shownColors(colors, s)) there.add(c);
+    for (let s = 0; s < puzzle.numSlots; s++) if (shape.occ[s] >= 0 && kinds.has(kindOf(shape, s))) for (const c of shownColors(colors, s)) there.add(c);
     const none = COLOR_ORDER.filter((c) => can.has(c) && !there.has(c));
     // Every color the kind can have is no help: the problem already says so.
     if (!none.length || none.length === can.size) return null;
     // A center's color is opposite the color of the center across from it, so of those
     // colors, the ones opposite those across from these spots are likelier.
     const across = (t: number) => {
-      const p = SLOT_POS[t], far = Math.max(...p.map(Math.abs));
-      for (const r of [far, 3 - far]) {
-        const o = slotAt(p.map((v) => (-v / far) * r) as [number, number, number]);
-        const c = o >= 0 ? shownColors(colors, o)[0] : undefined;
-        if (c) return FACE_COLOR[FACE_COLOR.indexOf(c) ^ 1];
+      const p = puzzle.slotPos[t];
+      const axis = p.findIndex((v) => v !== 0);
+      for (let r = puzzle.step; r <= puzzle.range; r += puzzle.step) {
+        const o = puzzle.slotAt(p.map((v) => -v * r / Math.abs(p[axis])) as [number, number, number]);
+        const c = o >= 0 && counted(o) ? shownColors(colors, o)[0] : undefined;
+        if (c) return puzzle.faceColor[puzzle.faceColor.indexOf(c) ^ 1];
       }
       return undefined;
     };
@@ -555,7 +521,7 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
     return left.length === 1 ? `${lead} should be ${COLOR_NAME[left[0]]}` : say(left.map((c) => COLOR_NAME[c]));
   }
   const have = new Map<string, number>();
-  for (const c of PIECES) if (c.kind === kind) have.set(key(c.stickers), (have.get(key(c.stickers)) ?? 0) + 1);
+  for (const c of puzzle.pieces) if (c.kind === kind) have.set(key(c.stickers), (have.get(key(c.stickers)) ?? 0) + 1);
   let short = new Set([...have].filter(([k, n]) => n > (shown.get(k) ?? 0)).map(([k]) => k));
   // With no piece missing, a spot's own colors are right and only their arrangement is wrong.
   if (!short.size) short = new Set(spots.map((t) => key(shownColors(colors, t))).filter((k) => have.has(k)));
@@ -571,15 +537,15 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
     return say(left.map((k) => listColors([...k] as Color[])));
   }
   // Otherwise, sticker by sticker. Every spot of this kind is some piece of this kind,
-  // each a different one, turned as the outward-color rule allows. The likeliest ways to
+  // each a different one, turned as the puzzle's rules allow. The likeliest ways to
   // make that so recolor the fewest stickers over all those spots together (two trading
   // places is one change), so a fix for one of these spots is offered only if some such
   // way uses it. A fix that suits this spot alone, but leaves another spot without the
   // piece it needs, is not.
-  const all = [...Array(NUM_SLOTS).keys()].filter(counted);
-  const ids = PIECES.filter((c) => c.kind === kind).map((c) => c.id);
+  const all = [...Array(puzzle.numSlots).keys()].filter(counted);
+  const ids = puzzle.pieces.filter((c) => c.kind === kind).map((c) => c.id);
   if (all.length !== ids.length) return null;
-  const fits = all.map((t) => ids.map((id) => fitAt(colors, t, id)));
+  const fits = all.map((t) => ids.map((id) => fitAt(puzzle, colors, t, id, rules.pose)));
   const cost = fits.map((row) => row.map((f) => f?.cost ?? IMPOSSIBLE));
   const least = assignCost(cost);
   if (least >= IMPOSSIBLE) return null;
@@ -593,7 +559,7 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
       const rest = cost.filter((_, r) => r !== i).map((row) => row.filter((_, c) => c !== j));
       if (f.cost + assignCost(rest) !== least) continue;
       if (f.cost < best) (best = f.cost), (options.length = 0);
-      if (f.cost === best) options.push({ spot: t, changes: f.changes });
+      if (f.cost === best) for (const changes of f.options) options.push({ spot: t, changes });
     }
   }
   // A hint is worth reading only while it is short: a fix of more than two stickers is
@@ -609,15 +575,14 @@ type Change = [Color, Color, number];
 
 /**
  * The fewest stickers of spot t to recolor so that it shows piece `id`, turned as the
- * outward-color rule allows, and which ones (from, to); null if no turn of it fits the spot's
- * shape of stickers. Two stickers trading places, and nothing else, counts as one change.
+ * puzzle's pose rule allows, with all equally cheap options. Null if no pose fits the
+ * spot's shape of stickers. Two stickers trading places, and nothing else, counts as one change.
  */
-function fitAt(colors: FaceColors, t: number, id: number): { cost: number; changes: Change[] } | null {
-  const c = PIECES[id];
-  const outDir = outwardDir(t);
-  let best: { cost: number; changes: Change[] } | null = null;
+function fitAt(puzzle: PuzzleDef, colors: FaceColors, t: number, id: number, pose: PoseRule): { cost: number; options: Change[][] } | null {
+  const c = puzzle.pieces[id];
+  let best: { cost: number; options: Change[][] } | null = null;
   for (let o = 0; o < NUM_ROT; o++) {
-    if (c.outward !== null && ROT_DIR[o * 6 + c.outward] !== outDir) continue;
+    if (!pose(puzzle, t, id, o)) continue;
     const changes: Change[] = [];
     let ok = true;
     for (let d = 0; d < 6 && ok; d++) {
@@ -630,7 +595,8 @@ function fitAt(colors: FaceColors, t: number, id: number): { cost: number; chang
     }
     if (!ok) continue;
     const cost = changes.length === 2 && changes[0][0] === changes[1][1] && changes[0][1] === changes[1][0] ? 1 : changes.length;
-    if (!best || cost < best.cost) best = { cost, changes };
+    if (!best || cost < best.cost) best = { cost, options: [] };
+    if (cost === best.cost) best.options.push(changes);
   }
   return best;
 }
@@ -765,14 +731,13 @@ function fixesText(colors: FaceColors, spots: number[], options: { spot: number;
 }
 
 /**
- * Fits the colors to pieces (see `Fit`). An extension piece's sticker facing away from
+ * An extension piece's sticker facing away from
  * the core is never white or yellow, which needs no counting and says for certain which
  * sticker is wrong, so it is told first, and other problems on that piece wait for it:
  * a play-tester recolored the other sticker of an extension edge with yellow facing down
  * through all six colors, told each time about the pair or a count.
  */
-export function fitColors(shape: State, colors: FaceColors): Fit {
-  if (shape.puzzle === CUBE3) return fitCube3(shape, colors);
+function outwardProblems(shape: State, colors: FaceColors): Problem[] {
   const facing: Problem[] = [];
   for (let s = 0; s < NUM_SLOTS; s++) {
     const id = shape.occ[s], out = outwardDir(s);
@@ -792,12 +757,7 @@ export function fitColors(shape: State, colors: FaceColors): Fit {
     if (!counted || twin) p.marks = [{ slot: s, face: out }];
     facing.push(p);
   }
-  const fit = fitAll(shape, colors);
-  if (!facing.length) return fit;
-  const named = new Set(facing.map((p) => p.slots.join()));
-  const wrong = new Set(facing.flatMap((p) => p.slots));
-  const rest = fit.problems.filter((p) => !named.has(p.slots.join()) && !p.slots.some((t) => wrong.has(t)));
-  return { level: fit.level, state: fit.state, problems: [...facing, ...rest] };
+  return facing;
 }
 
 /**
@@ -811,13 +771,13 @@ function sideHint(shape: State, colors: FaceColors, s: number, out: number, c: C
   const can = sides.filter((x) => {
     const tried = colors.slice();
     tried[s * 6 + out] = x;
-    return candidates(shape, tried, s, "outward").length > 0;
+    return candidates(shape, tried, s, outwardPose).length > 0;
   });
   const its = `Its ${COLOR_NAME[c]} sticker`;
   const names = can.map((x) => COLOR_NAME[x]);
   // No color fits there beside the others: the white or yellow belongs on another of its
   // sides, so the colors trade places (a play-tester tried every color on the sticker).
-  if (!can.length) return swapHint(shape, colors, s, out) ?? twoHint(shape, colors, s, out);
+  if (!can.length) return swapHint(shape, colors, s, outwardPose, out) ?? twoHint(shape, colors, s, out);
   if (can.length === sides.length) return { text: `${its} must be ${listColors(sides, "or")}` };
   return { text: can.length === 1 ? `${its} should probably be ${names[0]}` : `${its} should maybe be ${listColors(can, "or")}` };
 }
@@ -841,7 +801,7 @@ function twoHint(shape: State, colors: FaceColors, s: number, out: number): Hint
           const tried = colors.slice();
           tried[s * 6 + d] = to;
           tried[s * 6 + out] = x;
-          return candidates(shape, tried, s, "outward").length > 0;
+          return candidates(shape, tried, s, outwardPose).length > 0;
         }),
     ),
   );
@@ -856,7 +816,7 @@ function twoHint(shape: State, colors: FaceColors, s: number, out: number): Hint
  * around it the wrong way, which "no piece has them arranged this way" leaves a mystery.
  * With `with`, only trades with that face. Null if no trade fits.
  */
-function swapHint(shape: State, colors: FaceColors, s: number, withFace = -1): Hint | null {
+function swapHint(shape: State, colors: FaceColors, s: number, pose: PoseRule, withFace = -1): Hint | null {
   const faces = [0, 1, 2, 3, 4, 5].filter((d) => { const c = colors[s * 6 + d]; return !!c && c !== UNPAINTED; });
   const trades: [Color, Color][] = [];
   for (const a of faces)
@@ -864,7 +824,7 @@ function swapHint(shape: State, colors: FaceColors, s: number, withFace = -1): H
       if (b <= a || (withFace >= 0 && a !== withFace && b !== withFace)) continue;
       const tried = colors.slice();
       [tried[s * 6 + a], tried[s * 6 + b]] = [tried[s * 6 + b], tried[s * 6 + a]];
-      if (candidates(shape, tried, s, "outward").length) trades.push([colors[s * 6 + a] as Color, colors[s * 6 + b] as Color]);
+      if (candidates(shape, tried, s, pose).length) trades.push([colors[s * 6 + a] as Color, colors[s * 6 + b] as Color]);
     }
   if (!trades.length || trades.length > HINT_OPTIONS) return null;
   const pair = ([x, y]: [Color, Color]) => listColors(COLOR_ORDER.filter((c) => c === x || c === y));
@@ -872,74 +832,138 @@ function swapHint(shape: State, colors: FaceColors, s: number, withFace = -1): H
   return { text: [`Its ${pair(first)} stickers should probably trade places`, ...more.map((t) => `Or its ${pair(t)} stickers should`)].join(". ") };
 }
 
-function fitAll(shape: State, colors: FaceColors): Fit {
-  const strict = attempt(shape, colors, "outward");
+/** Fits the colors to distinct pieces, then checks whether turns can reach the fit. */
+export function fitColors(shape: State, colors: FaceColors): Fit {
+  const rules = editorRules(shape.puzzle);
+  const strict = attempt(shape, colors, rules.pose);
+  const incomplete = unfinished(colors, strict.slots);
   if (strict.state) {
-    const reach = reachableFit(shape, colors);
+    if (incomplete && rules.needsEveryColor) return { level: "possible", state: null, problems: [] };
+    const reach = rules.reachable(shape, colors, { ...strict, state: strict.state });
     if (reach.state) return { level: "reachable", state: reach.state, problems: [] };
     return { level: "possible", state: strict.state, problems: [reach.problem] };
   }
-  const loose = attempt(shape, colors, "none");
+
+  const loose = rules.colorRuleFace ? attempt(shape, colors, anyPose) : null;
+  const looseState = loose?.state ?? null;
+  const failed = loose && !looseState ? loose : strict;
+  const pose = failed === strict ? rules.pose : anyPose;
+  const priority = rules.priorityProblems?.(shape, colors) ?? [];
+  const named = new Set(priority.flatMap((p) => p.slots));
+  const other = colorProblems(shape, colors, rules, failed, pose, !!looseState, incomplete);
+  return {
+    level: looseState ? "pieces" : null,
+    state: looseState,
+    problems: [...priority, ...other.filter((p) => !p.slots.some((t) => named.has(t)))],
+  };
+}
+
+function colorProblems(
+  shape: State, colors: FaceColors, rules: EditorRules, failed: ReturnType<typeof attempt>,
+  pose: PoseRule, looseFit: boolean, incomplete: boolean,
+): Problem[] {
   const problems: Problem[] = [];
-  if (loose.state) {
-    for (const s of strict.slots)
-      if (strict.cand.get(s)!.length === 0) {
-        // White and yellow never point out: that rule needs no knowledge of the piece.
-        const facing = colors[s * 6 + outwardDir(s)];
-        if (facing === "W" || facing === "Y") {
-          problems.push(hinted(`This piece's ${COLOR_NAME[facing]} sticker has the wrong color`, [s], missingColors(shape, colors, [s])));
-          continue;
-        }
-        const cs = shownColors(colors, s);
-        problems.push(hinted(`No piece has ${listColors(cs)} arranged this way`, [s], missingColors(shape, colors, [s]) ?? swapHint(shape, colors, s), "One of its stickers has the wrong color"));
-      }
-    // Every spot fits a piece turned a way the rule allows, but some compete for too few.
-    if (!problems.length)
-      for (const g of competing(attempt(shape, colors, "outward", true))) {
-        const spots = [...g.slots];
-        const out = new Set(spots.map((t) => colors[t * 6 + outwardDir(t)]));
-        const shown = new Set(spots.map((t) => listColors(shownColors(colors, t))));
-        const [o] = out;
-        const n = numberWord(spots.length), k = numberWord(g.ids.size);
-        problems.push(
-          hinted(
-            out.size === 1 && o && o !== UNPAINTED && shown.size === 1
-              ? `${cap(n)} ${KIND_NAME[kindOf(shape, spots[0])][1]} look the same, but the puzzle has only ${k} like that`
-              : `${cap(n)} ${KIND_NAME[kindOf(shape, spots[0])][1]} can't all be right at once`,
-            spots,
-            missingColors(shape, colors, spots, spots.length - g.ids.size),
-            "One of them has a sticker with the wrong color",
-          ),
-        );
-      }
-    if (!problems.length && !unfinished(colors, strict.slots)) problems.push({ text: "The colors can't all be right at once. A sticker has the wrong color", slots: [] });
-    return { level: "pieces", state: loose.state, problems };
+  for (const s of failed.slots) {
+    if (failed.cand.get(s)!.length) continue;
+    const cs = shownColors(colors, s);
+    const kind = kindOf(shape, s);
+    const text = looseFit ? `No piece has ${listColors(cs)} arranged this way` : noPiece(shape, rules, s, cs);
+    const hint = missingColors(shape, colors, [s]) ?? swapHint(shape, colors, s, rules.pose);
+    const p = hinted(text, [s], hint, looseFit ? "One of its stickers has the wrong color" : undefined);
+    // The halo outlines the whole piece. Show turns to the ring on its one sticker.
+    const face = [0, 1, 2, 3, 4, 5].find((d) => shownSticker(colors[s * 6 + d]));
+    if (cs.length === 1 && oneSticker(shape.puzzle, kind) && face !== undefined) p.marks ??= [{ slot: s, face }];
+    problems.push(p);
   }
-  for (const s of loose.slots)
-    if (loose.cand.get(s)!.length === 0) {
-      const cs = shownColors(colors, s);
-      const kind = PIECES[shape.occ[s]].kind;
-      const p = hinted(noPiece(kind, cs), [s], missingColors(shape, colors, [s]) ?? swapHint(shape, colors, s));
-      // A piece with one sticker: that sticker is the one the problem is about. Circled,
-      // since the halo outlines the whole piece; Show turns to it.
-      const face = [0, 1, 2, 3, 4, 5].find((d) => { const c = colors[s * 6 + d]; return !!c && c !== UNPAINTED; });
-      if (oneSticker(kind) && cs.length === 1 && face !== undefined) p.marks ??= [{ slot: s, face }];
-      problems.push(p);
-    }
-  if (!problems.length) {
-    // Every slot has candidates, but some spots compete for too few pieces.
-    const groups = competing(attempt(shape, colors, "none", true));
-    for (const g of groups) {
-      const spots = [...g.slots];
-      const shown = new Set(spots.map((t) => listColors(shownColors(colors, t))));
-      const n = numberWord(spots.length), k = numberWord(g.ids.size);
-      if (shown.size === 1)
-        problems.push(hinted(`${cap(n)} ${KIND_NAME[kindOf(shape, spots[0])][1]} are ${[...shown][0]}, but there can be only ${k} like that`, spots, missingColors(shape, colors, spots, spots.length - g.ids.size)));
-      // Finished spots compete only with spots showing the same colors, so this is a fallback.
-      else problems.push(hinted(`${cap(n)} ${KIND_NAME[kindOf(shape, spots[0])][1]} have colors that only ${k} can have`, spots, missingColors(shape, colors, spots, spots.length - g.ids.size), "At least one of them has a sticker with the wrong color"));
+  if (problems.length) return problems;
+
+  // Find conflicts among finished pieces, so unfinished pieces don't broaden the group.
+  const groups = competing(incomplete ? attempt(shape, colors, pose, true) : failed);
+  for (const g of groups) {
+    const spots = [...g.slots];
+    const shown = new Set(spots.map((t) => listColors(shownColors(colors, t))));
+    const n = cap(numberWord(spots.length)), k = numberWord(g.ids.size);
+    const kind = rules.kindNames[kindOf(shape, spots[0])][1];
+    const hint = missingColors(shape, colors, spots, spots.length - g.ids.size);
+    if (looseFit) {
+      const out = new Set(spots.map((t) => colors[t * 6 + rules.colorRuleFace!(t)]));
+      const [o] = out;
+      const text = out.size === 1 && shownSticker(o) && shown.size === 1
+        ? `${n} ${kind} look the same, but the puzzle has only ${k} like that`
+        : `${n} ${kind} can't all be right at once`;
+      problems.push(hinted(text, spots, hint, "One of them has a sticker with the wrong color"));
+    } else if (shown.size === 1) {
+      problems.push(hinted(`${n} ${kind} are ${[...shown][0]}, but there can be only ${k} like that`, spots, hint));
+    } else {
+      problems.push(hinted(`${n} ${kind} have colors that only ${k} can have`, spots, hint, "At least one of them has a sticker with the wrong color"));
     }
   }
-  return { level: null, state: null, problems };
+  return problems;
+}
+
+const shownSticker = (c: FaceColors[number]): c is Color => !!c && c !== UNPAINTED;
+
+const EDITOR_RULES = new Map<PuzzleDef, EditorRules>([
+  [XCUBE, {
+    kindNames: {
+      center: ["core center", "centers"],
+      extCenter: ["extension center", "centers"],
+      coreCorner: ["core corner", "core corners"],
+      singleEdge: ["core single edge", "core single edges"],
+      doubleEdge: ["core double edge", "core double edges"],
+      outerCorner: ["X-face corner", "X-face corners"],
+      outerEdge: ["extension edge", "extension edges"],
+    },
+    pose: outwardPose,
+    colorRuleFace: outwardDir,
+    centerKinds: ["center", "extCenter"],
+    priorityProblems: outwardProblems,
+    reachable: reachableXCube,
+  }],
+  [CUBE3, {
+    kindNames: { center: ["center", "centers"], edge: ["edge", "edges"], corner: ["corner", "corners"] },
+    pose: turnedPose,
+    centerKinds: ["center"],
+    reachable: reachableCube3,
+    needsEveryColor: true,
+  }],
+]);
+
+const cube3Centers = DIRS.map((d) => CUBE3.slotAt(d));
+const cube3Reachability = fixedOrbitReachability(CUBE3, [
+  { components: [{ kind: "corner", value: "total" }], message: "The corners can't all be oriented as they are now. One of them needs to be rotated" },
+  { components: [{ kind: "edge", value: "total" }], message: "An edge is flipped" },
+  {
+    components: ["corner", "edge", "center"].map((kind) => ({ kind, value: "parity" })),
+    message: "Two pieces are swapped",
+  },
+  { components: [{ kind: "center", value: "total" }], message: "A center needs to be rotated" },
+]);
+
+function reachableCube3(_shape: State, _colors: FaceColors, fit: MatchedFit): ReachableFit {
+  const st = fit.state;
+  const home = cube3Centers.map((s) => cube3Centers.indexOf(CUBE3.pieces[st.occ[s]].home));
+  const centers = centerProblem(home, (d) => cube3Centers[d], () => true);
+  if (centers) return { state: null, problem: centers };
+  const reason = cube3Reachability(st);
+  if (!reason) return { state: st };
+
+  // Only the spin of a center is invisible. One center's candidates include both
+  // spin parities, so changing it suffices whenever the coloring can be reached.
+  const s = cube3Centers[0];
+  const candidate = st.clone();
+  for (const [id, ori] of fit.cand.get(s)!) {
+    if (id !== st.occ[s] || ori === st.ori[s]) continue;
+    candidate.ori[s] = ori;
+    if (!cube3Reachability(candidate)) return { state: candidate };
+  }
+  return { state: null, problem: problem(reason, []) };
+}
+
+function editorRules(puzzle: PuzzleDef): EditorRules {
+  const rules = EDITOR_RULES.get(puzzle);
+  if (!rules) throw new Error(`No editor rules for ${puzzle.name}`);
+  return rules;
 }
 
 
@@ -951,7 +975,7 @@ function fitAll(shape: State, colors: FaceColors): Fit {
 // extension center. A shape edit moves real pieces, each as a rotation of the whole
 // puzzle would carry it, so the result is always a position that can be drawn and fitted.
 // The one thing such a move can leave wrong is the sum of the core corners' twists, which
-// reachableFit reports.
+// reachableXCube reports.
 
 /** The core slot the piece in outer slot s rests against. */
 const coreOf = (s: number) => SLOT_NEIGHBOR[s * 6 + (outwardDir(s) ^ 1)];
@@ -959,7 +983,6 @@ const coreOf = (s: number) => SLOT_NEIGHBOR[s * 6 + (outwardDir(s) ^ 1)];
 const outerOf = (c: number) => [0, 1, 2, 3, 4, 5].map((d) => SLOT_NEIGHBOR[c * 6 + d]).filter((n) => n >= 0 && outwardDir(n) >= 0);
 /** How many coordinates of slot s are not zero: 3 for a corner, 2 for an edge, 1 for a center. */
 const span = (s: number) => SLOT_POS[s].filter((c) => c !== 0).length;
-const ALL_ROTS = [...Array(NUM_ROT).keys()];
 const carries = (r: number, from: number, to: number) => slotAt(matVec(ROTATIONS[r], SLOT_POS[from])) === to;
 
 /** One piece's part in a shape edit: from a slot to a slot, turned by rotation `rot`. */
