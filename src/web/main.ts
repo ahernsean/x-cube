@@ -4348,7 +4348,7 @@ function startEdit() {
   const colors = view.map((c) => (c && c !== UNPAINTED ? c : undefined));
   edit = { shape: st, colors, view, fit: fitColors(st, view), shown: st.clone(), paint: "W", removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
   document.body.classList.add("editing");
-  for (const id of ["stack-col", "dock", "tabs", "undo"]) ($(id) as HTMLElement & { inert: boolean }).inert = true;
+  for (const id of ["stack-col", "dock", "tabs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = true;
   renderEdit();
 }
 
@@ -5031,7 +5031,7 @@ function startLost() {
 
 /** While Lost? asks, the turn list, the tabs, the other panels' controls and Undo are set aside (the view still tumbles). */
 function setLostLock(on: boolean) {
-  for (const id of ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo"]) ($(id) as HTMLElement & { inert: boolean }).inert = on;
+  for (const id of ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = on;
   $("guide").classList.toggle("lost-on", on);
 }
 
@@ -7660,7 +7660,7 @@ function endEdit(apply: boolean) {
   placeHalos();
   placeOverlays([]);
   document.body.classList.remove("editing");
-  for (const id of ["stack-col", "dock", "tabs", "undo"]) ($(id) as HTMLElement & { inert: boolean }).inert = false;
+  for (const id of ["stack-col", "dock", "tabs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = false;
   const fromLost = lostEdit;
   $("edit-done").textContent = "Done";
   $("edit-cancel").textContent = "Cancel";

@@ -881,6 +881,29 @@ labTest("drawing: the flat view shows each face's cells in the model's colors, l
   check((await probe("turns")) === MIXED && fl.wrong.length === 0, `flat view after ${MIXED}: every cell in the model's color (${JSON.stringify(fl.counts)})${fl.wrong.length ? ": " + fl.wrong.slice(0, 4).join("; ") : ""}`);
 });
 
+labTest("multi-puzzle: the selector fits beside Home and Hold on a phone", async ({ page, check, probe, settle }) => {
+  const layout = () => page.evaluate(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const scene = box("#scene"), home = box('[data-view="home"]'), hold = box("#hold"), picker = box(".puzzle-choice");
+    return { sceneHeight: scene.height, home: [home.left, home.right, home.top], hold: [hold.left, hold.right, hold.top],
+      picker: [picker.left, picker.right, picker.top], viewport: document.documentElement.clientWidth,
+      width: document.documentElement.scrollWidth, holdFits: document.querySelector("#hold").scrollWidth <= Math.ceil(hold.width), holdScroll: document.querySelector("#hold").scrollWidth };
+  });
+  const initial = await layout();
+  check(initial.width <= initial.viewport && initial.picker[1] <= initial.viewport &&
+    initial.home[1] <= initial.hold[0] && initial.hold[1] <= initial.picker[0] &&
+    Math.abs(initial.home[2] - initial.picker[2]) < 5, `Home, Hold and the puzzle selector fit on one row (${JSON.stringify(initial)})`);
+  check(initial.holdFits, "the Hold line is fully visible");
+  await page.selectOption("#puzzle-picker", "cube3");
+  await settle();
+  check(/^C2:/.test(await probe("state")), "the selector switches to the 3x3x3");
+  check(Math.abs((await layout()).sceneHeight - initial.sceneHeight) < 1, "switching puzzles keeps the 3D view height");
+  await page.click("#edit-start");
+  check(await page.locator("#puzzle-picker").evaluate((e) => e.inert), "the selector is unavailable during an edit");
+  await page.click("#edit-cancel");
+  check(!(await page.locator("#puzzle-picker").evaluate((e) => e.inert)), "the selector is available after editing");
+}, { url: standaloneUrl, context: { viewport: { width: 320, height: 700 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } });
+
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const original = await probe("state");

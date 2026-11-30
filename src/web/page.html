@@ -70,7 +70,11 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .views > .btn.small { flex: 1 1 auto; min-width: 0; padding: 4px 3px; font-size: 13px; letter-spacing: -0.01em; white-space: nowrap; }
 @media (max-width: 440px) { .views > .btn.small { font-size: 12px; padding: 4px 4px; } }
 @media (max-width: 380px) { .views { gap: 2px; } .views > .btn.small { padding: 4px 2px; letter-spacing: -0.02em; } }
-.hold-row { display: flex; align-items: center; margin-top: 6px; min-width: 0; }
+.hold-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-width: 0; }
+.puzzle-choice { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 28px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); }
+.puzzle-choice .puzzle-icon { font-size: 20px; line-height: 1; filter: grayscale(1); pointer-events: none; }
+.puzzle-choice select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.puzzle-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .btn.edit-btn[hidden] { display: none; }
 .hold { margin: 0; font-size: 13px; min-width: 0; flex: 1 1 auto; }
 /* Orientation labels around the 3D view: the face pointing each way. */
@@ -289,8 +293,6 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .pad { display: grid; gap: 10px; margin-top: 10px; }
 #outer-turns[hidden], #outer-grid[hidden], #shape-chip[hidden] { display: none; }
 #guide.cube3 .solve-idle { display: none; }
-.puzzle-choice { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.puzzle-choice select { font: inherit; }
 .pad-group { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; }
 .pad-label { font-family: var(--f-display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 13px; color: var(--muted); }
 .pad-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -479,6 +481,7 @@ details[open] summary { margin-bottom: 8px; }
   .views > .btn.small:not([data-view="home"]) { display: none; }
   .views > .btn.small { min-height: 26px; padding: 2px 8px; }
   .hold { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 380px) { .hold-pre { display: none; } .hold { font-size: 11px; letter-spacing: -0.02em; } }
   #info-pop { width: min(330px, calc(100vw - 32px)); max-width: none; }
   #scene { height: clamp(170px, 32dvh, 520px); }
   .history { min-height: 22px; }
@@ -568,6 +571,10 @@ details[open] summary { margin-bottom: 8px; }
     </div>
     <div class="hold-row">
       <p class="hold" id="hold" aria-live="polite"></p>
+      <label class="puzzle-choice" title="Choose puzzle">
+        <span class="puzzle-icon" aria-hidden="true">&#x1F9E9;&#xFE0E;</span>
+        <select id="puzzle-picker" aria-label="Puzzle"></select>
+      </label>
     </div>
     <div class="edit-bar" id="edit-bar" hidden>
       <div class="palette" role="radiogroup" aria-label="Sticker color">
@@ -611,7 +618,6 @@ details[open] summary { margin-bottom: 8px; }
 
     <section class="panel" data-sec="start" id="panel-start" role="tabpanel">
       <h2>Start</h2>
-      <label class="hint puzzle-choice">Puzzle <select class="btn small" id="puzzle-picker"></select></label>
       <p class="hint base-line" title="The position the turn list starts from">Start: <strong id="base-label">Solved</strong></p>
       <div class="base-actions">
         <button class="btn small" id="shuffle">Shuffle</button>
