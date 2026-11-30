@@ -8368,13 +8368,25 @@ function hotBoot() {
     installProbe();
     render();
     initStore();
-    if (!data?.base) offerSession();
+    // A republish while the page is open hands over everything debug info holds (the solve,
+    // Lost?, an edit), put back as Paste debug info does. Where that fails, or a page from
+    // before handed over only the position, the copy kept on the device is offered.
+    let resumed = false;
+    if (typeof data?.debug === "string") {
+      try {
+        restoreDebug(data.debug);
+        resumed = true;
+      } catch {
+        /* offered below */
+      }
+    }
+    if (!resumed) offerSession();
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveSession(true);
     });
     addEventListener("pagehide", () => saveSession(true));
   };
-  hot?.snapshot?.(() => ({ base: encodeState(app.base), baseLabel: app.baseLabel, history: formatAlg(app.history), cursor: app.cursor }));
+  hot?.snapshot?.(() => ({ debug: debugInfo(), base: encodeState(app.base), baseLabel: app.baseLabel, history: formatAlg(app.history), cursor: app.cursor }));
   if (hot?.ready) hot.ready(start);
   else start(hot?.data ?? {});
 }

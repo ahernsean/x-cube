@@ -3601,6 +3601,47 @@ labTest("session: after a reload the Lab offers to pick up where it left off, so
   check(await page.$eval("#resume", (e) => e.hidden), "with nothing worth keeping (solved, no turns), a reload offers nothing");
 });
 
+labTest(
+  "session: a republish during a solve goes on from the same step, and an older page's handover offers the kept copy",
+  async ({ page, check, probe, settle, play }) => {
+    // The artifact host's hot reload, stubbed: the page hands over its snapshot, and the
+    // next version starts from it (kept in sessionStorage across the reload).
+    await play("R U R' F");
+    await page.click(`[data-tab="solve"]`);
+    await page.click("#next-step");
+    await settle();
+    const before = JSON.parse(await probe("debugInfo"));
+    const republish = async (snapshot, keepCopy) => {
+      await page.evaluate(([snap, keep]) => {
+        sessionStorage.setItem("hotData", JSON.stringify(snap ?? window.__hotSnapshot()));
+        if (!keep) localStorage.clear(); // the kept copy alone must not be what brings the solve back
+      }, [snapshot, keepCopy]);
+      await page.reload();
+      await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+      await settle();
+    };
+    await republish(null, false);
+    const after = JSON.parse(await probe("debugInfo"));
+    const offered = await page.$eval("#resume", (e) => !e.hidden);
+    check(after.solving && after.turns === before.turns && after.cursor === before.cursor && JSON.stringify(after.steps) === JSON.stringify(before.steps) && !offered, `the new version goes on from step ${after.steps.at(-1)?.index}, at ${after.cursor}, without asking`);
+    // A page from before hands over only the position: the kept copy is offered.
+    await page.waitForTimeout(1800); // kept a moment after things settle
+    await republish({ base: before.base, baseLabel: "Restored", history: before.turns, cursor: before.cursor }, true);
+    const offer = await page.evaluate(() => ({ shown: !document.getElementById("resume").hidden, what: document.getElementById("resume-what").textContent }));
+    check(offer.shown && /^Solving, step 1 · /.test(offer.what), `an older page's handover offers the copy kept on the device (${JSON.stringify(offer)})`);
+  },
+  {
+    initScript: () => {
+      window.claude = {
+        hot: {
+          snapshot: (take) => (window.__hotSnapshot = take),
+          ready: (start) => start(JSON.parse(sessionStorage.getItem("hotData") ?? "{}")),
+        },
+      };
+    },
+  },
+);
+
 labTest("session: an edit is kept on the device as it changes, not only when the page is hidden", async ({ page, check, play, settle }) => {
   await play("R U");
   await page.waitForTimeout(1800);

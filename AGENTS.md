@@ -430,6 +430,10 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   when: "Solving, step 10 · Nov 26, 2026, 3:46:46 AM"); **Pick up** restores it as Paste
   debug info does, **Start fresh** (or a tap anywhere else) drops it. Nothing worth keeping
   (no turns, a solved start, no solve, Lost? or edit) keeps nothing; kept for 7 days.
+  A republish while the page is open (the artifact host's hot reload, `claude.hot`) hands
+  the new version the same JSON, put back as Paste debug info does, so a solve goes on from
+  the same step without asking; where that fails, or a page from before handed over only the
+  position (which lost a solve in progress), the copy kept on the device is offered.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
   and Gloss switches, over the view and over the edge labels.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
