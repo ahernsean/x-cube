@@ -41,6 +41,8 @@ if (!["chromium", "webkit"].includes(engine)) throw new Error(`unknown BROWSER "
 const here = dirname(fileURLToPath(import.meta.url));
 const pageUrl = pathToFileURL(resolve(here, "../dist/x-cube-lab.html")).href;
 const standaloneUrl = pathToFileURL(resolve(here, "../dist/index.html")).href;
+// Storage across reloads needs a stable origin because file URLs have browser-specific storage.
+const hostedUrl = "https://x-cube.test/";
 
 // Coverage, Chromium only: with COVERAGE_DIR set, V8 records which code each page ran,
 // and monocart-coverage-reports maps it to the TypeScript sources through the inline
@@ -50,7 +52,7 @@ if (process.env.COVERAGE_DIR && !coverageDir) console.log(`(coverage is recorded
 const coverage = [];
 // What the report covers; scripts/merge-browser-coverage.mjs uses the same.
 const coverageFilters = {
-  entryFilter: (entry) => entry.url.startsWith("file:") && entry.url.endsWith(".html"),
+  entryFilter: (entry) => entry.url === hostedUrl || (entry.url.startsWith("file:") && entry.url.endsWith(".html")),
   sourceFilter: (path) => path.includes("src/"),
 };
 
@@ -131,6 +133,7 @@ const labContext = () =>
 async function openLab({ url = pageUrl, context: contextOptions = labContext(), expand = true, initScript, motion = false, ready = () => window.xcubeProbe?.idle() } = {}) {
   const context = await browser.newContext({ reducedMotion: motion ? "no-preference" : "reduce", ...contextOptions });
   await serveCdnFromMemory(context);
+  if (url === hostedUrl) await context.route(hostedUrl, (route) => route.fulfill({ path: fileURLToPath(standaloneUrl), contentType: "text/html" }));
   const page = await context.newPage();
   if (coverageDir) await page.coverage.startJSCoverage({ resetOnNavigation: false });
   const errors = [];
@@ -1096,7 +1099,7 @@ labTest("guide: start-of-solve answers apply to the chosen puzzle and survive de
   const byChoice = await debug();
   check(fromWhiteTop.current === byChoice.current && fromWhiteTop.solveTop === "W" && byChoice.solveTop === "W" && !!await probe("planWhere"),
     "changing the answer starts a new plan even at the same position with the same starting layer");
-}, { initScript: () => localStorage.setItem("xcube.guideMode", "layers") });
+}, { url: hostedUrl, initScript: () => localStorage.setItem("xcube.guideMode", "layers") });
 
 labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
@@ -1157,7 +1160,7 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
   check(namedAlgorithms > 1 && setups > 0, "the guide presents setup turns and named algorithms as separate steps");
   check(flips > 0 && seen.join() === stages.join(), `the guide flips the puzzle and keeps stage order (${seen.join(", ")})`);
   check(await page.locator("#status").getAttribute("data-solved") === "true", "the final step solves the puzzle");
-});
+}, { url: hostedUrl });
 
 labTest("multi-puzzle: the 3x3x3 fits the phone view from tilted angles", async ({ page, check, probe }) => {
   await page.selectOption("#puzzle-picker", "cube3");
