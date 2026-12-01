@@ -1036,6 +1036,23 @@ labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sti
   check(seen.W > 0 && seen.Y > 0 && wrong.length === 0, `every path in a layer step follows that layer's color (${JSON.stringify(seen)}; ${wrong.slice(0, 3).join("; ")})`);
 });
 
+labTest("guide: a solved 3x3x3 needs no step in any hold", async ({ page, check, play }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  const guide = page.locator("#guide");
+  const white = guide.getByRole("button", { name: "White", exact: true });
+  const top = guide.getByRole("button", { name: "The color on top now" });
+  const start = guide.getByRole("button", { name: "Start solving" });
+  for (const hold of ["x", "x2", "z'"]) {
+    await page.click('[data-tab="turn"]');
+    await play(hold);
+    await page.click('[data-tab="solve"]');
+    await white.click();
+    check(await start.isDisabled(), `White leaves Start solving disabled after ${hold}`);
+    await top.click();
+    check(await start.isDisabled(), `the color on top leaves Start solving disabled after ${hold}`);
+  }
+});
+
 labTest("guide: start-of-solve answers apply to the chosen puzzle and survive debug restore and reload", async ({ page, check, probe, play, settle }) => {
   const showSolve = () => page.click('[data-tab="solve"]');
   const white = page.getByRole("button", { name: "White", exact: true });

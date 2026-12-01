@@ -1,6 +1,7 @@
 // A layer-by-layer solve anchored on the starting top color. Each search follows only
 // the four pieces of its stage, using turn sequences that preserve earlier goals.
 import { CUBE3_ALGORITHMS } from "./algorithms.ts";
+import { isSolved } from "./analyze.ts";
 import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
 import { CUBE3, COLOR_NAME, FACE_COLOR, applyTurns, type Color, type State } from "./puzzle.ts";
@@ -58,6 +59,7 @@ const STAGES: LayerStage[] = [
 ];
 
 function* cube3Operations(state: State, { top = cube3Center(state, UP) }: SolveContext): Generator<SolveOperation> {
+  if (isSolved(state)) return;
   // One proper rotation carries every center to its current slot. This defines
   // both the top color and the position each piece must finish in.
   const actual = state;
