@@ -763,9 +763,16 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   can make the fitted position reachable with the same colors. Twist, flip, and swap
   problems show without a halo because the colors alone cannot identify which piece
   was changed.
-- **Step guide:** the Solve panel, in two modes. Between solves it shows **Order** and
-  **Start solving**; during a solve (from Start solving until **Stop solving**, across the
-  panel's foot) it shows Next step, Step start and Show step, the step's line, and the
+- **Step guide:** before **Start solving**, the Solve panel shows the questions supplied by
+  the puzzle's method. The X-Cube asks for the **Order**. The 3x3x3 asks for the **First
+  layer**, with **White** selected by default and **The color on top now** using the center
+  facing up when the solve starts. The Lab keeps each puzzle's answers in the device's
+  `localStorage`, using `xcube.guideMode` for the X-Cube and `xcube.solve.cube3.startFrom`
+  for the 3x3x3. Debug info and the restart dump carry the answers and the original starting
+  color of a 3x3x3 solve. Older 3x3x3 solves come back as **The color on top now** with
+  their original starting color.
+  During a solve the questions are hidden. Select **Stop solving** to change an answer.
+  The panel shows Next step, Step start and Show step, the step's line, and the
   **steps so far**, newest at the top, each with its turn count (tap one to go to its
   start, or its **Save…** to save it as an algorithm: that goes to the Algorithms panel with
   a suggested name, selected and focused, and its Save then saves the step's turns from
@@ -775,7 +782,7 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   being planned, "Planning: Yellow core corners…", named by the last step planned, as the
   step's line reads "Step 2 of …"); the list is top-aligned, the newest step always at its top, and when a
   step is added the older ones slide down to make room; on phones the list scrolls between
-  the step's line and Stop solving. The order can't change during a solve. Anything that
+  the step's line and Stop solving. Anything that
   sets a new start (Shuffle, Reset, Edit puzzle, a code, a saved position, an algorithm,
   clearing the turn list) asks "End the solve in progress?" first, and ends it; so does
   Stop solving itself (a play-tester tapped it by mistake and was thrown out of the solve). In the
