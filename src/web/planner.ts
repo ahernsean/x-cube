@@ -5,14 +5,21 @@
 import type { Color, State } from "../core/puzzle.ts";
 import { applyTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
-import { planLessons, type Mode, type SolveStep } from "../core/solve.ts";
+import { planLessons, type Mode, type SolveAnswers, type SolveContext, type SolveStep } from "../core/solve.ts";
 
 /** The worker's script, put in by scripts/build-web.ts. */
 declare const PLAN_WORKER_JS: string;
 
+export interface PlanOptions extends SolveContext {
+  answers: SolveAnswers;
+}
+
+function planKey({ mode, top, answers }: PlanOptions): string {
+  return JSON.stringify([mode, top, Object.keys(answers).sort().map((id) => [id, answers[id]])]);
+}
+
 export interface Plan {
-  mode: Mode;
-  top?: Color;
+  key: string;
   /** The steps planned so far, in order. */
   steps: SolveStep[];
   /** The state code of the position each step starts from, then of the one after the last step planned. */
@@ -58,19 +65,19 @@ export class Planner {
     return !!this.plan && !this.plan.done && !this.plan.error;
   }
 
-  /** Which step of the plan starts from the position with this state code, in this order: its index (the steps' count at the plan's end), or -1. */
-  indexOf(code: string, mode: Mode, top?: Color): number {
-    return this.plan?.mode === mode && this.plan.top === top ? this.plan.at.indexOf(code) : -1;
+  /** The index at this position in a plan with these choices, or -1. */
+  indexOf(code: string, options: PlanOptions): number {
+    return this.plan?.key === planKey(options) ? this.plan.at.indexOf(code) : -1;
   }
 
   /** Plans the solve from st, in place of any plan before. */
-  start(st: State, mode: Mode, top?: Color) {
+  start(st: State, options: PlanOptions) {
     this.stop();
     const code = encodeState(st);
-    this.plan = { mode, top, steps: [], at: [code], done: false, error: "" };
+    this.plan = { key: planKey(options), steps: [], at: [code], done: false, error: "" };
     const id = this.id;
-    if (!this.inPage && this.startWorker(id, code, mode)) return;
-    this.planHere(id, code, mode);
+    if (!this.inPage && this.startWorker(id, code, options)) return;
+    this.planHere(id, code, options);
   }
 
   /** Stops planning. A plan not yet done is dropped, so a later one starts afresh. */
@@ -98,7 +105,7 @@ export class Planner {
     this.onChange();
   }
 
-  private startWorker(id: number, code: string, mode: Mode): boolean {
+  private startWorker(id: number, code: string, context: SolveContext): boolean {
     try {
       if (typeof Worker === "undefined" || !PLAN_WORKER_JS) return false;
       this.workerUrl ||= URL.createObjectURL(new Blob([PLAN_WORKER_JS], { type: "text/javascript" }));
@@ -113,9 +120,9 @@ export class Planner {
         this.worker = null;
         this.inPage = true;
         const plan = this.plan;
-        this.planHere(id, plan.at[plan.at.length - 1], mode);
+        this.planHere(id, plan.at[plan.at.length - 1], context);
       };
-      worker.postMessage({ id, code, mode, top: this.plan?.top });
+      worker.postMessage({ id, code, mode: context.mode, top: context.top });
       this.worker = worker;
       this.where = "worker";
       return true;
@@ -125,9 +132,9 @@ export class Planner {
     }
   }
 
-  private planHere(id: number, code: string, mode: Mode) {
+  private planHere(id: number, code: string, { mode, top }: SolveContext) {
     this.where = "page";
-    const messages = planMessages(id, code, mode, this.plan?.top);
+    const messages = planMessages(id, code, mode, top);
     const next = () => {
       if (id !== this.id) return;
       const m = messages.next();

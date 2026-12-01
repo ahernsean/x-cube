@@ -190,8 +190,13 @@ node --test scripts/browser-tests.mjs             # browser tests of the built L
 The Lab supports turning, shuffling, 3D and flat views, and saving positions and algorithms
 for both puzzles. **Edit puzzle** lets you set sticker colors on either puzzle. The X-Cube
 also has the Shape tool. Debug info can save and restore an unfinished or invalid edit.
-The 3x3x3 solve guide uses the starting center colors to choose its layers. It solves the top
-edges, top corners and side edges, orients the bottom edges, places and orients the
+Before selecting **Start solving**, choose the X-Cube's **Order** or the 3x3x3's **First layer**.
+The 3x3x3 defaults to **White**. Choose **The color on top now** to start with the center
+color facing up. The Lab remembers each puzzle's answer on this device. Stop solving to
+change it.
+
+The 3x3x3 guide solves the starting layer's edges and corners, then the side edges.
+It orients the bottom edges, places and orients the
 bottom corners, then places the bottom edges. It skips completed stages and suggests
 separate regrips when they make the turns easier or bring the working pieces into view.
 The guide pauses after short positioning sequences and teaches each standard algorithm

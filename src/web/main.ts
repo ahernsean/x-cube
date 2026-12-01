@@ -9,8 +9,8 @@ import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "..
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
-import { solveSteps, type Mode, type SolveStep } from "../core/solve.ts";
-import { Planner, type Plan } from "./planner.ts";
+import { nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
+import { Planner, type Plan, type PlanOptions } from "./planner.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
 declare const THREE: any;
@@ -3456,6 +3456,7 @@ function renderInfo() {
 function debugInfo(): string {
   const q = pivot.quaternion;
   const name = (s: number) => P.slotName(s);
+  const answers = activeSolve?.answers ?? getSolveAnswers(P);
   return JSON.stringify(
     {
       lab: "x-cube debug 1",
@@ -3467,8 +3468,9 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       solving,
-      solveTop,
-      order: guideMode,
+      solveAnswers: answers,
+      solveTop: activeSolve?.top,
+      order: answers.order ?? "kinds",
       // During Lost?, the solve's steps are the ones it set aside (the turn list shown is a guess at the person's).
       steps: ((lost ?? lostEdit)?.saved.trail ?? trail).map((g) => ({ index: g.index, stage: g.step.stage, start: g.start, alg: g.step.alg, shown: g === ((lost ?? lostEdit) ? (lost ?? lostEdit)!.saved.guide : guide) })),
       // Lost? under way: the solve's own turn list and step shown, and the answers given, which replay the interview.
@@ -3795,15 +3797,18 @@ function restoreDebug(json: string) {
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
   trail = [];
-  if (P === CUBE3 && d.solving) {
+  // Older dumps recorded the X-Cube's order and always solved the 3x3x3 from the top.
+  const values = d.solveAnswers ?? (P === XCUBE && (d.order || d.solving) ? { order: d.order }
+    : P === CUBE3 && d.solving ? { startFrom: "top" } : null);
+  if (values) keepSolveAnswers(P, readSolveAnswers(P, values));
+  if (d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) {
     const start = app.base.clone();
-    const first = Number.isInteger(d.steps?.[0]?.start) ? d.steps[0].start : app.cursor;
+    const first = Number.isInteger(d.steps[0]?.start) ? d.steps[0].start : app.cursor;
     applyTurns(start, app.history.slice(0, first));
-    solveTop = typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)
-      ? d.solveTop as Color : faceCenterColor(start, 2) ?? undefined;
-  }
-  if (d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) restoreSolve(d.order === "layers" ? "layers" : "kinds", d.steps, L ? () => restoreLost(d) : undefined);
-  else if (d.edit) restoreEdit(d.edit);
+    const options = solveOptions(start);
+    if (P === CUBE3 && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+    restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
+  } else if (d.edit) restoreEdit(d.edit);
   render();
 }
 
@@ -3857,8 +3862,8 @@ let restoring: { steps: SavedStep[]; total: number; got: number; shown: Guide | 
  * from where it starts, in the order it was solved in; a step that doesn't (one Lost? made
  * to undo a slip, which no plan has) keeps its turns without a box.
  */
-function restoreSolve(mode: Mode, steps: SavedStep[], then?: () => void) {
-  if (guideMode !== mode) setGuideMode(mode);
+function restoreSolve(options: PlanOptions, steps: SavedStep[], then?: () => void) {
+  activeSolve = options;
   solving = true;
   const fit = steps.filter((s) => Number.isInteger(s.start) && s.start >= 0 && s.start <= app.history.length && typeof s.alg === "string");
   restoring = { steps: fit, total: steps.length, got: 0, shown: null, planned: new Set(), then };
@@ -3867,7 +3872,8 @@ function restoreSolve(mode: Mode, steps: SavedStep[], then?: () => void) {
 
 function restoreNext() {
   const r = restoring;
-  if (!r) return;
+  const options = activeSolve;
+  if (!r || !options) return;
   while (r.steps.length) {
     const s = r.steps[0];
     const from = app.base.clone();
@@ -3879,7 +3885,7 @@ function restoreNext() {
       applyTurns(after, back);
       const goes = encodeState(after);
       const plan = planner.plan;
-      const at = planner.indexOf(goes, guideMode, solveTop);
+      const at = planner.indexOf(goes, options);
       const holds = formatAlg(app.history.slice(s.start, s.start + back.length)) === s.alg;
       if (plan && at >= 0 && holds && back.length) {
         const g: Guide = { step: recoverStep(back, s.index), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
@@ -3892,7 +3898,7 @@ function restoreNext() {
       if (holds && back.length && planner.running) return;
       if (holds && back.length && !r.planned.has(goes)) {
         r.planned.add(goes);
-        planner.start(after, guideMode, solveTop);
+        planner.start(after, options);
         return;
       }
       r.steps.shift();
@@ -3900,7 +3906,7 @@ function restoreNext() {
     }
     const code = encodeState(from);
     const plan = planner.plan;
-    const i = planner.indexOf(code, guideMode, solveTop);
+    const i = planner.indexOf(code, options);
     if (plan && i >= 0 && i < plan.steps.length) {
       const step = plan.steps[i];
       const turns = formatAlg(app.history.slice(s.start, s.start + step.turns.length));
@@ -3917,7 +3923,7 @@ function restoreNext() {
     if (planner.running) return;
     if (!r.planned.has(code)) {
       r.planned.add(code);
-      planner.start(from, guideMode, solveTop);
+      planner.start(from, options);
       return;
     }
     r.steps.shift();
@@ -3984,7 +3990,7 @@ function updatePuzzleControls() {
   $("outer-turns").hidden = $("outer-grid").hidden = !xcube;
   $("shape-tool").hidden = !xcube;
   $("edit-start").title = xcube ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
-  $("guide").classList.toggle("cube3", !xcube);
+  buildSolveQuestions();
   fillNotationHelp();
 }
 
@@ -4098,7 +4104,6 @@ function bindUI() {
       field.focus({ preventScroll: true });
       field.select();
     }
-    else if (ds.guideMode) setGuideMode(ds.guideMode as Mode);
     else if (ds.load) {
       const s = saved.find((x) => x.id === ds.load);
       // Loaded directly: ending a solve re-renders the list, so this button is gone by then.
@@ -4751,25 +4756,72 @@ interface Guide {
 let trail: Guide[] = [];
 let guide: Guide | null = null;
 let guideLine = "";
-const GUIDE_MODE_KEY = "xcube.guideMode";
-/** The order Next step solves the outer pieces in, kept on this device. */
-let guideMode: Mode = (() => {
-  try {
-    return localStorage.getItem(GUIDE_MODE_KEY) === "layers" ? "layers" : "kinds";
-  } catch {
-    return "kinds";
-  }
-})();
+const solveAnswersByPuzzle = new Map<PuzzleDef, SolveAnswers>();
 
-function setGuideMode(mode: Mode) {
-  guideMode = mode;
-  try {
-    localStorage.setItem(GUIDE_MODE_KEY, mode);
-  } catch {
-    // The choice then lasts only for this visit.
-  }
-  render();
+function solveAnswerKey(puzzle: PuzzleDef, question: string): string {
+  return puzzle === XCUBE && question === "order" ? "xcube.guideMode" : `xcube.solve.${puzzle.id}.${question}`;
 }
+
+function getSolveAnswers(puzzle: PuzzleDef): SolveAnswers {
+  const kept = solveAnswersByPuzzle.get(puzzle);
+  if (kept) return kept;
+  const values = Object.fromEntries(solveQuestions(puzzle).filter((q) => q.remember).map((q) => {
+    try {
+      return [q.id, localStorage.getItem(solveAnswerKey(puzzle, q.id))];
+    } catch {
+      return [q.id, null];
+    }
+  }));
+  const answers = readSolveAnswers(puzzle, values);
+  solveAnswersByPuzzle.set(puzzle, answers);
+  return answers;
+}
+
+function keepSolveAnswers(puzzle: PuzzleDef, answers: SolveAnswers) {
+  solveAnswersByPuzzle.set(puzzle, answers);
+  try {
+    for (const { id, remember } of solveQuestions(puzzle)) {
+      if (remember && answers[id] !== undefined) localStorage.setItem(solveAnswerKey(puzzle, id), answers[id]);
+    }
+  } catch {
+    // The answers then last only for this visit.
+  }
+}
+
+function buildSolveQuestions() {
+  $("guide-questions").replaceChildren(...solveQuestions(P).map((question) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const label = document.createElement("span");
+    label.className = "pad-label";
+    label.textContent = question.label;
+    const group = document.createElement("div");
+    group.className = "mods guide-answers";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", question.label);
+    for (const answer of question.answers) {
+      const button = document.createElement("button");
+      button.textContent = answer.label;
+      if (answer.title) button.title = answer.title;
+      button.dataset.guideQuestion = question.id;
+      button.dataset.guideAnswer = answer.id;
+      button.onclick = () => {
+        if (solving) return;
+        keepSolveAnswers(P, { ...getSolveAnswers(P), [question.id]: answer.id });
+        render();
+      };
+      group.append(button);
+    }
+    row.append(label, group);
+    return row;
+  }));
+}
+
+function solveOptions(st: State): PlanOptions {
+  const answers = getSolveAnswers(st.puzzle);
+  return { ...solveContext(st, answers), answers };
+}
+
 const GUIDE_COLOR_KEY = "xcube.guideFullColor";
 /** Full color: a step grays nothing, and every piece keeps its edge glow. Kept on this device. */
 let guideFullColor = (() => {
@@ -4819,11 +4871,12 @@ function answerConfirm(yes: boolean) {
 let nothingKey = "", nothingVal = false;
 function nothingToSolve(): boolean {
   if (!isSolved(app.current)) return false;
-  const key = encodeState(app.current) + guideMode;
+  const { mode, top } = activeSolve ?? solveOptions(app.current);
+  const key = JSON.stringify([encodeState(app.current), mode, top]);
   if (key !== nothingKey) {
     nothingKey = key;
     try {
-      nothingVal = solveSteps(app.current, guideMode).length === 0;
+      nothingVal = nextSolveStep(app.current, mode, top) === null;
     } catch {
       nothingVal = false;
     }
@@ -4831,9 +4884,9 @@ function nothingToSolve(): boolean {
   return nothingVal;
 }
 
-/** A solve is under way: from Start solving until Stop. The order can be chosen only between solves. */
+/** A solve is under way: from Start solving until Stop. Answers are set between solves. */
 let solving = false;
-let solveTop: Color | undefined; // The original top layer of the 3x3x3 solve.
+let activeSolve: PlanOptions | null = null;
 const SOLVED_LINE = "Solved. Nothing left to do.";
 /**
  * Next step was tapped and its step is being worked out, from this position. Until it
@@ -4866,7 +4919,7 @@ planner.onChange = () => {
 function nextStep() {
   if (edit || working) return;
   flushAnimations();
-  if (!solving && P === CUBE3) solveTop = faceCenterColor(app.current, 2) ?? undefined;
+  const options = activeSolve ??= solveOptions(app.current);
   solving = true;
   working = app.current.clone();
   if (takeStep()) return;
@@ -4878,7 +4931,7 @@ function nextStep() {
     render();
   }, WORKING_MESSAGE_MS);
   // Unless the plan reaches this position and is still working toward its step, plan from here.
-  if (planner.indexOf(encodeState(app.current), guideMode, solveTop) < 0) planner.start(app.current, guideMode, solveTop);
+  if (planner.indexOf(encodeState(app.current), options) < 0) planner.start(app.current, options);
   render();
 }
 
@@ -4891,8 +4944,8 @@ function takeStep(): boolean {
     render();
     return true;
   }
-  if (!working || !plan || !solving || !app.current.equals(working)) return false;
-  const i = planner.indexOf(encodeState(working), guideMode, solveTop);
+  if (!working || !plan || !activeSolve || !app.current.equals(working)) return false;
+  const i = planner.indexOf(encodeState(working), activeSolve);
   if (i < 0 || (i === plan.steps.length && !plan.done && !plan.error)) return false;
   stopWorking();
   guideLine = "";
@@ -5528,7 +5581,7 @@ function stopGuide() {
   planner.stop();
   restoring = null;
   solving = false;
-  solveTop = undefined;
+  activeSolve = null;
   clearGuide();
   guideLine = "";
   render();
@@ -5743,7 +5796,12 @@ function refreshGuide() {
     guideLine = "";
   }
   drawGuide();
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-guide-mode]")) b.classList.toggle("sel", b.dataset.guideMode === guideMode);
+  const answers = getSolveAnswers(P);
+  for (const b of $("guide-questions").querySelectorAll<HTMLButtonElement>("[data-guide-question]")) {
+    const selected = answers[b.dataset.guideQuestion!] === b.dataset.guideAnswer;
+    b.classList.toggle("sel", selected);
+    b.setAttribute("aria-pressed", String(selected));
+  }
   $("guide-colors").classList.toggle("sel", guideFullColor);
   $("guide-colors").setAttribute("aria-pressed", String(guideFullColor));
   ($("guide-stop") as HTMLButtonElement).disabled = !solving;
@@ -7852,7 +7910,7 @@ function installProbe() {
               return meshes.length > 0 && meshes.every((m) => m.material.isMeshPhysicalMaterial) && meshes.filter((m) => m.material.depthWrite).every((m) => m.castShadow && m.receiveShadow);
             })
           : false,
-        mode: guideMode,
+        mode: activeSolve?.mode ?? solveOptions(app.current).mode,
         fullColor: guideFullColor,
         runners: guideArrows?.visible ? guideArrows.userData.runners.length : 0,
         /** Glow bands of the pieces the step doesn't apply to that are drawn, and that are not; and of those it does apply to that are drawn. */

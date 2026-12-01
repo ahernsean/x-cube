@@ -10,7 +10,7 @@ import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
-import { planLessons, solveSteps } from "../src/core/solve.ts";
+import { planLessons, readSolveAnswers, solveContext, solveSteps } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
 
 const after = (alg: string) => {
@@ -309,6 +309,19 @@ test("cube3 solver: all seven stages preserve earlier goals across regrips", () 
     }
     assert.equal(checkState.appearanceKey(), target.appearanceKey());
     assert.deepEqual(solveSteps(st), []);
+  }
+});
+
+test("cube3 solver: a solved puzzle has no step in any hold with either first layer choice", () => {
+  for (const tilt of ["", "x", "x2", "x'", "z", "z'"]) {
+    for (const spin of ["", "y", "y2", "y'"]) {
+      const hold = `${tilt} ${spin}`.trim();
+      const st = after(hold);
+      for (const startFrom of ["white", "top"]) {
+        const { mode, top } = solveContext(st, readSolveAnswers(CUBE3, { startFrom }));
+        assert.equal(planLessons(st, mode, top).next().done, true, `${startFrom}, hold ${hold || "as solved"}`);
+      }
+    }
   }
 });
 
