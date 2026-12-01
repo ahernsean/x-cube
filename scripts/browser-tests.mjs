@@ -1055,8 +1055,9 @@ labTest("guide: a solved 3x3x3 needs no step in any hold", async ({ page, check,
 
 labTest("guide: start-of-solve answers apply to the chosen puzzle and survive debug restore and reload", async ({ page, check, probe, play, settle }) => {
   const showSolve = () => page.click('[data-tab="solve"]');
-  const white = page.getByRole("button", { name: "White", exact: true });
-  const top = page.getByRole("button", { name: "The color on top now" });
+  const firstLayer = page.getByRole("group", { name: "First layer", exact: true });
+  const white = firstLayer.getByRole("button", { name: "White", exact: true });
+  const top = firstLayer.getByRole("button", { name: "The color on top now" });
   const order = page.getByRole("button", { name: "Top to bottom" });
   const debug = async () => JSON.parse(await probe("debugInfo"));
   const stop = async () => {
@@ -1068,7 +1069,7 @@ labTest("guide: start-of-solve answers apply to the chosen puzzle and survive de
   check(await order.getAttribute("aria-pressed") === "true", "the Order toggle reads the existing X-Cube preference");
   await page.selectOption("#puzzle-picker", "cube3");
   await showSolve();
-  check(await white.getAttribute("aria-pressed") === "true" && await order.count() === 0, "the 3x3x3 asks where to start and defaults to White");
+  check(await white.getAttribute("aria-pressed") === "true" && await order.count() === 0, "the 3x3x3 asks for the First layer and defaults to White");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the Solve panel fits the phone width");
   await page.click('[data-tab="turn"]');
   await play("R U F x");
@@ -1076,7 +1077,7 @@ labTest("guide: start-of-solve answers apply to the chosen puzzle and survive de
   const idle = await probe("debugInfo");
   await page.click("#next-step");
   await settle();
-  check(await top.isHidden() && (await debug()).solveTop === "W" && /white is up/.test(await page.locator("#guide-line").innerText()),
+  check(await firstLayer.isHidden() && (await debug()).solveTop === "W" && /white is up/.test(await page.locator("#guide-line").innerText()),
     "White starts with a regrip and the answer controls are hidden during the solve");
 
   await probe("restoreDebug", idle);

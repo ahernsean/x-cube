@@ -158,7 +158,7 @@ function* cube3Operations(state: State, { top = cube3Center(state, UP) }: SolveC
 
 export const cube3Method: SolveMethod = {
   questions: [{
-    id: "startFrom", label: "Start from", default: "white", remember: true,
+    id: "startFrom", label: "First layer", default: "white", remember: true,
     answers: [{ id: "white", label: "White" }, { id: "top", label: "The color on top now" }],
   }],
   setup: (_st, answers) => ({ top: answers.startFrom === "white" ? "W" : undefined }),
