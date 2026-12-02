@@ -996,6 +996,31 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   check(await probe("state") === played && await page.inputValue("#puzzle-picker") === "axis", "importing A2 selects and restores the Axis Cube");
 }, { url: hostedUrl });
 
+labTest("axis: rounded pieces carry all their stickers and shading darkens recesses", async ({ page, check, probe, play, settle, flip }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  const meshes = await probe("axisMeshes");
+  check(meshes.rounded === 26 && meshes.stickers === 42, "all 26 pieces have curved plastic and carry all 42 stickers");
+  await page.locator("#render-btn").click();
+  check(await page.locator("#shade").isVisible() && await page.locator("#shade").isChecked(), "the display panel offers Shading");
+  await page.locator("#render-btn").click();
+
+  await page.locator('[data-tab="turn"]').click();
+  await play("R U F' M2");
+  const on = await probe("axisShadeFrame");
+  await flip("shade", false);
+  await settle();
+  const off = await probe("axisShadeFrame");
+  const darker = on.filter((p, i) => off[i] - p > 12).length;
+  const lighter = on.filter((p, i) => p - off[i] > 12).length;
+  check(darker > 100 && lighter < 15,
+    `Shading darkens contact areas in the scrambled drawing (${darker} pixels darker, ${lighter} lighter)`);
+
+  await flip("shade", true);
+  await settle();
+  const restored = await probe("axisShadeFrame");
+  check(on.every((p, i) => Math.abs(p - restored[i]) < 3), "re-enabling Shading restores the same contact shadows");
+}, { url: hostedUrl });
+
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const original = await probe("state");

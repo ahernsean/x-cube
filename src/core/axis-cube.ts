@@ -1,5 +1,5 @@
 import { DIRS, IDENTITY, matVec, ROTATIONS, type Mat3, type Vec3 } from "./geometry.ts";
-import { convexFaces, dot, subtract, type Plane } from "./polyhedron.ts";
+import { convexFaces, dot, type Plane } from "./polyhedron.ts";
 import type { Color, State } from "./puzzle.ts";
 
 // The shell is a cube of side 3 rotated +60° about (1, 1, 1), in the turn mechanism's frame.
@@ -20,16 +20,15 @@ export interface ShapeFace {
   sticker: { index: number; color: Color } | null;
 }
 
-/** Intersect the shell with the three slabs that contain this slot. */
-export function axisPieceFaces(home: Vec3, cutGap = 0): ShapeFace[] {
+/** Intersect the shell with the slot's three slabs. The inset moves every plane inward. */
+export function axisPieceFaces(home: Vec3, cutGap = 0, inset = 0): ShapeFace[] {
   const cuts = DIRS.flatMap((normal) => {
-    const layer = dot(normal, home);
-    return layer > 0 ? [] : [{ normal, offset: layer + 0.5 - cutGap }];
+    return dot(normal, home) > 0 ? [] : [{ normal, offset: 0.5 - cutGap - inset }];
   });
-  const planes = [...shell, ...cuts];
+  const planes = [...shell.map(({ normal, offset }) => ({ normal, offset: offset - dot(normal, home) - inset })), ...cuts];
   return convexFaces(planes).map(({ plane, vertices }) => ({
     normal: planes[plane].normal,
-    vertices: vertices.map((p) => subtract(p, home)),
+    vertices,
     sticker: plane < shell.length ? { index: plane, color: AXIS_COLORS[plane] } : null,
   }));
 }

@@ -24,7 +24,16 @@ test("axis: the shell and cuts make 26 pieces with 42 stickers", () => {
     const colored = faces.flatMap(({ sticker }) => sticker ? [sticker.color] : []);
     counts[kind].push(colored.length);
     if (kind === "center") centers.push(colored.sort().join(""));
-    assert.deepEqual(axisPieceFaces(slot, 0.008).flatMap(({ sticker }) => sticker ? [sticker.color] : []).sort(), colored.sort());
+    const inset = 0.042;
+    const shellGap = 0.008;
+    const plastic = axisPieceFaces(slot, shellGap, inset);
+    assert.deepEqual(plastic.flatMap(({ sticker }) => sticker ? [sticker.color] : []).sort(), colored.sort());
+    for (const face of plastic) for (const v of face.vertices) {
+      const p = [v[0] + slot[0], v[1] + slot[1], v[2] + slot[2]] as const;
+      assert.ok(AXIS_SHELL_NORMALS.every((n) => dot(n, p) + inset <= 1.5 + 1e-8));
+      assert.ok(v.every((x, d) => (slot[d] > 0 || x + inset <= 0.5 - shellGap + 1e-8) &&
+        (slot[d] < 0 || x - inset >= -0.5 + shellGap - 1e-8)));
+    }
     for (const { normal, vertices, sticker } of faces) {
       for (const v of vertices) {
         const p = [v[0] + slot[0], v[1] + slot[1], v[2] + slot[2]] as const;
