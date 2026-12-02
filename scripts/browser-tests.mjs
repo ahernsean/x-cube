@@ -911,6 +911,7 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const tab = (name) => page.locator(`[data-tab="${name}"]`).click();
   const xcube = await probe("state");
+  const sharedHome = await probe("view");
   await tab("solve");
   await pick("axis");
   await settle();
@@ -921,45 +922,48 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   "the picker leaves Edit puzzle, Solve and Flat out and brings Start into view");
   const layout = await page.locator("#hold").evaluate((e) => ({
     fits: e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-    words: e.textContent,
+    words: e.innerText.replace(/\s+/g, " "),
   }));
-  check(layout.fits && layout.words.includes("purple and white up") && layout.words.includes("green and white front"), "both center colors fit in the Hold line");
+  check(layout.fits && layout.words === "Hold: purple and white up, green and white front, green and purple right",
+    `the Hold line has its label, a space and both colors of each center ("${layout.words}")`);
   const verifyStickers = () => page.evaluate(() => {
     const p = window.xcubeProbe;
     const hits = p.scan3d(2);
-    const counts = {};
     const wrong = [];
     for (const { slot, face, color, piece, modelPiece } of hits) {
-      counts[color] = (counts[color] ?? 0) + 1;
       if (slot === "?" || color !== p.model(slot, face) || piece !== modelPiece) wrong.push(`${slot}/${face}`);
     }
-    return { counts, wrong, stickers: hits.map(({ slot, face }) => `${slot}/${face}`).sort() };
+    return {
+      wrong,
+      stickers: hits.map(({ slot, face }) => `${slot}/${face}`).sort(),
+      up: hits.filter(({ slot }) => slot === "U").map(({ color }) => color).sort().join(""),
+    };
   });
   const home = await verifyStickers();
-  check(!home.wrong.length && home.counts.W === 7 && home.counts.B === 7 && home.counts.R === 7 &&
-    Object.keys(home.counts).length === 3, `Home shows seven stickers each on white, blue and red (${JSON.stringify(home)})`);
+  check(!home.wrong.length && home.up === "PW" && home.stickers.length > 10 && JSON.stringify(await probe("view")) === JSON.stringify(sharedHome),
+    `the default view shares Home's turn axes and shows the purple and white center up (${JSON.stringify(home)})`);
   await tab("turn");
   await page.locator('[data-move="U"]').click();
   await settle();
   const afterU = await probe("state");
   check(afterU !== solved && await probe("turns") === "U" && await page.locator("#shape-chip").isHidden(), "the turn button changes the position");
   const turned = await verifyStickers();
-  check(!turned.wrong.length && turned.counts.G > 0 && turned.stickers.join() !== home.stickers.join(),
+  check(!turned.wrong.length && turned.stickers.join() !== home.stickers.join(),
     `the turned pieces draw their stickers in the right slots and colors (${JSON.stringify(turned)})`);
   await page.locator("#undo").click();
   await settle();
   check(await probe("state") === solved, "Undo puts the Axis Cube back");
   const frame = await page.locator("#scene").boundingBox();
   const from = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
-  const viewBefore = JSON.parse(await probe("debugInfo")).view.join();
   await gesture(drag(from, 55, 25));
   await settle();
-  check(await probe("state") === solved && JSON.parse(await probe("debugInfo")).view.join() !== viewBefore,
+  check(await probe("state") === solved && JSON.stringify(await probe("view")) !== JSON.stringify(sharedHome),
     "dragging on a piece changes the view");
   await page.locator('[data-view="home"]').click();
   await settle();
   const sameHome = await verifyStickers();
-  check(JSON.stringify(sameHome) === JSON.stringify(home), "Home restores the view of the square shell");
+  check(JSON.stringify(await probe("view")) === JSON.stringify(sharedHome) && JSON.stringify(sameHome) === JSON.stringify(home),
+    "Home restores the view with the purple and white center up");
 
   const holdBefore = await hold();
   await play("R M 2Uw'");

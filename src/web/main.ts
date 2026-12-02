@@ -84,11 +84,6 @@ export const VIEWS: Record<string, Quat> = {
   top: axisQuat(1, 0, 0, HALF),
   bottom: axisQuat(1, 0, 0, -HALF),
 };
-// Square up the tilted shell, then show white up, blue front and red right in the Home view.
-const axisHome = qmul(qmul(VIEWS.home, axisQuat(0, 1, 0, Math.PI)),
-  axisQuat(1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3), -Math.PI / 3));
-const homeView = () => P === AXIS_CUBE ? axisHome : VIEWS.home;
-
 let tween: { from: any; to: any; start: number; ms: number } | null = null;
 
 /** Turns the view to q: in 350 ms, or, given msPerQuarter, at that many milliseconds per quarter turn of the view. */
@@ -308,7 +303,7 @@ function initScene(canvas: HTMLCanvasElement) {
   scene.add(key);
   keyLight = key;
   pivot = new THREE.Group();
-  const h = homeView();
+  const h = VIEWS.home;
   pivot.quaternion.set(h[0], h[1], h[2], h[3]);
   scene.add(pivot);
   camera.position.set(0, 0, 13.5);
@@ -1473,8 +1468,7 @@ function updateCompass() {
     if (!el) continue;
     if (refreshText) {
       const axis = P === AXIS_CUBE;
-      const colors = axis ? axisCenterColors(app.current, d) : [faceCenterColor(app.current, d)];
-      const [a, b] = colors;
+      const [a, b] = centerColors(app.current, d);
       const fill = a ? NET_COLOR[a] : "transparent";
       const gradient = b
         ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${NET_COLOR[b]}"/></linearGradient>`
@@ -1563,20 +1557,26 @@ function updateCompass() {
   }
 }
 
-/** The Axis Cube center on the given turn axis, named by its two stickers. */
-function axisCenterColors(st: State, d: number): Color[] {
-  const id = st.occ[st.puzzle.slotAt(DIRS[d])];
-  return st.puzzle.pieceShapes?.[id]?.flatMap((face) => face.sticker ? [face.sticker.color] : [])
-    .sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) ?? [];
+/** The colors of the center on a turn axis, in the order used to name it. */
+function centerColors(st: State, d: number): Color[] {
+  const { puzzle } = st;
+  if (puzzle === AXIS_CUBE) {
+    const id = st.occ[puzzle.slotAt(DIRS[d])];
+    return (puzzle.pieceShapes?.[id] ?? []).flatMap((face) => face.sticker ? [face.sticker.color] : [])
+      .sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b]));
+  }
+  for (let k = puzzle.range; k > 0; k -= puzzle.step) {
+    const s = puzzle.slotAt([DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k]);
+    if (s < 0 || st.occ[s] < 0) continue;
+    const color = st.colorAt(s, d);
+    return color ? [color] : [];
+  }
+  return [];
 }
 
-/** Color of the center sticker currently showing on puzzle face d (outermost center along that axis). */
-function faceCenterColor(st: State, d: number): Color | null {
-  for (let k = st.puzzle.range; k > 0; k -= st.puzzle.step) {
-    const s = st.puzzle.slotAt([DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k]);
-    if (s >= 0 && st.occ[s] >= 0) return st.colorAt(s, d);
-  }
-  return null;
+function renderHold(st: State) {
+  const centerName = (d: number) => centerColors(st, d).map((c) => COLOR_NAME[c]).join(" and ") || "?";
+  setHtml($("hold-sides"), `<span>${centerName(2)} up,</span> <span>${centerName(4)} front,</span> <span>${centerName(0)} right</span>`);
 }
 
 let view3dSection: HTMLElement | null = null;
@@ -2559,16 +2559,11 @@ function stopPlaying() {
 
 const PUZZLE_KEY = "xcube-lab-puzzle";
 const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor">>();
-let gridView: Quat | undefined;
 
 /** Switch definitions after flushing old motion and before recomputing with the new turns. */
 function changePuzzle(next: PuzzleDef) {
   if (P === next) return;
   puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor });
-  if (next === AXIS_CUBE) {
-    gridView = (tween?.to ?? pivot.quaternion).toArray();
-    goToView(axisHome);
-  } else if (P === AXIS_CUBE) goToView(gridView ?? VIEWS.home);
   P = next;
   trail = [];
   codeTyped = codeBlank = editingTurns = false;
@@ -2937,17 +2932,7 @@ function render() {
   // Undo, over the 3D view's corner, only while there is a turn to undo.
   $("undo").hidden = app.cursor <= 0 || shuffling;
 
-  // hold: which center colors face up, toward you and to your right, as they are now
-  const side = (d: number) => {
-    if (st.puzzle === AXIS_CUBE) return axisCenterColors(st, d).map((c) => COLOR_NAME[c]).join(" and ");
-    const c = faceCenterColor(st, d);
-    return c ? COLOR_NAME[c] : "?";
-  };
-  const hold = P === AXIS_CUBE
-    ? `<span>${side(2)} up,</span> <span>${side(4)} front,</span> <span>${side(0)} right</span>`
-    : `${side(2)} up, ${side(4)} front, ${side(0)} right`;
-  setHtml($("hold"), `<span class="hold-pre">Hold: </span>${hold}`);
-  $("hold").title = "Up, toward you, and on your right, by the center colors as they are now";
+  renderHold(st);
 
   // message
   const msg = $("message");
@@ -4253,7 +4238,7 @@ function bindUI() {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]"))
     b.addEventListener("click", () => {
       const name = b.dataset.view!;
-      const q = name === "home" ? homeView() : VIEWS[name];
+      const q = VIEWS[name];
       if (q) goToView(q);
     });
   // Tapping an edge label turns the view to look straight at that face.

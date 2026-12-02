@@ -77,7 +77,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .puzzle-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .btn.edit-btn[hidden], #guide[hidden], #panel-flat[hidden], #tabs button[hidden], #render-pop label[hidden] { display: none; }
 .hold.axis-hold { white-space: normal; }
-.axis-hold > span { display: inline-block; }
+.axis-hold #hold-sides > span { display: inline-block; }
 .hold { margin: 0; font-size: 13px; min-width: 0; flex: 1 1 auto; }
 /* Orientation labels around the 3D view: the face pointing each way. */
 .compass { position: absolute; inset: 0; pointer-events: none; font: 700 13px var(--f-display); letter-spacing: 0.05em; color: var(--muted); }
@@ -572,7 +572,7 @@ details[open] summary { margin-bottom: 8px; }
       <button class="btn small" data-view="bottom">Down</button>
     </div>
     <div class="hold-row">
-      <p class="hold" id="hold" aria-live="polite"></p>
+      <p class="hold" id="hold" aria-live="polite" title="Up, toward you, and on your right, by the center colors as they are now"><span class="hold-pre">Hold:</span> <span id="hold-sides"></span></p>
       <label class="puzzle-choice" title="Choose puzzle">
         <span class="puzzle-icon" aria-hidden="true">&#x1F9E9;&#xFE0E;</span>
         <select id="puzzle-picker" aria-label="Puzzle"></select>
