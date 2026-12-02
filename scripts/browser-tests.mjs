@@ -907,6 +907,91 @@ labTest("multi-puzzle: the selector fits beside Home and Hold on a phone", async
   check(!(await page.locator("#puzzle-picker").evaluate((e) => e.inert)), "the selector is available after editing");
 }, { url: standaloneUrl, context: { viewport: { width: 320, height: 700 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } });
 
+labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async ({ page, check, probe, play, settle, hold, counter, gesture }) => {
+  const pick = (id) => page.selectOption("#puzzle-picker", id);
+  const tab = (name) => page.locator(`[data-tab="${name}"]`).click();
+  const xcube = await probe("state");
+  await tab("solve");
+  await pick("axis");
+  await settle();
+  const solved = await probe("state");
+  check(/^A2:/.test(solved) && await page.locator("#shape-chip").isVisible(), "the picker opens a solved Axis Cube");
+  check(await page.locator("#edit-start").isHidden() && await page.locator('[data-tab="solve"]').isHidden() &&
+    await page.locator('[data-tab="flat"]').isHidden() && await page.locator('[data-tab="start"]').getAttribute("aria-selected") === "true",
+  "the picker leaves Edit puzzle, Solve and Flat out and brings Start into view");
+  const layout = await page.locator("#hold").evaluate((e) => ({
+    fits: e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    words: e.textContent,
+  }));
+  check(layout.fits && layout.words.includes("purple and white up") && layout.words.includes("green and white front"), "both center colors fit in the Hold line");
+  const verifyStickers = () => page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const hits = p.scan3d(2);
+    const counts = {};
+    const wrong = [];
+    for (const { slot, face, color, piece, modelPiece } of hits) {
+      counts[color] = (counts[color] ?? 0) + 1;
+      if (slot === "?" || color !== p.model(slot, face) || piece !== modelPiece) wrong.push(`${slot}/${face}`);
+    }
+    return { counts, wrong, stickers: hits.map(({ slot, face }) => `${slot}/${face}`).sort() };
+  });
+  const home = await verifyStickers();
+  check(!home.wrong.length && home.counts.W === 7 && home.counts.B === 7 && home.counts.R === 7 &&
+    Object.keys(home.counts).length === 3, `Home shows seven stickers each on white, blue and red (${JSON.stringify(home)})`);
+  await tab("turn");
+  await page.locator('[data-move="U"]').click();
+  await settle();
+  const afterU = await probe("state");
+  check(afterU !== solved && await probe("turns") === "U" && await page.locator("#shape-chip").isHidden(), "the turn button changes the position");
+  const turned = await verifyStickers();
+  check(!turned.wrong.length && turned.counts.G > 0 && turned.stickers.join() !== home.stickers.join(),
+    `the turned pieces draw their stickers in the right slots and colors (${JSON.stringify(turned)})`);
+  await page.locator("#undo").click();
+  await settle();
+  check(await probe("state") === solved, "Undo puts the Axis Cube back");
+  const frame = await page.locator("#scene").boundingBox();
+  const from = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+  const viewBefore = JSON.parse(await probe("debugInfo")).view.join();
+  await gesture(drag(from, 55, 25));
+  await settle();
+  check(await probe("state") === solved && JSON.parse(await probe("debugInfo")).view.join() !== viewBefore,
+    "dragging on a piece changes the view");
+  await page.locator('[data-view="home"]').click();
+  await settle();
+  const sameHome = await verifyStickers();
+  check(JSON.stringify(sameHome) === JSON.stringify(home), "Home restores the view of the square shell");
+
+  const holdBefore = await hold();
+  await play("R M 2Uw'");
+  const played = await probe("state");
+  check(played !== afterU && await counter() === "3/3" && await hold() !== holdBefore, "typed turns play and update the centers");
+  await page.locator("#rewind").click();
+  await settle();
+  check(await probe("state") === solved && await counter() === "0/3", "backward playback returns to the start");
+  await page.locator("#last").click();
+  await settle();
+  check(await probe("state") === played, "playing again repeats the position");
+
+  await tab("start");
+  await page.fill("#save-name", "Axis position");
+  await page.locator("#save").click();
+  await page.locator("#shuffle").click();
+  await settle();
+  check((await probe("shuffleTurns")).split(" ").length === 30 && await probe("state") !== played &&
+    await counter() === "0/0", "Shuffle plays 30 turns and makes the result the new start");
+  await pick("xcube");
+  check(await probe("state") === xcube && await page.locator("#edit-start").isVisible() &&
+    await page.locator('[data-tab="solve"]').isVisible() && await page.locator('[data-tab="flat"]').isVisible(), "the X-Cube keeps its position and controls");
+  await page.locator("#saved-list li").filter({ hasText: "Axis position" }).getByRole("button", { name: "Load" }).click();
+  check(await probe("state") === played && await page.inputValue("#puzzle-picker") === "axis", "loading a saved position selects the Axis Cube");
+  await pick("cube3");
+  check(/^C2:/.test(await probe("state")) && await page.locator("#edit-start").isVisible(), "the 3x3x3 keeps its own position and controls");
+  await page.locator(".code-box summary").click();
+  await page.fill("#code", played);
+  await page.locator("#import").click();
+  check(await probe("state") === played && await page.inputValue("#puzzle-picker") === "axis", "importing A2 selects and restores the Axis Cube");
+}, { url: hostedUrl });
+
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const original = await probe("state");

@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
+import { AXIS_SHELL_NORMALS, axisPieceFaces } from "../src/core/axis-cube.ts";
+import { axisRotation } from "../src/core/geometry.ts";
+import { parseAlg } from "../src/core/notation.ts";
+import { cross, dot, subtract } from "../src/core/polyhedron.ts";
+import { AXIS_CUBE, CUBE3, State, applyTurns, invertTurns } from "../src/core/puzzle.ts";
+import { decodeState, encodeState, stateCodePuzzle } from "../src/core/serialize.ts";
+
+const at = (alg: string, puzzle = AXIS_CUBE) => {
+  const st = State.solved(puzzle);
+  assert.ok(applyTurns(st, parseAlg(alg, puzzle)).ok);
+  return st;
+};
+
+test("axis: the shell and cuts make 26 pieces with 42 stickers", () => {
+  const counts = { corner: [] as number[], edge: [] as number[], center: [] as number[] };
+  const stickers = new Array(6).fill(0), areas = new Array(6).fill(0);
+  const centers: string[] = [];
+  for (const { kind, home, id } of AXIS_CUBE.pieces) {
+    const slot = AXIS_CUBE.slotPos[home];
+    const faces = AXIS_CUBE.pieceShapes![id];
+    const colored = faces.flatMap(({ sticker }) => sticker ? [sticker.color] : []);
+    counts[kind].push(colored.length);
+    if (kind === "center") centers.push(colored.sort().join(""));
+    assert.deepEqual(axisPieceFaces(slot, 0.008).flatMap(({ sticker }) => sticker ? [sticker.color] : []).sort(), colored.sort());
+    for (const { normal, vertices, sticker } of faces) {
+      for (const v of vertices) {
+        const p = [v[0] + slot[0], v[1] + slot[1], v[2] + slot[2]] as const;
+        assert.ok(AXIS_SHELL_NORMALS.every((n) => dot(n, p) <= 1.5 + 1e-8));
+        assert.ok(v.every((axis, d) => (slot[d] > 0 || axis <= 0.5 + 1e-8) && (slot[d] < 0 || axis >= -0.5 - 1e-8)));
+      }
+      for (let i = 1; i < vertices.length - 1; i++) {
+        const area = dot(cross(subtract(vertices[i], vertices[0]), subtract(vertices[i + 1], vertices[0])), normal) / 2;
+        assert.ok(area > 1e-8);
+        if (sticker) areas[sticker.index] += area;
+      }
+      if (sticker) stickers[sticker.index]++;
+    }
+  }
+  assert.deepEqual(counts.corner.sort(), [1, 1, 1, 1, 1, 1, 3, 3]);
+  assert.deepEqual(counts.edge.sort(), [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+  assert.deepEqual(counts.center, [2, 2, 2, 2, 2, 2]);
+  assert.deepEqual(centers.sort(), ["BR", "BY", "GP", "GW", "PW", "RY"]);
+  assert.deepEqual(stickers, [7, 7, 7, 7, 7, 7]);
+  assert.ok(areas.every((area) => Math.abs(area - 9) < 1e-8));
+});
+
+test("axis: turns match the 3x3x3, change the shape and undo exactly", () => {
+  const home = at("");
+  assert.ok(isHomeShape(home) && isSolved(home));
+  assert.ok(isInShape(at("x y")) && isSolved(at("x y")));
+  assert.ok(!isHomeShape(at("x")));
+  for (const turn of ["R", "L", "U", "D", "F", "B", "M", "E", "S"]) {
+    const st = at(turn);
+    assert.ok(!isInShape(st) && !isSolved(st), turn);
+  }
+  const alg = "R U M' F2 S x 2Lw' E D";
+  const axis = at(alg), cube3 = at(alg, CUBE3);
+  assert.deepEqual(axis.occ, cube3.occ);
+  assert.deepEqual(axis.ori, cube3.ori);
+  assert.ok(applyTurns(axis, invertTurns(parseAlg(alg, AXIS_CUBE))).ok);
+  assert.ok(axis.equals(home));
+});
+
+test("axis: state codes select the puzzle and keep center orientation", () => {
+  const st = at("M E M' U2 M E' M' U2"); // both centers turn in place
+  const solved = at("");
+  assert.deepEqual(st.occ, solved.occ);
+  assert.notEqual(st.appearanceKey(), solved.appearanceKey());
+  assert.ok(!isSolved(st));
+  for (const pos of [solved, st, at("R M' U2 z S' B")]) {
+    const code = encodeState(pos);
+    assert.match(code, /^A2:[A-Z]{4}( [A-Z]{4}){5}$/);
+    assert.equal(stateCodePuzzle(code), AXIS_CUBE);
+    assert.ok(decodeState(code.toLowerCase().replaceAll(" ", "-")).equals(pos));
+    assert.throws(() => decodeState(code.slice(3)), /typo/);
+    assert.throws(() => decodeState(code.slice(0, -1) + (code.endsWith("A") ? "B" : "A")), /typo/);
+  }
+  const unturnable = solved.clone();
+  unturnable.ori[AXIS_CUBE.slotAt([0, 1, 0])] = axisRotation(1, 1);
+  assert.match(encodeState(unturnable), /^A1:/);
+  assert.ok(decodeState(encodeState(unturnable)).equals(unturnable));
+});
