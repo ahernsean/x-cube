@@ -319,8 +319,8 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   stickers with rounded corners.
 - `src/web/axis-occlusion.ts`: ambient occlusion from the Axis Cube's occupied volume,
   updated as its layers turn.
-- `src/web/axis-glow.ts`: colored glow bands along the Axis Cube's angled edges,
-  attached to the piece whose sticker supplies the color.
+- `src/web/axis-glow.ts`: a soft image of the Axis Cube's hidden stickers, drawn
+  behind the opaque puzzle so the halo continues around corners.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
@@ -562,8 +562,9 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   which sees only one side of a corner. Recomputed every frame during turns, from where
   the pieces are right then: a face between a turning layer and its neighbors is
   exposed, and glows, from just after the turn starts until just before it ends. The
-  Axis Cube builds its bands along the angled faces in the 3D view. They move with each
-  piece and fade as the sticker around the edge turns into view.
+  Axis Cube draws its hidden stickers into an offscreen image and softens that image
+  behind the opaque puzzle. The halo follows the pieces and continues around corners.
+  Stickers facing the camera contribute through the puzzle's lighting.
 - **Shading:** on the X-Cube and 3x3x3, grid-based ambient occlusion. Filled grid spots
   in front of each face corner darken it (three near and five farther with less weight).
   The darkness blends across the face. Applied to stickers and plastic; recomputed every frame during turns. The flat

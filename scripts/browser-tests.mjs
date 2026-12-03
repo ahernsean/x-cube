@@ -1059,6 +1059,39 @@ labTest("axis: edge glow shows around angled faces and follows the pieces throug
   const solvedGlow = await probe("axisDrawnFrame", true);
   check(changedPixels(solved, solvedGlow) > 100, "colored glow is visible around the solved puzzle's edges");
 
+  // Look under the solved shell as in the corner comparison. The glow must
+  // continue from the side to the underside through the lower-left bend.
+  const debug = await probe("debugInfo");
+  await page.addStyleTag({ content: "#scene { width: 400px !important; height: 400px !important; }" });
+  await page.evaluate(() => dispatchEvent(new Event("resize")));
+  const cornerView = await page.evaluate(() => {
+    const T = window.THREE;
+    return new T.Quaternion().setFromEuler(new T.Euler(-0.48, -0.66, 0))
+      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI))
+      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 1, 1).normalize(), -Math.PI / 3)).toArray();
+  });
+  const pose = JSON.parse(debug);
+  await probe("restoreDebug", JSON.stringify({ ...pose, view: cornerView }));
+  await settle();
+  const corner = await probe("axisDrawnFrame");
+  const cornerGlow = await probe("axisDrawnFrame", true);
+  // Read the silhouette from the unlit background. WebGL rows run bottom to top.
+  let run = 0, longest = 0;
+  for (let y = 35; y < 95; y++) {
+    const left = Array.from({ length: 192 }, (_, x) => x).find((x) => corner[x + y * 192] > 5);
+    const lit = left !== undefined && [1, 2, 3, 4].some((offset) => {
+      const i = left - offset + y * 192;
+      return cornerGlow[i] - corner[i] > 12;
+    });
+    if (lit) {
+      run++;
+    } else run = 0;
+    longest = Math.max(longest, run);
+  }
+  check(longest > 8, `the halo continues along the side into the underside corner (${longest} consecutive rows)`);
+  await probe("restoreDebug", debug);
+  await settle();
+
   await page.locator('[data-tab="turn"]').click();
   await play("R U F' M2");
   const turned = await probe("axisDrawnFrame");

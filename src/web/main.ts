@@ -13,7 +13,7 @@ import { nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestio
 import { axisPieceFaces } from "../core/axis-cube.ts";
 import { polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { AxisOcclusion } from "./axis-occlusion.ts";
-import { axisGlowGeometry, axisGlowMaterial } from "./axis-glow.ts";
+import { AxisGlowRender } from "./axis-glow.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
@@ -61,6 +61,7 @@ let renderer: any, scene: any, camera: any, pivot: any;
 const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let axisOcclusion: AxisOcclusion | undefined;
+let axisGlow: AxisGlowRender | undefined;
 const AXIS_BEVEL_RADIUS = 0.086;
 const AXIS_GAP = 0.008;
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
@@ -341,7 +342,7 @@ function initScene(canvas: HTMLCanvasElement) {
     bodyMat.envMap = envTex;
     bodyMat.envMapIntensity = LIGHT.plasticEnv;
   }
-  let axisBodyMat: any, axisGlowMat: any;
+  let axisBodyMat: any;
   const axisStickerMats = new Map<Color, any>();
   // Stickers sit on the flat part of each face, with rounded corners.
   const plane = roundedSquare(0.82, 0.07);
@@ -446,12 +447,13 @@ function initScene(canvas: HTMLCanvasElement) {
   }
   buildPieceMeshes = () => {
     axisOcclusion?.clearPieces();
+    axisGlow?.clear();
     if (P === AXIS_CUBE && !axisOcclusion) {
       axisOcclusion = new AxisOcclusion(THREE);
       axisBodyMat = axisOcclusion.material(bodyMat.clone());
       axisBodyMat.color.setHex(0x35363a);
       axisBodyMat.vertexColors = false;
-      axisGlowMat = axisGlowMaterial(THREE);
+      axisGlow = new AxisGlowRender(THREE);
     }
     for (const group of meshes) {
       for (const mesh of group.children) {
@@ -485,11 +487,8 @@ function initScene(canvas: HTMLCanvasElement) {
           sticker.receiveShadow = true;
           probeInfo.set(sticker, { id: c.id, d: index });
           g.add(sticker);
+          axisGlow!.add(THREE, sticker, STICKER[color]);
         }
-        const glow = new THREE.Mesh(axisGlowGeometry(THREE, faces, AXIS_BEVEL_RADIUS, STICKER), axisGlowMat);
-        glow.layers.set(GLOW3D_LAYER);
-        glow.renderOrder = 2;
-        g.add(glow);
         continue;
       }
       const bodyMesh = new THREE.Mesh(withAoColors(body), bodyMat);
@@ -1684,7 +1683,11 @@ function frame() {
     renderNetAnimation();
     if (view3dOpen) {
       if (P === AXIS_CUBE) axisOcclusion?.update(pivot, aoOn["3d"]);
+      const glow = P === AXIS_CUBE && glowOn["3d"] && axisGlow;
+      if (glow) glow.draw(renderer, camera);
+      renderer.autoClear = !glow;
       renderer.render(scene, camera);
+      renderer.autoClear = true;
       drawCount.view++;
       if (edit?.highlight || lostOutlined()) {
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -7866,7 +7869,14 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setRenderTarget(probeTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
+    const glow = mode === "drawn" && P === AXIS_CUBE && also === GLOW3D_LAYER && axisGlow;
+    const autoClear = renderer.autoClear;
+    if (glow) {
+      glow.draw(renderer, cam, probeTarget);
+      renderer.autoClear = false;
+    }
     renderer.render(scene, cam);
+    renderer.autoClear = autoClear;
     renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
   } finally {
     renderer.setRenderTarget(null);

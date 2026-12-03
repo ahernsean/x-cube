@@ -1,85 +1,100 @@
 import type * as Three from "three";
-import type { ShapeFace } from "../core/axis-cube.ts";
-import type { Vec3 } from "../core/geometry.ts";
-import type { Color } from "../core/puzzle.ts";
 
-const REACH = 0.48;
+/** A soft image of the hidden stickers, drawn behind the opaque puzzle. */
+export class AxisGlowRender {
+  private readonly source: Three.Scene;
+  private readonly screen: Three.Scene;
+  private readonly screenCamera: Three.OrthographicCamera;
+  private readonly target: Three.WebGLRenderTarget;
+  private readonly blur: Three.WebGLRenderTarget;
+  private readonly material: Three.ShaderMaterial;
+  private readonly copies: { original: Three.Mesh; copy: Three.Mesh }[] = [];
+  private readonly clearColor: Three.Color;
 
-/** A colored band in the plane of each face that borders a sticker around an edge. */
-export function axisGlowGeometry(
-  THREE: typeof Three,
-  faces: readonly ShapeFace[],
-  bevel: number,
-  stickerColors: Record<Color, number>,
-): Three.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [], sides: number[] = [], colors: number[] = [];
-  const index: number[] = [];
-  const across = new THREE.Vector3();
-  for (const face of faces) {
-    const up = new THREE.Vector3(...face.normal);
-    const emit = (v: Vec3, side: Vec3, color: Three.Color, s: number, t: number) => {
-      const level = bevel - 0.024;
-      pos.push(v[0] + up.x * level + across.x * t, v[1] + up.y * level + across.y * t, v[2] + up.z * level + across.z * t);
-      sides.push(...side);
-      colors.push(color.r, color.g, color.b);
-      uv.push(s, t / REACH);
-    };
-    for (const [i, a] of face.vertices.entries()) {
-      const b = face.vertices[(i + 1) % face.vertices.length];
-      const neighbor = faces.find((f) => f !== face && f.sticker && f.vertices.includes(a) && f.vertices.includes(b));
-      if (!neighbor?.sticker) continue;
-      // Project the sticker normal onto the neighboring face to find the direction
-      // out past the edge. Start below the rounded plastic so it masks the band's root.
-      across.set(...neighbor.normal).addScaledVector(up, -up.dot(across)).normalize();
-      const color = new THREE.Color(stickerColors[neighbor.sticker.color]);
-      const start = pos.length / 3;
-      emit(a, neighbor.normal, color, 0, 0);
-      emit(b, neighbor.normal, color, 1, 0);
-      emit(a, neighbor.normal, color, 0, REACH);
-      emit(b, neighbor.normal, color, 1, REACH);
-      index.push(start, start + 2, start + 1, start + 2, start + 3, start + 1);
-    }
+  constructor(privateThree: typeof Three) {
+    const T = privateThree;
+    this.source = new T.Scene();
+    this.screen = new T.Scene();
+    this.screenCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.target = new T.WebGLRenderTarget(384, 384, { depthBuffer: true });
+    this.blur = new T.WebGLRenderTarget(384, 384, { depthBuffer: false });
+    this.clearColor = new T.Color();
+    this.material = new T.ShaderMaterial({
+      uniforms: { source: { value: this.target.texture }, spread: { value: new T.Vector2() }, gain: { value: 1 } },
+      transparent: true, depthTest: false, depthWrite: false,
+      vertexShader: `
+        varying vec2 p;
+        void main() {
+          p = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }`,
+      fragmentShader: `
+        uniform sampler2D source;
+        uniform vec2 spread;
+        uniform float gain;
+        varying vec2 p;
+        void main() {
+          vec4 sum = vec4(0.0);
+          float weight = 0.0;
+          for (int i = -16; i <= 16; i++) {
+            float distance = float(i);
+            float w = exp(-distance * distance / 60.0);
+            vec4 s = texture2D(source, p + distance * spread);
+            sum += vec4(s.rgb * s.a, s.a) * w;
+            weight += w;
+          }
+          float alpha = sum.a / weight;
+          gl_FragColor = vec4(sum.rgb / max(sum.a, 0.0001), min(0.94, alpha * gain));
+        }`,
+    });
+    this.screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), this.material));
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  geo.setAttribute("stickerNormal", new THREE.Float32BufferAttribute(sides, 3));
-  geo.setAttribute("glowColor", new THREE.Float32BufferAttribute(colors, 3));
-  geo.setIndex(index);
-  return geo;
-}
 
-export function axisGlowMaterial(THREE: typeof Three): Three.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `
-      attribute vec3 stickerNormal, glowColor;
-      varying vec3 vColor;
-      varying vec2 vBand;
-      varying float vFade;
+  clear() {
+    for (const { copy } of this.copies) {
+      this.source.remove(copy);
+      (copy.material as Three.Material).dispose();
+    }
+    this.copies.length = 0;
+  }
 
-      void main() {
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vec3 viewDir = normalize(cameraPosition - world.xyz);
-        vec3 stickerDir = normalize(mat3(modelMatrix) * stickerNormal);
-        vFade = 1.0 - smoothstep(-0.05, 0.19, dot(stickerDir, viewDir));
-        vColor = glowColor;
-        vBand = uv;
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vColor;
-      varying vec2 vBand;
-      varying float vFade;
+  add(T: typeof Three, original: Three.Mesh, color: number) {
+    const material = new T.MeshBasicMaterial({ color, side: T.BackSide, toneMapped: false });
+    const copy = new T.Mesh(original.geometry, material);
+    copy.matrixAutoUpdate = false;
+    this.copies.push({ original, copy });
+    this.source.add(copy);
+  }
 
-      void main() {
-        float taper = smoothstep(0.0, 0.12, min(vBand.x, 1.0 - vBand.x));
-        float opacity = 0.92 * taper * pow(1.0 - smoothstep(0.12, 1.0, vBand.y), 1.8) * vFade;
-        if (opacity < 0.003) discard;
-        gl_FragColor = vec4(vColor, opacity);
-      }
-    `,
-  });
+  draw(renderer: Three.WebGLRenderer, camera: Three.Camera, output: Three.WebGLRenderTarget | null = null) {
+    camera.updateMatrixWorld();
+    for (const { original, copy } of this.copies) {
+      original.updateWorldMatrix(true, false);
+      copy.matrix.copy(original.matrixWorld);
+    }
+    const alpha = renderer.getClearAlpha();
+    renderer.getClearColor(this.clearColor);
+    const size = renderer.getSize(this.material.uniforms.spread.value);
+    const aspect = size.x / size.y;
+    renderer.setRenderTarget(this.target);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(this.source, camera);
+    this.material.uniforms.source.value = this.target.texture;
+    this.material.uniforms.spread.value.set(1 / 384, 0);
+    this.material.uniforms.gain.value = 1;
+    renderer.setRenderTarget(this.blur);
+    renderer.clear();
+    renderer.render(this.screen, this.screenCamera);
+    this.material.uniforms.source.value = this.blur.texture;
+    this.material.uniforms.spread.value.set(0, aspect / 384);
+    this.material.uniforms.gain.value = 4.2;
+    renderer.setRenderTarget(output);
+    renderer.setClearColor(this.clearColor, alpha);
+    renderer.clear();
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(this.screen, this.screenCamera);
+    renderer.autoClear = autoClear;
+  }
 }
