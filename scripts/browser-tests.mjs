@@ -223,6 +223,12 @@ const MIXED = "F f R U r";
 const moved = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 0.02);
 const drag = (from, dx, dy) => [["pointerdown", from.x, from.y], ...[1, 2, 3, 4, 5, 6].map((i) => ["pointermove", from.x + (dx * i) / 6, from.y + (dy * i) / 6]), ["pointerup", from.x + dx, from.y + dy]];
 const fmt = (v) => v.map((x) => x.toFixed(2)).join(" ");
+const messageAtViewTop = (page) => page.$eval("#message", (message) => {
+  const view = document.getElementById("scene").getBoundingClientRect();
+  const box = message.getBoundingClientRect();
+  return !message.hidden && box.height > 0 && box.top >= view.top && box.top <= view.top + 12 &&
+    box.left >= view.left && box.right <= view.right && Math.abs(box.left + box.right - view.left - view.right) < 2;
+});
 
 function helpers(page) {
   const probe = (fn, ...args) => page.evaluate(([f, a]) => window.xcubeProbe[f](...a), [fn, args]);
@@ -1494,8 +1500,25 @@ labTest("gestures: X-Cube swipes distinguish inner turns, outer turns, and refus
   check(hit?.slot === "Fx.U" && hit.face === "U", "the swipe starts on the top sticker of the incomplete front extension");
   await swipe(upperFront, -50, 0);
   check(await probe("state") === state && await probe("turns") === "R r" &&
-    /f refused: extension has 6\/9 pieces/.test(await page.locator("#message").textContent()), "swiping the incomplete extension refuses f");
+    /f refused: extension has 6\/9 pieces/.test(await page.locator("#message").textContent()) &&
+    await messageAtViewTop(page), "the refused swipe shows the reason at the top of the 3D view");
 });
+
+labTest("gestures: a refused turn button shows the reason over the 3D view on a wide screen", async ({ page, check, probe, play, settle }) => {
+  await play("R");
+  const state = await probe("state");
+  const message = page.locator("#message");
+  await page.locator('[data-move="f"]').click();
+  check(await messageAtViewTop(page) && await message.textContent() === "f refused: extension has 6/9 pieces." &&
+    await probe("state") === state, "the refused turn shows over the canvas and leaves the position alone");
+  await message.click();
+  check(await message.isHidden(), "tapping the refusal dismisses it");
+
+  await page.locator("#undo").click();
+  await settle();
+  check(await message.textContent() === "Undid R." && await message.evaluate((e) => getComputedStyle(e).position) === "fixed",
+    "the next ordinary message uses the page position");
+}, { context: { viewport: { width: 1200, height: 900 }, hasTouch: true } });
 
 labTest("gestures: a steep view still picks the layer along the touched face", async ({ check, probe, settle, swipe }) => {
   const debug = JSON.parse(await probe("debugInfo"));

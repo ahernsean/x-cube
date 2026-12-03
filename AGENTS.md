@@ -511,10 +511,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   scrolls up and down by itself, and the one shown is kept on the device. The panels' own
   headings are hidden (the tabs name them). On an iPhone every turn button shows without
   scrolling, and the flat view is sized to show whole, its ⓘ over its empty corner. Help and switches open in panels over the views; messages float
-  over the top of the 3D view (on wide screens, near the bottom of the screen) and fade after
-  4 seconds (8 for errors) or a tap. **Wide** (900 px and up, an iPad in landscape): the 3D
-  view and the strip on the left, staying put, and the panels stacked in a column on the
-  right, each collapsing from its heading; no tabs.
+  over the top of the screen (on wide screens, near the bottom) and fade after
+  4 seconds (8 for errors) or a tap. When a swipe or turn button is refused, the message
+  appears at the top of the 3D viewport on every screen size. **Wide** (900 px and up,
+  an iPad in landscape): the 3D view and the strip on the left, staying put, and the
+  panels stacked in a column on the right, each collapsing from its heading; no tabs.
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step

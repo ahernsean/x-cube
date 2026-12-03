@@ -1817,10 +1817,10 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
   const { axis, sign, dirX, dirY, pxPerRadian } = swipe;
   const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
   if (def === undefined) return null;
-  const why = blockedReason(app.current, { def, amount: 1 });
+  const turn: Turn = { def, amount: 1 };
+  const why = blockedReason(app.current, turn);
   if (why) {
-    setMessage(`${P.moves[def].name} refused: ${why.replace(/^\w+ blocked: /, "")}`, "error");
-    render();
+    showRefusedTurn(turn, why);
     return null;
   }
   tween = null;
@@ -2414,10 +2414,11 @@ function flushAnimations() {
 
 // ------------------------------------------------------------------ actions
 
-// Messages float over the page near the bottom (they never move the layout) and fade
-// after a few seconds, longer for errors; tapping one dismisses it.
+// Messages float over the page or the 3D view without moving the layout. They
+// disappear after a few seconds, longer for errors, or when tapped.
 let messageSeq = 0;
 let messageControls: string[] = [];
+let messagePlace: "page" | "view" = "page";
 let messageShown = 0;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 /**
@@ -2425,10 +2426,11 @@ let messageTimer: ReturnType<typeof setTimeout> | undefined;
  * draws them). Every message ends as a sentence does: a period is added unless it ends in
  * punctuation already ("Shuffling…").
  */
-function setMessage(text: string, kind: "info" | "error" | "ok" = "info", controls: string[] = []) {
+function setMessage(text: string, kind: "info" | "error" | "ok" = "info", controls: string[] = [], place: "page" | "view" = "page") {
   app.message = text && !/[.!?…:]$/.test(text) ? `${text}.` : text;
   app.messageKind = kind;
   messageControls = controls;
+  messagePlace = place;
   messageSeq++;
 }
 function dismissMessage() {
@@ -2437,14 +2439,18 @@ function dismissMessage() {
   $("message").hidden = true;
 }
 
+function showRefusedTurn(turn: Turn, why: string) {
+  setMessage(`${turnName(turn)} refused: ${why.replace(/^\w+ blocked: /, "")}`, "error", [], "view");
+  render();
+}
+
 /** Tap a move button: add the turn at the cursor (discarding any "redo" turns). */
 function doTurn(turn: Turn) {
   if (lost) return;
   flushAnimations();
   const why = blockedReason(app.current, turn);
   if (why) {
-    setMessage(`${turnName(turn)} refused: ${why.replace(/^\w+ blocked: /, "")}`, "error");
-    render();
+    showRefusedTurn(turn, why);
     return;
   }
   app.history = app.history.slice(0, app.cursor);
@@ -2979,6 +2985,9 @@ function render() {
 
   // message
   const msg = $("message");
+  const stage = $("scene").parentElement!;
+  const messageHost = messagePlace === "view" ? stage : stage.parentElement!;
+  if (msg.parentElement !== messageHost) messageHost.append(msg);
   msg.replaceChildren();
   const names = messageControls.filter((n) => app.message.includes(n));
   const parts = names.length ? app.message.split(new RegExp(`(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`)) : [app.message];
