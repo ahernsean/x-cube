@@ -1812,7 +1812,7 @@ function gridSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): S
 }
 
 /** Match the swipe against the initial screen motion of the touched point for each turn axis. */
-function axisSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): SwipeTurn | null {
+function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): SwipeTurn | null {
   const [sx, sy] = toScreen(el, hit.point);
   const step = 0.01;
   // A nearly stationary screen projection gives little evidence for a turn and must
@@ -1838,7 +1838,7 @@ function axisSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): S
 }
 
 function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx: number, dy: number): Live | null {
-  const swipe = P === AXIS_CUBE ? axisSwipeTurn(el, hit, dx, dy) : gridSwipeTurn(el, hit, dx, dy);
+  const swipe = P.pieceShapes ? projectedSwipeTurn(el, hit, dx, dy) : gridSwipeTurn(el, hit, dx, dy);
   if (!swipe) return null;
   const { axis, sign, dirX, dirY, pxPerRadian } = swipe;
   const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
@@ -8406,7 +8406,7 @@ function installProbe() {
       if (id < 0 || dir < 0) return null;
       const group = meshes[id];
       let center;
-      if (P === AXIS_CUBE) {
+      if (P.pieceShapes) {
         const sticker = group.children.find((mesh: any) => probeInfo.get(mesh)?.d === dir);
         if (!sticker) return null;
         center = sticker.position.clone();
