@@ -1763,8 +1763,7 @@ interface Live {
   sign: number; // +1 if moving the finger along the swipe direction turns CCW about +axis
   dirX: number; // on-screen unit direction of the swipe
   dirY: number;
-  pxPerUnit: number; // screen pixels per world unit along that direction
-  radius: number; // distance of the touched point from the turning axis
+  pxPerRadian: number;
   x0: number;
   y0: number;
   t0: number;
@@ -1773,14 +1772,22 @@ interface Live {
 let live: Live | null = null;
 let settle: { live: Live; from: number; to: number; start: number; ms: number } | null = null;
 
+interface SwipeTurn {
+  axis: number;
+  sign: number;
+  dirX: number;
+  dirY: number;
+  pxPerRadian: number;
+}
+
 /**
- * Start turning the layer under a swipe. Of the two directions you can slide along
+ * Of the two directions you can slide along
  * the touched face, take the one whose on-screen direction best matches the swipe.
  * Moving the face (normal n) toward direction m is a rotation about n x m; the touched
  * piece's position along that axis picks the layer: 1 = inner turn, 2 = outer
  * (extension) turn, 0 = middle slice.
  */
-function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx: number, dy: number): Live | null {
+function gridSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): SwipeTurn | null {
   const len = Math.hypot(dx, dy);
   const [sx, sy] = toScreen(el, hit.point);
   let best: { m: Vec3; score: number; vx: number; vy: number; vl: number } | null = null;
@@ -1800,6 +1807,40 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
   const n = hit.normal, m = best.m;
   const r: Vec3 = [n[1] * m[2] - n[2] * m[1], n[2] * m[0] - n[0] * m[2], n[0] * m[1] - n[1] * m[0]];
   const axis = r.findIndex((v) => v !== 0);
+  const radius = Math.max(0.8, Math.hypot(...hit.point.toArray().filter((_: number, i: number) => i !== axis)));
+  return { axis, sign: r[axis], dirX: best.vx / best.vl, dirY: best.vy / best.vl, pxPerRadian: (best.vl / 0.4) * radius };
+}
+
+/** Match the swipe against the initial screen motion of the touched point for each turn axis. */
+function axisSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): SwipeTurn | null {
+  const [sx, sy] = toScreen(el, hit.point);
+  const step = 0.01;
+  // A nearly stationary screen projection gives little evidence for a turn and must
+  // not turn a tiny drag into several quarters.
+  const minSpeed = el.clientHeight * 0.1;
+  let best: SwipeTurn | null = null;
+  let bestScore = 0;
+  for (const axis of [0, 1, 2]) {
+    const tangent = new THREE.Vector3().setComponent(axis, 1).cross(hit.point);
+    const [ex, ey] = toScreen(el, hit.point.clone().addScaledVector(tangent, step));
+    const vx = ex - sx, vy = ey - sy;
+    const distance = Math.hypot(vx, vy);
+    if (distance < 1e-6) continue;
+    const speed = Math.max(minSpeed, distance / step);
+    const dot = dx * vx + dy * vy;
+    const score = Math.abs(dot) / (step * speed);
+    if (score <= bestScore) continue;
+    bestScore = score;
+    const sign = Math.sign(dot);
+    best = { axis, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: speed };
+  }
+  return best;
+}
+
+function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx: number, dy: number): Live | null {
+  const swipe = P === AXIS_CUBE ? axisSwipeTurn(el, hit, dx, dy) : gridSwipeTurn(el, hit, dx, dy);
+  if (!swipe) return null;
+  const { axis, sign, dirX, dirY, pxPerRadian } = swipe;
   const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
   if (def === undefined) return null;
   const why = blockedReason(app.current, { def, amount: 1 });
@@ -1814,17 +1855,15 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
     const id = app.current.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
-  const p = [hit.point.x, hit.point.y, hit.point.z];
-  const radius = Math.max(0.8, Math.hypot(...p.filter((_, i) => i !== axis)));
+  if (P === AXIS_CUBE) tween = null;
   return {
     group,
     axisVec: new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0),
     def,
-    sign: r[axis],
-    dirX: best.vx / best.vl,
-    dirY: best.vy / best.vl,
-    pxPerUnit: best.vl / 0.4,
-    radius,
+    sign,
+    dirX,
+    dirY,
+    pxPerRadian,
     x0,
     y0,
     t0: performance.now(),
@@ -1834,7 +1873,7 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
 
 function updateLiveTurn(l: Live, x: number, y: number) {
   const along = (x - l.x0) * l.dirX + (y - l.y0) * l.dirY; // pixels along the swipe direction
-  l.theta = (l.sign * (along / l.pxPerUnit)) / l.radius;
+  l.theta = l.sign * along / l.pxPerRadian;
   l.group.quaternion.setFromAxisAngle(l.axisVec, l.theta);
   drawDuringTurn({ def: l.def, angle: l.theta, before: app.current });
 }
@@ -2009,7 +2048,7 @@ function bindOrbit(el: HTMLElement) {
       // While editing colors, a drag anywhere tumbles the view and a tap paints (below).
       // While Lost? asks its questions, the puzzle shown can't be turned: a drag tumbles the view.
       // So too during a step of a solve: a turn made on the screen would leave the step.
-      const hit = busy || P === AXIS_CUBE || edit || lost || stepUnderway() ? null : pickCube(el, e.clientX, e.clientY);
+      const hit = busy || edit || lost || stepUnderway() ? null : pickCube(el, e.clientX, e.clientY);
       if (hit) {
         const id = e.pointerId;
         pending = {
@@ -2085,7 +2124,7 @@ function bindOrbit(el: HTMLElement) {
       const p0 = pending;
       clearPending();
       const tx = e.clientX - p0.x, ty = e.clientY - p0.y;
-      if (Math.hypot(tx, ty) >= SWIPE_PX && e.timeStamp - p0.t0 < HOLD_TO_TUMBLE_MS) {
+      if (e.type === "pointerup" && Math.hypot(tx, ty) >= SWIPE_PX && e.timeStamp - p0.t0 < HOLD_TO_TUMBLE_MS) {
         flushAnimations();
         const l = beginLiveTurn(el, p0.hit, p0.x, p0.y, tx, ty);
         if (l) {
@@ -2095,10 +2134,12 @@ function bindOrbit(el: HTMLElement) {
       }
     }
     if (live && liveId === e.pointerId) {
-      const l = live;
-      live = null;
+      if (e.type === "pointercancel") cancelLiveTurn();
+      else {
+        releaseLiveTurn(live);
+        live = null;
+      }
       liveId = null;
-      releaseLiveTurn(l);
     }
     if (pts.size === 0) {
       stage.classList.remove("tumbling");
@@ -3501,14 +3542,12 @@ function infoHelp(): string[] {
       'The message under the colors says whether the puzzle as shown is a valid one. ' + (P === XCUBE ? 'The shape or the colors could be invalid. ' : '') + 'Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
     ];
   }
-  if (P === AXIS_CUBE) return [
-    "Drag to tumble the view. Two fingers spin it. Use the Turn panel to turn a layer. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.",
-    "The labels point along the turn axes and show the two colors of each center. Tap a label to look along that axis.",
-  ];
   const gestures = solving
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin it. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
-  const labels = "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
+  const labels = P === AXIS_CUBE
+    ? "The labels point along the turn axes and show the two colors of each center. Tap a label to look along that axis."
+    : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
   if (!solving) return [gestures, labels];
   return [
     gestures,
@@ -7817,8 +7856,8 @@ function endEdit(apply: boolean) {
 // from the fault methods (which the tests use to check that a misdrawn piece is caught),
 // it only reads: it draws into its own offscreen buffer, so the visible views don't change.
 // - model(slot, face): the color the puzzle model says is there.
-// - sticker(slot, face): where the center of the sticker in that slot, facing that way,
-//   appears on screen (client coordinates), to aim gestures at.
+// - sticker(slot, face): where the center of the sticker appears on screen (client
+//   coordinates), to aim gestures at. For the Axis Cube, face names the solved shell face.
 // - at3d(x, y), scan3d() and flatFace(face): what is drawn there. One offscreen pass draws
 //   each sticker in a color that encodes its piece and face (an ID buffer); the slot
 //   and direction it is drawn at come from that piece's mesh transform (not from the
@@ -8365,10 +8404,18 @@ function installProbe() {
       const id = drawn.occ[s];
       const dir = COMPASS_FACES.indexOf(face);
       if (id < 0 || dir < 0) return null;
-      const o = drawn.ori[s];
-      const d = [0, 1, 2, 3, 4, 5].find((k) => ROT_DIR[o * 6 + k] === dir)!;
-      if (!P.pieces[id].stickers[d] && !anyFace) return null;
-      const p = meshes[id].localToWorld(new THREE.Vector3(DIRS[d][0] * 0.4945, DIRS[d][1] * 0.4945, DIRS[d][2] * 0.4945)).project(camera);
+      const group = meshes[id];
+      let center;
+      if (P === AXIS_CUBE) {
+        const sticker = group.children.find((mesh: any) => probeInfo.get(mesh)?.d === dir);
+        if (!sticker) return null;
+        center = sticker.position.clone();
+      } else {
+        const d = [0, 1, 2, 3, 4, 5].find((k) => ROT_DIR[drawn.ori[s] * 6 + k] === dir)!;
+        if (!P.pieces[id].stickers[d] && !anyFace) return null;
+        center = new THREE.Vector3(...DIRS[d]).multiplyScalar(0.4945);
+      }
+      const p = group.localToWorld(center).project(camera);
       const r = canvas().getBoundingClientRect();
       return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
     },

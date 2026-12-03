@@ -426,8 +426,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   in CSS (the browser's own marker is hidden).
 - **Gestures:** swipe on the cube turns the layer under the finger, live, settling to the
   nearest quarter turn; long press then drag, or drag the background, tumbles the view;
-  two fingers spin it; double tap (cube or background) undoes the last turn. While turns
-  play, a tap pauses them at once, the turn in progress stopped part-way (`pausedAt`; a
+  two fingers spin it; double tap (cube or background) undoes the last turn. On the Axis
+  Cube, each of the three layers through the touched piece has a direction of motion at
+  the touched point. The Lab turns the layer whose on-screen motion best fits the swipe.
+  While turns play, a tap pauses them at once, the turn in progress stopped part-way (`pausedAt`; a
   "Paused · tap to go on" pill over the view), and another tap goes on from there; ■ while
   paused lets the turn in progress finish and stops (play-testers whose puzzle jams fell
   behind a step playing on its own). During a step of a solve, with turns of it still to

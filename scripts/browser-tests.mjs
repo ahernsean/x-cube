@@ -295,7 +295,7 @@ function helpers(page) {
   // slowly the browser draws: without a GPU a frame can take most of a second, and
   // Playwright's mouse waits for a frame after each event, which would make every swipe a
   // hold. A step is [type, x, y] or a pause in milliseconds.
-  const gesture = async (steps) => {
+  const gesture = async (steps, waitForIdle = true) => {
     await page.evaluate(async (steps) => {
       const c = document.getElementById("scene");
       for (const st of steps) {
@@ -307,7 +307,7 @@ function helpers(page) {
         c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
       }
     }, steps);
-    await settle();
+    if (waitForIdle) await settle();
   };
   const swipe = (from, dx, dy) => gesture(drag(from, dx, dy));
   // Sets an effect switch the way a tap would.
@@ -980,12 +980,12 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await page.locator("#undo").click();
   await settle();
   check(await probe("state") === solved, "Undo puts the Axis Cube back");
-  const frame = await page.locator("#scene").boundingBox();
-  const from = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
-  await gesture(drag(from, 55, 25));
+  const from = await probe("sticker", "F", "F");
+  const [down, ...dragAfterHold] = drag(from, 55, 25);
+  await gesture([down, 500, ...dragAfterHold]);
   await settle();
   check(await probe("state") === solved && JSON.stringify(await probe("view")) !== JSON.stringify(sharedHome),
-    "dragging on a piece changes the view");
+    "holding a piece before dragging changes the view");
   await page.locator('[data-view="home"]').click();
   await settle();
   const sameHome = await verifyStickers();
@@ -1021,6 +1021,51 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await page.fill("#code", played);
   await page.locator("#import").click();
   check(await probe("state") === played && await page.inputValue("#puzzle-picker") === "axis", "importing A2 selects and restores the Axis Cube");
+}, { url: hostedUrl });
+
+labTest("axis swipes: tilted stickers turn in the direction of a drag using their current layers", async ({ page, check, probe, startFresh, swipe, gesture, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await startFresh();
+  const solved = await probe("state");
+  const home = await probe("view");
+  const from = await probe("sticker", "F", "F");
+  const hit = await probe("at3d", from.x, from.y);
+  check(hit?.slot === "F" && hit.color === "G", "the swipe starts on the front center's green sticker");
+
+  // The center can turn either middle slice. A diagonal across the corner turns the front layer.
+  const corner = await probe("sticker", "UFR", "R");
+  for (const [at, dx, dy, move] of [[from, 5, 32, "M"], [from, 32, 12, "E"], [corner, 19, 26, "F"]]) {
+    await swipe(at, dx, dy);
+    const turns = await probe("turns");
+    check(turns === move && await probe("state") !== solved &&
+      JSON.stringify(await probe("view")) === JSON.stringify(home), `the swipe turns ${move} without tumbling (played "${turns}")`);
+    const swiped = await probe("state");
+    await startFresh();
+    await play(move);
+    check(await probe("state") === swiped, `swiping and typing ${move} give the same position`);
+    await startFresh();
+  }
+
+  const [down, ...steps] = drag(from, -32, -12);
+  const lift = steps.at(-1);
+  await gesture([down, ...steps.slice(0, -1)], false);
+  const during = await probe("sticker", "F", "F");
+  check(during.x < from.x - 10 && await probe("turns") === "", "the sticker follows the drag before the turn is recorded");
+  await gesture([["pointercancel", lift[1], lift[2]]]);
+  check(await probe("state") === solved && await probe("turns") === "", "a cancelled swipe leaves the starting position and history");
+  await gesture([down, lift]);
+  check(await probe("turns") === "E'", "a flick in the opposite direction turns E′ even without intermediate events");
+
+  await startFresh();
+  await play("R");
+  await page.evaluate(() => document.querySelector('[data-view="front"]').click());
+  await settle();
+  const moved = await probe("sticker", "UBR", "F");
+  const afterR = await probe("at3d", moved.x, moved.y);
+  check(afterR?.slot === "UBR" && afterR.color === "G", "the swipe hits the green sticker moved from UFR to UBR");
+  await swipe(moved, -23, -24);
+  const turns = await probe("turns");
+  check(turns === "R B", `the moved sticker turns its current back layer in the Front view (played "${turns}")`);
 }, { url: hostedUrl });
 
 labTest("axis: rounded pieces carry all their stickers and shading darkens recesses", async ({ page, check, probe, play, settle, flip }) => {
