@@ -3,6 +3,7 @@
 
 import { AXIS_COLORS, axisPieceFaces, type ShapeFace } from "./axis-cube.ts";
 import { axisRotation, DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
 
@@ -110,6 +111,24 @@ interface TurnTable {
   rot: number; // rotation index applied to pieces
 }
 
+export interface StateCodeFormat {
+  ranking: PositionRanking;
+  index: {
+    prefix: string;
+    letters: number;
+    checkPrime: bigint;
+    checkRemainder: bigint;
+    omitPrefixOnWrite?: boolean;
+  };
+  slots: {
+    prefix: string;
+    allowEmpty?: boolean;
+    allowOrientationMismatch?: boolean;
+    caseSensitivePrefix?: boolean;
+    legacyCrc32?: boolean;
+  };
+}
+
 /**
  * A puzzle as data: everything the engine reads about one kind of puzzle. Every State
  * carries the definition it belongs to, so code that has a state needs nothing else.
@@ -117,6 +136,7 @@ interface TurnTable {
 export interface PuzzleDef<K extends string = string> {
   id: string;
   name: string;
+  stateCode: StateCodeFormat;
   range: number;
   step: number;
   slotPos: readonly Vec3[];
@@ -147,7 +167,7 @@ export interface PuzzleDef<K extends string = string> {
   scratchOri: Uint8Array;
 }
 
-export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): PuzzleDef<K> {
+export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode"> {
   const { range: R, step } = spec;
   const n = (2 * R) / step + 1;
   const onGrid = (c: number) => c >= -R && c <= R && (c + R) % step === 0;
@@ -314,7 +334,7 @@ export function inHomeX(p: Vec3): boolean {
   return Math.abs(y) <= 1 && Math.abs(x) <= 2 && Math.abs(z) <= 2 && (Math.abs(x) <= 1 || Math.abs(z) <= 1);
 }
 
-export const XCUBE: PuzzleDef<Kind> = buildPuzzle<Kind>({
+const xCubeGrid = buildPuzzle<Kind>({
   id: "xcube",
   name: "X-Cube",
   range: 2,
@@ -362,6 +382,18 @@ export const XCUBE: PuzzleDef<Kind> = buildPuzzle<Kind>({
   ],
 });
 
+export const xCubeRanking = buildXCubeRanking(xCubeGrid);
+export const XCUBE: PuzzleDef<Kind> = {
+  ...xCubeGrid,
+  stateCode: {
+    ranking: xCubeRanking,
+    // Keep the unprefixed form already used for saved X2 codes.
+    index: { prefix: "X2:", letters: 44, checkPrime: 3046917721n, checkRemainder: 1n, omitPrefixOnWrite: true },
+    // X1 holds empty spots and editor positions with pieces in arbitrary spots and orientations.
+    slots: { prefix: "X1:", allowEmpty: true, allowOrientationMismatch: true, caseSensitivePrefix: true },
+  },
+};
+
 // ---------------------------------------------------------------- the 3x3x3
 
 /**
@@ -372,7 +404,7 @@ export const XCUBE: PuzzleDef<Kind> = buildPuzzle<Kind>({
  * is refused: the WCA has no lowercase wide turns (it reads r as R, Regulation E2c6+), and
  * on the X-Cube r is an outer turn, so here it would mean something else in each place.
  */
-export const CUBE3: PuzzleDef<CubeKind> = buildPuzzle<CubeKind>({
+const cube3Grid = buildPuzzle<CubeKind>({
   id: "cube3",
   name: "3x3x3",
   range: 1,
@@ -392,10 +424,27 @@ export const CUBE3: PuzzleDef<CubeKind> = buildPuzzle<CubeKind>({
   ],
 });
 
+export const cube3Ranking = buildFixedCoreRanking(cube3Grid);
+export const CUBE3: PuzzleDef<CubeKind> = {
+  ...cube3Grid,
+  stateCode: {
+    ranking: cube3Ranking,
+    index: { prefix: "C2:", letters: 24, checkPrime: 4283639641n, checkRemainder: 2n },
+    // Some saved C1 codes include a checksum after the slot pairs.
+    slots: { prefix: "C1:", legacyCrc32: true },
+  },
+};
+
 export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   ...CUBE3,
   id: "axis",
   name: "Axis Cube",
+  stateCode: {
+    ranking: cube3Ranking,
+    // A different remainder distinguishes A2 from C2 even if the prefix is lost.
+    index: { ...CUBE3.stateCode.index, prefix: "A2:", checkRemainder: 3n },
+    slots: { prefix: "A1:" },
+  },
   faceColor: AXIS_COLORS,
   pieceShapes: CUBE3.pieces.map(({ home }) => axisPieceFaces(CUBE3.slotPos[home])),
   // Its stickers belong to the polygons, so none are indexed by the mechanism's axes.
