@@ -39,9 +39,9 @@ float axisAmbientLight() {
     float near = axisOccupancy(start + d * 0.09);
     float mid = axisOccupancy(start + d * 0.22);
     float far = axisOccupancy(start + d * 0.38);
-    blocked += max(near, max(0.75 * mid, 0.35 * far));
+    blocked += max(near, max(0.83 * mid, 0.42 * far));
   }
-  return 1.0 - 0.067 * blocked;
+  return 1.0 - 0.087 * blocked;
 }
 `;
 

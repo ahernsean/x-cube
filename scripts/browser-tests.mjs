@@ -1006,10 +1006,10 @@ labTest("axis: rounded pieces carry all their stickers and shading darkens reces
 
   await page.locator('[data-tab="turn"]').click();
   await play("R U F' M2");
-  const on = await probe("axisShadeFrame");
+  const on = await probe("axisDrawnFrame");
   await flip("shade", false);
   await settle();
-  const off = await probe("axisShadeFrame");
+  const off = await probe("axisDrawnFrame");
   const darker = on.filter((p, i) => off[i] - p > 12).length;
   const lighter = on.filter((p, i) => p - off[i] > 12).length;
   check(darker > 100 && lighter < 15,
@@ -1017,8 +1017,31 @@ labTest("axis: rounded pieces carry all their stickers and shading darkens reces
 
   await flip("shade", true);
   await settle();
-  const restored = await probe("axisShadeFrame");
+  const restored = await probe("axisDrawnFrame");
   check(on.every((p, i) => Math.abs(p - restored[i]) < 3), "re-enabling Shading restores the same contact shadows");
+}, { url: hostedUrl });
+
+labTest("axis: edge glow shows around angled faces and follows the pieces through turns", async ({ page, check, probe, play, settle, flip }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.locator("#render-btn").click();
+  check(await page.locator("#glow").isVisible() && await page.locator("#glow").isChecked(), "the display panel offers Edge glow");
+  await page.locator("#render-btn").click();
+
+  const changedPixels = (a, b) => a.filter((p, i) => Math.abs(p - b[i]) > 16).length;
+  const solved = await probe("axisDrawnFrame");
+  const solvedGlow = await probe("axisDrawnFrame", true);
+  check(changedPixels(solved, solvedGlow) > 100, "colored glow is visible around the solved puzzle's edges");
+
+  await page.locator('[data-tab="turn"]').click();
+  await play("R U F' M2");
+  const turned = await probe("axisDrawnFrame");
+  const turnedGlow = await probe("axisDrawnFrame", true);
+  check(changedPixels(turned, turnedGlow) > 100 && changedPixels(solvedGlow, turnedGlow) > 500,
+    "the new position draws glow beside its turned pieces");
+  await flip("glow", false);
+  await settle();
+  const hidden = await probe("axisDrawnFrame", true);
+  check(changedPixels(turned, hidden) === 0 && changedPixels(turnedGlow, hidden) > 100, "turning Edge glow off clears the bands");
 }, { url: hostedUrl });
 
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {

@@ -3,7 +3,7 @@ import type { Vec3 } from "../core/geometry.ts";
 import type { ShapeFace } from "../core/axis-cube.ts";
 import { centroid } from "../core/polyhedron.ts";
 
-const ARC_SEGMENTS = 4;
+const ARC_SEGMENTS = 6;
 
 /** Expand an inset polyhedron by a ball of the rounding radius. Flat faces are joined
  * by cylindrical edges and spherical corners, all with continuous surface normals. */
@@ -88,24 +88,35 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
     const rel = new THREE.Vector3(...p).sub(center);
     return new THREE.Vector2(rel.dot(u), rel.dot(v));
   });
-  const corners = points.map((p, i) => {
-    const prev = points.at(i - 1)!.clone().sub(p).normalize();
-    const next = points[(i + 1) % points.length].clone().sub(p).normalize();
-    const bisector = prev.clone().add(next).normalize();
-    const distance = 0.012 / Math.abs(bisector.cross(prev));
-    return p.clone().addScaledVector(bisector, distance);
-  });
+  // Clip against each inset edge. A short edge can disappear as its two neighbors meet.
+  let corners = points;
+  for (const [i, a] of points.entries()) {
+    const edge = points[(i + 1) % points.length].clone().sub(a).normalize();
+    const distance = (p: Three.Vector2) => edge.cross(p.clone().sub(a)) - 0.014;
+    corners = corners.flatMap((b, j) => {
+      const a = corners.at(j - 1)!;
+      const from = distance(a), to = distance(b);
+      const clipped: Three.Vector2[] = [];
+      if ((from < 0) !== (to < 0)) clipped.push(a.clone().lerp(b, from / (from - to)));
+      if (to >= 0) clipped.push(b);
+      return clipped;
+    });
+  }
+
   const shape = new THREE.Shape();
   corners.forEach((p, i) => {
     const prev = corners.at(i - 1)!.clone().sub(p);
     const next = corners[(i + 1) % corners.length].clone().sub(p);
     const halfAngle = prev.angleTo(next) / 2;
-    const setback = Math.min(0.052 / Math.tan(halfAngle), 0.23 * Math.min(prev.length(), next.length()));
+    const tangent = Math.tan(halfAngle);
+    const setback = Math.min(0.086 / tangent, 0.38 * Math.min(prev.length(), next.length()));
+    const radius = setback * tangent;
     const enter = p.clone().add(prev.setLength(setback));
     const leave = p.clone().add(next.setLength(setback));
-    if (i === 0) shape.moveTo(enter.x, enter.y);
-    else shape.lineTo(enter.x, enter.y);
-    shape.quadraticCurveTo(p.x, p.y, leave.x, leave.y);
+    const arcCenter = prev.add(next).normalize().multiplyScalar(Math.hypot(setback, radius)).add(p);
+    const start = enter.clone().sub(arcCenter).angle();
+    const end = leave.clone().sub(arcCenter).angle();
+    shape.absarc(arcCenter.x, arcCenter.y, radius, start, end);
   });
   shape.closePath();
   return {
