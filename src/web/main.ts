@@ -1715,7 +1715,8 @@ const LAYER_MOVE: Record<number, Record<number, string>> = {
 
 interface CubeHit {
   point: any; // hit point, puzzle frame
-  normal: Vec3; // face normal, puzzle frame (unit axis vector)
+  normal: Vec3; // surface normal in the puzzle frame
+  faceDir: number; // nearest grid direction, for sticker editing
   cell: Vec3; // the touched piece's grid position, puzzle frame
 }
 
@@ -1739,10 +1740,11 @@ function pickCube(el: HTMLElement, clientX: number, clientY: number): CubeHit | 
     const ax = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
     const k = ax.indexOf(Math.max(...ax));
     const sgn = Math.sign([n.x, n.y, n.z][k]);
-    const normal: Vec3 = [k === 0 ? sgn : 0, k === 1 ? sgn : 0, k === 2 ? sgn : 0];
+    const face: Vec3 = [k === 0 ? sgn : 0, k === 1 ? sgn : 0, k === 2 ? sgn : 0];
     return {
       point: pivot.worldToLocal(h.point.clone()),
-      normal,
+      normal: [n.x, n.y, n.z],
+      faceDir: dirIndex(face),
       cell: [Math.round(o.position.x), Math.round(o.position.y), Math.round(o.position.z)],
     };
   }
@@ -1780,37 +1782,6 @@ interface SwipeTurn {
   pxPerRadian: number;
 }
 
-/**
- * Of the two directions you can slide along
- * the touched face, take the one whose on-screen direction best matches the swipe.
- * Moving the face (normal n) toward direction m is a rotation about n x m; the touched
- * piece's position along that axis picks the layer: 1 = inner turn, 2 = outer
- * (extension) turn, 0 = middle slice.
- */
-function gridSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): SwipeTurn | null {
-  const len = Math.hypot(dx, dy);
-  const [sx, sy] = toScreen(el, hit.point);
-  let best: { m: Vec3; score: number; vx: number; vy: number; vl: number } | null = null;
-  for (let axis = 0; axis < 3; axis++) {
-    if (hit.normal[axis] !== 0) continue;
-    const a: Vec3 = [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0];
-    const [ex, ey] = toScreen(el, hit.point.clone().add(new THREE.Vector3(a[0] * 0.4, a[1] * 0.4, a[2] * 0.4)));
-    const vx = ex - sx, vy = ey - sy;
-    const vl = Math.hypot(vx, vy) || 1;
-    const score = (dx * vx + dy * vy) / (len * vl);
-    if (!best || Math.abs(score) > Math.abs(best.score)) {
-      const sg = score >= 0 ? 1 : -1;
-      best = { m: [a[0] * sg, a[1] * sg, a[2] * sg], score, vx: vx * sg, vy: vy * sg, vl };
-    }
-  }
-  if (!best) return null;
-  const n = hit.normal, m = best.m;
-  const r: Vec3 = [n[1] * m[2] - n[2] * m[1], n[2] * m[0] - n[0] * m[2], n[0] * m[1] - n[1] * m[0]];
-  const axis = r.findIndex((v) => v !== 0);
-  const radius = Math.max(0.8, Math.hypot(...hit.point.toArray().filter((_: number, i: number) => i !== axis)));
-  return { axis, sign: r[axis], dirX: best.vx / best.vl, dirY: best.vy / best.vl, pxPerRadian: (best.vl / 0.4) * radius };
-}
-
 /** Match the swipe against the initial screen motion of the touched point for each turn axis. */
 function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): SwipeTurn | null {
   const [sx, sy] = toScreen(el, hit.point);
@@ -1828,7 +1799,10 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
     if (distance < 1e-6) continue;
     const speed = Math.max(minSpeed, distance / step);
     const dot = dx * vx + dy * vy;
-    const score = Math.abs(dot) / (step * speed);
+    // Similar screen directions can turn different layers near a corner or a
+    // foreshortened face. Favor axes that lie along the touched surface.
+    const alongSurface = Math.sqrt(Math.max(0, 1 - hit.normal[axis] ** 2));
+    const score = Math.abs(dot) / (step * speed) * alongSurface;
     if (score <= bestScore) continue;
     bestScore = score;
     const sign = Math.sign(dot);
@@ -1838,7 +1812,7 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
 }
 
 function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx: number, dy: number): Live | null {
-  const swipe = P.pieceShapes ? projectedSwipeTurn(el, hit, dx, dy) : gridSwipeTurn(el, hit, dx, dy);
+  const swipe = projectedSwipeTurn(el, hit, dx, dy);
   if (!swipe) return null;
   const { axis, sign, dirX, dirY, pxPerRadian } = swipe;
   const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
@@ -2151,7 +2125,7 @@ function bindOrbit(el: HTMLElement) {
       else if (isTap && edit) {
         const h = pickCube(el, e.clientX, e.clientY);
         if (edit.paint === "shape") tapShape(el, e.clientX, e.clientY, h);
-        else if (!shapeFirst(el, e.clientX, e.clientY, h) && h) paintSticker(P.slotAtXYZ(h.cell[0], h.cell[1], h.cell[2]), dirIndex(h.normal));
+        else if (!shapeFirst(el, e.clientX, e.clientY, h) && h) paintSticker(P.slotAtXYZ(h.cell[0], h.cell[1], h.cell[2]), h.faceDir);
       } else if (isTap && !lost && (pausedAt !== null || ((anim || queue.length) && !shuffling))) {
         // A tap while turns play pauses them, at once; a tap while paused goes on.
         if (pausedAt !== null) resumePlayback();

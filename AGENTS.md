@@ -429,9 +429,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   rotation in progress. If the system cancels the touch, the layer returns to where it
   started and no turn is recorded. Long press then drag, or drag the background, to
   tumble the view. Two fingers spin it, and a double tap on the cube or background
-  undoes the last turn. For puzzles with custom piece shapes (`PuzzleDef.pieceShapes`),
-  the Lab compares the on-screen motion of the touched point around the three
-  turn axes and picks the layer whose motion best fits the swipe.
+  undoes the last turn. The Lab compares the swipe with the on-screen motion of the
+  touched point around each turn axis, favoring axes that lie along the touched
+  surface. The touched piece's current spot along the chosen axis determines the
+  layer, including X-Cube extensions and their usual checks for a complete layer.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
   goes on from there. While paused, ■ lets the current turn finish and then stops playback.
