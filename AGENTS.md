@@ -270,6 +270,31 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   positions and positions from the editor, and checks each step changes only what
   it says.
 
+## One system for every puzzle
+
+The Lab is meant to hold a dozen or more puzzles. To the greatest reasonable degree, they
+share code, behavior and appearance: a separate implementation for each puzzle would be
+wasteful, and confusing to work in. Design toward shared systems and abstractions.
+
+- **Shared by default.** The model, notation, state codes, editor, solver, drawing,
+  gestures, views, playback, messages, help and tests are each one system that every
+  puzzle uses. A change to one of them, a fix included, is made for every puzzle and
+  tested on more than one.
+- **Differences are data.** Where a puzzle really differs, the difference is a property
+  of its definition (`PuzzleDef`; as `needsFull` marks the turns that can be refused) or a
+  part it supplies to a shared engine (as each puzzle supplies its `EditorRules` and its
+  `SolveMethod`), not a check for which puzzle it is (`P === AXIS_CUBE`). A check by name
+  is a sign that the behavior should be shared, or that the difference needs a name.
+- **Generalize, don't fork.** When a puzzle needs something the shared code can't do,
+  extend the shared code so the new case is one more instance of it (the Axis Cube's
+  pieces come from a solid and its cuts, as the Pyraminx's and the Megaminx's will),
+  rather than adding a separate path beside it.
+- **Exceptions are named.** Some things will always be one puzzle's own (the X-Cube's
+  Shape tool). Keep them apart from the shared code, and say in a comment why they can't
+  be shared.
+- **Pull requests say so.** A pull request that changes shared code or behavior says so
+  in its summary, and names any puzzle it leaves out and why.
+
 ## Code map
 
 - `src/core/geometry.ts`: rotations, directions.
