@@ -1059,6 +1059,19 @@ labTest("axis: edge glow shows around angled faces and follows the pieces throug
   const solvedGlow = await probe("axisDrawnFrame", true);
   check(changedPixels(solved, solvedGlow) > 100, "colored glow is visible around the solved puzzle's edges");
 
+  const glowPixels = await probe("axisGlowPixels");
+  let faded = 0, darkened = 0;
+  for (let i = 0; i < glowPixels.length; i += 4) {
+    const alpha = glowPixels[i + 3];
+    if (alpha < 20 || alpha > 220) continue;
+    faded++;
+    // Every palette color has a channel sum above 1.0. Blurring may mix colors,
+    // but that bound still holds after dividing out the stored opacity.
+    if (glowPixels[i] + glowPixels[i + 1] + glowPixels[i + 2] < alpha * 0.98 - 3) darkened++;
+  }
+  check(faded > 100 && darkened === 0,
+    `the fading halo keeps its sticker colors (${darkened} dark pixels among ${faded} samples)`);
+
   // Look under the solved shell as in the corner comparison. The glow must
   // continue from the side to the underside through the lower-left bend.
   const debug = await probe("debugInfo");

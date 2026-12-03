@@ -7988,6 +7988,17 @@ function installProbe() {
       const pixels = probeImage(camera, 0, size, size, "drawn", glow);
       return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
     },
+    /** The glow alone as premultiplied RGBA, for checking its color through the fade. */
+    axisGlowPixels: () => {
+      const size = 192;
+      probeTarget ??= new THREE.WebGLRenderTarget(size, size);
+      probeTarget.setSize(size, size);
+      axisGlow!.draw(renderer, camera, probeTarget);
+      const pixels = new Uint8Array(size * size * 4);
+      renderer.readRenderTargetPixels(probeTarget, 0, 0, size, size, pixels);
+      renderer.setRenderTarget(null);
+      return Array.from(pixels);
+    },
     /** Geometries the renderer holds right now, to check that the guide frees its own. */
     geometries: () => renderer.info.memory.geometries,
     guide: () => {

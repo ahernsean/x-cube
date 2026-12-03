@@ -10,9 +10,13 @@ export class AxisGlowRender {
   private readonly material: Three.ShaderMaterial;
   private readonly copies: { original: Three.Mesh; copy: Three.Mesh }[] = [];
   private readonly clearColor: Three.Color;
+  private readonly normalBlending: Three.Blending;
+  private readonly noBlending: Three.Blending;
 
   constructor(privateThree: typeof Three) {
     const T = privateThree;
+    this.normalBlending = T.NormalBlending;
+    this.noBlending = T.NoBlending;
     this.source = new T.Scene();
     this.screen = new T.Scene();
     this.screenCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -20,7 +24,7 @@ export class AxisGlowRender {
     this.blur = new T.WebGLRenderTarget(384, 384, { depthBuffer: false });
     this.clearColor = new T.Color();
     this.material = new T.ShaderMaterial({
-      uniforms: { source: { value: this.target.texture }, spread: { value: new T.Vector2() }, gain: { value: 1 } },
+      uniforms: { source: { value: this.target.texture }, spread: { value: new T.Vector2() }, gain: { value: 1 }, composite: { value: false } },
       transparent: true, depthTest: false, depthWrite: false,
       vertexShader: `
         varying vec2 p;
@@ -32,6 +36,7 @@ export class AxisGlowRender {
         uniform sampler2D source;
         uniform vec2 spread;
         uniform float gain;
+        uniform bool composite;
         varying vec2 p;
         void main() {
           vec4 sum = vec4(0.0);
@@ -40,11 +45,14 @@ export class AxisGlowRender {
             float distance = float(i);
             float w = exp(-distance * distance / 60.0);
             vec4 s = texture2D(source, p + distance * spread);
-            sum += vec4(s.rgb * s.a, s.a) * w;
+            // Render targets store color already multiplied by opacity.
+            sum += s * w;
             weight += w;
           }
           float alpha = sum.a / weight;
-          gl_FragColor = vec4(sum.rgb / max(sum.a, 0.0001), min(0.94, alpha * gain));
+          gl_FragColor = composite
+            ? vec4(sum.rgb / max(sum.a, 0.0001), min(0.94, alpha * gain))
+            : sum / weight;
         }`,
     });
     this.screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), this.material));
@@ -83,12 +91,16 @@ export class AxisGlowRender {
     this.material.uniforms.source.value = this.target.texture;
     this.material.uniforms.spread.value.set(1 / 384, 0);
     this.material.uniforms.gain.value = 1;
+    this.material.uniforms.composite.value = false;
+    this.material.blending = this.noBlending;
     renderer.setRenderTarget(this.blur);
     renderer.clear();
     renderer.render(this.screen, this.screenCamera);
     this.material.uniforms.source.value = this.blur.texture;
     this.material.uniforms.spread.value.set(0, aspect / 384);
     this.material.uniforms.gain.value = 4.2;
+    this.material.uniforms.composite.value = true;
+    this.material.blending = this.normalBlending;
     renderer.setRenderTarget(output);
     renderer.setClearColor(this.clearColor, alpha);
     renderer.clear();
