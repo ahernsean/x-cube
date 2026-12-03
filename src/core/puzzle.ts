@@ -1,11 +1,12 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
+import { AXIS_COLORS, axisPieceFaces, type ShapeFace } from "./axis-cube.ts";
 import { axisRotation, DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
 
-export type Color = "W" | "Y" | "G" | "B" | "R" | "O";
+export type Color = "W" | "Y" | "G" | "B" | "R" | "O" | "P";
 
 /**
  * Sticker color of each face in the solved puzzle, indexed like FACE_NAMES
@@ -20,6 +21,7 @@ export const COLOR_NAME: Record<Color, string> = {
   B: "blue",
   R: "red",
   O: "orange",
+  P: "purple",
 };
 
 /**
@@ -124,6 +126,8 @@ export interface PuzzleDef<K extends string = string> {
   pieces: readonly Piece<K>[];
   numPieces: number;
   faceColor: readonly Color[];
+  /** Optional polyhedral faces by piece id, in the piece's solved frame. */
+  pieceShapes?: readonly (readonly ShapeFace[])[];
   moves: readonly MoveDef[];
   moveByName: Map<string, number>;
   /** turnTables[def * 3 + amount - 1] */
@@ -388,7 +392,22 @@ export const CUBE3: PuzzleDef<CubeKind> = buildPuzzle<CubeKind>({
   ],
 });
 
-export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3];
+export const AXIS_CUBE: PuzzleDef<CubeKind> = {
+  ...CUBE3,
+  id: "axis",
+  name: "Axis Cube",
+  faceColor: AXIS_COLORS,
+  pieceShapes: CUBE3.pieces.map(({ home }) => axisPieceFaces(CUBE3.slotPos[home])),
+  // Its stickers belong to the polygons, so none are indexed by the mechanism's axes.
+  pieces: CUBE3.pieces.map((piece) => ({ ...piece, stickers: DIRS.map(() => null) })),
+  // Each piece has a unique appearance, and every rotation changes it.
+  appearanceClass: Int16Array.from(CUBE3.pieces, ({ id }) => id),
+  canonOri: Uint8Array.from({ length: CUBE3.numPieces * NUM_ROT }, (_, i) => i % NUM_ROT),
+  scratchOcc: new Int16Array(CUBE3.numSlots),
+  scratchOri: new Uint8Array(CUBE3.numSlots),
+};
+
+export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE];
 
 // The X-Cube's tables by their own names, for code that is the X-Cube's alone (its state
 // codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.
@@ -461,6 +480,8 @@ export class State {
    * Identical twin pieces (e.g. the four white core corners) compare equal.
    */
   appearanceKey(): string {
+    // Axis Cube's unique colored polygons also reveal rotations about a center's axis.
+    if (this.puzzle === AXIS_CUBE) return this.occ.map((id, s) => id * NUM_ROT + this.ori[s]).join(",");
     let k = "";
     for (let s = 0; s < this.occ.length; s++) {
       if (this.occ[s] < 0) {

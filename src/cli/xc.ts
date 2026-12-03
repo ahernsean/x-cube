@@ -7,11 +7,11 @@
 //   node src/cli/xc.ts encode "<alg>"                  print a state code for solved + alg
 //   node src/cli/xc.ts solve "<alg>" [--state <code>] [--mode kinds|layers]
 //                                                      steps from the position after alg to solved
-//   --puzzle xcube|cube3                               which puzzle (default from --state, otherwise xcube)
+//   --puzzle xcube|cube3|axis                          which puzzle (default from --state, otherwise xcube)
 
 import { effect, isHomeX, netView, statusLine } from "../core/analyze.ts";
 import { formatAlg as formatAlgOf, parseAlg as parseAlgOf } from "../core/notation.ts";
-import { PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
+import { AXIS_CUBE, PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
 import { planLessons } from "../core/solve.ts";
 
@@ -29,7 +29,7 @@ function main(argv: string[]) {
   const [cmd, alg = "", ...rest] = argv;
   const args = new Map<string, string>();
   for (let i = 0; i < rest.length; i += 2) args.set(rest[i], rest[i + 1]);
-  if (!cmd) fail("usage: xc <show|steps|effect|order|encode|solve> \"<alg>\" [--from \"<alg>\"] [--state <code>] [--puzzle xcube|cube3]");
+  if (!cmd) fail("usage: xc <show|steps|effect|order|encode|solve> \"<alg>\" [--from \"<alg>\"] [--state <code>] [--puzzle xcube|cube3|axis]");
   const coded = args.has("--state") ? decodeState(args.get("--state")!) : null;
   if (coded) P = coded.puzzle;
   if (args.has("--puzzle")) {
@@ -52,9 +52,9 @@ function main(argv: string[]) {
       console.log(`alg: ${formatAlg(turns)}  (${turns.length} turns)`);
       if (!r.ok) console.log(`STOPPED: ${r.error}`);
       console.log(statusLine(st));
-      if (cmd === "show") console.log("\n" + netView(st) + "\n");
+      if (cmd === "show" && P !== AXIS_CUBE) console.log("\n" + netView(st) + "\n");
       const e = effect(start, st);
-      console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
+      if (P !== AXIS_CUBE) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
       console.log(`pieces moved: ${e.moved.length}`);
       for (const c of e.cycles) console.log("  cycle: " + c);
       for (const t of e.twisted) console.log("  twisted in place: " + t);
@@ -89,6 +89,7 @@ function main(argv: string[]) {
       break;
     }
     case "solve": {
+      if (P === AXIS_CUBE) fail("The Axis Cube solve guide is unavailable");
       const r = applyTurns(st, turns);
       if (!r.ok) fail(r.error!);
       let steps;

@@ -188,7 +188,7 @@ node --test scripts/browser-tests.mjs             # browser tests of the built L
 ```
 
 The Lab supports turning, shuffling, 3D and flat views, and saving positions and algorithms
-for both puzzles. **Edit puzzle** lets you set sticker colors on either puzzle. The X-Cube
+for the X-Cube and 3x3x3. **Edit puzzle** lets you set their sticker colors. The X-Cube
 also has the Shape tool. Debug info can save and restore an unfinished or invalid edit.
 Before selecting **Start solving**, choose the X-Cube's **Order** or the 3x3x3's **First layer**.
 The 3x3x3 defaults to **White**. Choose **The color on top now** to start with the center
@@ -205,6 +205,13 @@ and cycle steps explain their setup, 3-cycle and undo.
 3x3x3 state codes are 24 letters, written after `C2:` (solved is `C2:NKID DJIB PENZ YRJU
 IMTM WLXQ`); like the X-Cube's, a typo is refused rather than read as another position.
 Loading a code selects its puzzle, including when passed to the CLI with `--state`.
+
+Choose **Axis Cube** in the puzzle picker for the shape-changing puzzle with a tilted shell.
+Drag the 3D view to look around and use the **Turn** buttons or turn field to move the pieces.
+Its turn letters use the 3x3x3's mechanism, with each layer named for its two-color center.
+Shuffle, Undo, playback and saved positions work as on the other puzzles. Axis Cube state
+codes use a required `A2:` prefix and 24 letters, and keep each center's orientation.
+Use `--puzzle axis` on the command line.
 
 The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).
 

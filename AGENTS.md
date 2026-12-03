@@ -126,6 +126,12 @@ read as the X-Cube.
   for its 26 slots. An older C1 code's CRC-32, after a hyphen, is checked when present.
   An invalid editor draft is kept in debug info as sticker colors alongside a state code for
   its starting position.
+- **A2** (the Axis Cube's, for every position turns can reach): `A2:` and 24 letters in
+  6 groups of 4. It shares C2's rank and check prime and uses remainder 3 where C2 uses
+  2, with the same typo guarantees. The prefix is required. A payload with its prefix
+  removed fails the 3x3x3 check. The rank includes all six centers' orientations.
+- **A1** (the Axis Cube's, written only for positions turns can't reach): `A1:` followed
+  by the slot pairs for its 26 slots.
 
 **A state code for another puzzle** follows the same principles as X2:
 
@@ -268,22 +274,26 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
 
 - `src/core/geometry.ts`: rotations, directions.
 - `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a grid,
-  the slots filled when solved, and the moves), states, applying turns. Two definitions:
-  `XCUBE` and `CUBE3`, a traditional 3x3x3 on the X-Cube's core grid (the first step of the
-  "One Lab, many puzzles" design). Every `State` carries its `puzzle`, so code that has a
-  state reads the slots, pieces and moves from it; notation takes the puzzle too (on the
-  3x3x3 a typed wide turn is `Rw` and there is no `r`; see "Moves and notation"). The module's `PIECES`, `SLOT_POS`,
-  `MOVE_DEFS` and the like are the X-Cube's, for the code that is the X-Cube's alone: its
-  X1 and X2 codes (`serialize.ts`), shape editor (`edit.ts`) and X-Cube operations (`solve-xcube.ts`). The Lab reads
-  the selected definition from `P` in `main.ts`. The picker, saved positions, algorithms
-  and state codes can switch it. The two grids share the rendering and turn controls.
+  the slots filled when solved, and the moves), states, applying turns. `XCUBE` is the
+  X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
+  slots and turn tables and supplies its own shapes and colors. Every `State` carries its
+  `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle
+  too. The module's `PIECES`, `SLOT_POS` and `MOVE_DEFS` aliases belong to the X-Cube,
+  whose codes, shape editor and solve operations use them. The Lab reads the selected
+  definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
+  codes can switch it.
+- `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
+  mechanism, and the Axis Cube's shape and solved tests. Pieces carry their colored
+  polygons in their solved frame.
+- `src/core/polyhedron.ts`: intersects half-spaces to generate the ordered polygon faces
+  of a convex solid.
 - `src/core/notation.ts`: parser and formatter.
 - `src/core/analyze.ts`: shape and solved tests, effect (cycles and twists), text face views,
   flat-view rim data (`faceRimView`).
 - `src/core/algorithms.ts`: the known algorithms the Lab lists, each with an example position.
 - `src/core/edit.ts`: the Lab's editor: fitting painted sticker colors to real pieces
-  (`fitColors`) for both puzzles, and editing the X-Cube shape (`draftTap` and the other
-  shape draft functions).
+  (`fitColors`) for the X-Cube and 3x3x3, and editing the X-Cube shape (`draftTap` and the
+  other shape draft functions).
 - `src/core/edit-reachability.ts` computes the joint permutation parities and orientation
   totals that a fixed-grid puzzle's turns allow. The 3x3x3 editor uses those constraints
   to tell whether turns can reach the fitted colors.
@@ -305,6 +315,12 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   in a Web Worker.
 - `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.
 - `src/cli/xc.ts`: command-line driver (see `README.md`, "Commands").
+- `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
+  stickers with rounded corners.
+- `src/web/axis-occlusion.ts`: ambient occlusion from the Axis Cube's occupied volume,
+  updated as its layers turn.
+- `src/web/axis-glow.ts`: a soft image of the Axis Cube's hidden stickers, drawn
+  behind the opaque puzzle so the halo continues around corners.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
@@ -325,7 +341,8 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   (`render`, `syncMeshes`, `renderEdit`, `drawEdit`, the guide's, `applyShading`, any probe
   call). At rest nothing is drawn, which spares a phone's battery.
 - **Views:** Home (three-quarter), Front, Back, Left, Right, Up, Down. The side views tip
-  the top 16.6 degrees toward the viewer (from the owner's saved view).
+  the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
+  Home aligns with the turn axes, so the purple and white center is up when solved.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
   screen, meets the edge of the 3D view; tapping one turns the view to that face. Beside
   each letter, an arrow in the color of that face's center points the way the face's axis
@@ -371,6 +388,7 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   and forth too often while following a solve. The letter is bolder and darker than the rest of the word,
   since it is the face's letter in turn notation. On the left and right edges the word sits
   under the arrow, which keeps the label narrow; on the top and bottom, beside it.
+  The Axis Cube's labels point along the turn axes and show both colors of each center.
 - **Corner buttons** of the 3D view, round icons with no button edge (drawn as SVG, so the
   ⓘ and ◐ circles match): ⓘ (help) top right, ◐ (Display) bottom right, and ↶ (Undo, the
   last turn however it was made) top left, shown only while there is a turn to undo.
@@ -469,7 +487,8 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
-  guide), **Flat** (the flat view). The Lab opens on Start.
+  guide), **Flat** (the flat view). The Lab opens on Start. For the Axis Cube the Lab
+  hides Edit puzzle in Start and the Solve and Flat panels and tabs.
 - **Playback:** the buttons form one strip (one rounded outline, faint lines between the
   buttons), and the counter ("7/9") sits right after it. **Every button is grayed out
   (disabled) when it can't do anything** right now: the backward buttons at the start, the
@@ -542,20 +561,27 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   sticker's corner; elsewhere a glow fades out at its ends, and always in the flat view,
   which sees only one side of a corner. Recomputed every frame during turns, from where
   the pieces are right then: a face between a turning layer and its neighbors is
-  exposed, and glows, from just after the turn starts until just before it ends.
-- **Shading:** grid-based ambient occlusion. Each face corner is darkened by filled grid
-  spots in front of it (three near, five farther with less weight), blended across the
-  face. Applied to stickers and plastic; recomputed every frame during turns. The flat
+  exposed, and glows, from just after the turn starts until just before it ends. The
+  Axis Cube draws its hidden stickers into an offscreen image and softens that image
+  behind the opaque puzzle. The halo follows the pieces and continues around corners.
+  Stickers facing the camera contribute through the puzzle's lighting.
+- **Shading:** on the X-Cube and 3x3x3, grid-based ambient occlusion. Filled grid spots
+  in front of each face corner darken it (three near and five farther with less weight).
+  The darkness blends across the face. Applied to stickers and plastic; recomputed every frame during turns. The flat
   view shades each tile from its neighbors in the view instead: each neighbor standing
   nearer casts a band along the shared edge (a patch, if it touches only a corner), dark
   at the edge and gone within 30% of the tile; where bands overlap the darker wins. Each
   square is two triangles carrying its eight darkness values, and its material works out the
   bands pixel by pixel (`shadeFlat`), so it needs no vertices inside it. A
   visible face at depth 0 or below has always been unstickered in sampled positions, so
-  every drop seen on a sticker is one step.
-- **Plastic:** each piece is a box with rounded edges (`roundedBox`), two segments across
-  each rounding, with the normals set at each vertex: 300 triangles. At iPad resolution it
-  looked the same as four segments (972 triangles); one made the corner glints blocky.
+  every drop seen on a sticker is one step. The Axis Cube samples the occupied volume
+  above each surface point to darken recesses. The volume follows the pieces during a
+  turn, and the shading applies to plastic and stickers.
+- **Plastic:** on the X-Cube and 3x3x3, each piece is a box with rounded edges
+  (`roundedBox`), two segments across each rounding and normals set at each vertex
+  (300 triangles). At iPad resolution it looked the same as four segments (972
+  triangles). One made the corner glints blocky. The Axis Cube's polyhedral pieces have
+  curved edges and corners joined to their flat faces.
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,
@@ -983,6 +1009,8 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
   center colors up, toward you and on your right as they are now (slice turns move the side
   centers). Tell the owner how to hold the cube from it, never from the solved colors.
+  The Axis Cube names both colors of each center, as in "Hold: purple and white up,
+  green and white front, green and purple right". These names can wrap on narrow screens.
 - **Notation help:** the Turn panel's ⓘ, beside its heading, opens a panel over the turn
   buttons with how turns are written on the puzzle shown (`notationHelp`), and which of it
   is the WCA's standard notation and which isn't.

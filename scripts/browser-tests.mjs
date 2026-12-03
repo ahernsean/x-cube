@@ -907,6 +907,216 @@ labTest("multi-puzzle: the selector fits beside Home and Hold on a phone", async
   check(!(await page.locator("#puzzle-picker").evaluate((e) => e.inert)), "the selector is available after editing");
 }, { url: standaloneUrl, context: { viewport: { width: 320, height: 700 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } });
 
+labTest("axis: arrow keys keep the selected tab among visible panels", async ({ page, check }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  const start = page.locator('[data-tab="start"]');
+  const turn = page.locator('[data-tab="turn"]');
+  const algorithms = page.locator('[data-tab="algs"]');
+  await start.focus();
+  await page.keyboard.press("ArrowRight");
+  check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
+    "ArrowRight selects and focuses Turn");
+  await page.keyboard.press("ArrowRight");
+  check(await algorithms.getAttribute("aria-selected") === "true" && await algorithms.evaluate((t) => t === document.activeElement),
+    "ArrowRight selects and focuses Algorithms");
+
+  await page.evaluate(() => document.addEventListener("keydown", () => {
+    const tab = document.querySelector('#tabs [aria-selected="true"]');
+    document.getElementById("tabs").dataset.keySelection = `${tab?.dataset.tab} ${tab?.tabIndex}`;
+  }, { once: true }));
+  await page.keyboard.press("ArrowRight");
+  check(await page.locator("#tabs").getAttribute("data-key-selection") === "algs 0" &&
+    await algorithms.evaluate((t) => t === document.activeElement),
+    "ArrowRight at Algorithms keeps it selected and in the tab order");
+
+  await page.keyboard.press("ArrowLeft");
+  check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
+    "ArrowLeft moves back to Turn");
+}, { url: hostedUrl });
+
+labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async ({ page, check, probe, play, settle, hold, counter, gesture }) => {
+  const pick = (id) => page.selectOption("#puzzle-picker", id);
+  const tab = (name) => page.locator(`[data-tab="${name}"]`).click();
+  const xcube = await probe("state");
+  const sharedHome = await probe("view");
+  await tab("solve");
+  await pick("axis");
+  await settle();
+  const solved = await probe("state");
+  check(/^A2:/.test(solved) && await page.locator("#shape-chip").isVisible(), "the picker opens a solved Axis Cube");
+  check(await page.locator("#edit-start").isHidden() && await page.locator('[data-tab="solve"]').isHidden() &&
+    await page.locator('[data-tab="flat"]').isHidden() && await page.locator('[data-tab="start"]').getAttribute("aria-selected") === "true",
+  "the picker leaves Edit puzzle, Solve and Flat out and brings Start into view");
+  const layout = await page.locator("#hold").evaluate((e) => ({
+    fits: e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    words: e.innerText.replace(/\s+/g, " "),
+  }));
+  check(layout.fits && layout.words === "Hold: purple and white up, green and white front, green and purple right",
+    `the Hold line has its label, a space and both colors of each center ("${layout.words}")`);
+  const verifyStickers = () => page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const hits = p.scan3d(2);
+    const wrong = [];
+    for (const { slot, face, color, piece, modelPiece } of hits) {
+      if (slot === "?" || color !== p.model(slot, face) || piece !== modelPiece) wrong.push(`${slot}/${face}`);
+    }
+    return {
+      wrong,
+      stickers: hits.map(({ slot, face }) => `${slot}/${face}`).sort(),
+      up: hits.filter(({ slot }) => slot === "U").map(({ color }) => color).sort().join(""),
+    };
+  });
+  const home = await verifyStickers();
+  check(!home.wrong.length && home.up === "PW" && home.stickers.length > 10 && JSON.stringify(await probe("view")) === JSON.stringify(sharedHome),
+    `the default view shares Home's turn axes and shows the purple and white center up (${JSON.stringify(home)})`);
+  await tab("turn");
+  await page.locator('[data-move="U"]').click();
+  await settle();
+  const afterU = await probe("state");
+  check(afterU !== solved && await probe("turns") === "U" && await page.locator("#shape-chip").isHidden(), "the turn button changes the position");
+  const turned = await verifyStickers();
+  check(!turned.wrong.length && turned.stickers.join() !== home.stickers.join(),
+    `the turned pieces draw their stickers in the right slots and colors (${JSON.stringify(turned)})`);
+  await page.locator("#undo").click();
+  await settle();
+  check(await probe("state") === solved, "Undo puts the Axis Cube back");
+  const frame = await page.locator("#scene").boundingBox();
+  const from = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+  await gesture(drag(from, 55, 25));
+  await settle();
+  check(await probe("state") === solved && JSON.stringify(await probe("view")) !== JSON.stringify(sharedHome),
+    "dragging on a piece changes the view");
+  await page.locator('[data-view="home"]').click();
+  await settle();
+  const sameHome = await verifyStickers();
+  check(JSON.stringify(await probe("view")) === JSON.stringify(sharedHome) && JSON.stringify(sameHome) === JSON.stringify(home),
+    "Home restores the view with the purple and white center up");
+
+  const holdBefore = await hold();
+  await play("R M 2Uw'");
+  const played = await probe("state");
+  check(played !== afterU && await counter() === "3/3" && await hold() !== holdBefore, "typed turns play and update the centers");
+  await page.locator("#rewind").click();
+  await settle();
+  check(await probe("state") === solved && await counter() === "0/3", "backward playback returns to the start");
+  await page.locator("#last").click();
+  await settle();
+  check(await probe("state") === played, "playing again repeats the position");
+
+  await tab("start");
+  await page.fill("#save-name", "Axis position");
+  await page.locator("#save").click();
+  await page.locator("#shuffle").click();
+  await settle();
+  check((await probe("shuffleTurns")).split(" ").length === 30 && await probe("state") !== played &&
+    await counter() === "0/0", "Shuffle plays 30 turns and makes the result the new start");
+  await pick("xcube");
+  check(await probe("state") === xcube && await page.locator("#edit-start").isVisible() &&
+    await page.locator('[data-tab="solve"]').isVisible() && await page.locator('[data-tab="flat"]').isVisible(), "the X-Cube keeps its position and controls");
+  await page.locator("#saved-list li").filter({ hasText: "Axis position" }).getByRole("button", { name: "Load" }).click();
+  check(await probe("state") === played && await page.inputValue("#puzzle-picker") === "axis", "loading a saved position selects the Axis Cube");
+  await pick("cube3");
+  check(/^C2:/.test(await probe("state")) && await page.locator("#edit-start").isVisible(), "the 3x3x3 keeps its own position and controls");
+  await page.locator(".code-box summary").click();
+  await page.fill("#code", played);
+  await page.locator("#import").click();
+  check(await probe("state") === played && await page.inputValue("#puzzle-picker") === "axis", "importing A2 selects and restores the Axis Cube");
+}, { url: hostedUrl });
+
+labTest("axis: rounded pieces carry all their stickers and shading darkens recesses", async ({ page, check, probe, play, settle, flip }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  const meshes = await probe("axisMeshes");
+  check(meshes.rounded === 26 && meshes.stickers === 42, "all 26 pieces have curved plastic and carry all 42 stickers");
+  await page.locator("#render-btn").click();
+  check(await page.locator("#shade").isVisible() && await page.locator("#shade").isChecked(), "the display panel offers Shading");
+  await page.locator("#render-btn").click();
+
+  await page.locator('[data-tab="turn"]').click();
+  await play("R U F' M2");
+  const on = await probe("axisDrawnFrame");
+  await flip("shade", false);
+  await settle();
+  const off = await probe("axisDrawnFrame");
+  const darker = on.filter((p, i) => off[i] - p > 12).length;
+  const lighter = on.filter((p, i) => p - off[i] > 12).length;
+  check(darker > 100 && lighter < 15,
+    `Shading darkens contact areas in the scrambled drawing (${darker} pixels darker, ${lighter} lighter)`);
+
+  await flip("shade", true);
+  await settle();
+  const restored = await probe("axisDrawnFrame");
+  check(on.every((p, i) => Math.abs(p - restored[i]) < 3), "re-enabling Shading restores the same contact shadows");
+}, { url: hostedUrl });
+
+labTest("axis: edge glow shows around angled faces and follows the pieces through turns", async ({ page, check, probe, play, settle, flip }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.locator("#render-btn").click();
+  check(await page.locator("#glow").isVisible() && await page.locator("#glow").isChecked(), "the display panel offers Edge glow");
+  await page.locator("#render-btn").click();
+
+  const changedPixels = (a, b) => a.filter((p, i) => Math.abs(p - b[i]) > 16).length;
+  const solved = await probe("axisDrawnFrame");
+  const solvedGlow = await probe("axisDrawnFrame", true);
+  check(changedPixels(solved, solvedGlow) > 100, "colored glow is visible around the solved puzzle's edges");
+
+  const glowPixels = await probe("axisGlowPixels");
+  let faded = 0, darkened = 0;
+  for (let i = 0; i < glowPixels.length; i += 4) {
+    const alpha = glowPixels[i + 3];
+    if (alpha < 20 || alpha > 220) continue;
+    faded++;
+    // Every palette color has a channel sum above 1.0. Blurring may mix colors,
+    // but that bound still holds after dividing out the stored opacity.
+    if (glowPixels[i] + glowPixels[i + 1] + glowPixels[i + 2] < alpha * 0.98 - 3) darkened++;
+  }
+  check(faded > 100 && darkened === 0,
+    `the fading halo keeps its sticker colors (${darkened} dark pixels among ${faded} samples)`);
+
+  // Look under the solved shell as in the corner comparison. The glow must
+  // continue from the side to the underside through the lower-left bend.
+  const debug = await probe("debugInfo");
+  await page.addStyleTag({ content: "#scene { width: 400px !important; height: 400px !important; }" });
+  await page.evaluate(() => dispatchEvent(new Event("resize")));
+  const cornerView = await page.evaluate(() => {
+    const T = window.THREE;
+    return new T.Quaternion().setFromEuler(new T.Euler(-0.48, -0.66, 0))
+      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI))
+      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 1, 1).normalize(), -Math.PI / 3)).toArray();
+  });
+  const pose = JSON.parse(debug);
+  await probe("restoreDebug", JSON.stringify({ ...pose, view: cornerView }));
+  await settle();
+  const corner = await probe("axisDrawnFrame");
+  const cornerGlow = await probe("axisDrawnFrame", true);
+  // Read the silhouette from the unlit background. WebGL rows run bottom to top.
+  let run = 0, longest = 0;
+  for (let y = 35; y < 95; y++) {
+    const left = Array.from({ length: 192 }, (_, x) => x).find((x) => corner[x + y * 192] > 5);
+    const lit = left !== undefined && [1, 2, 3, 4].some((offset) => {
+      const i = left - offset + y * 192;
+      return cornerGlow[i] - corner[i] > 12;
+    });
+    if (lit) {
+      run++;
+    } else run = 0;
+    longest = Math.max(longest, run);
+  }
+  check(longest > 8, `the halo continues along the side into the underside corner (${longest} consecutive rows)`);
+  await probe("restoreDebug", debug);
+  await settle();
+
+  await page.locator('[data-tab="turn"]').click();
+  await play("R U F' M2");
+  const turned = await probe("axisDrawnFrame");
+  const turnedGlow = await probe("axisDrawnFrame", true);
+  check(changedPixels(turned, turnedGlow) > 100 && changedPixels(solvedGlow, turnedGlow) > 500,
+    "the new position draws glow beside its turned pieces");
+  await flip("glow", false);
+  await settle();
+  const hidden = await probe("axisDrawnFrame", true);
+  check(changedPixels(turned, hidden) === 0 && changedPixels(turnedGlow, hidden) > 100, "turning Edge glow off clears the bands");
+}, { url: hostedUrl });
+
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const original = await probe("state");

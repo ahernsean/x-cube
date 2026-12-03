@@ -41,7 +41,7 @@
 //   permutations of equal parity; extension center spin sum = outer corner parity (mod 2).
 
 import { axisRotation, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, type Vec3 } from "./geometry.ts";
-import { PIECES, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, CUBE3, XCUBE, State, slotAt, type Kind, type PuzzleDef } from "./puzzle.ts";
+import { PIECES, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, AXIS_CUBE, CUBE3, XCUBE, State, slotAt, type Kind, type PuzzleDef } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- X1
 
@@ -52,8 +52,9 @@ const X1_PREFIX = "X1:";
 /** Letters alone, as a code without a prefix is typed. */
 const bare = (code: string) => code.toUpperCase().replace(/[\s-]/g, "");
 
-/** The puzzle a code is for: C1 and C2 are the 3x3x3's, as is a code of 24 letters alone; anything else the X-Cube's. */
+/** A prefix selects the puzzle. Without one, 24 letters select the 3x3x3 and other codes the X-Cube. */
 export function stateCodePuzzle(code: string): PuzzleDef {
+  if (/^\s*A[12]:/i.test(code)) return AXIS_CUBE;
   return /^\s*C[12]:/i.test(code) || /^[A-Z]{24}$/.test(bare(code)) ? CUBE3 : XCUBE;
 }
 
@@ -83,7 +84,7 @@ function decodeSlots(body: string, puzzle: PuzzleDef, format: string): State {
     const o = ORI_ALPHABET.indexOf(b);
     if (id < 0 || id >= puzzle.numPieces || o < 0 || o >= NUM_ROT) throw new Error(`bad entry at slot ${s}`);
     if (seen.has(id)) throw new Error(`piece ${id} appears twice`);
-    if (puzzle === CUBE3 && !same(rotate(o, puzzle.slotPos[puzzle.pieces[id].home]), puzzle.slotPos[s]))
+    if (puzzle !== XCUBE && !same(rotate(o, puzzle.slotPos[puzzle.pieces[id].home]), puzzle.slotPos[s]))
       throw new Error(`piece ${id} does not fit at slot ${s} in that orientation`);
     seen.add(id);
     st.occ[s] = id;
@@ -347,8 +348,8 @@ export const X2_POSITIONS: bigint =
 /** Why a state of either puzzle can't be reached by turning, or null if it can. */
 export function unreachableReason(st: State): string | null {
   try {
-    if (st.puzzle === CUBE3) cube3Index(st);
-    else positionIndex(st);
+    if (st.puzzle === XCUBE) positionIndex(st);
+    else cube3Index(st);
     return null;
   } catch (e) {
     return (e as Error).message;
@@ -520,10 +521,15 @@ export const C2_CHECK_PRIME = 4283639641n;
 const C2_PREFIX = "C2:";
 const C2 = letterCode(C2_POSITIONS, 24, C2_CHECK_PRIME, 2n, C2_PREFIX);
 const C1_PREFIX = "C1:";
+const A1_PREFIX = "A1:";
+const A2_PREFIX = "A2:";
+// Same rank and check prime as C2, with a different remainder so an Axis Cube
+// code with its prefix mistyped or missing cannot be read as a 3x3x3 position.
+const A2 = letterCode(C2_POSITIONS, 24, C2_CHECK_PRIME, 3n, A2_PREFIX);
 
 /** The C2 index of a 3x3x3 state; throws with the reason if turns can't reach it. */
 export function cube3Index(st: State): bigint {
-  if (st.puzzle !== CUBE3) throw new Error("C2 is a 3x3x3 state code");
+  if (st.puzzle !== CUBE3 && st.puzzle !== AXIS_CUBE) throw new Error("this puzzle does not use the 3x3x3 mechanism");
   const pos = CUBE3.slotPos;
   const slotOf = new Int16Array(CUBE3.numPieces).fill(-1);
   for (let s = 0; s < CUBE3.numSlots; s++) {
@@ -540,8 +546,12 @@ export function cube3Index(st: State): bigint {
 
 /** The 3x3x3 state with C2 index i (0 <= i < C2_POSITIONS). */
 export function cube3At(i: bigint): State {
+  return fixedCoreAt(i, CUBE3);
+}
+
+function fixedCoreAt(i: bigint, puzzle: PuzzleDef): State {
   if (i < 0n || i >= C2_POSITIONS) throw new RangeError("position index out of range");
-  const st = new State(undefined, undefined, CUBE3);
+  const st = new State(undefined, undefined, puzzle);
   popCore(CCORE, new Reader(i), st);
   return st;
 }
@@ -566,15 +576,22 @@ function slotChecksum(payload: string): string {
 
 // ---------------------------------------------------------------- either format
 
-/** An index code (X2, C2) for positions turns can reach, a slot-by-slot one (X1, C1) otherwise. */
+/** An index code for positions turns can reach, a slot-by-slot one otherwise. */
 export function encodeState(st: State): string {
-  if (st.puzzle === CUBE3) return unreachableReason(st) === null ? C2_PREFIX + C2.encode(cube3Index(st)) : encodeSlots(st, C1_PREFIX);
+  if (st.puzzle === CUBE3 || st.puzzle === AXIS_CUBE) {
+    const axis = st.puzzle === AXIS_CUBE;
+    return unreachableReason(st) === null
+      ? (axis ? A2_PREFIX + A2.encode(cube3Index(st)) : C2_PREFIX + C2.encode(cube3Index(st)))
+      : encodeSlots(st, axis ? A1_PREFIX : C1_PREFIX);
+  }
   return unreachableReason(st) === null ? encodeX2(st) : encodeX1(st);
 }
 
 /** Read a state code and select its puzzle. */
 export function decodeState(code: string): State {
   const c = code.trim();
+  if (/^A2:/i.test(c)) return fixedCoreAt(A2.decode(c), AXIS_CUBE);
+  if (/^A1:/i.test(c)) return decodeSlots(c.slice(A1_PREFIX.length), AXIS_CUBE, "A1");
   if (/^C1:/i.test(c)) return decodeC1(c);
   if (/^C2:/i.test(c) || /^[A-Z]{24}$/.test(bare(c))) return cube3At(C2.decode(c));
   if (c.startsWith(X1_PREFIX)) return decodeSlots(c.slice(X1_PREFIX.length), XCUBE, "X1");
