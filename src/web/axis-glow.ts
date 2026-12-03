@@ -3,7 +3,7 @@ import type { ShapeFace } from "../core/axis-cube.ts";
 import type { Vec3 } from "../core/geometry.ts";
 import type { Color } from "../core/puzzle.ts";
 
-const REACH = 0.38;
+const REACH = 0.48;
 
 /** A colored band in the plane of each face that borders a sticker around an edge. */
 export function axisGlowGeometry(
@@ -75,8 +75,8 @@ export function axisGlowMaterial(THREE: typeof Three): Three.ShaderMaterial {
       varying float vFade;
 
       void main() {
-        float taper = smoothstep(0.0, 0.19, min(vBand.x, 1.0 - vBand.x));
-        float opacity = 0.81 * taper * pow(1.0 - smoothstep(0.12, 1.0, vBand.y), 1.65) * vFade;
+        float taper = smoothstep(0.0, 0.12, min(vBand.x, 1.0 - vBand.x));
+        float opacity = 0.92 * taper * pow(1.0 - smoothstep(0.12, 1.0, vBand.y), 1.8) * vFade;
         if (opacity < 0.003) discard;
         gl_FragColor = vec4(vColor, opacity);
       }
