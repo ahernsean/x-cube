@@ -1471,6 +1471,47 @@ labTest("gestures: swipes turn the layer under the finger, and a double tap undo
   check((await probe("turns")) === "U'", `double tap undoes the last turn (turns "${await probe("turns")}")`);
 });
 
+labTest("gestures: cancelling a swipe restores the layer and keeps turn history", async ({ check, probe, gesture, swipe }) => {
+  const state = await probe("state");
+  const from = await probe("sticker", "Fx.R", "F");
+  const [down, ...steps] = drag(from, 0, -70);
+  const cancel = ["pointercancel", from.x, from.y - 70];
+
+  await gesture([down, cancel]);
+  check(await probe("state") === state && await probe("turns") === "", "a cancelled flick records no turn");
+
+  await gesture([down, ...steps.slice(0, -1)], false);
+  const during = await probe("sticker", "Fx.R", "F");
+  check(during.y < from.y - 10, "the right layer moves during the drag");
+  await gesture([cancel]);
+  const after = await probe("sticker", "Fx.R", "F");
+  check(await probe("state") === state && await probe("turns") === "" &&
+    Math.hypot(after.x - from.x, after.y - from.y) < 0.5, "cancellation restores the starting position and history");
+
+  await swipe(from, 0, -70);
+  check(await probe("turns") === "R", "lifting at the end of the same swipe records R");
+});
+
+labTest("gestures: a layer swipe stops a view turn and turns the intended layer", async ({ page, check, probe, settle }) => {
+  // Start the view turn and swipe in one task so animation frames cannot change the
+  // sticker under the touch between measuring it and dispatching the pointer events.
+  const { turning, stopped, view } = await page.evaluate(() => {
+    const p = window.xcubeProbe;
+    document.getElementById("compass-4").click();
+    const turning = p.viewTurn();
+    const view = p.view();
+    const at = p.sticker("Fx.R", "F");
+    const canvas = document.getElementById("scene");
+    for (const [type, dy] of [["pointerdown", 0], ["pointermove", -70], ["pointerup", -70]]) {
+      canvas.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: at.x, clientY: at.y + dy, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+    }
+    return { turning, stopped: p.viewTurn() === null, view };
+  });
+  check(turning?.ms > 0 && turning.quarters > 0 && stopped, "a swipe stops the running view turn");
+  await settle();
+  check(await probe("turns") === "R" && !moved(view, await probe("view")), "R completes at the view where the swipe began");
+}, { motion: true });
+
 labTest("gestures: dragging the background, or holding on the cube and then dragging, tumbles the view", async ({ page, check, probe, gesture, swipe }) => {
   // A point on the 3D view with nothing drawn and no edge label over it.
   const empty = await page.evaluate(() => {

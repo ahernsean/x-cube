@@ -1849,13 +1849,13 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
     render();
     return null;
   }
+  tween = null;
   const group = new THREE.Group();
   pivot.add(group);
   for (const s of P.moves[def].slots) {
     const id = app.current.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
-  if (P === AXIS_CUBE) tween = null;
   return {
     group,
     axisVec: new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0),
