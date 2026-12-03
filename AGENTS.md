@@ -429,9 +429,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   rotation in progress. If the system cancels the touch, the layer returns to where it
   started and no turn is recorded. Long press then drag, or drag the background, to
   tumble the view. Two fingers spin it, and a double tap on the cube or background
-  undoes the last turn. For puzzles with custom piece shapes (`PuzzleDef.pieceShapes`),
-  the Lab compares the on-screen motion of the touched point around the three
-  turn axes and picks the layer whose motion best fits the swipe.
+  undoes the last turn. The Lab compares the swipe with the on-screen motion of the
+  touched point around each turn axis, favoring axes that lie along the touched
+  surface. The touched piece's current spot along the chosen axis determines the
+  layer, including X-Cube extensions and their usual checks for a complete layer.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
   goes on from there. While paused, ■ lets the current turn finish and then stops playback.
@@ -510,10 +511,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   scrolls up and down by itself, and the one shown is kept on the device. The panels' own
   headings are hidden (the tabs name them). On an iPhone every turn button shows without
   scrolling, and the flat view is sized to show whole, its ⓘ over its empty corner. Help and switches open in panels over the views; messages float
-  over the top of the 3D view (on wide screens, near the bottom of the screen) and fade after
-  4 seconds (8 for errors) or a tap. **Wide** (900 px and up, an iPad in landscape): the 3D
-  view and the strip on the left, staying put, and the panels stacked in a column on the
-  right, each collapsing from its heading; no tabs.
+  over the top of the screen (on wide screens, near the bottom) and fade after
+  4 seconds (8 for errors) or a tap. When a swipe or turn button is refused, the message
+  appears at the top of the 3D viewport on every screen size. **Wide** (900 px and up,
+  an iPad in landscape): the 3D view and the strip on the left, staying put, and the
+  panels stacked in a column on the right, each collapsing from its heading; no tabs.
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step

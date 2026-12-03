@@ -254,6 +254,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .chip.on { background: var(--good-bg); color: var(--good); font-weight: 600; }
 .chip.off { text-decoration: line-through; text-decoration-thickness: 1px; }
 .message { position: fixed; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 10px 14px; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22); cursor: pointer; }
+.stage > .message { position: absolute; top: 4px; bottom: auto; max-width: calc(100% - 88px); text-align: center; }
 .message[hidden] { display: none; }
 .message.error { background: var(--bad-bg); color: var(--bad); }
 .message.ok { background: var(--good-bg); color: var(--good); }

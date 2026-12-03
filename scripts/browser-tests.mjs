@@ -223,6 +223,12 @@ const MIXED = "F f R U r";
 const moved = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 0.02);
 const drag = (from, dx, dy) => [["pointerdown", from.x, from.y], ...[1, 2, 3, 4, 5, 6].map((i) => ["pointermove", from.x + (dx * i) / 6, from.y + (dy * i) / 6]), ["pointerup", from.x + dx, from.y + dy]];
 const fmt = (v) => v.map((x) => x.toFixed(2)).join(" ");
+const messageAtViewTop = (page) => page.$eval("#message", (message) => {
+  const view = document.getElementById("scene").getBoundingClientRect();
+  const box = message.getBoundingClientRect();
+  return !message.hidden && box.height > 0 && box.top >= view.top && box.top <= view.top + 12 &&
+    box.left >= view.left && box.right <= view.right && Math.abs(box.left + box.right - view.left - view.right) < 2;
+});
 
 function helpers(page) {
   const probe = (fn, ...args) => page.evaluate(([f, a]) => window.xcubeProbe[f](...a), [fn, args]);
@@ -1046,14 +1052,7 @@ labTest("axis swipes: tilted stickers turn in the direction of a drag using thei
     await startFresh();
   }
 
-  const [down, ...steps] = drag(from, -32, -12);
-  const lift = steps.at(-1);
-  await gesture([down, ...steps.slice(0, -1)], false);
-  const during = await probe("sticker", "F", "F");
-  check(during.x < from.x - 10 && await probe("turns") === "", "the sticker follows the drag before the turn is recorded");
-  await gesture([["pointercancel", lift[1], lift[2]]]);
-  check(await probe("state") === solved && await probe("turns") === "", "a cancelled swipe leaves the starting position and history");
-  await gesture([down, lift]);
+  await gesture([["pointerdown", from.x, from.y], ["pointerup", from.x - 32, from.y - 12]]);
   check(await probe("turns") === "E'", "a flick in the opposite direction turns E′ even without intermediate events");
 
   await startFresh();
@@ -1454,82 +1453,163 @@ labTest("multi-puzzle: the 3x3x3 fits the phone view from tilted angles", async 
 
 // ---- Gestures on the 3D view, and the turn buttons.
 
-labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ check, probe, startFresh, gesture, swipe }) => {
-  await swipe(await probe("sticker", "Fx.R", "F"), 0, -70);
-  check((await probe("turns")) === "R", `swiping up on the front face's right column turns R (got "${await probe("turns")}")`);
-  await swipe(await probe("sticker", "Rx.F", "F"), 0, -70);
-  check((await probe("turns")) === "R r", `swiping up on the extension's column turns the outer layer r (got "${await probe("turns")}")`);
-  await startFresh();
-  await swipe(await probe("sticker", "Fx.UL", "F"), 70, 0);
-  check((await probe("turns")) === "U'", `swiping right on the front face's top row turns U' (got "${await probe("turns")}")`);
-  await swipe(await probe("sticker", "Fx", "F"), -70, 0);
-  check((await probe("turns")) === "U' E'", `swiping left on the front face's middle row turns the slice E' (got "${await probe("turns")}")`);
+// Visible stickers and swipes in each puzzle's solved Home view.
+const homeSwipes = {
+  xcube: [
+    ["Fx.R", "F", 0, -70, "R"],
+    ["Fx.UL", "F", 70, 0, "U'"],
+    ["Fx", "F", -70, 0, "E'"],
+  ],
+  cube3: [
+    ["FR", "F", 0, -40, "R"],
+    ["UFL", "F", 40, 0, "U'"],
+    ["F", "F", -40, 0, "E'"],
+  ],
+  axis: [
+    ["F", "F", 5, 32, "M"],
+    ["UFR", "R", 19, 26, "F"],
+    ["F", "F", -32, -12, "E'"],
+  ],
+};
+const puzzleIds = (page) => page.locator("#puzzle-picker").evaluate((picker) => [...picker.options].map((option) => option.value));
 
-  const tapAt = await probe("sticker", "Fx", "F");
-  const tap = [["pointerdown", tapAt.x, tapAt.y], ["pointerup", tapAt.x, tapAt.y]];
-  await gesture([...tap, ...tap]);
-  check((await probe("turns")) === "U'", `double tap undoes the last turn (turns "${await probe("turns")}")`);
-});
-
-labTest("gestures: cancelling a swipe restores the layer and keeps turn history", async ({ check, probe, gesture, swipe }) => {
-  const state = await probe("state");
-  const from = await probe("sticker", "Fx.R", "F");
-  const [down, ...steps] = drag(from, 0, -70);
-  const cancel = ["pointercancel", from.x, from.y - 70];
-
-  await gesture([down, cancel]);
-  check(await probe("state") === state && await probe("turns") === "", "a cancelled flick records no turn");
-
-  await gesture([down, ...steps.slice(0, -1)], false);
-  const during = await probe("sticker", "Fx.R", "F");
-  check(during.y < from.y - 10, "the right layer moves during the drag");
-  await gesture([cancel]);
-  const after = await probe("sticker", "Fx.R", "F");
-  check(await probe("state") === state && await probe("turns") === "" &&
-    Math.hypot(after.x - from.x, after.y - from.y) < 0.5, "cancellation restores the starting position and history");
-
-  await swipe(from, 0, -70);
-  check(await probe("turns") === "R", "lifting at the end of the same swipe records R");
-});
-
-labTest("gestures: a layer swipe stops a view turn and turns the intended layer", async ({ page, check, probe, settle }) => {
-  // Start the view turn and swipe in one task so animation frames cannot change the
-  // sticker under the touch between measuring it and dispatching the pointer events.
-  const { turning, stopped, view } = await page.evaluate(() => {
-    const p = window.xcubeProbe;
-    document.getElementById("compass-4").click();
-    const turning = p.viewTurn();
-    const view = p.view();
-    const at = p.sticker("Fx.R", "F");
-    const canvas = document.getElementById("scene");
-    for (const [type, dy] of [["pointerdown", 0], ["pointermove", -70], ["pointerup", -70]]) {
-      canvas.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: at.x, clientY: at.y + dy, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ page, check, probe, startFresh, gesture, swipe }) => {
+  for (const puzzle of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", puzzle);
+    await startFresh();
+    const before = await probe("state");
+    for (const [slot, face, dx, dy, move] of homeSwipes[puzzle]) {
+      const at = await probe("sticker", slot, face);
+      await swipe(at, dx, dy);
+      const turns = await probe("turns");
+      check(turns === move && await probe("state") !== before, `${puzzle}: the swipe turns ${move} (got "${turns}")`);
+      const tap = [["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]];
+      await gesture([...tap, ...tap]);
+      check(await probe("state") === before && await probe("turns") === "", `${puzzle}: double tap undoes ${move}`);
     }
-    return { turning, stopped: p.viewTurn() === null, view };
-  });
-  check(turning?.ms > 0 && turning.quarters > 0 && stopped, "a swipe stops the running view turn");
+  }
+});
+
+labTest("gestures: X-Cube swipes distinguish inner turns, outer turns, and refused turns", async ({ page, check, probe, swipe }) => {
+  await swipe(await probe("sticker", "Fx.R", "F"), 0, -70);
+  await swipe(await probe("sticker", "Rx.F", "F"), 0, -70);
+  check(await probe("turns") === "R r", `swiping up on the extension's column turns r after the inner R (got "${await probe("turns")}")`);
+  const state = await probe("state");
+  const upperFront = await probe("sticker", "Fx.U", "U");
+  const hit = await probe("at3d", upperFront.x, upperFront.y);
+  check(hit?.slot === "Fx.U" && hit.face === "U", "the swipe starts on the top sticker of the incomplete front extension");
+  await swipe(upperFront, -50, 0);
+  check(await probe("state") === state && await probe("turns") === "R r" &&
+    /f refused: extension has 6\/9 pieces/.test(await page.locator("#message").textContent()) &&
+    await messageAtViewTop(page), "the refused swipe shows the reason at the top of the 3D view");
+});
+
+labTest("gestures: a refused turn button shows the reason over the 3D view on a wide screen", async ({ page, check, probe, play, settle }) => {
+  await play("R");
+  const state = await probe("state");
+  const message = page.locator("#message");
+  await page.locator('[data-move="f"]').click();
+  check(await messageAtViewTop(page) && await message.textContent() === "f refused: extension has 6/9 pieces." &&
+    await probe("state") === state, "the refused turn shows over the canvas and leaves the position alone");
+  await message.click();
+  check(await message.isHidden(), "tapping the refusal dismisses it");
+
+  await page.locator("#undo").click();
   await settle();
-  check(await probe("turns") === "R" && !moved(view, await probe("view")), "R completes at the view where the swipe began");
+  check(await message.textContent() === "Undid R." && await message.evaluate((e) => getComputedStyle(e).position) === "fixed",
+    "the next ordinary message uses the page position");
+}, { context: { viewport: { width: 1200, height: 900 }, hasTouch: true } });
+
+labTest("gestures: a steep view still picks the layer along the touched face", async ({ check, probe, settle, swipe }) => {
+  const debug = JSON.parse(await probe("debugInfo"));
+  const halfYaw = -75 * Math.PI / 360;
+  debug.view = [0, Math.sin(halfYaw), 0, Math.cos(halfYaw)];
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+  const at = await probe("sticker", "Fx.UR", "F");
+  const hit = await probe("at3d", at.x, at.y);
+  check(hit?.slot === "Fx.UR" && hit.face === "F", "the swipe hits the front sticker at a 75-degree view angle");
+  await swipe(at, 0, -40);
+  const turns = await probe("turns");
+  check(turns === "R", `swiping up the front right column turns R (got "${turns}")`);
+});
+
+labTest("gestures: cancelling a swipe restores the layer and keeps turn history", async ({ page, check, probe, startFresh, gesture, swipe }) => {
+  for (const puzzle of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", puzzle);
+    await startFresh();
+    const [slot, face, dx, dy, move] = homeSwipes[puzzle][0];
+    const state = await probe("state");
+    const from = await probe("sticker", slot, face);
+    const [down, ...steps] = drag(from, dx, dy);
+    const cancel = ["pointercancel", from.x + dx, from.y + dy];
+
+    await gesture([down, cancel]);
+    check(await probe("state") === state && await probe("turns") === "", `${puzzle}: a cancelled flick records no turn`);
+
+    await gesture([down, ...steps.slice(0, -1)], false);
+    const during = await probe("sticker", slot, face);
+    const along = ((during.x - from.x) * dx + (during.y - from.y) * dy) / Math.hypot(dx, dy);
+    check(along > 10 && await probe("turns") === "", `${puzzle}: the layer follows the drag before it is recorded`);
+    await gesture([cancel]);
+    const after = await probe("sticker", slot, face);
+    check(await probe("state") === state && await probe("turns") === "" &&
+      Math.hypot(after.x - from.x, after.y - from.y) < 0.5, `${puzzle}: cancellation restores the position and history`);
+
+    await swipe(from, dx, dy);
+    const turns = await probe("turns");
+    check(turns === move, `${puzzle}: lifting at the end of the same swipe records ${move} (got "${turns}")`);
+  }
+});
+
+labTest("gestures: a layer swipe stops a view turn and turns the intended layer", async ({ page, check, probe, startFresh, settle }) => {
+  for (const puzzle of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", puzzle);
+    await startFresh();
+    // Start the view turn and swipe in one task so animation frames cannot change
+    // the sticker under the touch before the pointer events reach it.
+    const { turning, stopped, view } = await page.evaluate(([slot, face, dx, dy]) => {
+      const p = window.xcubeProbe;
+      document.getElementById("compass-4").click();
+      const turning = p.viewTurn();
+      const view = p.view();
+      const at = p.sticker(slot, face);
+      const canvas = document.getElementById("scene");
+      for (const [type, progress] of [["pointerdown", 0], ["pointermove", 1], ["pointerup", 1]]) {
+        canvas.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: at.x + dx * progress, clientY: at.y + dy * progress, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+      }
+      return { turning, stopped: p.viewTurn() === null, view };
+    }, homeSwipes[puzzle][0]);
+    check(turning?.ms > 0 && turning.quarters > 0 && stopped, `${puzzle}: a swipe stops the running view turn`);
+    await settle();
+    const move = homeSwipes[puzzle][0][4];
+    check(await probe("turns") === move && !moved(view, await probe("view")), `${puzzle}: ${move} completes at the view where the swipe began`);
+  }
 }, { motion: true });
 
-labTest("gestures: dragging the background, or holding on the cube and then dragging, tumbles the view", async ({ page, check, probe, gesture, swipe }) => {
-  // A point on the 3D view with nothing drawn and no edge label over it.
-  const empty = await page.evaluate(() => {
-    const c = document.getElementById("scene");
-    const r = c.getBoundingClientRect();
-    for (let y = r.top + 20; y < r.bottom - 60; y += 10)
-      for (let x = r.left + 20; x < r.left + r.width / 3; x += 10)
-        if (!window.xcubeProbe.at3d(x, y) && document.elementFromPoint(x, y) === c) return { x, y };
-    return null;
-  });
-  const before = await probe("view");
-  await swipe(empty, 60, 30);
-  const afterBg = await probe("view");
-  check(moved(before, afterBg) && (await probe("turns")) === "", "dragging the background tumbles the view without turning");
-  const holdAt = await probe("sticker", "Fx", "F");
-  const [down, ...rest] = drag(holdAt, 60, 0);
-  await gesture([down, 600, ...rest]);
-  check(moved(afterBg, await probe("view")) && (await probe("turns")) === "", "holding on the cube, then dragging, tumbles the view without turning");
+labTest("gestures: dragging the background, or holding on the cube and then dragging, tumbles the view", async ({ page, check, probe, startFresh, gesture, swipe }) => {
+  for (const puzzle of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", puzzle);
+    await startFresh();
+    // A point on the 3D view with nothing drawn and no edge label over it.
+    const empty = await page.evaluate(() => {
+      const c = document.getElementById("scene");
+      const r = c.getBoundingClientRect();
+      for (let y = r.top + 20; y < r.bottom - 60; y += 10)
+        for (let x = r.left + 20; x < r.left + r.width / 3; x += 10)
+          if (!window.xcubeProbe.at3d(x, y) && document.elementFromPoint(x, y) === c) return { x, y };
+      return null;
+    });
+    const before = await probe("view");
+    await swipe(empty, 60, 30);
+    check(moved(before, await probe("view")) && await probe("turns") === "", `${puzzle}: dragging the background tumbles the view without turning`);
+    await startFresh();
+    const [slot, face] = homeSwipes[puzzle][0];
+    const holdAt = await probe("sticker", slot, face);
+    const [down, ...rest] = drag(holdAt, 60, 0);
+    await gesture([down, 600, ...rest]);
+    check(moved(before, await probe("view")) && await probe("turns") === "", `${puzzle}: holding on a sticker, then dragging, tumbles the view without turning`);
+  }
 });
 
 labTest("turn buttons: a tap turns, a long press turns the inverse", async ({ page, check, probe, settle }) => {
