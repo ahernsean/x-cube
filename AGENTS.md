@@ -425,14 +425,19 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Disclosure triangles:** one shape for section headings and `details` summaries, drawn
   in CSS (the browser's own marker is hidden).
 - **Gestures:** swipe on the cube turns the layer under the finger, live, settling to the
-  nearest quarter turn; long press then drag, or drag the background, tumbles the view;
-  two fingers spin it; double tap (cube or background) undoes the last turn. While turns
-  play, a tap pauses them at once, the turn in progress stopped part-way (`pausedAt`; a
-  "Paused · tap to go on" pill over the view), and another tap goes on from there; ■ while
-  paused lets the turn in progress finish and stops (play-testers whose puzzle jams fell
-  behind a step playing on its own). During a step of a solve, with turns of it still to
-  make (`stepUnderway`), the puzzle on the screen isn't turned by hand: a swipe tumbles the
-  view and a double tap undoes nothing, since a turn made there would leave the step. The ⓘ in the
+  nearest quarter turn on release. On every puzzle, starting a layer turn stops any view
+  rotation in progress. If the system cancels the touch, the layer returns to where it
+  started and no turn is recorded. Long press then drag, or drag the background, to
+  tumble the view. Two fingers spin it, and a double tap on the cube or background
+  undoes the last turn. For puzzles with custom piece shapes (`PuzzleDef.pieceShapes`),
+  the Lab compares the on-screen motion of the touched point around the three
+  turn axes and picks the layer whose motion best fits the swipe.
+  While turns play, a tap pauses them at once, the turn in progress stopped part-way
+  (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
+  goes on from there. While paused, ■ lets the current turn finish and then stops playback.
+  This helps if the physical puzzle jams during a step. While a solve step still has
+  turns to make (`stepUnderway`), a swipe tumbles the view and a double tap undoes
+  nothing, since a turn made there would leave the step. The ⓘ in the
   3D view's corner shows help for the mode the Lab is in (`infoHelp`), since taps and drags
   do different things in each: turning the puzzle (the gestures above), a solve (those,
   and how to read a step's grays and paths), and Edit puzzle (what a tap does with the
