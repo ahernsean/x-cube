@@ -907,6 +907,33 @@ labTest("multi-puzzle: the selector fits beside Home and Hold on a phone", async
   check(!(await page.locator("#puzzle-picker").evaluate((e) => e.inert)), "the selector is available after editing");
 }, { url: standaloneUrl, context: { viewport: { width: 320, height: 700 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } });
 
+labTest("axis: arrow keys keep the selected tab among visible panels", async ({ page, check }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  const start = page.locator('[data-tab="start"]');
+  const turn = page.locator('[data-tab="turn"]');
+  const algorithms = page.locator('[data-tab="algs"]');
+  await start.focus();
+  await page.keyboard.press("ArrowRight");
+  check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
+    "ArrowRight selects and focuses Turn");
+  await page.keyboard.press("ArrowRight");
+  check(await algorithms.getAttribute("aria-selected") === "true" && await algorithms.evaluate((t) => t === document.activeElement),
+    "ArrowRight selects and focuses Algorithms");
+
+  await page.evaluate(() => document.addEventListener("keydown", () => {
+    const tab = document.querySelector('#tabs [aria-selected="true"]');
+    document.getElementById("tabs").dataset.keySelection = `${tab?.dataset.tab} ${tab?.tabIndex}`;
+  }, { once: true }));
+  await page.keyboard.press("ArrowRight");
+  check(await page.locator("#tabs").getAttribute("data-key-selection") === "algs 0" &&
+    await algorithms.evaluate((t) => t === document.activeElement),
+    "ArrowRight at Algorithms keeps it selected and in the tab order");
+
+  await page.keyboard.press("ArrowLeft");
+  check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
+    "ArrowLeft moves back to Turn");
+}, { url: hostedUrl });
+
 labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async ({ page, check, probe, play, settle, hold, counter, gesture }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const tab = (name) => page.locator(`[data-tab="${name}"]`).click();

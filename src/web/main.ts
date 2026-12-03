@@ -3424,10 +3424,10 @@ function setupTabs() {
     const shown = visibleTabs();
     const i = shown.findIndex((t) => t.getAttribute("aria-selected") === "true");
     const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : -2;
-    if (j >= 0 && j < tabs.length) {
+    if (j >= 0 && j < shown.length) {
       e.preventDefault();
-      show(tabs[j], true);
-      tabs[j].focus();
+      show(shown[j], true);
+      shown[j].focus();
     }
   });
   // Turning the phone, or the layout switching, keeps the selected panel in view.
