@@ -16,7 +16,8 @@ const at = (alg: string, puzzle = AXIS_CUBE) => {
 
 test("axis: the shell and cuts make 26 pieces with 42 stickers", () => {
   const counts = { corner: [] as number[], edge: [] as number[], center: [] as number[] };
-  const stickers = new Array(6).fill(0), areas = new Array(6).fill(0);
+  const faceAreas: number[][] = Array.from({ length: 6 }, () => []);
+  const threeColorCorners: { slot: readonly number[]; colors: string }[] = [];
   const centers: string[] = [];
   for (const { kind, home, id } of AXIS_CUBE.pieces) {
     const slot = AXIS_CUBE.slotPos[home];
@@ -24,6 +25,8 @@ test("axis: the shell and cuts make 26 pieces with 42 stickers", () => {
     const colored = faces.flatMap(({ sticker }) => sticker ? [sticker.color] : []);
     counts[kind].push(colored.length);
     if (kind === "center") centers.push(colored.sort().join(""));
+    const threeColorCorner = kind === "corner" && colored.length === 3;
+    if (threeColorCorner) threeColorCorners.push({ slot, colors: colored.sort().join("") });
     const inset = 0.086;
     const shellGap = 0.008;
     const plastic = axisPieceFaces(slot, shellGap, inset);
@@ -40,20 +43,36 @@ test("axis: the shell and cuts make 26 pieces with 42 stickers", () => {
         assert.ok(AXIS_SHELL_NORMALS.every((n) => dot(n, p) <= 1.5 + 1e-8));
         assert.ok(v.every((axis, d) => (slot[d] > 0 || axis <= 0.5 + 1e-8) && (slot[d] < 0 || axis >= -0.5 - 1e-8)));
       }
+      let faceArea = 0;
       for (let i = 1; i < vertices.length - 1; i++) {
         const area = dot(cross(subtract(vertices[i], vertices[0]), subtract(vertices[i + 1], vertices[0])), normal) / 2;
         assert.ok(area > 1e-8);
-        if (sticker) areas[sticker.index] += area;
+        faceArea += area;
       }
-      if (sticker) stickers[sticker.index]++;
+      if (sticker) {
+        faceAreas[sticker.index].push(faceArea);
+        if (threeColorCorner) assert.ok(Math.abs(faceArea - (3 * 9) / 24) < 1e-8);
+      }
     }
   }
   assert.deepEqual(counts.corner.sort(), [1, 1, 1, 1, 1, 1, 3, 3]);
   assert.deepEqual(counts.edge.sort(), [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
   assert.deepEqual(counts.center, [2, 2, 2, 2, 2, 2]);
   assert.deepEqual(centers.sort(), ["BR", "BY", "GP", "GW", "PW", "RY"]);
-  assert.deepEqual(stickers, [7, 7, 7, 7, 7, 7]);
-  assert.ok(areas.every((area) => Math.abs(area - 9) < 1e-8));
+  assert.deepEqual(threeColorCorners, [
+    { slot: [-1, -1, -1], colors: "BRY" },
+    { slot: [1, 1, 1], colors: "GPW" },
+  ]);
+  // Each face has area 9. Its seven stickers divide it in these proportions.
+  const twentyFourths = [2, 2, 3, 4, 4, 4, 5];
+  for (const [face, areas] of faceAreas.entries()) {
+    assert.equal(areas.length, twentyFourths.length, `shell face ${face}`);
+    areas.sort((a, b) => a - b);
+    for (const [i, share] of twentyFourths.entries()) {
+      const expected = (share * 9) / 24;
+      assert.ok(Math.abs(areas[i] - expected) < 1e-8, `shell face ${face}, sticker ${i}: ${areas[i]}, expected ${expected}`);
+    }
+  }
 });
 
 test("axis: turns match the 3x3x3, change the shape and undo exactly", () => {
