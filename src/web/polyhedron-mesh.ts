@@ -109,7 +109,7 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
     const next = corners[(i + 1) % corners.length].clone().sub(p);
     const halfAngle = prev.angleTo(next) / 2;
     const tangent = Math.tan(halfAngle);
-    const setback = Math.min(0.086 / tangent, 0.38 * Math.min(prev.length(), next.length()));
+    const setback = Math.min(0.075 / tangent, 0.34 * Math.min(prev.length(), next.length()));
     const radius = setback * tangent;
     const enter = p.clone().add(prev.setLength(setback));
     const leave = p.clone().add(next.setLength(setback));

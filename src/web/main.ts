@@ -61,7 +61,7 @@ let renderer: any, scene: any, camera: any, pivot: any;
 const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let axisOcclusion: AxisOcclusion | undefined;
-const AXIS_BEVEL_RADIUS = 0.073;
+const AXIS_BEVEL_RADIUS = 0.086;
 const AXIS_GAP = 0.008;
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 // Preset views are orientations of the pivot. "Home" is the three-quarter view.
