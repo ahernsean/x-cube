@@ -295,6 +295,7 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .mods button.sel { background: var(--accent); color: var(--accent-ink); }
 .pad { display: grid; gap: 10px; margin-top: 10px; }
 #outer-turns[hidden], #outer-grid[hidden], #shape-chip[hidden] { display: none; }
+.pad-group[hidden] { display: none; }
 .pad-group { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; }
 .pad-label { font-family: var(--f-display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 13px; color: var(--muted); }
 .pad-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -314,14 +315,12 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 /* Touched by a finger: darker for as long as the finger is on it (a phone keyboard's key). */
 .mv.pressed { background-color: color-mix(in srgb, var(--ink) 22%, var(--bg)); border-color: color-mix(in srgb, var(--ink) 35%, var(--line)); }
 .mv.inverted { background-color: var(--accent); color: var(--accent-ink); border-color: var(--accent); opacity: 1; }
-/* The rotations' axes, drawn behind their letters: x across (like R), y up and down (like U),
-   z end-on, a ring around the letter (the axis points at you). */
-/* The slices turn about the same axes: M about x's, E about y's, S about z's, so each has its rotation's mark. */
-.mv:is([data-move="x"], [data-move="y"], [data-move="z"], [data-move="M"], [data-move="E"], [data-move="S"]) { --axis: color-mix(in srgb, var(--muted) 70%, transparent); background-repeat: no-repeat; background-position: center; }
-.mv:is([data-move="x"], [data-move="M"]) { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 100% 1.5px; }
-.mv:is([data-move="y"], [data-move="E"]) { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 1.5px 100%; }
-.mv[data-move="z"] { background-image: radial-gradient(circle, transparent 6.9px, var(--axis) 7.4px, var(--axis) 8.6px, transparent 9.1px); }
-.mv[data-move="S"] { background-image: radial-gradient(circle, transparent 8.9px, var(--axis) 9.4px, var(--axis) 10.6px, transparent 11.1px); }
+/* Slice and rotation marks come from their axis: x across, y vertical, z end-on. */
+.mv[data-axis] { --axis: color-mix(in srgb, var(--muted) 70%, transparent); background-repeat: no-repeat; background-position: center; }
+.mv[data-axis="0"] { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 100% 1.5px; }
+.mv[data-axis="1"] { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 1.5px 100%; }
+.mv[data-axis="2"] { background-image: radial-gradient(circle, transparent 6.9px, var(--axis) 7.4px, var(--axis) 8.6px, transparent 9.1px); }
+.mv[data-axis="2"][data-kind="slice"] { background-image: radial-gradient(circle, transparent 8.9px, var(--axis) 9.4px, var(--axis) 10.6px, transparent 11.1px); }
 /* A button that doesn't apply right now is grayed out. */
 .btn:disabled, .btn:disabled:hover { opacity: 0.4; cursor: not-allowed; border-color: var(--line); }
 .tp-group > .btn.tp:disabled { opacity: 1; color: color-mix(in srgb, var(--muted) 45%, transparent); }
@@ -449,9 +448,9 @@ details[open] summary { margin-bottom: 8px; }
 .press-tip.inverted { --axis: color-mix(in srgb, var(--accent-ink) 55%, transparent); }
 .press-tip .tip-key { display: flex; align-items: center; padding: var(--pt) 12px var(--pb); margin: calc(-1 * var(--pt)) -12px calc(-1 * var(--pb)); background-repeat: no-repeat; background-position: center; }
 .press-tip .tip-amount { display: flex; align-items: center; }
-.press-tip:is([data-turn="x"], [data-turn="M"]) { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 100% 2px; }
-.press-tip:is([data-turn="y"], [data-turn="E"]) .tip-key { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 2px 100%; }
-.press-tip:is([data-turn="z"], [data-turn="S"]) .tip-key { background-image: radial-gradient(circle, transparent 13px, var(--axis) 13.6px, var(--axis) 15.6px, transparent 16.2px); }
+.press-tip[data-axis="0"] { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 100% 2px; }
+.press-tip[data-axis="1"] .tip-key { background-image: linear-gradient(var(--axis), var(--axis)); background-size: 2px 100%; }
+.press-tip[data-axis="2"] .tip-key { background-image: radial-gradient(circle, transparent 13px, var(--axis) 13.6px, var(--axis) 15.6px, transparent 16.2px); }
 .press-tip[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .mv:active { transform: none; } }
 /* Wide screens: the 3D view and the playback strip on the left, the panels stacked in a
@@ -657,19 +656,13 @@ details[open] summary { margin-bottom: 8px; }
         </div>
       </div>
       <div class="pad">
-        <div class="pad-group"><span class="pad-label" id="face-turn-label">Inner</span><div class="pad-keys">
-          <button class="mv" data-move="U">U</button><button class="mv" data-move="D">D</button><button class="mv" data-move="F">F</button><button class="mv" data-move="B">B</button><button class="mv" data-move="L">L</button><button class="mv" data-move="R">R</button>
+        <div class="pad-group" id="face-turns"><span class="pad-label" id="face-turn-label">Inner</span><div class="pad-keys" id="face-keys"></div></div>
+        <div class="pad-group" id="outer-turns"><span class="pad-label">Outer</span><div class="pad-keys" id="outer-keys"></div></div>
+        <div class="pad-group" id="slice-turns"><span class="pad-label">Slices</span><div class="pad-keys" id="slice-keys">
+          <span class="pad-note" id="slice-note"></span>
         </div></div>
-        <div class="pad-group" id="outer-turns"><span class="pad-label">Outer</span><div class="pad-keys">
-          <button class="mv outer" data-move="f">f</button><button class="mv outer" data-move="b">b</button><button class="mv outer" data-move="l">l</button><button class="mv outer" data-move="r">r</button><button class="mv outer" data-move="u">u</button><button class="mv outer" data-move="d">d</button>
-        </div></div>
-        <div class="pad-group"><span class="pad-label">Slices</span><div class="pad-keys">
-          <button class="mv" data-move="M">M</button><button class="mv" data-move="E">E</button><button class="mv" data-move="S">S</button>
-          <span class="pad-note" id="slice-note"><span><code>M</code> turns like <code>L</code>,</span> <span><code>E</code> like <code>D</code>,</span> <span><code>S</code> like <code>F</code></span></span>
-        </div></div>
-        <div class="pad-group"><span class="pad-label">Rotate</span><div class="pad-keys">
-          <button class="mv" data-move="x">x</button><button class="mv" data-move="y">y</button><button class="mv" data-move="z">z</button>
-          <span class="pad-note" id="rotate-note"><span><code>x</code> like <code>R</code>,</span> <span><code>y</code> like <code>U</code>,</span> <span><code>z</code> like <code>F</code></span></span>
+        <div class="pad-group" id="rotation-turns"><span class="pad-label">Rotate</span><div class="pad-keys" id="rotation-keys">
+          <span class="pad-note" id="rotate-note"></span>
         </div></div>
       </div>
       <div class="alg-row add-turns">

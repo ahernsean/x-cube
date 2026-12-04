@@ -559,7 +559,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the new start ("Shuffled"). Neither the message nor the turn list shows the turns (the
   list says "Shuffling…" while they play), which would give the way back away (the probe's
   `shuffleTurns` has them for the tests).
-- **Turn buttons:** tap for the shown turn; long press flips it to the inverse (U to U');
+- **Turn buttons:** built from the selected puzzle's `turnButtons` (its offered turns, in
+  the order shown), grouped into face or inner, outer, slices and rotations, and rebuilt when
+  the puzzle changes. Slice and rotation marks use each turn's axis, and the notes beside
+  them ("M turns like L") name the inner turn with the same axis and direction (`turnsLike`). Tap for the shown turn; long press flips it to the inverse (U to U');
   slide off to cancel. A finger hides the button it holds, so while a finger (not a mouse)
   holds one, a **press tip** above it shows the turn a release will make, in the highlight
   once flipped (`pressTip`), as a phone keyboard shows the key under the thumb (the owner
@@ -570,8 +573,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   through the letter rather than its ′ or 2. The rotations show their axes faintly behind the letter: a line
   across x, a line up and down y, and a ring around z (its axis points at you). The slices
   show the axis they turn about the same way: M x's line, E y's, S z's ring (the mark is the
-  axis, so a slice and the rotation about its axis look alike). The x and z
-  letters are moved so their ink sits at the button's middle (`centerAxisLetters`): a
+  axis, so a slice and the rotation about its axis look alike). Letters on horizontal
+  and end-on axes are moved so their ink sits at the button's middle (`centerAxisLetters`): a
   lowercase letter's ink sits below its line box's middle by an amount that depends on
   the font, so it is measured, by canvas text metrics, from the font the button draws with.
 - **Pickers answer on touch:** the turn amount and Edit puzzle's colors and Shape tool are

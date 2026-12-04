@@ -163,6 +163,8 @@ export interface PuzzleDef<K extends string = string> {
   /** Optional polyhedral faces by piece id, in the piece's solved frame. */
   pieceShapes?: readonly (readonly ShapeFace[])[];
   moves: readonly MoveDef[];
+  /** The offered turns (every move but the typed-only ones) by name, in the order the Turn panel shows them. */
+  turnButtons: readonly string[];
   moveByName: Map<string, number>;
   /** turnTables[def * 3 + amount - 1] */
   turnTables: readonly TurnTable[];
@@ -181,7 +183,7 @@ export interface PuzzleDef<K extends string = string> {
   scratchOri: Uint8Array;
 }
 
-export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels"> {
+export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels" | "turnButtons"> {
   const { range: R, step } = spec;
   const n = (2 * R) / step + 1;
   const onGrid = (c: number) => c >= -R && c <= R && (c + R) % step === 0;
@@ -411,6 +413,7 @@ export const XCUBE: PuzzleDef<Kind> = {
   flatView: true,
   editableShape: true,
   centerLabels: "face",
+  turnButtons: ["U", "D", "F", "B", "L", "R", "f", "b", "l", "r", "u", "d", "M", "E", "S", "x", "y", "z"],
   stateCode: {
     ranking: xCubeRanking,
     // Keep the unprefixed form already used for saved X2 codes.
@@ -459,6 +462,7 @@ export const CUBE3: PuzzleDef<CubeKind> = {
   flatView: true,
   editableShape: false,
   centerLabels: "face",
+  turnButtons: ["U", "D", "F", "B", "L", "R", "M", "E", "S", "x", "y", "z"],
   stateCode: {
     ranking: cube3Ranking,
     index: { prefix: "C2:", letters: 24, checkPrime: 4283639641n, checkRemainder: 2n },
