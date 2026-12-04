@@ -8080,6 +8080,9 @@ function installProbe() {
     /** Brightness of the rendered Axis Cube, with the option to include edge glow. */
     axisDrawnFrame: (includeGlow = false) => {
       const size = 192;
+      // As frame() would before drawing: the Shading switch and the pieces' places, now,
+      // so the answer doesn't depend on whether a frame has run since the last change.
+      axisOcclusion?.update(pivot, aoOn["3d"]);
       const glow = includeGlow && camera.layers.isEnabled(GLOW3D_LAYER) ? GLOW3D_LAYER : undefined;
       const pixels = probeImage(camera, 0, size, size, "drawn", glow);
       return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
