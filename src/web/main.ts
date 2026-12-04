@@ -1638,11 +1638,13 @@ for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type
 document.addEventListener("visibilitychange", requestDraw);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", requestDraw);
 
-function frame() {
-  // The busy notice's fade is handed to the browser when a frame is painted, so the frame
-  // after showBusy draws nothing; the slow drawing comes one frame later.
+function frame(now?: number) {
+  // The busy notice's fade is handed to the browser when a frame is painted, so the first
+  // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
+  // A direct call (initScene's, with no timestamp) is not an animation frame and draws nothing.
   if (busy === "hold") {
-    busy = "draw";
+    if (now !== undefined) busy = "draw";
+    busyLog.push("skip");
     requestAnimationFrame(frame);
     return;
   }
@@ -1701,6 +1703,7 @@ function frame() {
       renderer.render(scene, camera);
       renderer.autoClear = true;
       drawCount.view++;
+      if (busyLog.length < 20) busyLog.push("draw");
       if (edit?.highlight || lostOutlined()) {
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
         drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio());
@@ -2648,7 +2651,10 @@ const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" 
  */
 const BUSY_DELAY_MS = 250;
 let busy: "" | "hold" | "draw" = "";
+/** The first notices and 3D view drawings in order ("show", "skip", "draw"), for the tests. */
+const busyLog: string[] = [];
 function showBusy(text: string) {
+  if (busyLog.length < 20) busyLog.push("show");
   const pill = $("busy");
   pill.textContent = text;
   pill.style.setProperty("--busy-delay", `${BUSY_DELAY_MS}ms`);
@@ -8082,6 +8088,8 @@ function installProbe() {
     coreViewShares: (name: string) => coreViews(slotByName(name)).map(({ v, tilt }) => ({ v: v.toArray().map((x: number) => +x.toFixed(2)), tilt, share: +haloShare(edit!.shown, haloSlots(), v).toFixed(2) })),
     state: () => encodeState(app.current),
     turns: () => formatAlg(app.history.slice(0, app.cursor)),
+    /** The first busy notices and 3D view drawings, in order. */
+    busyLog: () => [...busyLog],
     /** The turns of the last shuffle (the page doesn't show them). */
     shuffleTurns: () => shuffleAlg,
     moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis, typedOnly: !!typedOnly, needsFull: !!needsFull })),
@@ -8722,9 +8730,10 @@ function hotBoot() {
     }
     recompute();
     bindUI();
-    initScene($("scene") as HTMLCanvasElement);
-    // The first drawing prepares the puzzle's materials, as a change of puzzle does.
+    // The first drawing prepares the puzzle's materials, as a change of puzzle does, so the
+    // notice goes up before initScene draws.
     showBusy(`Loading the ${P.name}…`);
+    initScene($("scene") as HTMLCanvasElement);
     installProbe();
     render();
     initStore();

@@ -1627,7 +1627,7 @@ labTest("busy: a puzzle switch shows a notice that waits before showing and goes
   }
 });
 
-labTest("busy: opening the page on a remembered puzzle shows the notice until it is drawn", async ({ page, check }) => {
+labTest("busy: opening the page on a remembered puzzle shows the notice until it is drawn", async ({ page, check, probe }) => {
   await page.selectOption("#puzzle-picker", "axis");
   await page.waitForFunction(() => document.getElementById("busy").hidden);
   // Record what the notice says while it is up, from the first moment of the reload.
@@ -1642,6 +1642,11 @@ labTest("busy: opening the page on a remembered puzzle shows the notice until it
   await page.waitForFunction(() => window.xcubeProbe?.idle?.() && document.getElementById("busy").hidden, null, { timeout: 30000 });
   const seen = await page.evaluate(() => window.__busySeen);
   check(seen.includes("Loading the Axis Cube…"), `the notice named the Axis Cube while it loaded (${JSON.stringify(seen)})`);
+  // The notice goes up before anything is drawn, and an animation frame passes (so it is
+  // painted) before the first drawing: initScene's direct call skips, and so does the first
+  // animation frame.
+  const log = await probe("busyLog");
+  check(log.slice(0, 4).join(" ") === "show skip skip draw", `the notice is up, and painted, before the first drawing (${log.slice(0, 6).join(" ")})`);
 });
 
 labTest("edge labels: a captured label drag keeps the words folded", async ({ page, check }) => {
