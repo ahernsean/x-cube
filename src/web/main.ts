@@ -1357,31 +1357,27 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  // Fit the solved piece vertices in each preset view. Reserve the same fraction
-  // of the view for edge labels, corner controls, and the glow on every puzzle.
-  const margin = 0.82;
-  const vertical = Math.tan((camera.fov * Math.PI) / 360) * margin;
-  const horizontal = vertical * camera.aspect;
-  let distance = 0;
+  // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
+  // leave room for the largest observed edge glow, without reserving bands for labels.
+  let radius = 0;
   for (const piece of P.pieces) {
     const home = P.slotPos[piece.home];
     const vertices = P.pieceShapes
       ? P.pieceShapes[piece.id].flatMap((face) => face.vertices)
       : [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].flatMap((y) => [-0.5, 0.5].map((z) => [x, y, z])));
-    for (const vertex of vertices) {
-      const point = new THREE.Vector3(home[0] + vertex[0], home[1] + vertex[1], home[2] + vertex[2]);
-      for (const view of Object.values(VIEWS)) {
-        const rotated = point.clone().applyQuaternion(new THREE.Quaternion(...view));
-        distance = Math.max(distance, rotated.z + Math.abs(rotated.x) / horizontal, rotated.z + Math.abs(rotated.y) / vertical);
-      }
-    }
+    for (const vertex of vertices)
+      radius = Math.max(radius, Math.hypot(home[0] + vertex[0], home[1] + vertex[1], home[2] + vertex[2]));
   }
-  camera.position.set(0, 0, distance);
+  const halfHeight = h / 2;
+  const focal = halfHeight / Math.tan((camera.fov * Math.PI) / 360);
+  const halfAngle = Math.atan((Math.min(w, h) / 2 - 20) / focal);
+  camera.position.set(0, 0, radius / Math.sin(halfAngle));
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
 const COMPASS_FACES = ["R", "L", "U", "D", "F", "B"];
 const COMPASS_NAMES = ["Right", "Left", "Up", "Down", "Front", "Back"];
+const FACE_VIEW = ["right", "left", "top", "bottom", "front", "back"];
 
 /**
  * The edge labels spell out their faces' names ("Back" for B) once the puzzle has gone
@@ -1990,8 +1986,10 @@ function bindOrbit(el: HTMLElement) {
   const stage = el.parentElement!;
   // iOS starts text selection / the callout on a long press unless the touch's default
   // action is cancelled. Pointer events still arrive after this.
-  el.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
-  el.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+  const isOrbitTarget = (target: EventTarget | null) => target === el || (target instanceof Element && !!target.closest(".cmp"));
+  for (const type of ["touchstart", "touchmove"]) stage.addEventListener(type, (e) => {
+    if (isOrbitTarget(e.target)) e.preventDefault();
+  }, { passive: false });
   for (const t of ["contextmenu", "selectstart", "dragstart"]) el.addEventListener(t, (e) => e.preventDefault());
   const pts = new Map<number, { x: number; y: number }>();
   let twist: number | null = null;
@@ -2001,6 +1999,7 @@ function bindOrbit(el: HTMLElement) {
   let pending: { id: number; x: number; y: number; t0: number; hit: CubeHit; timer: ReturnType<typeof setTimeout> } | null = null;
   let liveId: number | null = null;
   let ignore = false; // the gesture was used up (e.g. a refused turn)
+  let label: HTMLElement | null = null;
   const spin = (q: Quat) => {
     tween = null;
     const t = new THREE.Quaternion(q[0], q[1], q[2], q[3]);
@@ -2014,9 +2013,12 @@ function bindOrbit(el: HTMLElement) {
     if (pending) clearTimeout(pending.timer);
     pending = null;
   };
-  el.addEventListener("pointerdown", (e) => {
+  stage.addEventListener("pointerdown", (e) => {
+    if (!isOrbitTarget(e.target)) return;
+    if (pts.size === 0) label = e.target instanceof Element ? e.target.closest<HTMLElement>(".cmp") : null;
+    else label = null;
     try {
-      el.setPointerCapture(e.pointerId);
+      stage.setPointerCapture(e.pointerId);
     } catch {
       /* not capturable (e.g. a synthetic event); tracking still works */
     }
@@ -2052,7 +2054,7 @@ function bindOrbit(el: HTMLElement) {
     }
     twist = pts.size === 2 ? angleOf() : null;
   });
-  el.addEventListener("pointermove", (e) => {
+  stage.addEventListener("pointermove", (e) => {
     const prev = pts.get(e.pointerId);
     if (!prev) return;
     if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= SWIPE_PX) tap.ok = false;
@@ -2128,7 +2130,11 @@ function bindOrbit(el: HTMLElement) {
       const now = e.timeStamp;
       const isTap =
         tap && tap.ok && e.type === "pointerup" && now - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < SWIPE_PX;
-      if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
+      if (isTap && label) {
+        const d = Number(label.id.replace("compass-", ""));
+        if (Number.isInteger(d)) goToView(VIEWS[FACE_VIEW[d]]);
+        lastTap = null;
+      } else if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
       else if (isTap && edit) {
         const h = pickCube(el, e.clientX, e.clientY);
         if (edit.paint === "shape") tapShape(el, e.clientX, e.clientY, h);
@@ -2145,11 +2151,12 @@ function bindOrbit(el: HTMLElement) {
         } else lastTap = { x: e.clientX, y: e.clientY, t: now };
       } else lastTap = null;
       tap = null;
+      label = null;
     }
     twist = pts.size === 2 ? angleOf() : null;
   };
-  el.addEventListener("pointerup", up);
-  el.addEventListener("pointercancel", up);
+  stage.addEventListener("pointerup", up);
+  stage.addEventListener("pointercancel", up);
 }
 
 // ------------------------------------------------------------------ turn animation
@@ -4317,10 +4324,10 @@ function bindUI() {
       const q = VIEWS[name];
       if (q) goToView(q);
     });
-  // Tapping an edge label turns the view to look straight at that face.
-  const FACE_VIEW = ["right", "left", "top", "bottom", "front", "back"];
+  // Keyboard activation turns the view; pointer taps and drags are handled by bindOrbit.
   for (const el of document.querySelectorAll<HTMLElement>(".cmp"))
-    el.addEventListener("click", () => {
+    el.addEventListener("click", (e) => {
+      if (e.detail !== 0) return;
       const d = Number(el.id.replace("compass-", ""));
       if (Number.isInteger(d)) goToView(VIEWS[FACE_VIEW[d]]);
     });
@@ -8118,16 +8125,36 @@ function installProbe() {
     },
     view: () => pivot.quaternion.toArray(),
     cameraDistance: () => camera.position.z,
-    /** Whether the 3D piece pass reaches the edge of its viewport. */
-    pieceAtViewportEdge() {
+    /** Whether the 3D piece or glow pass reaches the edge of its viewport. */
+    pieceAtViewportEdge(includeGlow = false) {
       const size = renderer.getDrawingBufferSize(new THREE.Vector2());
       const width = size.x, height = size.y;
-      const pixels = probeImage(camera, 0, width, height, "id");
+      const pixels = includeGlow ? probeImage(camera, 0, width, height, "drawn", GLOW3D_LAYER) : probeImage(camera, 0, width, height, "id");
       for (let x = 0; x < width; x++)
         if (pixels[x * 4 + 3] || pixels[((height - 1) * width + x) * 4 + 3]) return true;
       for (let y = 0; y < height; y++)
         if (pixels[y * width * 4 + 3] || pixels[(y * width + width - 1) * 4 + 3]) return true;
       return false;
+    },
+    /** Height in CSS pixels of the visible pieces, excluding glow. */
+    pieceScreenHeight() {
+      const w = Math.round(renderer.domElement.clientWidth), h = Math.round(renderer.domElement.clientHeight);
+      const pixels = probeImage(camera, 0, w, h, "id");
+      let bottom = h, top = -1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+        if (pixels[(y * w + x) * 4 + 3] >= 128) { bottom = Math.min(bottom, y); top = Math.max(top, y); }
+      return top < 0 ? 0 : top - bottom + 1;
+    },
+    /** A point both on a label and on a piece behind it, for gesture tests. */
+    pointUnderLabel() {
+      const c = canvas();
+      for (const label of document.querySelectorAll<HTMLElement>(".cmp")) {
+        const r = label.getBoundingClientRect();
+        for (let y = Math.ceil(r.top + 2); y < r.bottom - 2; y += 2)
+          for (let x = Math.ceil(r.left + 2); x < r.right - 2; x += 2)
+            if (document.elementFromPoint(x, y)?.closest(".cmp") === label && pickCube(c, x, y)) return { id: label.id, x, y };
+      }
+      return null;
     },
     // Deliberate faults, for testing the tests: draw two pieces in each other's places,
     // or turn one piece's mesh a quarter turn about a face's axis. resync() redraws

@@ -1511,6 +1511,102 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
   }
 }, { url: hostedUrl });
 
+labTest("framing: corner-on pieces and glow fit at phone and wide sizes", async ({ page, check, probe, settle }) => {
+  const pitch = Math.atan(1 / Math.sqrt(2)) / 2, yaw = -Math.PI / 8;
+  const corner = [Math.sin(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch) * Math.cos(yaw)];
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    for (const id of await puzzleIds(page)) {
+      await page.selectOption("#puzzle-picker", id);
+      await settle();
+      await page.evaluate(() => document.querySelector('[data-view="home"]').click());
+      await settle();
+      console.log(`${id}: Home distance ${(await probe("cameraDistance")).toFixed(2)}, height ${await probe("pieceScreenHeight")}px at ${viewport.width}px`);
+      const saved = JSON.parse(await probe("debugInfo"));
+      await probe("restoreDebug", JSON.stringify({ ...saved, view: corner }));
+      await settle();
+      check(!(await probe("pieceAtViewportEdge")), `${id}: corner-on pieces fit at ${viewport.width}px`);
+      check(!(await probe("pieceAtViewportEdge", true)), `${id}: corner-on glow fits at ${viewport.width}px`);
+      const size = await page.locator("#scene").evaluate((c) => ({ w: c.clientWidth, h: c.clientHeight }));
+      const radius = id === "xcube" ? Math.sqrt(10.75) : Math.sqrt(6.75);
+      const focal = size.h / 2 / Math.tan(35 * Math.PI / 360);
+      const expected = radius / Math.sin(Math.atan((Math.min(size.w, size.h) / 2 - 20) / focal));
+      const actual = await probe("cameraDistance");
+      check(Math.abs(actual - expected) < 0.001, `${id}: sphere distance at ${viewport.width}px is ${actual.toFixed(2)}`);
+    }
+  }
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("gestures: edge labels tap to look and pass drags to the puzzle", async ({ page, check, probe, settle, startFresh, gesture }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await startFresh();
+  const initial = await probe("view");
+  const target = await page.locator("#compass-4").boundingBox();
+  await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
+  await settle();
+  const tapped = await probe("view");
+  await page.evaluate(() => document.querySelector('[data-view="front"]').click());
+  await settle();
+  check(moved(initial, tapped) && !moved(tapped, await probe("view")), "a touch tap on a label looks at its face");
+  const pitch = Math.atan(1 / Math.sqrt(2)) / 2, yaw = -Math.PI / 8;
+  const corner = [Math.sin(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch) * Math.cos(yaw)];
+  const restoreCorner = async () => {
+    const saved = JSON.parse(await probe("debugInfo"));
+    await probe("restoreDebug", JSON.stringify({ ...saved, view: corner }));
+    await settle();
+  };
+  await restoreCorner();
+  const at = await probe("pointUnderLabel");
+  check(!!at, "a corner-on label overlaps a piece for the swipe test");
+  if (at) {
+    const steps = drag(at, 0, -90);
+    await gesture(steps);
+    const expected = await probe("turns");
+    check(!!expected, `a swipe on the piece turns a layer (${expected})`);
+    await startFresh();
+    await restoreCorner();
+    await page.evaluate(async ({ id, steps }) => {
+      const label = document.getElementById(id);
+      for (const [type, x, y] of steps)
+        label.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+    }, { id: at.id, steps });
+    await settle();
+    check(await probe("turns") === expected, `a swipe starting on the label makes the same turn (${expected})`);
+    await startFresh();
+    await restoreCorner();
+    const before = await probe("view");
+    await page.evaluate(async ({ id, at }) => {
+      const label = document.getElementById(id);
+      const fire = (type, x, y) => label.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+      fire("pointerdown", at.x, at.y);
+      await new Promise(r => setTimeout(r, 400));
+      fire("pointermove", at.x + 70, at.y + 20);
+      fire("pointerup", at.x + 70, at.y + 20);
+    }, { id: at.id, at });
+    await settle();
+    check(moved(before, await probe("view")) && await probe("turns") === "", "holding on the label and dragging tumbles the view without a turn");
+  }
+  await restoreCorner();
+  const labelBox = await page.locator("#compass-4").boundingBox();
+  const beforeDrag = await probe("view");
+  await page.mouse.move(labelBox.x + labelBox.width / 2, labelBox.y + labelBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(labelBox.x + labelBox.width / 2 + 60, labelBox.y + labelBox.height / 2 + 30, { steps: 3 });
+  await page.mouse.up();
+  await settle();
+  check(moved(beforeDrag, await probe("view")) || !!(await probe("turns")), "a native drag from a label reaches the 3D gesture");
+  const style = await page.locator("#compass-4").evaluate((e) => ({ background: getComputedStyle(e).backgroundColor, blur: getComputedStyle(e).backdropFilter || getComputedStyle(e).webkitBackdropFilter }));
+  check(style.blur.includes("blur"), `label pills blur the backdrop (${JSON.stringify(style)})`);
+  const opacities = await page.locator(".cmp").evaluateAll((labels) => labels.map((e) => Number(getComputedStyle(e).opacity)));
+  check(Math.min(...opacities) < 0.7 && Math.max(...opacities) > 0.9, "labels pointing away remain visibly fainter");
+  await startFresh();
+  const keyboardStart = await probe("view");
+  await page.locator("#compass-4").focus();
+  await page.keyboard.press("Enter");
+  await settle();
+  check(moved(keyboardStart, await probe("view")) && !moved(tapped, await probe("view")), "keyboard activation still looks at the label's face");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
 labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ page, check, probe, startFresh, gesture, swipe }) => {
   for (const puzzle of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", puzzle);
