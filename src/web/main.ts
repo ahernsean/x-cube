@@ -1638,7 +1638,16 @@ for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type
 document.addEventListener("visibilitychange", requestDraw);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", requestDraw);
 
-function frame() {
+function frame(now?: number) {
+  // The busy notice's fade is handed to the browser when a frame is painted, so the first
+  // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
+  // A direct call (initScene's, with no timestamp) is not an animation frame and draws nothing.
+  if (busy === "hold") {
+    if (now !== undefined) busy = "draw";
+    busyLog.push("skip");
+    requestAnimationFrame(frame);
+    return;
+  }
   view3dSection ??= document.querySelector<HTMLElement>("[data-sec=view3d]");
   if (tween) {
     const t = tween.ms ? Math.min(1, (performance.now() - tween.start) / tween.ms) : 1;
@@ -1694,11 +1703,17 @@ function frame() {
       renderer.render(scene, camera);
       renderer.autoClear = true;
       drawCount.view++;
+      if (busyLog.length < 20) busyLog.push("draw");
       if (edit?.highlight || lostOutlined()) {
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
         drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio());
       }
     }
+  }
+  if (busy === "draw") {
+    busy = "";
+    $("busy").classList.remove("on");
+    $("busy").hidden = true;
   }
   requestAnimationFrame(frame);
 }
@@ -2628,9 +2643,33 @@ function stopPlaying() {
 const PUZZLE_KEY = "xcube-lab-puzzle";
 const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor">>();
 
+/**
+ * Shows the busy notice over the 3D view until the view has been drawn again (frame()). Call it before
+ * work that may keep the page from answering, as a switch to a puzzle whose drawing hasn't
+ * been prepared yet: the notice fades in only if the work and the drawing after it take longer
+ * than BUSY_DELAY_MS (CSS, .busy-pill.on), so it never flashes for a quick one.
+ */
+const BUSY_DELAY_MS = 250;
+let busy: "" | "hold" | "draw" = "";
+/** The first notices and 3D view drawings in order ("show", "skip", "draw"), for the tests. */
+const busyLog: string[] = [];
+function showBusy(text: string) {
+  if (busyLog.length < 20) busyLog.push("show");
+  const pill = $("busy");
+  pill.textContent = text;
+  pill.style.setProperty("--busy-delay", `${BUSY_DELAY_MS}ms`);
+  pill.hidden = false;
+  void pill.offsetWidth; // start the fade from transparent
+  pill.classList.add("on");
+  busy = "hold"; // frame() skips a frame, draws, then takes the notice away
+  requestDraw();
+}
+
 /** Switch definitions after flushing old motion and before recomputing with the new turns. */
 function changePuzzle(next: PuzzleDef) {
   if (P === next) return;
+  // The first drawing of a puzzle prepares its materials, which can take seconds on a phone.
+  showBusy(`Loading the ${next.name}…`);
   puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor });
   P = next;
   trail = [];
@@ -8049,6 +8088,8 @@ function installProbe() {
     coreViewShares: (name: string) => coreViews(slotByName(name)).map(({ v, tilt }) => ({ v: v.toArray().map((x: number) => +x.toFixed(2)), tilt, share: +haloShare(edit!.shown, haloSlots(), v).toFixed(2) })),
     state: () => encodeState(app.current),
     turns: () => formatAlg(app.history.slice(0, app.cursor)),
+    /** The first busy notices and 3D view drawings, in order. */
+    busyLog: () => [...busyLog],
     /** The turns of the last shuffle (the page doesn't show them). */
     shuffleTurns: () => shuffleAlg,
     moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis, typedOnly: !!typedOnly, needsFull: !!needsFull })),
@@ -8083,6 +8124,9 @@ function installProbe() {
     /** Brightness of the rendered Axis Cube, with the option to include edge glow. */
     axisDrawnFrame: (includeGlow = false) => {
       const size = 192;
+      // As frame() would before drawing: the Shading switch and the pieces' places, now,
+      // so the answer doesn't depend on whether a frame has run since the last change.
+      axisOcclusion?.update(pivot, aoOn["3d"]);
       const glow = includeGlow && camera.layers.isEnabled(GLOW3D_LAYER) ? GLOW3D_LAYER : undefined;
       const pixels = probeImage(camera, 0, size, size, "drawn", glow);
       return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
@@ -8686,6 +8730,9 @@ function hotBoot() {
     }
     recompute();
     bindUI();
+    // The first drawing prepares the puzzle's materials, as a change of puzzle does, so the
+    // notice goes up before initScene draws.
+    showBusy(`Loading the ${P.name}…`);
     initScene($("scene") as HTMLCanvasElement);
     installProbe();
     render();
