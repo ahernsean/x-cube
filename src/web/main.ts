@@ -4,12 +4,12 @@
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
+import { AXIS_CUBE, COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
-import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
+import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
-import { nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
+import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { axisPieceFaces } from "../core/axis-cube.ts";
 import { polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { AxisOcclusion } from "./axis-occlusion.ts";
@@ -47,15 +47,10 @@ function recompute() {
 
 // ------------------------------------------------------------------ three.js scene
 
-const STICKER: Record<Color, number> = {
-  W: 0xf3f3ee,
-  Y: 0xf5d00f,
-  G: 0x17a34a,
-  B: 0x1d5fd6,
-  R: 0xc8202b,
-  O: 0xf47a12,
-  P: 0x824ab5,
-};
+const STICKER = Object.fromEntries(
+  Object.entries(COLORS).map(([color, value]) => [color, value.screen]),
+) as Record<Color, number>;
+const colorCss = (color: Color) => `#${COLORS[color].screen.toString(16).padStart(6, "0")}`;
 
 let renderer: any, scene: any, camera: any, pivot: any;
 const meshes: any[] = []; // indexed by piece id
@@ -448,6 +443,7 @@ function initScene(canvas: HTMLCanvasElement) {
   buildPieceMeshes = () => {
     axisOcclusion?.clearPieces();
     axisGlow?.clear();
+    // Polygonal faces need volume occlusion and a separate image-space glow (#63, items 2 and 3).
     if (P === AXIS_CUBE && !axisOcclusion) {
       axisOcclusion = new AxisOcclusion(THREE);
       axisBodyMat = axisOcclusion.material(bodyMat.clone());
@@ -468,6 +464,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const g = new THREE.Group();
       pivot.add(g);
       meshes[c.id] = g;
+      // Polygonal pieces use rounded polyhedra and polygon stickers (#63, items 2 and 3).
       if (P === AXIS_CUBE) {
         const home = P.slotPos[c.home];
         const faces = axisPieceFaces(home, AXIS_GAP, AXIS_BEVEL_RADIUS);
@@ -597,6 +594,7 @@ function syncMeshes(st: State) {
     const id = st.occ[s];
     if (id < 0) continue;
     placeMesh(meshes[id], s, st.ori[s]);
+    // Polygon occlusion and image-space glow update at draw time, not per grid face (#63, items 2 and 3).
     if (st.puzzle === AXIS_CUBE) continue;
     const o = st.ori[s];
     const exposed = [0, 1, 2, 3, 4, 5].map((d) => isExposed(st, s, ROT_DIR[o * 6 + d]));
@@ -1152,6 +1150,7 @@ function glowDuringTurn(pose: TurnPose) {
 
 /** Glow and shading for a layer part-way through a turn. */
 function drawDuringTurn(pose: TurnPose) {
+  // Polygon occlusion and glow follow the actual meshes during a turn (#63, items 2 and 3).
   if (P === AXIS_CUBE) return;
   glowDuringTurn(pose);
   shadeDuringTurn(pose);
@@ -1362,19 +1361,28 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  // Back the camera off far enough that the puzzle (plus glow) fits the narrower dimension.
-  const vHalf = (camera.fov * Math.PI) / 360;
-  const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-  // Allow for the 3x3x3's corner-to-corner radius in any orientation and leave
-  // room around the puzzle for overlays. Keep the X-Cube's existing framing.
-  const radius = P === XCUBE ? 3.35 : Math.sqrt(3) * (P.range + 0.5) + 0.65;
-  const distance = radius / Math.sin(Math.min(vHalf, hHalf));
-  camera.position.set(0, 0, P === XCUBE ? Math.max(12.5, distance) : distance);
+  // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
+  // are the largest glow reach measured across the puzzles at phone size; the glow
+  // differs between polygonal and square stickers. Labels have no reserved band.
+  let radius = 0;
+  for (const piece of P.pieces) {
+    const home = P.slotPos[piece.home];
+    const vertices = P.pieceShapes
+      ? P.pieceShapes[piece.id].flatMap((face) => face.vertices)
+      : [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].flatMap((y) => [-0.5, 0.5].map((z) => [x, y, z])));
+    for (const vertex of vertices)
+      radius = Math.max(radius, Math.hypot(home[0] + vertex[0], home[1] + vertex[1], home[2] + vertex[2]));
+  }
+  const halfHeight = h / 2;
+  const focal = halfHeight / Math.tan((camera.fov * Math.PI) / 360);
+  const halfAngle = Math.atan((Math.min(w, h) / 2 - 20) / focal);
+  camera.position.set(0, 0, radius / Math.sin(halfAngle));
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
 const COMPASS_FACES = ["R", "L", "U", "D", "F", "B"];
 const COMPASS_NAMES = ["Right", "Left", "Up", "Down", "Front", "Back"];
+const FACE_VIEW = ["right", "left", "top", "bottom", "front", "back"];
 
 /**
  * The edge labels spell out their faces' names ("Back" for B) once the puzzle has gone
@@ -1490,11 +1498,11 @@ function updateCompass() {
     const el = document.getElementById(`compass-${d}`);
     if (!el) continue;
     if (refreshText) {
-      const axis = P === AXIS_CUBE;
+      const axis = P.centerLabels === "two-color";
       const [a, b] = centerColors(app.current, d);
-      const fill = a ? NET_COLOR[a] : "transparent";
+      const fill = a ? colorCss(a) : "transparent";
       const gradient = b
-        ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${NET_COLOR[b]}"/></linearGradient>`
+        ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
         : "";
       el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg><span class="cmp-word"><span class="cmp-key">${COMPASS_FACES[d]}</span><span class="cmp-rest">${COMPASS_NAMES[d].slice(1)}</span></span>`;
       el.setAttribute("aria-label", axis && a && b
@@ -1583,7 +1591,7 @@ function updateCompass() {
 /** The colors of the center on a turn axis, in the order used to name it. */
 function centerColors(st: State, d: number): Color[] {
   const { puzzle } = st;
-  if (puzzle === AXIS_CUBE) {
+  if (puzzle.centerLabels === "two-color") {
     const id = st.occ[puzzle.slotAt(DIRS[d])];
     return (puzzle.pieceShapes?.[id] ?? []).flatMap((face) => face.sticker ? [face.sticker.color] : [])
       .sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b]));
@@ -1623,12 +1631,8 @@ for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "keydo
   document.addEventListener(type, requestDraw, { capture: true, passive: true });
 }
 document.addEventListener("pointermove", (e) => (e.buttons || e.pointerType === "touch") && requestDraw(), { capture: true, passive: true });
-// Only a touch on the puzzle folds the edge labels' words back (and a drag keeps them folded).
-{
-  const scene3d = document.getElementById("scene");
-  for (const type of ["pointerdown", "wheel", "touchstart"]) scene3d?.addEventListener(type, compassStir, { passive: true });
-  scene3d?.addEventListener("pointermove", (e) => (e.buttons || e.pointerType === "touch") && compassStir(), { passive: true });
-}
+// Pointer activity is tracked in bindOrbit, including pointers captured by the stage.
+document.getElementById("scene")?.addEventListener("wheel", compassStir, { passive: true });
 compassStir(); // the first quiet spell starts with the page
 for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type, requestDraw);
 document.addEventListener("visibilitychange", requestDraw);
@@ -1682,6 +1686,7 @@ function frame() {
     if (view3dOpen) updateCompass();
     renderNetAnimation();
     if (view3dOpen) {
+      // Polygon occlusion samples the moved volumes and its glow is composited first (#63, items 2 and 3).
       if (P === AXIS_CUBE) axisOcclusion?.update(pivot, aoOn["3d"]);
       const glow = P === AXIS_CUBE && glowOn["3d"] && axisGlow;
       if (glow) glow.draw(renderer, camera);
@@ -1983,8 +1988,10 @@ function bindOrbit(el: HTMLElement) {
   const stage = el.parentElement!;
   // iOS starts text selection / the callout on a long press unless the touch's default
   // action is cancelled. Pointer events still arrive after this.
-  el.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
-  el.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+  const isOrbitTarget = (target: EventTarget | null) => target === el || (target instanceof Element && !!target.closest(".cmp"));
+  for (const type of ["touchstart", "touchmove"]) stage.addEventListener(type, (e) => {
+    if (isOrbitTarget(e.target)) e.preventDefault();
+  }, { passive: false });
   for (const t of ["contextmenu", "selectstart", "dragstart"]) el.addEventListener(t, (e) => e.preventDefault());
   const pts = new Map<number, { x: number; y: number }>();
   let twist: number | null = null;
@@ -1994,6 +2001,7 @@ function bindOrbit(el: HTMLElement) {
   let pending: { id: number; x: number; y: number; t0: number; hit: CubeHit; timer: ReturnType<typeof setTimeout> } | null = null;
   let liveId: number | null = null;
   let ignore = false; // the gesture was used up (e.g. a refused turn)
+  let label: HTMLElement | null = null;
   const spin = (q: Quat) => {
     tween = null;
     const t = new THREE.Quaternion(q[0], q[1], q[2], q[3]);
@@ -2007,9 +2015,13 @@ function bindOrbit(el: HTMLElement) {
     if (pending) clearTimeout(pending.timer);
     pending = null;
   };
-  el.addEventListener("pointerdown", (e) => {
+  stage.addEventListener("pointerdown", (e) => {
+    if (!isOrbitTarget(e.target)) return;
+    compassStir();
+    if (pts.size === 0) label = e.target instanceof Element ? e.target.closest<HTMLElement>(".cmp") : null;
+    else label = null;
     try {
-      el.setPointerCapture(e.pointerId);
+      stage.setPointerCapture(e.pointerId);
     } catch {
       /* not capturable (e.g. a synthetic event); tracking still works */
     }
@@ -2045,9 +2057,10 @@ function bindOrbit(el: HTMLElement) {
     }
     twist = pts.size === 2 ? angleOf() : null;
   });
-  el.addEventListener("pointermove", (e) => {
+  stage.addEventListener("pointermove", (e) => {
     const prev = pts.get(e.pointerId);
     if (!prev) return;
+    compassStir();
     if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= SWIPE_PX) tap.ok = false;
     const dx = e.clientX - prev.x;
     const dy = e.clientY - prev.y;
@@ -2121,7 +2134,11 @@ function bindOrbit(el: HTMLElement) {
       const now = e.timeStamp;
       const isTap =
         tap && tap.ok && e.type === "pointerup" && now - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < SWIPE_PX;
-      if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
+      if (isTap && label) {
+        const d = Number(label.id.replace("compass-", ""));
+        if (Number.isInteger(d)) goToView(VIEWS[FACE_VIEW[d]]);
+        lastTap = null;
+      } else if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
       else if (isTap && edit) {
         const h = pickCube(el, e.clientX, e.clientY);
         if (edit.paint === "shape") tapShape(el, e.clientX, e.clientY, h);
@@ -2138,11 +2155,12 @@ function bindOrbit(el: HTMLElement) {
         } else lastTap = { x: e.clientX, y: e.clientY, t: now };
       } else lastTap = null;
       tap = null;
+      label = null;
     }
     twist = pts.size === 2 ? angleOf() : null;
   };
-  el.addEventListener("pointerup", up);
-  el.addEventListener("pointercancel", up);
+  stage.addEventListener("pointerup", up);
+  stage.addEventListener("pointercancel", up);
 }
 
 // ------------------------------------------------------------------ turn animation
@@ -2342,7 +2360,7 @@ function aimNetCam(nc: (typeof netCams)[number], q: any) {
 }
 
 function renderNetAnimation() {
-  if (P === AXIS_CUBE || !netRenderer || !netOnScreen) return;
+  if (!P.flatView || !netRenderer || !netOnScreen) return;
   const net = $("net");
   const canvas = $("net-canvas");
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -2896,7 +2914,7 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  const currentAlgorithms = (P === CUBE3 ? [...cube3Practice, ...algs] : algs).filter((a) => stateCodePuzzle(a.code) === P);
+  const currentAlgorithms = [...cube3Practice, ...algs].filter((a) => stateCodePuzzle(a.code) === P);
   setHtml($("known-list"), currentAlgorithms.length
     ? currentAlgorithms
         .map(
@@ -3210,7 +3228,6 @@ function codeIsValid(text: string): boolean {
   }
 }
 
-const NET_COLOR: Record<string, string> = { P: "#824ab5", W: "#f3f3ee", Y: "#f5d00f", G: "#17a34a", B: "#1d5fd6", R: "#c8202b", O: "#f47a12", "#": "var(--unstickered)" };
 
 /** Flat view layout: one labeled box per face; the cameras draw into these boxes. */
 let netBuilt = false;
@@ -3524,13 +3541,13 @@ function infoHelp(): string[] {
         : "Tap a sticker to give it the picked color. Tap one that already has that color to clear it.";
     return [
       `<strong>Editing the puzzle.</strong> ${tool} Drag anywhere to tumble the view; two fingers spin it.`,
-      'The message under the colors says whether the puzzle as shown is a valid one. ' + (P === XCUBE ? 'The shape or the colors could be invalid. ' : '') + 'Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
+      'The message under the colors says whether the puzzle as shown is a valid one. ' + (P.editableShape ? 'The shape or the colors could be invalid. ' : '') + 'Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
     ];
   }
   const gestures = solving
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin it. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
-  const labels = P === AXIS_CUBE
+  const labels = P.centerLabels === "two-color"
     ? "The labels point along the turn axes and show the two colors of each center. Tap a label to look along that axis."
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
   if (!solving) return [gestures, labels];
@@ -3900,17 +3917,18 @@ function restoreDebug(json: string) {
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
   trail = [];
   // Older dumps recorded the X-Cube's order and always solved the 3x3x3 from the top.
+  // Saved debug info predating solve questions has puzzle-specific defaults.
   const values = d.solveAnswers ?? (P === XCUBE && (d.order || d.solving) ? { order: d.order }
     : P === CUBE3 && d.solving ? { startFrom: "top" } : null);
   if (values) keepSolveAnswers(P, readSolveAnswers(P, values));
-  if (P !== AXIS_CUBE && d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) {
+  if (METHODS.has(P) && d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) {
     const start = app.base.clone();
     const first = Number.isInteger(d.steps[0]?.start) ? d.steps[0].start : app.cursor;
     applyTurns(start, app.history.slice(0, first));
     const options = solveOptions(start);
-    if (P === CUBE3 && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+    if (METHODS.get(P)?.initialTop && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
     restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
-  } else if (P !== AXIS_CUBE && d.edit) restoreEdit(d.edit);
+  } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
 }
 
@@ -4085,22 +4103,41 @@ function bindViewTools() {
 }
 
 function updatePuzzleControls() {
-  const xcube = P === XCUBE;
-  const axis = P === AXIS_CUBE;
-  $("hold").classList.toggle("axis-hold", axis);
-  $("edit-start").hidden = axis;
-  for (const id of ["guide", "panel-flat"]) {
-    $(id).hidden = axis;
-    document.querySelector<HTMLElement>(`[aria-controls="${id}"][role="tab"]`)!.hidden = axis;
+  const outer = P.moves.some((move) => move.needsFull);
+  const palette = document.querySelector<HTMLElement>(".palette")!;
+  for (const old of palette.querySelectorAll('[data-paint]:not([data-paint="shape"])')) old.remove();
+  const shapeTool = $("shape-tool");
+  for (const color of P.colors) {
+    const button = document.createElement("button");
+    button.className = "swatch";
+    button.setAttribute("role", "radio");
+    button.dataset.paint = color;
+    button.setAttribute("aria-label", COLOR_NAME[color][0].toUpperCase() + COLOR_NAME[color].slice(1));
+    button.style.background = colorCss(color);
+    const pick = () => {
+      if (!edit || edit.paint === color) return;
+      edit.paint = color;
+      renderEdit();
+    };
+    onPress(button, pick);
+    button.addEventListener("click", pick);
+    palette.insertBefore(button, shapeTool);
   }
-  $("render-pop").title = axis ? "Applies to the 3D view" : "Applies to the 3D view and the flat view";
+  $("hold").classList.toggle("axis-hold", P.centerLabels === "two-color");
+  $("edit-start").hidden = !EDITOR_RULES.has(P);
+  for (const id of ["guide", "panel-flat"]) {
+    const hidden = id === "guide" ? !METHODS.has(P) : !P.flatView;
+    $(id).hidden = hidden;
+    document.querySelector<HTMLElement>(`[aria-controls="${id}"][role="tab"]`)!.hidden = hidden;
+  }
+  $("render-pop").title = P.flatView ? "Applies to the 3D view and the flat view" : "Applies to the 3D view";
   refreshTabs();
   ($("puzzle-picker") as HTMLSelectElement).value = P.id;
   $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
-  $("face-turn-label").textContent = xcube ? "Inner" : "Faces";
-  $("outer-turns").hidden = $("outer-grid").hidden = !xcube;
-  $("shape-tool").hidden = !xcube;
-  $("edit-start").title = xcube ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
+  $("face-turn-label").textContent = outer ? "Inner" : "Faces";
+  $("outer-turns").hidden = $("outer-grid").hidden = !outer;
+  $("shape-tool").hidden = !P.editableShape;
+  $("edit-start").title = P.editableShape ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
   buildSolveQuestions();
   fillNotationHelp();
 }
@@ -4173,9 +4210,8 @@ function bindUI() {
     renderEdit();
     if (act === "show" && edit.highlight) showHighlighted();
   });
-  // A color or the Shape tool is picked the moment a finger touches it (a click, for the keyboard, picks it too).
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-paint]")) {
-    if (b.dataset.paint !== "shape") b.style.background = NET_COLOR[b.dataset.paint!];
+  // Shape is picked on touch, or on click for keyboard activation.
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-paint="shape"]')) {
     const pick = () => {
       if (!edit || b.hidden || edit.paint === b.dataset.paint) return;
       edit.paint = b.dataset.paint as Color | "shape";
@@ -4292,10 +4328,10 @@ function bindUI() {
       const q = VIEWS[name];
       if (q) goToView(q);
     });
-  // Tapping an edge label turns the view to look straight at that face.
-  const FACE_VIEW = ["right", "left", "top", "bottom", "front", "back"];
+  // Keyboard activation turns the view; pointer taps and drags are handled by bindOrbit.
   for (const el of document.querySelectorAll<HTMLElement>(".cmp"))
-    el.addEventListener("click", () => {
+    el.addEventListener("click", (e) => {
+      if (e.detail !== 0) return;
       const d = Number(el.id.replace("compass-", ""));
       if (Number.isInteger(d)) goToView(VIEWS[FACE_VIEW[d]]);
     });
@@ -4455,7 +4491,7 @@ interface Edit {
 let edit: Edit | null = null;
 
 function startEdit() {
-  if (edit || P === AXIS_CUBE) return;
+  if (edit || !EDITOR_RULES.has(P)) return;
   // Lost?'s gray puzzle and its locks belong to the interview, not to the editor.
   if (lost) cancelLost();
   flushAnimations();
@@ -5028,7 +5064,7 @@ planner.onChange = () => {
   if (solving) render();
 };
 function nextStep() {
-  if (P === AXIS_CUBE) return;
+  if (!METHODS.has(P)) return;
   if (edit || working) return;
   flushAnimations();
   const options = activeSolve ??= solveOptions(app.current);
@@ -5223,7 +5259,7 @@ function showCandidate(c: Candidate) {
   jump(app.history.length);
 }
 
-const LOST_ANSWER_NAME: Record<Answer, string> = { W: "White", Y: "Yellow", G: "Green", B: "Blue", R: "Red", O: "Orange", P: "Purple", black: "No sticker", yes: "Yes", no: "No, it's empty" };
+const LOST_ANSWER_NAME: Record<string, string> = { ...Object.fromEntries(Object.entries(COLORS).map(([c, v]) => [c, v.name[0].toUpperCase() + v.name.slice(1)])), black: "No sticker", yes: "Yes", no: "No, it's empty" };
 
 function answerLost(a: string) {
   const l = lost;
@@ -5254,7 +5290,7 @@ function answerLost(a: string) {
     nextLostQuestion();
   } else if (l.phase === "ask" && l.question) {
     const q = l.question;
-    if (q.kind === "color" && a in NET_COLOR) l.known.push({ slot: q.slot, dir: q.dir, color: a as Color });
+    if (q.kind === "color" && a in COLORS) l.known.push({ slot: q.slot, dir: q.dir, color: a as Color });
     l.cands = narrow(l.cands, q, a as Answer);
     l.asked++;
     nextLostQuestion();
@@ -5590,8 +5626,8 @@ function renderLost() {
   lostKey = key;
   let text = "";
   let answers: string[] = [];
-  const colors: Color[] = ["W", "Y", "G", "B", "R", "O"];
-  const opposite: Partial<Record<Color, Color>> = { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" };
+  const colors = P.colors;
+  const opposite = P.opposites;
   if (l.phase === "last") {
     const g = l.steps[l.steps.length - 1];
     text = `Let's find where your puzzle went another way. Which turn of step ${g.index} did you make last? If you made them all, it's the last one.`;
@@ -5600,7 +5636,7 @@ function renderLost() {
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
     text = `${intro}Hold your puzzle as you have been, without turning anything. Which center color is on top?`;
-    answers = colors;
+    answers = [...colors];
   } else if (l.phase === "front") {
     text = "Which center color faces you?";
     answers = colors.filter((c) => c !== l.up && c !== opposite[l.up!]);
@@ -5627,7 +5663,7 @@ function renderLost() {
       if (a === "empty") return `<button class="btn small lost-text" data-lost="empty">No piece here</button>`;
       if (a === "none") return `<button class="btn small lost-text" data-lost="none">None of these</button>`;
       if (a === "color") return `<button class="btn small lost-text primary" data-lost="color">Edit puzzle</button>`;
-      if (a in NET_COLOR) return `<button class="lost-swatch" data-lost="${a}" aria-label="${LOST_ANSWER_NAME[a as Answer]}"><i style="background:${NET_COLOR[a]}"></i>${LOST_ANSWER_NAME[a as Answer]}</button>`;
+      if (a in COLORS) return `<button class="lost-swatch" data-lost="${a}" aria-label="${LOST_ANSWER_NAME[a as Answer]}"><i style="background:${colorCss(a as Color)}"></i>${LOST_ANSWER_NAME[a as Answer]}</button>`;
       if (a === "black") return `<button class="lost-swatch" data-lost="black" aria-label="No sticker"><i class="bare"></i>No sticker</button>`;
       const label = l.phase === "confirm" ? (a === "yes" ? "Yes" : "No") : LOST_ANSWER_NAME[a as Answer];
       return `<button class="btn small lost-text${l.phase === "confirm" && a === "yes" ? " primary" : ""}" data-lost="${a}">${label}</button>`;
@@ -7893,6 +7929,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setRenderTarget(probeTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
+    // Polygon glow is an image-space pass, so the probe must composite it too (#63, items 2 and 3).
     const glow = mode === "drawn" && P === AXIS_CUBE && also === GLOW3D_LAYER && axisGlow;
     const autoClear = renderer.autoClear;
     if (glow) {
@@ -7939,6 +7976,7 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
   const slot = P.slotAtXYZ(Math.round(g.position.x), Math.round(g.position.y), Math.round(g.position.z));
   if (d === 6) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
   let dir = d; // Polyhedral stickers keep their index on the piece.
+  // Square stickers use face directions; polygon stickers keep their local index (#63, item 1).
   if (P !== AXIS_CUBE) {
     const n = new THREE.Vector3(...DIRS[d]).applyQuaternion(g.quaternion);
     dir = dirIndex([Math.round(n.x), Math.round(n.y), Math.round(n.z)]);
@@ -7988,6 +8026,7 @@ function installProbe() {
     drawCount: () => ({ ...drawCount }),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
+      // This probe checks the rounded normals of polygonal pieces (#63, item 1).
       if (P !== AXIS_CUBE) return null;
       let rounded = 0, stickers = 0;
       for (const [id, group] of meshes.entries()) {
@@ -8092,6 +8131,38 @@ function installProbe() {
       };
     },
     view: () => pivot.quaternion.toArray(),
+    cameraDistance: () => camera.position.z,
+    /** Whether the 3D piece or glow pass reaches the edge of its viewport. */
+    pieceAtViewportEdge(includeGlow = false) {
+      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+      const width = size.x, height = size.y;
+      const pixels = includeGlow ? probeImage(camera, 0, width, height, "drawn", GLOW3D_LAYER) : probeImage(camera, 0, width, height, "id");
+      for (let x = 0; x < width; x++)
+        if (pixels[x * 4 + 3] || pixels[((height - 1) * width + x) * 4 + 3]) return true;
+      for (let y = 0; y < height; y++)
+        if (pixels[y * width * 4 + 3] || pixels[(y * width + width - 1) * 4 + 3]) return true;
+      return false;
+    },
+    /** Height in CSS pixels of the visible pieces, excluding glow. */
+    pieceScreenHeight() {
+      const w = Math.round(renderer.domElement.clientWidth), h = Math.round(renderer.domElement.clientHeight);
+      const pixels = probeImage(camera, 0, w, h, "id");
+      let bottom = h, top = -1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+        if (pixels[(y * w + x) * 4 + 3] >= 128) { bottom = Math.min(bottom, y); top = Math.max(top, y); }
+      return top < 0 ? 0 : top - bottom + 1;
+    },
+    /** A point both on a label and on a piece behind it, for gesture tests. */
+    pointUnderLabel() {
+      const c = canvas();
+      for (const label of document.querySelectorAll<HTMLElement>(".cmp")) {
+        const r = label.getBoundingClientRect();
+        for (let y = Math.ceil(r.top + 2); y < r.bottom - 2; y += 2)
+          for (let x = Math.ceil(r.left + 2); x < r.right - 2; x += 2)
+            if (document.elementFromPoint(x, y)?.closest(".cmp") === label && pickCube(c, x, y)) return { id: label.id, x, y };
+      }
+      return null;
+    },
     // Deliberate faults, for testing the tests: draw two pieces in each other's places,
     // or turn one piece's mesh a quarter turn about a face's axis. resync() redraws
     // every piece where the model puts it.
@@ -8380,6 +8451,7 @@ function installProbe() {
       const d = COMPASS_FACES.indexOf(face);
       const id = app.current.occ[s];
       if (id < 0 || d < 0) return null;
+      // Polygon sticker indexes are local to the piece, rather than world face directions (#63, item 1).
       if (P === AXIS_CUBE) return P.pieceShapes![id].find((f) => f.sticker?.index === d)?.sticker?.color ?? null;
       return app.current.colorAt(s, d);
     },

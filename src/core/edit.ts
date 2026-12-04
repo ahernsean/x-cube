@@ -903,7 +903,7 @@ function colorProblems(
 
 const shownSticker = (c: FaceColors[number]): c is Color => !!c && c !== UNPAINTED;
 
-const EDITOR_RULES = new Map<PuzzleDef, EditorRules>([
+export const EDITOR_RULES = new Map<PuzzleDef, EditorRules>([
   [XCUBE, {
     kindNames: {
       center: ["core center", "centers"],

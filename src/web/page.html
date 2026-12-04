@@ -81,7 +81,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .hold { margin: 0; font-size: 13px; min-width: 0; flex: 1 1 auto; }
 /* Orientation labels around the 3D view: the face pointing each way. */
 .compass { position: absolute; inset: 0; pointer-events: none; font: 700 13px var(--f-display); letter-spacing: 0.05em; color: var(--muted); }
-.cmp { position: absolute; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 0; border-radius: 999px; font: inherit; color: inherit; letter-spacing: inherit; background: color-mix(in srgb, var(--panel) 75%, transparent); pointer-events: auto; cursor: pointer; }
+.cmp { position: absolute; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 0; border-radius: 999px; font: inherit; color: inherit; letter-spacing: inherit; background: color-mix(in srgb, var(--panel) 45%, transparent); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); touch-action: none; pointer-events: auto; cursor: pointer; }
 .cmp:hover { color: var(--ink); }
 .cmp:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cmp.stack { flex-direction: column; gap: 1px; padding: 4px 7px 3px; }
@@ -581,7 +581,7 @@ details[open] summary { margin-bottom: 8px; }
     </div>
     <div class="edit-bar" id="edit-bar" hidden>
       <div class="palette" role="radiogroup" aria-label="Sticker color">
-        <button class="swatch" role="radio" data-paint="W" aria-label="White"></button><button class="swatch" role="radio" data-paint="Y" aria-label="Yellow"></button><button class="swatch" role="radio" data-paint="G" aria-label="Green"></button><button class="swatch" role="radio" data-paint="B" aria-label="Blue"></button><button class="swatch" role="radio" data-paint="R" aria-label="Red"></button><button class="swatch" role="radio" data-paint="O" aria-label="Orange"></button><button id="shape-tool" class="swatch shape-tool" role="radio" data-paint="shape" aria-label="Shape" title="Add or remove extension pieces to match the puzzle's shape">Shape</button>
+        <button id="shape-tool" class="swatch shape-tool" role="radio" data-paint="shape" aria-label="Shape" title="Add or remove extension pieces to match the puzzle's shape">Shape</button>
       </div>
       <p class="edit-status" id="edit-status" aria-live="polite"></p>
       <div class="edit-actions"><button class="btn small primary" id="edit-done">Done</button><button class="btn small" id="edit-cancel">Cancel</button></div>

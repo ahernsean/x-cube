@@ -1473,6 +1473,156 @@ const homeSwipes = {
 };
 const puzzleIds = (page) => page.locator("#puzzle-picker").evaluate((picker) => [...picker.options].map((option) => option.value));
 
+labTest("puzzle controls: capabilities, palette and camera match the chosen puzzle", async ({ page, check, probe, settle }) => {
+  const expected = {
+    xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
+    cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
+    axis: { palette: "W Y G B R P", edit: false, solve: false, flat: false, outer: false, shape: false },
+  };
+  for (const id of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    const actual = await page.evaluate(() => {
+      const visible = (id) => !document.getElementById(id).hidden;
+      return {
+        palette: [...document.querySelectorAll('.palette [data-paint]:not([data-paint="shape"])')].map((button) => button.dataset.paint).join(" "),
+        edit: visible("edit-start"),
+        solve: visible("guide"),
+        flat: visible("panel-flat"),
+        outer: visible("outer-turns") && visible("outer-grid"),
+        shape: visible("shape-tool"),
+        fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      };
+    });
+    check(Object.entries(expected[id]).every(([key, value]) => actual[key] === value) && actual.fits,
+      `${id}: controls and palette match the puzzle and fit the viewport (${JSON.stringify(actual)})`);
+    const size = await page.locator("#scene").evaluate((canvas) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
+    const halfFov = 35 * Math.PI / 360;
+    const halfAngle = Math.min(halfFov, Math.atan(Math.tan(halfFov) * size.width / size.height));
+    const priorRadius = id === "xcube" ? 3.35 : Math.sqrt(3) * 1.5 + 0.65;
+    const previous = id === "xcube" ? Math.max(12.5, priorRadius / Math.sin(halfAngle)) : priorRadius / Math.sin(halfAngle);
+    const distance = await probe("cameraDistance");
+    check(Number.isFinite(distance) && distance > 0, `${id}: camera distance ${distance.toFixed(2)}, previously ${previous.toFixed(2)}`);
+    for (const view of ["home", "front", "back", "left", "right", "top", "bottom"]) {
+      await page.evaluate((name) => document.querySelector(`[data-view="${name}"]`).click(), view);
+      await settle();
+      check(!(await probe("pieceAtViewportEdge")), `${id}: the ${view} view fits inside the viewport`);
+    }
+  }
+}, { url: hostedUrl });
+
+labTest("framing: corner-on pieces and glow fit at phone and wide sizes", async ({ page, check, probe, settle }) => {
+  const pitch = Math.atan(1 / Math.sqrt(2)) / 2, yaw = -Math.PI / 8;
+  const corner = [Math.sin(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch) * Math.cos(yaw)];
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    for (const id of await puzzleIds(page)) {
+      await page.selectOption("#puzzle-picker", id);
+      await settle();
+      await page.evaluate(() => document.querySelector('[data-view="home"]').click());
+      await settle();
+      console.log(`${id}: Home distance ${(await probe("cameraDistance")).toFixed(2)}, height ${await probe("pieceScreenHeight")}px at ${viewport.width}px`);
+      const saved = JSON.parse(await probe("debugInfo"));
+      await probe("restoreDebug", JSON.stringify({ ...saved, view: corner }));
+      await settle();
+      check(!(await probe("pieceAtViewportEdge")), `${id}: corner-on pieces fit at ${viewport.width}px`);
+      check(!(await probe("pieceAtViewportEdge", true)), `${id}: corner-on glow fits at ${viewport.width}px`);
+      const size = await page.locator("#scene").evaluate((c) => ({ w: c.clientWidth, h: c.clientHeight }));
+      const radius = id === "xcube" ? Math.sqrt(10.75) : Math.sqrt(6.75);
+      const focal = size.h / 2 / Math.tan(35 * Math.PI / 360);
+      const expected = radius / Math.sin(Math.atan((Math.min(size.w, size.h) / 2 - 20) / focal));
+      const actual = await probe("cameraDistance");
+      check(Math.abs(actual - expected) < 0.001, `${id}: sphere distance at ${viewport.width}px is ${actual.toFixed(2)}`);
+    }
+  }
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("gestures: edge labels tap to look and pass drags to the puzzle", async ({ page, check, probe, settle, startFresh, gesture }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await startFresh();
+  const initial = await probe("view");
+  const target = await page.locator("#compass-4").boundingBox();
+  await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
+  await settle();
+  const tapped = await probe("view");
+  await page.evaluate(() => document.querySelector('[data-view="front"]').click());
+  await settle();
+  check(moved(initial, tapped) && !moved(tapped, await probe("view")), "a touch tap on a label looks at its face");
+  const pitch = Math.atan(1 / Math.sqrt(2)) / 2, yaw = -Math.PI / 8;
+  const corner = [Math.sin(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch) * Math.cos(yaw)];
+  const restoreCorner = async () => {
+    const saved = JSON.parse(await probe("debugInfo"));
+    await probe("restoreDebug", JSON.stringify({ ...saved, view: corner }));
+    await settle();
+  };
+  await restoreCorner();
+  const at = await probe("pointUnderLabel");
+  check(!!at, "a corner-on label overlaps a piece for the swipe test");
+  if (at) {
+    const steps = drag(at, 0, -90);
+    await gesture(steps);
+    const expected = await probe("turns");
+    check(!!expected, `a swipe on the piece turns a layer (${expected})`);
+    await startFresh();
+    await restoreCorner();
+    await page.evaluate(async ({ id, steps }) => {
+      const label = document.getElementById(id);
+      for (const [type, x, y] of steps)
+        label.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+    }, { id: at.id, steps });
+    await settle();
+    check(await probe("turns") === expected, `a swipe starting on the label makes the same turn (${expected})`);
+    await startFresh();
+    await restoreCorner();
+    const before = await probe("view");
+    await page.evaluate(async ({ id, at }) => {
+      const label = document.getElementById(id);
+      const fire = (type, x, y) => label.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+      fire("pointerdown", at.x, at.y);
+      await new Promise(r => setTimeout(r, 400));
+      fire("pointermove", at.x + 70, at.y + 20);
+      fire("pointerup", at.x + 70, at.y + 20);
+    }, { id: at.id, at });
+    await settle();
+    check(moved(before, await probe("view")) && await probe("turns") === "", "holding on the label and dragging tumbles the view without a turn");
+  }
+  await restoreCorner();
+  const labelBox = await page.locator("#compass-4").boundingBox();
+  const beforeDrag = await probe("view");
+  await page.mouse.move(labelBox.x + labelBox.width / 2, labelBox.y + labelBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(labelBox.x + labelBox.width / 2 + 60, labelBox.y + labelBox.height / 2 + 30, { steps: 3 });
+  await page.mouse.up();
+  await settle();
+  check(moved(beforeDrag, await probe("view")) || !!(await probe("turns")), "a native drag from a label reaches the 3D gesture");
+  const style = await page.locator("#compass-4").evaluate((e) => ({ background: getComputedStyle(e).backgroundColor, blur: getComputedStyle(e).backdropFilter || getComputedStyle(e).webkitBackdropFilter }));
+  check(style.blur.includes("blur"), `label pills blur the backdrop (${JSON.stringify(style)})`);
+  const opacities = await page.locator(".cmp").evaluateAll((labels) => labels.map((e) => Number(getComputedStyle(e).opacity)));
+  check(Math.min(...opacities) < 0.7 && Math.max(...opacities) > 0.9, "labels pointing away remain visibly fainter");
+  await startFresh();
+  const keyboardStart = await probe("view");
+  await page.locator("#compass-4").focus();
+  await page.keyboard.press("Enter");
+  await settle();
+  check(moved(keyboardStart, await probe("view")) && !moved(tapped, await probe("view")), "keyboard activation still looks at the label's face");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("edge labels: a captured label drag keeps the words folded", async ({ page, check }) => {
+  await page.waitForFunction(() => document.querySelector(".compass").classList.contains("spelled"), null, { timeout: 10000 });
+  const box = await page.locator("#compass-4").boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  check(!(await page.locator(".compass").evaluate((e) => e.classList.contains("spelled"))), "pressing a label folds the words");
+  await page.waitForTimeout(1600);
+  await page.mouse.move(x + 25, y + 10);
+  await page.waitForTimeout(1200);
+  check(!(await page.locator(".compass").evaluate((e) => e.classList.contains("spelled"))), "moving a captured pointer keeps the words folded");
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector(".compass").classList.contains("spelled"), null, { timeout: 10000 });
+  check(true, "the words unfold again when the drag rests");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
 labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ page, check, probe, startFresh, gesture, swipe }) => {
   for (const puzzle of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", puzzle);
@@ -2898,7 +3048,11 @@ labTest("shape editing: a tap changes only what it taps, paint stays on its spot
     await page.locator("#scene").scrollIntoViewIfNeeded();
     const at = await probe("sticker", slot, face);
     const there = await probe("at3d", at.x, at.y);
-    if (there?.slot !== slot || there?.face !== face) throw new Error(`can't tap ${slot}/${face}: ${JSON.stringify(there)} is drawn there`);
+    // An unpainted sticker has a dashed editor overlay. The ID pass renders that
+    // overlay opaque even at its transparent center; the painting check below still
+    // verifies that the tap reached this sticker.
+    const unpainted = there?.slot === "editor" && await probe("editFace", slot, face) === "unpainted";
+    if (!unpainted && (there?.slot !== slot || there?.face !== face)) throw new Error(`can't tap ${slot}/${face}: ${JSON.stringify(there)} is drawn there`);
     await tapAt(at);
   };
   const tool = (t) => page.click(`[data-paint="${t}"]`);
@@ -3862,6 +4016,25 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
   await settle();
   await page.click("#guide-colors");
   check(!(await page.$eval("#guide-colors", (b) => b.classList.contains("sel"))), "a second tap turns it off");
+});
+
+labTest("lost: the 3x3x3 offers its colors and excludes the opposite center", async ({ page, check, probe, settle, play }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await play("R U R' F");
+  await page.click('[data-tab="solve"]');
+  await page.click("#next-step");
+  await settle();
+  await page.click("#lost");
+  await settle();
+  if ((await probe("lost")).phase === "last") {
+    await page.click('#lost-opts [data-lost="unknown"]');
+    await settle();
+  }
+  const answers = () => page.$$eval("#lost-opts [data-lost]", (buttons) => buttons.map((b) => b.dataset.lost));
+  check((await answers()).join(" ") === "W Y G B R O", "the 3x3x3 offers all six center colors");
+  await page.click('#lost-opts [data-lost="R"]');
+  await settle();
+  check((await answers()).join(" ") === "W Y G B", "the front center excludes red and its opposite orange");
 });
 
 labTest("lost: the interview finds a slip from a few answers, and Yes loads a step that undoes it", async ({ page, check, probe, settle, play }) => {

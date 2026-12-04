@@ -312,6 +312,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   whose codes, shape editor and solve operations use them. The Lab reads the selected
   definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
   codes can switch it.
+  Each definition supplies its colors, opposite colors, center-label wording, flat
+  view availability, and whether its shape can be edited. `COLORS` holds the
+  shared names and screen values. The editor and solve method registries determine
+  whether their controls are offered.
 - `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
   mechanism, and the Axis Cube's shape and solved tests. Pieces carry their colored
   polygons in their solved frame.
@@ -373,8 +377,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Views:** Home (three-quarter), Front, Back, Left, Right, Up, Down. The side views tip
   the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
   Home aligns with the turn axes, so the purple and white center is up when solved.
+  Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
+  pixels for edge glow. Labels and corner controls can overlap the puzzle.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
-  screen, meets the edge of the 3D view; tapping one turns the view to that face. Beside
+  screen, meets the edge of the 3D view; tapping one turns the view to that face, and
+  dragging from one follows the same swipe and tumble gestures as the view. Their
+  translucent pills blur the backdrop where supported; labels pointing away are fainter. Beside
   each letter, an arrow in the color of that face's center points the way the face's axis
   points on screen, shorter as the axis turns toward or away from the viewer, and drawn in
   perspective (`compassArrowPath`, `COMPASS_EYE`): a flat arrow lying along the axis, seen
