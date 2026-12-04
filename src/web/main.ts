@@ -1923,9 +1923,10 @@ let shuffleAlg = "";
  * extension is complete), never the same layer twice in a row and no whole-puzzle
  * rotations. Plays quickly, then the result becomes the new start.
  */
+const shuffleMoveDefs = () => P.moves.flatMap((m, def) => m.typedOnly || m.kind === "rotation" ? [] : [def]);
 function shuffle() {
   flushAnimations();
-  const moves = P.moves.flatMap((m, def) => m.typedOnly || m.kind === "rotation" ? [] : [def]);
+  const moves = shuffleMoveDefs();
   const st = app.current.clone();
   const turns: Turn[] = [];
   let prevDef = -1;
@@ -3288,6 +3289,7 @@ function pressTip(b: HTMLElement | null, text = "", inverted = false) {
   tip.replaceChildren(key, amount);
   tip.classList.toggle("inverted", inverted);
   tip.dataset.turn = name;
+  tip.dataset.axis = b.dataset.axis ?? "";
   tip.hidden = false;
   // A lowercase letter's ink sits low in its line, so its tip is padded to center the ink on the axis mark.
   const low = inkDrop(tip, b.dataset.move ?? "");
@@ -4102,8 +4104,48 @@ function bindViewTools() {
   $("message").addEventListener("click", dismissMessage);
 }
 
+/** Build the keys from the offered turns, keeping opposite faces beside one another. */
+function buildMoveButtons() {
+  const groups = { face: $("face-keys"), outer: $("outer-keys"), slice: $("slice-keys"), rotation: $("rotation-keys") };
+  for (const group of Object.values(groups)) for (const button of group.querySelectorAll("[data-move]")) button.remove();
+  const moves = P.moves.filter((move) => !move.typedOnly);
+  const order = (move: (typeof moves)[number]) => {
+    if (move.kind === "slice" || move.kind === "rotation") return move.axis * 10;
+    const axes = move.kind === "outer" || move.needsFull ? [2, 0, 1] : [1, 2, 0];
+    const sum = move.slots.reduce((total, slot) => total + P.slotPos[slot][move.axis], 0);
+    const side = move.axis === 0 ? sum > 0 : sum < 0;
+    return axes.indexOf(move.axis) * 10 + (side ? 1 : 0);
+  };
+  for (const move of moves.slice().sort((a, b) => order(a) - order(b))) {
+    const kind = move.kind === "slice" || move.kind === "rotation" ? move.kind : move.kind === "outer" || move.needsFull ? "outer" : "face";
+    const button = document.createElement("button");
+    button.className = `mv${kind === "outer" ? " outer" : ""}`;
+    button.dataset.move = move.name;
+    if (kind === "slice" || kind === "rotation") {
+      button.dataset.axis = String(move.axis);
+      button.dataset.kind = kind;
+    }
+    button.textContent = move.name;
+    groups[kind].insertBefore(button, groups[kind].querySelector(".pad-note"));
+  }
+  // The short notes describe specific equivalences; hide them if the definition differs.
+  for (const [id, kind, pairs] of [["slice-note", "slice", [["M", "L"], ["E", "D"], ["S", "F"]]], ["rotate-note", "rotation", [["x", "R"], ["y", "U"], ["z", "F"]]]] as const) {
+    const row = moves.filter((move) => move.kind === kind);
+    $(id).hidden = row.length !== pairs.length || !pairs.every(([name, face]) => {
+      const a = row.find((move) => move.name === name), b = moves.find((move) => move.name === face);
+      return a && b && a.axis === b.axis && a.ccw === b.ccw;
+    });
+  }
+  for (const kind of ["face", "slice", "rotation"] as const)
+    $(`${kind}-turns`).hidden = !groups[kind].querySelector("[data-move]");
+  bindMoveButtons();
+  centerAxisLetters();
+}
+
 function updatePuzzleControls() {
+  buildMoveButtons();
   const outer = P.moves.some((move) => move.needsFull);
+  const outerTurns = P.moves.some((move) => !move.typedOnly && (move.kind === "outer" || !!move.needsFull));
   const palette = document.querySelector<HTMLElement>(".palette")!;
   for (const old of palette.querySelectorAll('[data-paint]:not([data-paint="shape"])')) old.remove();
   const shapeTool = $("shape-tool");
@@ -4134,8 +4176,9 @@ function updatePuzzleControls() {
   refreshTabs();
   ($("puzzle-picker") as HTMLSelectElement).value = P.id;
   $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
-  $("face-turn-label").textContent = outer ? "Inner" : "Faces";
-  $("outer-turns").hidden = $("outer-grid").hidden = !outer;
+  $("face-turn-label").textContent = outerTurns ? "Inner" : "Faces";
+  $("outer-turns").hidden = !outerTurns;
+  $("outer-grid").hidden = !outer;
   $("shape-tool").hidden = !P.editableShape;
   $("edit-start").title = P.editableShape ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
   buildSolveQuestions();
@@ -4340,7 +4383,6 @@ function bindUI() {
     showSpeedTip();
   });
   for (const t of ["pointerup", "pointercancel", "change", "blur"]) $("speed").addEventListener(t, () => hideSpeedTip());
-  bindMoveButtons();
   // One switch each for glow and shading; each applies to both the 3D and flat views.
   const shade = $("shade") as HTMLInputElement;
   shade.checked = aoOn["3d"] && aoOn.flat;
@@ -5794,17 +5836,8 @@ function inkDrop(el: HTMLElement, letter: string): number {
 }
 
 function centerAxisLetters() {
-  const g = document.createElement("canvas").getContext("2d");
-  if (!g) return;
-  for (const m of ["x", "z"]) {
-    const b = document.querySelector<HTMLElement>(`.mv[data-move="${m}"]`);
-    if (!b) continue;
-    const cs = getComputedStyle(b);
-    g.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    const t = g.measureText(m);
-    if (!t.fontBoundingBoxAscent) continue; // the font's metrics aren't known here
-    // How far below the line box's middle the ink's middle is (the leading splits evenly).
-    const low = (t.fontBoundingBoxAscent - t.fontBoundingBoxDescent) / 2 - (t.actualBoundingBoxAscent - t.actualBoundingBoxDescent) / 2;
+  for (const b of document.querySelectorAll<HTMLElement>('.mv[data-axis="0"], .mv[data-axis="2"]')) {
+    const low = inkDrop(b, b.dataset.move ?? "");
     b.style.paddingBottom = low > 0 ? `${(2 * low).toFixed(2)}px` : "";
     b.style.paddingTop = low < 0 ? `${(-2 * low).toFixed(2)}px` : "";
   }
@@ -8019,6 +8052,9 @@ function installProbe() {
     turns: () => formatAlg(app.history.slice(0, app.cursor)),
     /** The turns of the last shuffle (the page doesn't show them). */
     shuffleTurns: () => shuffleAlg,
+    moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis, typedOnly: !!typedOnly, needsFull: !!needsFull })),
+    shuffleChoices: () => shuffleMoveDefs().map((def) => P.moves[def].name),
+    notationRows: () => notationHelp(P).rows.map((row) => row.notation),
     /** The step guide: its step, the slots (now) of the pieces it applies to, how many stickers are drawn gray at each level, and the arrows showing. */
     /** Triangles in a piece's plastic. */
     bodyTriangles: () => copyLook!.body.index.count / 3,
