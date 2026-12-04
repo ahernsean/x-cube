@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NUM_ROT, ROT_DIR, ROT_MUL } from "../src/core/geometry.ts";
 import { effect, isExposed, isHomeX, isSolved, isXShape, outerAvailability } from "../src/core/analyze.ts";
-import { formatAlg, parseAlg } from "../src/core/notation.ts";
+import { formatAlg, parseAlg, turnsLike } from "../src/core/notation.ts";
 import {
   PIECES,
+  PUZZLES,
+  CUBE3,
   MOVE_DEFS,
   NUM_SLOTS,
   SLOT_POS,
@@ -280,4 +282,28 @@ test("search: with restricted turn amounts, repeated turns of one move are still
   // With all amounts allowed, the same goal is found as a single half turn.
   const all = search(State.solved(), looksLike(target), { moves: ["R"], maxDepth: 2 });
   assert.deepEqual(all.solutions.map((t) => formatAlg(t)), ["R2"]);
+});
+
+test("notation: every puzzle lists each offered turn once for its turn buttons", () => {
+  for (const puzzle of PUZZLES) {
+    const offered = puzzle.moves.filter((m) => !m.typedOnly).map((m) => m.name);
+    assert.equal(new Set(puzzle.turnButtons).size, puzzle.turnButtons.length, `${puzzle.id}: no turn twice`);
+    assert.deepEqual([...puzzle.turnButtons].sort(), [...offered].sort(), `${puzzle.id}: exactly the offered turns`);
+  }
+});
+
+test("notation: slices and rotations are named with the inner turn they turn like", () => {
+  for (const puzzle of PUZZLES) {
+    assert.deepEqual(turnsLike(puzzle, "slice"), [["M", "L"], ["E", "D"], ["S", "F"]], `${puzzle.id} slices`);
+    assert.deepEqual(turnsLike(puzzle, "rotation"), [["x", "R"], ["y", "U"], ["z", "F"]], `${puzzle.id} rotations`);
+  }
+  // The pairs follow the definition's axes and directions, not the names, in the buttons' order.
+  const rename = (name: string) => ({ M: "Q", L: "K", x: "w" })[name] ?? name;
+  const moves = CUBE3.moves.map((m) => ({ ...m, name: rename(m.name) }));
+  const renamed = { ...CUBE3, moves, moveByName: new Map(moves.map((m, i) => [m.name, i])), turnButtons: [...CUBE3.turnButtons].reverse().map(rename) };
+  assert.deepEqual(turnsLike(renamed, "slice"), [["S", "F"], ["E", "D"], ["Q", "K"]]);
+  assert.deepEqual(turnsLike(renamed, "rotation"), [["z", "F"], ["y", "U"], ["w", "R"]]);
+  // A turn with no inner turn the same way is left out.
+  const noR = { ...CUBE3, turnButtons: CUBE3.turnButtons.filter((n) => n !== "R") };
+  assert.deepEqual(turnsLike(noR, "rotation"), [["y", "U"], ["z", "F"]]);
 });

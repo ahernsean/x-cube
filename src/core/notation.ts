@@ -161,6 +161,22 @@ export interface NotationRow {
 }
 
 /**
+ * For each offered turn of a kind (slices, rotations), in the Turn panel's order, the
+ * offered inner turn it turns like: the same axis, the same way. Turns with no such inner
+ * turn are left out.
+ */
+export function turnsLike(puzzle: PuzzleDef, kind: "slice" | "rotation"): [string, string][] {
+  const offered = puzzle.turnButtons.map((name) => puzzle.moves[puzzle.moveByName.get(name)!]);
+  const pairs: [string, string][] = [];
+  for (const move of offered) {
+    if (move.kind !== kind) continue;
+    const like = offered.find((m) => m.kind === "inner" && m.axis === move.axis && m.ccw === move.ccw);
+    if (like) pairs.push([move.name, like.name]);
+  }
+  return pairs;
+}
+
+/**
  * The notation a puzzle offers, for the Lab's help (moves read only when typed, as the
  * 3x3x3's wide turns, are left out) (user-facing wording, WORDING.md), and a
  * note on which of it is the WCA's standard (WCA Regulations, Article 12) and which isn't.

@@ -1776,6 +1776,9 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     const help = (await probe("notationRows")).flatMap((row) => row.split(/\s+/)).filter((name) => expected.includes(name));
     const shuffle = await probe("shuffleChoices");
     check(sort(actual) === sort(expected), `${id}: buttons are exactly the offered turns (${actual.join(" ")})`);
+    check(actual.join(" ") === (await probe("turnButtons")).join(" "), `${id}: buttons are in the definition's order (${actual.join(" ")})`);
+    const notes = await page.$$eval("#slice-note, #rotate-note", (els) => els.map((e) => (e.hidden ? "" : e.textContent)));
+    check(notes[0] === "M turns like L, E like D, S like F" && notes[1] === "x like R, y like U, z like F", `${id}: the notes say what each slice and rotation turns like (${notes.join(" / ")})`);
     check(sort(new Set(help)) === sort(expected), `${id}: notation help names the same offered turns`);
     check(sort(shuffle) === sort(offered.filter((move) => move.kind !== "rotation").map((move) => move.name)), `${id}: shuffle chooses the same offered layers, excluding rotations`);
     const marks = await page.$$eval("[data-move]", (buttons) => buttons.map((b) => ({ name: b.dataset.move, axis: b.dataset.axis, kind: b.dataset.kind })));

@@ -3,7 +3,7 @@
 
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
-import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
+import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError, turnsLike } from "../core/notation.ts";
 import { AXIS_CUBE, COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
@@ -4104,19 +4104,12 @@ function bindViewTools() {
   $("message").addEventListener("click", dismissMessage);
 }
 
-/** Build the keys from the offered turns, keeping opposite faces beside one another. */
+/** Build the keys from the offered turns, in the definition's order, with notes on what the slices and rotations turn like. */
 function buildMoveButtons() {
   const groups = { face: $("face-keys"), outer: $("outer-keys"), slice: $("slice-keys"), rotation: $("rotation-keys") };
   for (const group of Object.values(groups)) for (const button of group.querySelectorAll("[data-move]")) button.remove();
-  const moves = P.moves.filter((move) => !move.typedOnly);
-  const order = (move: (typeof moves)[number]) => {
-    if (move.kind === "slice" || move.kind === "rotation") return move.axis * 10;
-    const axes = move.kind === "outer" || move.needsFull ? [2, 0, 1] : [1, 2, 0];
-    const sum = move.slots.reduce((total, slot) => total + P.slotPos[slot][move.axis], 0);
-    const side = move.axis === 0 ? sum > 0 : sum < 0;
-    return axes.indexOf(move.axis) * 10 + (side ? 1 : 0);
-  };
-  for (const move of moves.slice().sort((a, b) => order(a) - order(b))) {
+  for (const name of P.turnButtons) {
+    const move = P.moves[P.moveByName.get(name)!];
     const kind = move.kind === "slice" || move.kind === "rotation" ? move.kind : move.kind === "outer" || move.needsFull ? "outer" : "face";
     const button = document.createElement("button");
     button.className = `mv${kind === "outer" ? " outer" : ""}`;
@@ -4128,13 +4121,19 @@ function buildMoveButtons() {
     button.textContent = move.name;
     groups[kind].insertBefore(button, groups[kind].querySelector(".pad-note"));
   }
-  // The short notes describe specific equivalences; hide them if the definition differs.
-  for (const [id, kind, pairs] of [["slice-note", "slice", [["M", "L"], ["E", "D"], ["S", "F"]]], ["rotate-note", "rotation", [["x", "R"], ["y", "U"], ["z", "F"]]]] as const) {
-    const row = moves.filter((move) => move.kind === kind);
-    $(id).hidden = row.length !== pairs.length || !pairs.every(([name, face]) => {
-      const a = row.find((move) => move.name === name), b = moves.find((move) => move.name === face);
-      return a && b && a.axis === b.axis && a.ccw === b.ccw;
+  // "M turns like L, E like D, S like F": each part kept whole when the note wraps.
+  for (const [id, kind] of [["slice-note", "slice"], ["rotate-note", "rotation"]] as const) {
+    const pairs = turnsLike(P, kind);
+    const note = $(id);
+    note.replaceChildren();
+    pairs.forEach(([name, like], i) => {
+      const part = document.createElement("span");
+      const code = (text: string) => Object.assign(document.createElement("code"), { textContent: text });
+      part.append(code(name), kind === "slice" && i === 0 ? " turns like " : " like ", code(like), i < pairs.length - 1 ? "," : "");
+      if (i > 0) note.append(" ");
+      note.append(part);
     });
+    note.hidden = !pairs.length;
   }
   for (const kind of ["face", "slice", "rotation"] as const)
     $(`${kind}-turns`).hidden = !groups[kind].querySelector("[data-move]");
@@ -8054,6 +8053,7 @@ function installProbe() {
     shuffleTurns: () => shuffleAlg,
     moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis, typedOnly: !!typedOnly, needsFull: !!needsFull })),
     shuffleChoices: () => shuffleMoveDefs().map((def) => P.moves[def].name),
+    turnButtons: () => [...P.turnButtons],
     notationRows: () => notationHelp(P).rows.map((row) => row.notation),
     /** The step guide: its step, the slots (now) of the pieces it applies to, how many stickers are drawn gray at each level, and the arrows showing. */
     /** Triangles in a piece's plastic. */
