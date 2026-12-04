@@ -377,6 +377,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Views:** Home (three-quarter), Front, Back, Left, Right, Up, Down. The side views tip
   the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
   Home aligns with the turn axes, so the purple and white center is up when solved.
+  Camera distance fits the solved pieces' vertices in all preset views, with the same
+  margin for overlays for every puzzle.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
   screen, meets the edge of the 3D view; tapping one turns the view to that face. Beside
   each letter, an arrow in the color of that face's center points the way the face's axis

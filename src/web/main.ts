@@ -1357,17 +1357,26 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  // Back the camera off far enough that the puzzle (plus glow) fits the narrower dimension.
-  const vHalf = (camera.fov * Math.PI) / 360;
-  const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-  // Fit the solved pieces' corners in any orientation, with clearance for overlays.
-  const occupied = P.pieces.map((piece) => P.slotPos[piece.home]);
-  const extent = [0, 1, 2].map((axis) => Math.max(...occupied.map((point) => Math.abs(point[axis]))) + 0.5);
-  const radius = Math.max(...occupied.map((point) => Math.hypot(...point.map((v) => Math.abs(v) + 0.5))));
-  // The flatter the solved shape, the less corner clearance it needs.
-  const clearance = Math.max(0, 0.65 - 0.58 * (Math.max(...extent) - Math.min(...extent)));
-  const distance = (radius + clearance) / Math.sin(Math.min(vHalf, hHalf));
-  camera.position.set(0, 0, Math.max(distance, 5 * Math.max(...extent)));
+  // Fit the solved piece vertices in each preset view. Reserve the same fraction
+  // of the view for edge labels, corner controls, and the glow on every puzzle.
+  const margin = 0.82;
+  const vertical = Math.tan((camera.fov * Math.PI) / 360) * margin;
+  const horizontal = vertical * camera.aspect;
+  let distance = 0;
+  for (const piece of P.pieces) {
+    const home = P.slotPos[piece.home];
+    const vertices = P.pieceShapes
+      ? P.pieceShapes[piece.id].flatMap((face) => face.vertices)
+      : [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].flatMap((y) => [-0.5, 0.5].map((z) => [x, y, z])));
+    for (const vertex of vertices) {
+      const point = new THREE.Vector3(home[0] + vertex[0], home[1] + vertex[1], home[2] + vertex[2]);
+      for (const view of Object.values(VIEWS)) {
+        const rotated = point.clone().applyQuaternion(new THREE.Quaternion(...view));
+        distance = Math.max(distance, rotated.z + Math.abs(rotated.x) / horizontal, rotated.z + Math.abs(rotated.y) / vertical);
+      }
+    }
+  }
+  camera.position.set(0, 0, distance);
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
@@ -2894,8 +2903,7 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  // These practice algorithms depend on axis-indexed stickers (item 1 of #63).
-  const currentAlgorithms = (P === CUBE3 ? [...cube3Practice, ...algs] : algs).filter((a) => stateCodePuzzle(a.code) === P);
+  const currentAlgorithms = [...cube3Practice, ...algs].filter((a) => stateCodePuzzle(a.code) === P);
   setHtml($("known-list"), currentAlgorithms.length
     ? currentAlgorithms
         .map(
@@ -3907,7 +3915,7 @@ function restoreDebug(json: string) {
     const first = Number.isInteger(d.steps[0]?.start) ? d.steps[0].start : app.cursor;
     applyTurns(start, app.history.slice(0, first));
     const options = solveOptions(start);
-    if (P === CUBE3 && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+    if (METHODS.get(P)?.initialTop && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
     restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
@@ -4084,8 +4092,6 @@ function bindViewTools() {
 }
 
 function updatePuzzleControls() {
-  const xcube = P.editableShape;
-  const axis = !P.flatView;
   const outer = P.moves.some((move) => move.needsFull);
   const palette = document.querySelector<HTMLElement>(".palette")!;
   for (const old of palette.querySelectorAll('[data-paint]:not([data-paint="shape"])')) old.remove();
@@ -4113,14 +4119,14 @@ function updatePuzzleControls() {
     $(id).hidden = hidden;
     document.querySelector<HTMLElement>(`[aria-controls="${id}"][role="tab"]`)!.hidden = hidden;
   }
-  $("render-pop").title = axis ? "Applies to the 3D view" : "Applies to the 3D view and the flat view";
+  $("render-pop").title = P.flatView ? "Applies to the 3D view and the flat view" : "Applies to the 3D view";
   refreshTabs();
   ($("puzzle-picker") as HTMLSelectElement).value = P.id;
   $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
   $("face-turn-label").textContent = outer ? "Inner" : "Faces";
   $("outer-turns").hidden = $("outer-grid").hidden = !outer;
-  $("shape-tool").hidden = !xcube;
-  $("edit-start").title = xcube ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
+  $("shape-tool").hidden = !P.editableShape;
+  $("edit-start").title = P.editableShape ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
   buildSolveQuestions();
   fillNotationHelp();
 }
@@ -4193,9 +4199,8 @@ function bindUI() {
     renderEdit();
     if (act === "show" && edit.highlight) showHighlighted();
   });
-  // A color or the Shape tool is picked the moment a finger touches it (a click, for the keyboard, picks it too).
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-paint]")) {
-
+  // Shape is picked on touch, or on click for keyboard activation.
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-paint="shape"]')) {
     const pick = () => {
       if (!edit || b.hidden || edit.paint === b.dataset.paint) return;
       edit.paint = b.dataset.paint as Color | "shape";
@@ -8113,6 +8118,17 @@ function installProbe() {
     },
     view: () => pivot.quaternion.toArray(),
     cameraDistance: () => camera.position.z,
+    /** Whether the 3D piece pass reaches the edge of its viewport. */
+    pieceAtViewportEdge() {
+      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+      const width = size.x, height = size.y;
+      const pixels = probeImage(camera, 0, width, height, "id");
+      for (let x = 0; x < width; x++)
+        if (pixels[x * 4 + 3] || pixels[((height - 1) * width + x) * 4 + 3]) return true;
+      for (let y = 0; y < height; y++)
+        if (pixels[y * width * 4 + 3] || pixels[(y * width + width - 1) * 4 + 3]) return true;
+      return false;
+    },
     // Deliberate faults, for testing the tests: draw two pieces in each other's places,
     // or turn one piece's mesh a quarter turn about a face's axis. resync() redraws
     // every piece where the model puts it.

@@ -1502,7 +1502,12 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     const priorRadius = id === "xcube" ? 3.35 : Math.sqrt(3) * 1.5 + 0.65;
     const previous = id === "xcube" ? Math.max(12.5, priorRadius / Math.sin(halfAngle)) : priorRadius / Math.sin(halfAngle);
     const distance = await probe("cameraDistance");
-    check(Math.abs(distance / previous - 1) < 0.03, `${id}: framing stays within three percent of the previous camera distance`);
+    check(Number.isFinite(distance) && distance > 0, `${id}: camera distance ${distance.toFixed(2)}, previously ${previous.toFixed(2)}`);
+    for (const view of ["home", "front", "back", "left", "right", "top", "bottom"]) {
+      await page.evaluate((name) => document.querySelector(`[data-view="${name}"]`).click(), view);
+      await settle();
+      check(!(await probe("pieceAtViewportEdge")), `${id}: the ${view} view fits inside the viewport`);
+    }
   }
 }, { url: hostedUrl });
 
