@@ -1,7 +1,7 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
-import { AXIS_COLORS, axisPieceFaces, type ShapeFace } from "./axis-cube.ts";
+import { AXIS_COLORS, axisInShape, axisPieceFaces, type ShapeFace } from "./axis-cube.ts";
 import { axisRotation, DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
@@ -129,6 +129,11 @@ export interface StateCodeFormat {
   };
 }
 
+export type ShapeRule = ({ changes: false } | { changes: true; name: string }) & {
+  /** Matches the solved shape, optionally held in its home orientation. */
+  test(st: State, homeOnly?: boolean): boolean;
+};
+
 /**
  * A puzzle as data: everything the engine reads about one kind of puzzle. Every State
  * carries the definition it belongs to, so code that has a state needs nothing else.
@@ -137,6 +142,7 @@ export interface PuzzleDef<K extends string = string> {
   id: string;
   name: string;
   stateCode: StateCodeFormat;
+  shape: ShapeRule;
   range: number;
   step: number;
   slotPos: readonly Vec3[];
@@ -157,7 +163,7 @@ export interface PuzzleDef<K extends string = string> {
   /** Slot index at coordinates, or -1 (no allocation; for hot loops). */
   slotAtXYZ(x: number, y: number, z: number): number;
   slotName(s: number): string;
-  /** The occupancy keys (State.shapeKey) of the solved shape turned every way: the puzzle is "in shape" in any of them. */
+  /** The solved occupancy keys (State.shapeKey) in each orientation, regardless of piece geometry. */
   homeShapes: readonly string[];
   /** Look-alike class per piece: pieces with identical stickers on identical faces share a class. */
   appearanceClass: Int16Array;
@@ -167,7 +173,7 @@ export interface PuzzleDef<K extends string = string> {
   scratchOri: Uint8Array;
 }
 
-export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode"> {
+export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode" | "shape"> {
   const { range: R, step } = spec;
   const n = (2 * R) / step + 1;
   const onGrid = (c: number) => c >= -R && c <= R && (c + R) % step === 0;
@@ -334,6 +340,12 @@ export function inHomeX(p: Vec3): boolean {
   return Math.abs(y) <= 1 && Math.abs(x) <= 2 && Math.abs(z) <= 2 && (Math.abs(x) <= 1 || Math.abs(z) <= 1);
 }
 
+function matchesSolvedOccupancy(st: State, homeOnly = false): boolean {
+  const key = st.shapeKey();
+  const { homeShapes } = st.puzzle;
+  return homeOnly ? key === homeShapes[0] : homeShapes.includes(key);
+}
+
 const xCubeGrid = buildPuzzle<Kind>({
   id: "xcube",
   name: "X-Cube",
@@ -385,6 +397,7 @@ const xCubeGrid = buildPuzzle<Kind>({
 export const xCubeRanking = buildXCubeRanking(xCubeGrid);
 export const XCUBE: PuzzleDef<Kind> = {
   ...xCubeGrid,
+  shape: { changes: true, name: "X shape", test: matchesSolvedOccupancy },
   stateCode: {
     ranking: xCubeRanking,
     // Keep the unprefixed form already used for saved X2 codes.
@@ -427,6 +440,7 @@ const cube3Grid = buildPuzzle<CubeKind>({
 export const cube3Ranking = buildFixedCoreRanking(cube3Grid);
 export const CUBE3: PuzzleDef<CubeKind> = {
   ...cube3Grid,
+  shape: { changes: false, test: matchesSolvedOccupancy },
   stateCode: {
     ranking: cube3Ranking,
     index: { prefix: "C2:", letters: 24, checkPrime: 4283639641n, checkRemainder: 2n },
@@ -439,6 +453,7 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   ...CUBE3,
   id: "axis",
   name: "Axis Cube",
+  shape: { changes: true, name: "Cube shape", test: axisInShape },
   stateCode: {
     ranking: cube3Ranking,
     // A different remainder distinguishes A2 from C2 even if the prefix is lost.

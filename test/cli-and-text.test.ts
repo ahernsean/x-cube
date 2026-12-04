@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { faceView, netView, statusLine } from "../src/core/analyze.ts";
+import { faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
-import { PIECES, NUM_SLOTS, State, applyTurns } from "../src/core/puzzle.ts";
+import { PIECES, NUM_SLOTS, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeX1 } from "../src/core/serialize.ts";
 
@@ -125,6 +125,62 @@ test("text views: face rows, the whole net, and the status line", () => {
   assert.equal(statusLine(solved), "X shape | SOLVED | outer turns: r l u(0/9) d(0/9) f b");
   assert.equal(statusLine(after("R")), "not X shape | outer turns: r l u(3/9) d(3/9) f(6/9) b(6/9)");
   assert.equal(statusLine(after("x")), "X shape (rotated) | SOLVED | outer turns: r l u d f(0/9) b(0/9)");
+});
+
+test("shape: status lines and CLI encoding use the puzzle's shape rule", () => {
+  const samples: Record<string, {
+    inShape: string;
+    code?: string;
+    homeLine: string;
+    tippedLine: string;
+    outLine: string;
+    encodeTipped: string;
+  }> = {
+    xcube: {
+      inShape: "U",
+      homeLine: "X shape | outer turns: r l u(0/9) d(0/9) f b",
+      tippedLine: "X shape (rotated) | outer turns: r l u d f(0/9) b(0/9)",
+      outLine: "not X shape | outer turns: r l u(3/9) d(3/9) f(6/9) b(6/9)",
+      encodeTipped: "\n(not X shape)",
+    },
+    cube3: {
+      inShape: "U",
+      homeLine: "not solved",
+      tippedLine: "not solved",
+      outLine: "not solved",
+      encodeTipped: "",
+    },
+    axis: {
+      inShape: "",
+      code: "A2:PXEL HSEZ LDXC EMAC NUAM TJOW", // both opposite corners twisted in place
+      homeLine: "Cube shape",
+      tippedLine: "Cube shape (rotated)",
+      outLine: "not Cube shape",
+      encodeTipped: "\n(not Cube shape)",
+    },
+  };
+
+  for (const puzzle of PUZZLES) {
+    const sample = samples[puzzle.id];
+    const at = (alg: string, start = State.solved(puzzle)) => {
+      const st = start.clone();
+      assert.ok(applyTurns(st, parseAlg(alg, puzzle)).ok);
+      return st;
+    };
+    const home = sample.code ? decodeState(sample.code) : at(sample.inShape);
+    const tipped = at("x", home);
+    const afterR = at("R");
+    assert.ok(isHomeShape(home) && isInShape(home) && !isSolved(home), puzzle.name);
+    assert.equal(isHomeShape(tipped), !puzzle.shape.changes, puzzle.name);
+    assert.ok(isInShape(tipped) && !isSolved(tipped), puzzle.name);
+    assert.equal(isInShape(afterR), !puzzle.shape.changes, puzzle.name);
+    assert.equal(statusLine(home), sample.homeLine, puzzle.name);
+    assert.equal(statusLine(tipped), sample.tippedLine, puzzle.name);
+    assert.equal(statusLine(afterR), sample.outLine, puzzle.name);
+    const { status, out, err } = xc("encode", "x", "--state", encodeState(home));
+    assert.equal(status, 0, err);
+    assert.equal(out.trimEnd(), encodeState(tipped) + sample.encodeTipped, puzzle.name);
+  }
 });
 
 test("notation: simplify merges and cancels neighboring turns of the same move", () => {

@@ -9,7 +9,7 @@
 //                                                      steps from the position after alg to solved
 //   --puzzle xcube|cube3|axis                          which puzzle (default from --state, otherwise xcube)
 
-import { effect, isHomeX, netView, statusLine } from "../core/analyze.ts";
+import { effect, isHomeShape, netView, statusLine } from "../core/analyze.ts";
 import { formatAlg as formatAlgOf, parseAlg as parseAlgOf } from "../core/notation.ts";
 import { AXIS_CUBE, PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
@@ -85,7 +85,8 @@ function main(argv: string[]) {
       const r = applyTurns(st, turns);
       if (!r.ok) fail(r.error!);
       console.log(encodeState(st));
-      if (P === XCUBE) console.log(isHomeX(st) ? "(X shape)" : "(not X shape)");
+      const shape = st.puzzle.shape;
+      if (shape.changes) console.log(isHomeShape(st) ? `(${shape.name})` : `(not ${shape.name})`);
       break;
     }
     case "solve": {

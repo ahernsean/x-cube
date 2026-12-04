@@ -979,7 +979,7 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await page.locator('[data-move="U"]').click();
   await settle();
   const afterU = await probe("state");
-  check(afterU !== solved && await probe("turns") === "U" && await page.locator("#shape-chip").isHidden(), "the turn button changes the position");
+  check(afterU !== solved && await probe("turns") === "U", "the turn button changes the position");
   const turned = await verifyStickers();
   check(!turned.wrong.length && turned.stickers.join() !== home.stickers.join(),
     `the turned pieces draw their stickers in the right slots and colors (${JSON.stringify(turned)})`);
@@ -3375,6 +3375,56 @@ labTest("guide: Next step loads one step, grays what it leaves alone, and shows 
   const solvedEnd = await page.evaluate(() => ({ next: document.getElementById("next-step").disabled, strip: document.getElementById("strip-next").hidden, play: document.getElementById("last").disabled }));
   check(solvedEnd.next && solvedEnd.strip && solvedEnd.play, `once solved, Next step is grayed out and ▶ (grayed out) doesn't give way to it (${JSON.stringify(solvedEnd)})`);
 });
+
+labTest("status chip: shows solved, in shape, tipped and out of shape for the puzzles in the picker", async ({ page, check, play, probe, startFresh, settle }) => {
+  const chip = () => page.evaluate(() => {
+    const c = document.getElementById("shape-chip");
+    const s = document.getElementById("status");
+    return {
+      label: c.hidden ? null : c.textContent,
+      title: c.hidden ? null : c.title,
+      good: !c.hidden && c.classList.contains("good"),
+      off: !c.hidden && c.classList.contains("off"),
+      shape: s.dataset.shape,
+      solved: s.dataset.solved === "true",
+    };
+  });
+  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape" };
+  for (const puzzle of await puzzleIds(page)) {
+    const name = shapes[puzzle];
+    await page.selectOption("#puzzle-picker", puzzle);
+    await startFresh();
+    const solved = await chip();
+    check(solved.label === "Solved" && solved.title === "Solved" && solved.good && solved.solved &&
+      solved.shape === (name ? "in" : undefined), `${puzzle}: a solved puzzle shows a green Solved chip`);
+
+    if (puzzle === "axis") {
+      // A reachable position with both opposite corners twisted in place. The shell still fits.
+      const debug = JSON.parse(await probe("debugInfo"));
+      debug.base = debug.current = "A2:PXEL HSEZ LDXC EMAC NUAM TJOW";
+      await probe("restoreDebug", JSON.stringify(debug));
+      await settle();
+    } else {
+      await play("U");
+    }
+    const home = await chip();
+    check(!home.solved && (name
+      ? home.label === name && home.title === `In the ${name}` && home.good && home.shape === "in"
+      : home.label === null && home.shape === undefined), `${puzzle}: an unsolved puzzle in its home orientation shows its shape only if it can change`);
+
+    await play("x");
+    const tipped = await chip();
+    check(!tipped.solved && (name
+      ? tipped.label === name && tipped.title === `In the ${name}, tipped` && tipped.good && tipped.shape === "tipped"
+      : tipped.label === null && tipped.shape === undefined), `${puzzle}: a rotation tips a shape-changing puzzle's solved shape`);
+
+    await startFresh();
+    await play("R");
+    const out = await chip();
+    check(!out.solved && (name ? out.label === name && out.title === "Out of shape" && out.off && out.shape === "out"
+      : out.label === null && out.shape === undefined), `${puzzle}: a turn away from the solved shape dims the shape chip when present`);
+  }
+}, { url: hostedUrl });
 
 labTest("controls: the color rule: blue for a selected control, green for a good state, else neither", async ({ page, check, play }) => {
   const colors = () =>

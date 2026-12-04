@@ -1,7 +1,7 @@
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
-import { gridWidth, isHomeX, isSolved, isXShape, isExposed, outerAvailability } from "../core/analyze.ts";
+import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError } from "../core/notation.ts";
 import { AXIS_CUBE, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
@@ -2964,14 +2964,16 @@ function render() {
   refreshGuide();
   renderInfo();
   // status
-  // One chip for the shape: "Solved", or "X shape" lit when in shape and gray when not.
-  const solvedNow = isSolved(st), inShape = P === AXIS_CUBE ? solvedNow : isXShape(st);
+  const shape = st.puzzle.shape;
+  const solvedNow = isSolved(st);
+  const orientation = shape.changes ? shapeStatus(st) : null;
   const shapeChip = $("shape-chip");
-  shapeChip.hidden = P !== XCUBE && !solvedNow;
-  setText(shapeChip, solvedNow ? "Solved" : "X shape");
-  shapeChip.className = `chip ${inShape ? "good" : "off"}`;
-  shapeChip.title = solvedNow ? "Solved" : isHomeX(st) ? "In the X shape" : inShape ? "In the X shape, tipped" : "Out of shape";
-  if (P === XCUBE) $("status").dataset.shape = isHomeX(st) ? "in" : inShape ? "tipped" : "out";
+  shapeChip.hidden = !shape.changes && !solvedNow;
+  setText(shapeChip, solvedNow ? "Solved" : shape.changes ? shape.name : "");
+  shapeChip.className = `chip ${orientation === "out" ? "off" : "good"}`;
+  shapeChip.title = solvedNow ? "Solved" : !shape.changes ? "" :
+    orientation === "out" ? "Out of shape" : `In the ${shape.name}${orientation === "tipped" ? ", tipped" : ""}`;
+  if (orientation) $("status").dataset.shape = orientation;
   else delete $("status").dataset.shape;
   $("status").dataset.solved = String(solvedNow);
   // A letter for each outer turn, green when it can turn.
