@@ -1799,6 +1799,54 @@ labTest("gestures: dragging the background, or holding on the cube and then drag
   }
 });
 
+labTest("turn buttons: every puzzle offers and turns exactly its defined moves", async ({ page, check, probe, settle }) => {
+  const sort = (items) => [...items].sort().join(" ");
+  for (const id of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    await page.click('[data-tab="turn"]');
+    await page.waitForTimeout(400);
+    const definitions = await probe("moveDefinitions");
+    const offered = definitions.filter((move) => !move.typedOnly);
+    const expected = offered.map((move) => move.name);
+    const actual = await page.$$eval("[data-move]", (buttons) => buttons.map((button) => button.dataset.move));
+    const help = (await probe("notationRows")).flatMap((row) => row.split(/\s+/)).filter((name) => expected.includes(name));
+    const shuffle = await probe("shuffleChoices");
+    check(sort(actual) === sort(expected), `${id}: buttons are exactly the offered turns (${actual.join(" ")})`);
+    check(actual.join(" ") === (await probe("turnButtons")).join(" "), `${id}: buttons are in the definition's order (${actual.join(" ")})`);
+    const notes = await page.$$eval("#slice-note, #rotate-note", (els) => els.map((e) => (e.hidden ? "" : e.textContent)));
+    check(notes[0] === "M turns like L, E like D, S like F" && notes[1] === "x like R, y like U, z like F", `${id}: the notes say what each slice and rotation turns like (${notes.join(" / ")})`);
+    check(sort(new Set(help)) === sort(expected), `${id}: notation help names the same offered turns`);
+    check(sort(shuffle) === sort(offered.filter((move) => move.kind !== "rotation").map((move) => move.name)), `${id}: shuffle chooses the same offered layers, excluding rotations`);
+    const marks = await page.$$eval("[data-move]", (buttons) => buttons.map((b) => ({ name: b.dataset.move, axis: b.dataset.axis, kind: b.dataset.kind })));
+    check(offered.every((move) => {
+      const mark = marks.find((entry) => entry.name === move.name);
+      const marked = move.kind === "slice" || move.kind === "rotation";
+      return marked ? mark?.axis === String(move.axis) && mark.kind === move.kind : mark?.axis === undefined;
+    }), `${id}: every slice and rotation mark follows its defined axis`);
+    const saved = await probe("debugInfo");
+    for (const move of offered) {
+      await probe("restoreDebug", saved);
+      await settle();
+      const button = page.locator(`[data-move="${move.name}"]`);
+      if (await button.evaluate((b) => b.classList.contains("blocked"))) {
+        await page.locator('[data-move="x"]').click();
+        await settle();
+      }
+      const ready = !(await button.evaluate((b) => b.classList.contains("blocked")));
+      const before = await probe("turns");
+      await button.click();
+      await settle();
+      const after = await probe("turns");
+      check(ready && after === [before, move.name].filter(Boolean).join(" "), `${id}: tapping ${move.name} makes that turn (${after})`);
+    }
+    await page.evaluate(() => document.getElementById("shuffle").click());
+    await settle();
+    const shuffled = (await probe("shuffleTurns")).split(" ");
+    check(shuffled.length === 30 && shuffled.every((turn) => shuffle.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
+  }
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
 labTest("turn buttons: a tap turns, a long press turns the inverse", async ({ page, check, probe, settle }) => {
   const uButton = page.locator('[data-move="U"]');
   await uButton.scrollIntoViewIfNeeded();
