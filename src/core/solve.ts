@@ -104,7 +104,7 @@ export interface SolveMethod {
   initialTop?(st: State): Color;
 }
 
-const METHODS = new Map<PuzzleDef, SolveMethod>([
+export const METHODS = new Map<PuzzleDef, SolveMethod>([
   [XCUBE, xcubeMethod],
   [CUBE3, cube3Method],
 ]);

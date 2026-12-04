@@ -1473,6 +1473,39 @@ const homeSwipes = {
 };
 const puzzleIds = (page) => page.locator("#puzzle-picker").evaluate((picker) => [...picker.options].map((option) => option.value));
 
+labTest("puzzle controls: capabilities, palette and camera match the chosen puzzle", async ({ page, check, probe, settle }) => {
+  const expected = {
+    xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
+    cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
+    axis: { palette: "W Y G B R P", edit: false, solve: false, flat: false, outer: false, shape: false },
+  };
+  for (const id of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    const actual = await page.evaluate(() => {
+      const visible = (id) => !document.getElementById(id).hidden;
+      return {
+        palette: [...document.querySelectorAll('.palette [data-paint]:not([data-paint="shape"])')].map((button) => button.dataset.paint).join(" "),
+        edit: visible("edit-start"),
+        solve: visible("guide"),
+        flat: visible("panel-flat"),
+        outer: visible("outer-turns") && visible("outer-grid"),
+        shape: visible("shape-tool"),
+        fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      };
+    });
+    check(Object.entries(expected[id]).every(([key, value]) => actual[key] === value) && actual.fits,
+      `${id}: controls and palette match the puzzle and fit the viewport (${JSON.stringify(actual)})`);
+    const size = await page.locator("#scene").evaluate((canvas) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
+    const halfFov = 35 * Math.PI / 360;
+    const halfAngle = Math.min(halfFov, Math.atan(Math.tan(halfFov) * size.width / size.height));
+    const priorRadius = id === "xcube" ? 3.35 : Math.sqrt(3) * 1.5 + 0.65;
+    const previous = id === "xcube" ? Math.max(12.5, priorRadius / Math.sin(halfAngle)) : priorRadius / Math.sin(halfAngle);
+    const distance = await probe("cameraDistance");
+    check(Math.abs(distance / previous - 1) < 0.03, `${id}: framing stays within three percent of the previous camera distance`);
+  }
+}, { url: hostedUrl });
+
 labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ page, check, probe, startFresh, gesture, swipe }) => {
   for (const puzzle of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", puzzle);
@@ -3862,6 +3895,25 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
   await settle();
   await page.click("#guide-colors");
   check(!(await page.$eval("#guide-colors", (b) => b.classList.contains("sel"))), "a second tap turns it off");
+});
+
+labTest("lost: the 3x3x3 offers its colors and excludes the opposite center", async ({ page, check, probe, settle, play }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await play("R U R' F");
+  await page.click('[data-tab="solve"]');
+  await page.click("#next-step");
+  await settle();
+  await page.click("#lost");
+  await settle();
+  if ((await probe("lost")).phase === "last") {
+    await page.click('#lost-opts [data-lost="unknown"]');
+    await settle();
+  }
+  const answers = () => page.$$eval("#lost-opts [data-lost]", (buttons) => buttons.map((b) => b.dataset.lost));
+  check((await answers()).join(" ") === "W Y G B R O", "the 3x3x3 offers all six center colors");
+  await page.click('#lost-opts [data-lost="R"]');
+  await settle();
+  check((await answers()).join(" ") === "W Y G B", "the front center excludes red and its opposite orange");
 });
 
 labTest("lost: the interview finds a slip from a few answers, and Yes loads a step that undoes it", async ({ page, check, probe, settle, play }) => {

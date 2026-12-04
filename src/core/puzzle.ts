@@ -15,15 +15,18 @@ export type Color = "W" | "Y" | "G" | "B" | "R" | "O" | "P";
  */
 export const FACE_COLOR: readonly Color[] = ["R", "O", "W", "Y", "G", "B"];
 
-export const COLOR_NAME: Record<Color, string> = {
-  W: "white",
-  Y: "yellow",
-  G: "green",
-  B: "blue",
-  R: "red",
-  O: "orange",
-  P: "purple",
+export const COLORS: Record<Color, { name: string; screen: number }> = {
+  W: { name: "white", screen: 0xf3f3ee },
+  Y: { name: "yellow", screen: 0xf5d00f },
+  G: { name: "green", screen: 0x17a34a },
+  B: { name: "blue", screen: 0x1d5fd6 },
+  R: { name: "red", screen: 0xc8202b },
+  O: { name: "orange", screen: 0xf47a12 },
+  P: { name: "purple", screen: 0x824ab5 },
 };
+export const COLOR_NAME = Object.fromEntries(
+  Object.entries(COLORS).map(([color, value]) => [color, value.name]),
+) as Record<Color, string>;
 
 /**
  * The X-Cube's piece kinds, by connectivity in the solved puzzle (Baum's grouping):
@@ -143,6 +146,11 @@ export interface PuzzleDef<K extends string = string> {
   name: string;
   stateCode: StateCodeFormat;
   shape: ShapeRule;
+  colors: readonly Color[];
+  opposites: Partial<Record<Color, Color>>;
+  flatView: boolean;
+  editableShape: boolean;
+  centerLabels: "face" | "two-color";
   range: number;
   step: number;
   slotPos: readonly Vec3[];
@@ -173,7 +181,7 @@ export interface PuzzleDef<K extends string = string> {
   scratchOri: Uint8Array;
 }
 
-export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode" | "shape"> {
+export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels"> {
   const { range: R, step } = spec;
   const n = (2 * R) / step + 1;
   const onGrid = (c: number) => c >= -R && c <= R && (c + R) % step === 0;
@@ -398,6 +406,11 @@ export const xCubeRanking = buildXCubeRanking(xCubeGrid);
 export const XCUBE: PuzzleDef<Kind> = {
   ...xCubeGrid,
   shape: { changes: true, name: "X shape", test: matchesSolvedOccupancy },
+  colors: ["W", "Y", "G", "B", "R", "O"],
+  opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
+  flatView: true,
+  editableShape: true,
+  centerLabels: "face",
   stateCode: {
     ranking: xCubeRanking,
     // Keep the unprefixed form already used for saved X2 codes.
@@ -441,6 +454,11 @@ export const cube3Ranking = buildFixedCoreRanking(cube3Grid);
 export const CUBE3: PuzzleDef<CubeKind> = {
   ...cube3Grid,
   shape: { changes: false, test: matchesSolvedOccupancy },
+  colors: ["W", "Y", "G", "B", "R", "O"],
+  opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
+  flatView: true,
+  editableShape: false,
+  centerLabels: "face",
   stateCode: {
     ranking: cube3Ranking,
     index: { prefix: "C2:", letters: 24, checkPrime: 4283639641n, checkRemainder: 2n },
@@ -454,6 +472,10 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   id: "axis",
   name: "Axis Cube",
   shape: { changes: true, name: "Cube shape", test: axisInShape },
+  colors: ["W", "Y", "G", "B", "R", "P"],
+  opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "P", P: "R" },
+  flatView: false,
+  centerLabels: "two-color",
   stateCode: {
     ranking: cube3Ranking,
     // A different remainder distinguishes A2 from C2 even if the prefix is lost.

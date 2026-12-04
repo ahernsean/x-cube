@@ -312,6 +312,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   whose codes, shape editor and solve operations use them. The Lab reads the selected
   definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
   codes can switch it.
+  Each definition supplies its colors, opposite colors, center-label wording, flat
+  view availability, and whether its shape can be edited. `COLORS` holds the
+  shared names and screen values. The editor and solve method registries determine
+  whether their controls are offered.
 - `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
   mechanism, and the Axis Cube's shape and solved tests. Pieces carry their colored
   polygons in their solved frame.

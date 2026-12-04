@@ -14,7 +14,7 @@
 // 3x3x3 has no r, and writes a wide turn Rw or 2Rw. A name is matched longest first, so Rw
 // is one turn. A name may start with a digit (2Rw): a count is read only right after a turn.
 
-import { AXIS_CUBE, XCUBE, invertTurns, turnName, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { XCUBE, invertTurns, turnName, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 export class ParseError extends Error {
   pos: number;
@@ -171,7 +171,7 @@ export function notationHelp(puzzle: PuzzleDef): { rows: NotationRow[]; note: st
   if (has("r") && puzzle.moves[puzzle.moveByName.get("r")!].kind === "outer") {
     rows.push({ notation: "R L U D F B", meaning: "A side's layer of the 3x3x3 inside, with everything beyond it on that side. Clockwise, looking at that side." });
     rows.push({ notation: "r l u d f b", meaning: "An extension alone. Only when it has all 9 pieces." });
-  } else if (puzzle === AXIS_CUBE) {
+  } else if (puzzle.centerLabels === "two-color") {
     rows.push({ notation: "R L U D F B", meaning: "One layer, named for its two-color center. Clockwise, looking along that center's turn axis." });
   } else {
     rows.push({ notation: "R L U D F B", meaning: "One side's layer, clockwise, looking at that side." });
