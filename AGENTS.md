@@ -103,8 +103,11 @@ The notation, which of it is the WCA's standard, and Baum's grip are in `README.
 
 ## State codes
 
-`src/core/serialize.ts`. The prefix identifies the puzzle, with an unprefixed X2 code
-read as the X-Cube.
+`src/core/serialize.ts` reads the prefixes, ranking, check prime and remainder,
+and slot validation rules from each puzzle's `PuzzleDef.stateCode`. The rankers
+are in `src/core/state-index.ts`. The 3x3x3 and Axis Cube use the same ranker.
+For codes already saved without a prefix, 24 letters select the 3x3x3 and X2
+codes select the X-Cube.
 
 - **X2** (written for every position turns can reach): 44 letters A-Z in 11 groups of 4,
   e.g. solved is `VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS`. Case, spaces,
@@ -115,7 +118,8 @@ read as the X-Cube.
 - **X1** (written only for positions turns can't reach, which X2 can't hold;
   `unreachableReason` says why): `X1:` followed by 80 pairs of characters, one pair per
   slot in slot order: piece id (`A-Z a-z 0-9 - _`) or `.` for empty, then orientation
-  `a..x` (index into the 24 cube rotations). Older saved states and test files hold X1 codes.
+  `a..x` (index into the 24 cube rotations). X1 can hold a full set of pieces in
+  spots and orientations that turns cannot reach. Older saved states and test files hold X1 codes.
 - **C2** (the 3x3x3's, for every position turns can reach): `C2:` and 24 letters in 6
   groups of 4, e.g. solved is `C2:NKID DJIB PENZ YRJU IMTM WLXQ`. Made as X2 is, from the
   index of the core alone (`cube3Index`, `cube3At`; the X-Cube's core and the 3x3x3 share
@@ -131,7 +135,8 @@ read as the X-Cube.
   2, with the same typo guarantees. The prefix is required. A payload with its prefix
   removed fails the 3x3x3 check. The rank includes all six centers' orientations.
 - **A1** (the Axis Cube's, written only for positions turns can't reach): `A1:` followed
-  by the slot pairs for its 26 slots.
+  by the slot pairs for its 26 slots. C1 and A1 require every slot to hold a piece in
+  an orientation that fits that slot.
 
 **A state code for another puzzle** follows the same principles as X2:
 

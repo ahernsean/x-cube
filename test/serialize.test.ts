@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS } from "../src/core/algorithms.ts";
-import { axisRotation, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "../src/core/geometry.ts";
+import { axisRotation, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, type Vec3 } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { PIECES, MOVE_DEFS, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, applyTurn, applyTurns, blockedReason } from "../src/core/puzzle.ts";
+import { PIECES, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_NEIGHBOR, SLOT_POS, State, applyTurn, applyTurns, blockedReason } from "../src/core/puzzle.ts";
 import {
   CHECK_PRIME,
   X2_POSITIONS,
@@ -15,8 +15,76 @@ import {
   encodeX2,
   positionAt,
   positionIndex,
+  stateCodePuzzle,
   unreachableReason,
 } from "../src/core/serialize.ts";
+
+test("state codes: every puzzle keeps its index codes and slot-by-slot codes from main", () => {
+  // Recorded from main at 639c727 before the formats moved into the definitions.
+  const saved: Record<string, {
+    turns: [algorithm: string, code: string][];
+    slotDraft: { point: Vec3; axis: number; code: string; reason: string };
+  }> = {
+    xcube: {
+      turns: [
+        ["", "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS"],
+        ["R U R' F2", "GOGH WWGS KTBN NLRH NWGG CDIM QFGF VZPW ITPZ YOGT DYOE"],
+        ["x M E' S2 z'", "QNDS FFFK IUEK LHDN KMNN NQFK QHXY WEQJ JLIV EPLW UFVA"],
+        ["F f R U r", "ZOYH ERHU EHVY LJWP MWZV NNDJ PTTZ JJHS ATTM MPNX JUUG"],
+      ],
+      slotDraft: {
+        point: [1, 1, 1],
+        axis: 0,
+        code: "X1:AaBaCaDaEaFaGaHaIa......JaKaLaMaNaOaPaQaRaSaTaUaVaWaXa............YaZaaabacadaeafagahaiajakala............manaoapaqarasatauavawaxayazb0a......1a2a3a4a5a6a7a8a9a",
+        reason: "piece in 66 is turned in a way no move turns it",
+      },
+    },
+    cube3: {
+      turns: [
+        ["", "C2:NKID DJIB PENZ YRJU IMTM WLXQ"],
+        ["R U R' F2", "C2:RTAV BPLM RKVX ZCSW SDIK VXSO"],
+        ["x M E' S2 z'", "C2:MAOQ JEPY WCLB UHKO LIAQ DSIJ"],
+      ],
+      slotDraft: {
+        point: [0, 1, 0],
+        axis: 1,
+        code: "C1:AaBaCaDaEaFaGaHaIaJaKaLaMaNaOaPcQaRaSaTaUaVaWaXaYaZa",
+        reason: "a core center is turned",
+      },
+    },
+    axis: {
+      turns: [
+        ["", "A2:NKID DJIB PENZ YRJU IMTM WLXR"],
+        ["R U R' F2", "A2:RTAV BPLM RKVX ZCSW SDIK VXSP"],
+        ["x M E' S2 z'", "A2:MAOQ JEPY WCLB UHKO LIAQ DSIK"],
+      ],
+      slotDraft: {
+        point: [0, 1, 0],
+        axis: 1,
+        code: "A1:AaBaCaDaEaFaGaHaIaJaKaLaMaNaOaPcQaRaSaTaUaVaWaXaYaZa",
+        reason: "a core center is turned",
+      },
+    },
+  };
+
+  for (const puzzle of PUZZLES) {
+    const { turns, slotDraft } = saved[puzzle.id];
+    for (const [algorithm, code] of turns) {
+      const state = State.solved(puzzle);
+      const label = `${puzzle.name}: ${algorithm || "solved"}`;
+      assert.ok(applyTurns(state, parseAlg(algorithm, puzzle)).ok, label);
+      assert.equal(encodeState(state), code, label);
+      assert.equal(stateCodePuzzle(code), puzzle, label);
+      assert.ok(decodeState(code).equals(state), label);
+    }
+    const state = State.solved(puzzle);
+    state.ori[puzzle.slotAt(slotDraft.point)] = axisRotation(slotDraft.axis, 1);
+    assert.equal(unreachableReason(state), slotDraft.reason, puzzle.name);
+    assert.equal(encodeState(state), slotDraft.code, puzzle.name);
+    assert.equal(stateCodePuzzle(slotDraft.code), puzzle, puzzle.name);
+    assert.ok(decodeState(slotDraft.code).equals(state), puzzle.name);
+  }
+});
 
 function rng(seed: number) {
   let s = seed >>> 0;
