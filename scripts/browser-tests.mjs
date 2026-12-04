@@ -1607,6 +1607,26 @@ labTest("gestures: edge labels tap to look and pass drags to the puzzle", async 
   check(moved(keyboardStart, await probe("view")) && !moved(tapped, await probe("view")), "keyboard activation still looks at the label's face");
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
+labTest("busy: a puzzle switch shows a notice that waits before showing and goes once drawn", async ({ page, check, settle }) => {
+  for (const id of ["axis", "cube3", "xcube"]) {
+    const at = await page.evaluate((id) => {
+      const picker = document.getElementById("puzzle-picker");
+      picker.value = id;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+      const pill = document.getElementById("busy");
+      const style = getComputedStyle(pill);
+      return { on: pill.classList.contains("on") && !pill.hidden, text: pill.textContent, opacity: style.opacity, delay: style.transitionDelay };
+    }, id);
+    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube" }[id];
+    check(at.on && at.text === `Loading the ${name}…`, `${id}: the notice is on while the switch is drawn ("${at.text}")`);
+    check(at.opacity === "0" && at.delay === "0.25s", `${id}: it starts transparent and fades in only after 250 ms (opacity ${at.opacity}, delay ${at.delay})`);
+    await settle();
+    // Two frames after the switch: the one that draws the new puzzle, and the next.
+    const gone = await page.waitForFunction(() => { const e = document.getElementById("busy"); return e.hidden && !e.classList.contains("on"); }, null, { timeout: 5000 }).then(() => true, () => false);
+    check(gone, `${id}: it goes once the view has been drawn`);
+  }
+});
+
 labTest("edge labels: a captured label drag keeps the words folded", async ({ page, check }) => {
   await page.waitForFunction(() => document.querySelector(".compass").classList.contains("spelled"), null, { timeout: 10000 });
   const box = await page.locator("#compass-4").boundingBox();
@@ -1759,26 +1779,6 @@ labTest("gestures: dragging the background, or holding on the cube and then drag
     const [down, ...rest] = drag(holdAt, 60, 0);
     await gesture([down, 600, ...rest]);
     check(moved(before, await probe("view")) && await probe("turns") === "", `${puzzle}: holding on a sticker, then dragging, tumbles the view without turning`);
-  }
-});
-
-labTest("busy: a puzzle switch shows a notice that waits before showing and goes once drawn", async ({ page, check, settle }) => {
-  for (const id of ["axis", "cube3", "xcube"]) {
-    const at = await page.evaluate((id) => {
-      const picker = document.getElementById("puzzle-picker");
-      picker.value = id;
-      picker.dispatchEvent(new Event("change", { bubbles: true }));
-      const pill = document.getElementById("busy");
-      const style = getComputedStyle(pill);
-      return { on: pill.classList.contains("on") && !pill.hidden, text: pill.textContent, opacity: style.opacity, delay: style.transitionDelay };
-    }, id);
-    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube" }[id];
-    check(at.on && at.text === `Loading the ${name}…`, `${id}: the notice is on while the switch is drawn ("${at.text}")`);
-    check(at.opacity === "0" && at.delay === "0.25s", `${id}: it starts transparent and fades in only after 250 ms (opacity ${at.opacity}, delay ${at.delay})`);
-    await settle();
-    // Two frames after the switch: the one that draws the new puzzle, and the next.
-    const gone = await page.waitForFunction(() => { const e = document.getElementById("busy"); return e.hidden && !e.classList.contains("on"); }, null, { timeout: 5000 }).then(() => true, () => false);
-    check(gone, `${id}: it goes once the view has been drawn`);
   }
 });
 
