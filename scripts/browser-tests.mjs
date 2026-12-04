@@ -232,8 +232,8 @@ const messageAtViewTop = (page) => page.$eval("#message", (message) => {
 
 function helpers(page) {
   const probe = (fn, ...args) => page.evaluate(([f, a]) => window.xcubeProbe[f](...a), [fn, args]);
-  const settle = async () => {
-    await page.waitForFunction(() => window.xcubeProbe.idle(), null, { timeout: 30000 });
+  const settle = async (timeout = 30000) => {
+    await page.waitForFunction(() => window.xcubeProbe.idle(), null, { timeout });
     await page.waitForTimeout(100);
   };
   // Clicking a button scrolls the page to it, so bring the 3D view back before aiming at it.
@@ -3520,7 +3520,8 @@ labTest("guide: on the page, where no worker runs, the plan is made between fram
   // The first step loads while later ones are still being found: its count waits for the plan.
   const early = await page.waitForFunction(() => /^Step 1 of … — /.test(document.getElementById("guide-line").textContent) && document.getElementById("steps-head").textContent, null, { timeout: 60000 }).then((h) => h.jsonValue());
   const where = await probe("planWhere");
-  await settle();
+  // The whole plan runs on the page; coverage and slower runners can take over 30 seconds.
+  await settle(120000);
   const line = await page.$eval("#guide-line", (e) => e.textContent);
   const head = await page.$eval("#steps-head", (e) => e.textContent);
   check(where === "page" && /^1 \/ … steps, \d+ \/ … total turns\. Planning(: [\w ]+)?…$/.test(early) && /^Step 1 of \d+ — /.test(line) && /^1 \/ \d+ steps, \d+ \/ \d+ total turns$/.test(head), `planned on the page, the counts read … with what is being planned, then the totals ("${early}", then "${head}"; ${where})`);
