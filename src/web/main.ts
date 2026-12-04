@@ -1639,6 +1639,13 @@ document.addEventListener("visibilitychange", requestDraw);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", requestDraw);
 
 function frame() {
+  // The busy notice's fade is handed to the browser when a frame is painted, so the frame
+  // after showBusy draws nothing; the slow drawing comes one frame later.
+  if (busy === "hold") {
+    busy = "draw";
+    requestAnimationFrame(frame);
+    return;
+  }
   view3dSection ??= document.querySelector<HTMLElement>("[data-sec=view3d]");
   if (tween) {
     const t = tween.ms ? Math.min(1, (performance.now() - tween.start) / tween.ms) : 1;
@@ -1699,6 +1706,11 @@ function frame() {
         drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio());
       }
     }
+  }
+  if (busy === "draw") {
+    busy = "";
+    $("busy").classList.remove("on");
+    $("busy").hidden = true;
   }
   requestAnimationFrame(frame);
 }
@@ -2627,9 +2639,30 @@ function stopPlaying() {
 const PUZZLE_KEY = "xcube-lab-puzzle";
 const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor">>();
 
+/**
+ * Shows the busy notice over the 3D view until the view has been drawn again (frame()). Call it before
+ * work that may keep the page from answering, as a switch to a puzzle whose drawing hasn't
+ * been prepared yet: the notice fades in only if the work and the drawing after it take longer
+ * than BUSY_DELAY_MS (CSS, .busy-pill.on), so it never flashes for a quick one.
+ */
+const BUSY_DELAY_MS = 250;
+let busy: "" | "hold" | "draw" = "";
+function showBusy(text: string) {
+  const pill = $("busy");
+  pill.textContent = text;
+  pill.style.setProperty("--busy-delay", `${BUSY_DELAY_MS}ms`);
+  pill.hidden = false;
+  void pill.offsetWidth; // start the fade from transparent
+  pill.classList.add("on");
+  busy = "hold"; // frame() skips a frame, draws, then takes the notice away
+  requestDraw();
+}
+
 /** Switch definitions after flushing old motion and before recomputing with the new turns. */
 function changePuzzle(next: PuzzleDef) {
   if (P === next) return;
+  // The first drawing of a puzzle prepares its materials, which can take seconds on a phone.
+  showBusy(`Loading the ${next.name}…`);
   puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor });
   P = next;
   trail = [];

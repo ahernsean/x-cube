@@ -435,6 +435,13 @@ details[open] summary { margin-bottom: 8px; }
 /* Over the 3D view while the turns playing are paused (a tap pauses, another goes on). */
 .paused-pill { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--panel); font-size: 14px; font-weight: 600; pointer-events: none; z-index: 4; }
 .paused-pill[hidden] { display: none; }
+/* Busy notice (showBusy): in the middle of the 3D view while something takes long. It fades in
+   only after BUSY_DELAY_MS, as a CSS transition the browser runs even while the page's script
+   is busy, so a quick operation never flashes it and a slow one never looks frozen. */
+.busy-pill { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--panel); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 7; opacity: 0; will-change: opacity; }
+.busy-pill.on { opacity: 1; transition: opacity 0.2s ease var(--busy-delay, 250ms); }
+.busy-pill[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .busy-pill.on { transition-duration: 0s; } }
 /* Over the slider's thumb while it moves: how long a turn takes. */
 .speed-tip { position: absolute; bottom: calc(100% + 4px); transform: translateX(-50%); padding: 3px 8px; border-radius: 6px; background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.4s ease; z-index: 5; }
 .speed-tip.on { opacity: 1; transition: opacity 0.1s ease; }
@@ -542,6 +549,7 @@ details[open] summary { margin-bottom: 8px; }
       <button class="btn small tool-btn info corner tl" id="undo" aria-label="Undo the last turn" title="Undo the last turn" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       <button class="halo-hide" id="halo-hide" hidden>Hide</button>
       <div class="paused-pill" id="paused" hidden aria-live="polite">Paused · tap to go on</div>
+      <div class="busy-pill" id="busy" hidden role="status"></div>
       <div class="pop near-top" id="info-pop" hidden>
         <div class="info-text" id="info-text"></div>
         <p class="hint info-debug"><button class="link-btn" id="copy-debug" title="Copies what the Lab is showing and doing, as text, to paste for the developer">Copy debug info</button> · <button class="link-btn" id="paste-debug" title="Puts back what copied debug info shows, even an edit that isn't valid">Paste debug info</button> <button class="debug-history" id="debug-history" aria-label="Saved debug info" title="Puts back a copy saved by Copy debug info" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button> <button class="debug-clear" id="debug-clear" aria-label="Clear saved debug info" title="Clear all saved debug info" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ask">Clear?</span></button></p>

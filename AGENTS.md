@@ -524,6 +524,14 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the new version the same JSON, put back as Paste debug info does, so a solve goes on from
   the same step without asking; where that fails, or a page from before handed over only the
   position (which lost a solve in progress), the copy kept on the device is offered.
+- **Busy notice:** a dark pill in the middle of the 3D view saying what the Lab is doing
+  ("Loading the Axis Cube…"), for work that may block the page ("Never look frozen" above).
+  `showBusy` puts it up and asks for the view to be drawn; it fades in only after
+  `BUSY_DELAY_MS` (250 ms), as a CSS transition the browser runs while the script is busy,
+  so a quick operation never shows it. The next frame draws nothing, so the notice is handed
+  to the browser before the slow drawing, and it goes once the frame after that has drawn.
+  A puzzle change shows it: the first drawing of a puzzle prepares its materials, which for
+  the Axis Cube took about a second in a desktop browser and a few on an iPhone.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
   and Gloss switches, over the view and over the edge labels.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
