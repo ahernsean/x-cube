@@ -1627,6 +1627,23 @@ labTest("busy: a puzzle switch shows a notice that waits before showing and goes
   }
 });
 
+labTest("busy: opening the page on a remembered puzzle shows the notice until it is drawn", async ({ page, check }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  // Record what the notice says while it is up, from the first moment of the reload.
+  await page.addInitScript(() => {
+    window.__busySeen = [];
+    new MutationObserver(() => {
+      const pill = document.getElementById("busy");
+      if (pill && !pill.hidden && pill.classList.contains("on")) window.__busySeen.push(pill.textContent);
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle?.() && document.getElementById("busy").hidden, null, { timeout: 30000 });
+  const seen = await page.evaluate(() => window.__busySeen);
+  check(seen.includes("Loading the Axis Cube…"), `the notice named the Axis Cube while it loaded (${JSON.stringify(seen)})`);
+});
+
 labTest("edge labels: a captured label drag keeps the words folded", async ({ page, check }) => {
   await page.waitForFunction(() => document.querySelector(".compass").classList.contains("spelled"), null, { timeout: 10000 });
   const box = await page.locator("#compass-4").boundingBox();

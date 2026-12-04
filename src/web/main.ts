@@ -8684,6 +8684,8 @@ function hotBoot() {
     recompute();
     bindUI();
     initScene($("scene") as HTMLCanvasElement);
+    // The first drawing prepares the puzzle's materials, as a change of puzzle does.
+    showBusy(`Loading the ${P.name}…`);
     installProbe();
     render();
     initStore();
