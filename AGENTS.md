@@ -167,6 +167,25 @@ holds positions turns can't reach.
 paint; puzzle, never cube; no "outward"), and how to phrase messages and help. Follow it
 for every user-facing string.
 
+## Never look frozen
+
+Anything that may keep the person waiting long enough to notice (about a quarter of a
+second) tells them it is working, so the Lab never seems to have frozen. This holds for
+every operation, on every puzzle and device, including work that blocks the page's script
+(compiling the 3D view's materials, a long search) as well as work done in a Worker.
+
+- Say what is happening, in the Lab's words (`WORDING.md`): "Loading the Axis Cube…",
+  "Working out the next step…", "Shuffling…".
+- Show it only once the wait is long enough to notice, so a quick operation doesn't flash
+  it, and take it away as soon as the work is done.
+- Where the work blocks the page's script, nothing the script does meanwhile can show, so
+  show the notice before the work starts, as something the browser animates by itself (a CSS
+  transition with a delay, as the busy notice does), and let a frame be painted before the
+  slow part begins.
+- Measure the slow case on an iPhone where you can: a wait of a second in a desktop browser
+  can be several on a phone.
+- Test that the notice appears and goes (`busy:` in `scripts/browser-tests.mjs`).
+
 ## Algorithms
 
 `ALGORITHMS.md` collects algorithms found or verified with the engine, each with the
