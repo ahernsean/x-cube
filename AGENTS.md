@@ -588,9 +588,18 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   flashes and a message says so. Its ✕ puts the current code back.
 - **Text fields** each have a ✕ at the right end while they hold text; it empties the field.
   Their text is 16px: iOS zooms the page into a focused field with smaller text.
-- **Status chips**, in the playback row: one shape chip ("Solved", or "X shape", good in
-  shape and off out of it), and a 3 by 2 grid of one-letter chips for the outer turns
-  (r l u / d f b), good when that turn can be made and off when not (the color rule).
+- **Status chips**, in the playback row: the shape chip reads "Solved" for any solved
+  puzzle. For an unsolved puzzle that changes shape it shows the name from the puzzle
+  definition ("X shape" or "Cube shape"), green in shape and gray out of shape.
+  The tooltip and `status.dataset.shape` distinguish the home orientation (`in`),
+  the same shape tipped (`tipped`), and `out`. A fixed-shape puzzle such as the 3x3x3
+  shows the chip only when solved. The X-Cube also has a 3 by 2 grid of one-letter
+  chips for the outer turns (r l u / d f b), green when that turn can be made.
+- **Shape tests and status line:** `PuzzleDef.shape` gives the shape name and test.
+  The X-Cube compares occupied slots, while the Axis Cube checks that every piece
+  fits inside the solved shell. The CLI status line reports the shape name,
+  adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
+  The CLI's `encode` command reports whether the puzzle is in its home shape.
 - **Edge glow:** a soft band at a depth discontinuity, in the color of the sticker around
   the edge. No glow means that side has no sticker. Only shown where the side face points
   away from the viewer or is edge-on. Where two visible faces of one piece meet, the

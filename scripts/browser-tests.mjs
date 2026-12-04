@@ -232,8 +232,8 @@ const messageAtViewTop = (page) => page.$eval("#message", (message) => {
 
 function helpers(page) {
   const probe = (fn, ...args) => page.evaluate(([f, a]) => window.xcubeProbe[f](...a), [fn, args]);
-  const settle = async () => {
-    await page.waitForFunction(() => window.xcubeProbe.idle(), null, { timeout: 30000 });
+  const settle = async (timeout = 30000) => {
+    await page.waitForFunction(() => window.xcubeProbe.idle(), null, { timeout });
     await page.waitForTimeout(100);
   };
   // Clicking a button scrolls the page to it, so bring the 3D view back before aiming at it.
@@ -979,7 +979,7 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await page.locator('[data-move="U"]').click();
   await settle();
   const afterU = await probe("state");
-  check(afterU !== solved && await probe("turns") === "U" && await page.locator("#shape-chip").isHidden(), "the turn button changes the position");
+  check(afterU !== solved && await probe("turns") === "U", "the turn button changes the position");
   const turned = await verifyStickers();
   check(!turned.wrong.length && turned.stickers.join() !== home.stickers.join(),
     `the turned pieces draw their stickers in the right slots and colors (${JSON.stringify(turned)})`);
@@ -3376,6 +3376,56 @@ labTest("guide: Next step loads one step, grays what it leaves alone, and shows 
   check(solvedEnd.next && solvedEnd.strip && solvedEnd.play, `once solved, Next step is grayed out and ▶ (grayed out) doesn't give way to it (${JSON.stringify(solvedEnd)})`);
 });
 
+labTest("status chip: shows solved, in shape, tipped and out of shape for the puzzles in the picker", async ({ page, check, play, probe, startFresh, settle }) => {
+  const chip = () => page.evaluate(() => {
+    const c = document.getElementById("shape-chip");
+    const s = document.getElementById("status");
+    return {
+      label: c.hidden ? null : c.textContent,
+      title: c.hidden ? null : c.title,
+      good: !c.hidden && c.classList.contains("good"),
+      off: !c.hidden && c.classList.contains("off"),
+      shape: s.dataset.shape,
+      solved: s.dataset.solved === "true",
+    };
+  });
+  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape" };
+  for (const puzzle of await puzzleIds(page)) {
+    const name = shapes[puzzle];
+    await page.selectOption("#puzzle-picker", puzzle);
+    await startFresh();
+    const solved = await chip();
+    check(solved.label === "Solved" && solved.title === "Solved" && solved.good && solved.solved &&
+      solved.shape === (name ? "in" : undefined), `${puzzle}: a solved puzzle shows a green Solved chip`);
+
+    if (puzzle === "axis") {
+      // A reachable position with both opposite corners twisted in place. The shell still fits.
+      const debug = JSON.parse(await probe("debugInfo"));
+      debug.base = debug.current = "A2:PXEL HSEZ LDXC EMAC NUAM TJOW";
+      await probe("restoreDebug", JSON.stringify(debug));
+      await settle();
+    } else {
+      await play("U");
+    }
+    const home = await chip();
+    check(!home.solved && (name
+      ? home.label === name && home.title === `In the ${name}` && home.good && home.shape === "in"
+      : home.label === null && home.shape === undefined), `${puzzle}: an unsolved puzzle in its home orientation shows its shape only if it can change`);
+
+    await play("x");
+    const tipped = await chip();
+    check(!tipped.solved && (name
+      ? tipped.label === name && tipped.title === `In the ${name}, tipped` && tipped.good && tipped.shape === "tipped"
+      : tipped.label === null && tipped.shape === undefined), `${puzzle}: a rotation tips a shape-changing puzzle's solved shape`);
+
+    await startFresh();
+    await play("R");
+    const out = await chip();
+    check(!out.solved && (name ? out.label === name && out.title === "Out of shape" && out.off && out.shape === "out"
+      : out.label === null && out.shape === undefined), `${puzzle}: a turn away from the solved shape dims the shape chip when present`);
+  }
+}, { url: hostedUrl });
+
 labTest("controls: the color rule: blue for a selected control, green for a good state, else neither", async ({ page, check, play }) => {
   const colors = () =>
     page.evaluate(() => {
@@ -3470,7 +3520,8 @@ labTest("guide: on the page, where no worker runs, the plan is made between fram
   // The first step loads while later ones are still being found: its count waits for the plan.
   const early = await page.waitForFunction(() => /^Step 1 of … — /.test(document.getElementById("guide-line").textContent) && document.getElementById("steps-head").textContent, null, { timeout: 60000 }).then((h) => h.jsonValue());
   const where = await probe("planWhere");
-  await settle();
+  // The whole plan runs on the page; coverage and slower runners can take over 30 seconds.
+  await settle(120000);
   const line = await page.$eval("#guide-line", (e) => e.textContent);
   const head = await page.$eval("#steps-head", (e) => e.textContent);
   check(where === "page" && /^1 \/ … steps, \d+ \/ … total turns\. Planning(: [\w ]+)?…$/.test(early) && /^Step 1 of \d+ — /.test(line) && /^1 \/ \d+ steps, \d+ \/ \d+ total turns$/.test(head), `planned on the page, the counts read … with what is being planned, then the totals ("${early}", then "${head}"; ${where})`);

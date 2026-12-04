@@ -1,6 +1,6 @@
 // Analysis: shape tests, solved test, effect of an algorithm, text views.
 
-import { axisInShape, axisSolved } from "./axis-cube.ts";
+import { axisSolved } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { AXIS_CUBE, State, type Color } from "./puzzle.ts";
 
@@ -8,17 +8,22 @@ import { AXIS_CUBE, State, type Color } from "./puzzle.ts";
 
 /** True when the puzzle is in its solved shape held the solved way (on the X-Cube: the X shape, X-faces up and down). */
 export function isHomeShape(st: State): boolean {
-  return st.puzzle === AXIS_CUBE ? axisInShape(st, true) : st.shapeKey() === st.puzzle.homeShapes[0];
+  return st.puzzle.shape.test(st, true);
 }
 
 /** True when the puzzle is in its solved shape, held any way (on the X-Cube: an X in any orientation). */
 export function isInShape(st: State): boolean {
-  return st.puzzle === AXIS_CUBE ? axisInShape(st) : st.puzzle.homeShapes.includes(st.shapeKey());
+  return st.puzzle.shape.test(st);
 }
 
 /** The X-Cube's names: the X shape, held X-faces up and down, and in any orientation. */
 export const isHomeX = isHomeShape;
 export const isXShape = isInShape;
+
+/** The solved shape in its home orientation, tipped, or absent. */
+export function shapeStatus(st: State): "in" | "tipped" | "out" {
+  return isHomeShape(st) ? "in" : isInShape(st) ? "tipped" : "out";
+}
 
 /** Exposed faces: a face is visible when the neighboring slot is empty or outside the lattice. */
 export function isExposed(st: State, s: number, d: number): boolean {
@@ -279,8 +284,11 @@ export function netView(st: State): string {
 /** Status line: shape, solved, which outer turns are currently allowed. */
 export function statusLine(st: State): string {
   const parts: string[] = [];
-  if (st.puzzle.homeShapes[0].includes("0")) parts.push(isHomeX(st) ? "X shape" : isXShape(st) ? "X shape (rotated)" : "not X shape");
-  if (st.puzzle === AXIS_CUBE) parts.push(isInShape(st) ? "In shape" : "Out of shape");
+  const shape = st.puzzle.shape;
+  if (shape.changes) {
+    const status = shapeStatus(st);
+    parts.push(status === "in" ? shape.name : status === "tipped" ? `${shape.name} (rotated)` : `not ${shape.name}`);
+  }
   if (isSolved(st)) parts.push("SOLVED");
   if (!st.puzzle.moves.some((d) => d.needsFull)) return parts.join(" | ") || "not solved";
   const free = outerAvailability(st);
