@@ -3048,7 +3048,11 @@ labTest("shape editing: a tap changes only what it taps, paint stays on its spot
     await page.locator("#scene").scrollIntoViewIfNeeded();
     const at = await probe("sticker", slot, face);
     const there = await probe("at3d", at.x, at.y);
-    if (there?.slot !== slot || there?.face !== face) throw new Error(`can't tap ${slot}/${face}: ${JSON.stringify(there)} is drawn there`);
+    // An unpainted sticker has a dashed editor overlay. The ID pass renders that
+    // overlay opaque even at its transparent center; the painting check below still
+    // verifies that the tap reached this sticker.
+    const unpainted = there?.slot === "editor" && await probe("editFace", slot, face) === "unpainted";
+    if (!unpainted && (there?.slot !== slot || there?.face !== face)) throw new Error(`can't tap ${slot}/${face}: ${JSON.stringify(there)} is drawn there`);
     await tapAt(at);
   };
   const tool = (t) => page.click(`[data-paint="${t}"]`);
