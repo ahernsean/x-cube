@@ -443,7 +443,8 @@ function initScene(canvas: HTMLCanvasElement) {
   buildPieceMeshes = () => {
     axisOcclusion?.clearPieces();
     axisGlow?.clear();
-    if (P === AXIS_CUBE && !axisOcclusion) { // #63 items 2 and 3: shared sticker and drawing representation.
+    // Polygonal faces need volume occlusion and a separate image-space glow (#63, items 2 and 3).
+    if (P === AXIS_CUBE && !axisOcclusion) {
       axisOcclusion = new AxisOcclusion(THREE);
       axisBodyMat = axisOcclusion.material(bodyMat.clone());
       axisBodyMat.color.setHex(0x35363a);
@@ -463,7 +464,8 @@ function initScene(canvas: HTMLCanvasElement) {
       const g = new THREE.Group();
       pivot.add(g);
       meshes[c.id] = g;
-      if (P === AXIS_CUBE) { // #63 items 2 and 3: shared sticker and drawing representation.
+      // Polygonal pieces use rounded polyhedra and polygon stickers (#63, items 2 and 3).
+      if (P === AXIS_CUBE) {
         const home = P.slotPos[c.home];
         const faces = axisPieceFaces(home, AXIS_GAP, AXIS_BEVEL_RADIUS);
         // Slightly inset the volume so filtering leaves convex edges in full light.
@@ -592,7 +594,8 @@ function syncMeshes(st: State) {
     const id = st.occ[s];
     if (id < 0) continue;
     placeMesh(meshes[id], s, st.ori[s]);
-    if (st.puzzle === AXIS_CUBE) continue; // #63 items 2 and 3: shared sticker and drawing representation.
+    // Polygon occlusion and image-space glow update at draw time, not per grid face (#63, items 2 and 3).
+    if (st.puzzle === AXIS_CUBE) continue;
     const o = st.ori[s];
     const exposed = [0, 1, 2, 3, 4, 5].map((d) => isExposed(st, s, ROT_DIR[o * 6 + d]));
     showGlow(id, exposed);
@@ -1147,7 +1150,8 @@ function glowDuringTurn(pose: TurnPose) {
 
 /** Glow and shading for a layer part-way through a turn. */
 function drawDuringTurn(pose: TurnPose) {
-  if (P === AXIS_CUBE) return; // #63 items 2 and 3: shared sticker and drawing representation.
+  // Polygon occlusion and glow follow the actual meshes during a turn (#63, items 2 and 3).
+  if (P === AXIS_CUBE) return;
   glowDuringTurn(pose);
   shadeDuringTurn(pose);
 }
@@ -1358,7 +1362,8 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
-  // leave room for the largest observed edge glow, without reserving bands for labels.
+  // are the largest glow reach measured across the puzzles at phone size; the glow
+  // differs between polygonal and square stickers. Labels have no reserved band.
   let radius = 0;
   for (const piece of P.pieces) {
     const home = P.slotPos[piece.home];
@@ -1626,12 +1631,8 @@ for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "keydo
   document.addEventListener(type, requestDraw, { capture: true, passive: true });
 }
 document.addEventListener("pointermove", (e) => (e.buttons || e.pointerType === "touch") && requestDraw(), { capture: true, passive: true });
-// Only a touch on the puzzle folds the edge labels' words back (and a drag keeps them folded).
-{
-  const scene3d = document.getElementById("scene");
-  for (const type of ["pointerdown", "wheel", "touchstart"]) scene3d?.addEventListener(type, compassStir, { passive: true });
-  scene3d?.addEventListener("pointermove", (e) => (e.buttons || e.pointerType === "touch") && compassStir(), { passive: true });
-}
+// Pointer activity is tracked in bindOrbit, including pointers captured by the stage.
+document.getElementById("scene")?.addEventListener("wheel", compassStir, { passive: true });
 compassStir(); // the first quiet spell starts with the page
 for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type, requestDraw);
 document.addEventListener("visibilitychange", requestDraw);
@@ -1685,8 +1686,9 @@ function frame() {
     if (view3dOpen) updateCompass();
     renderNetAnimation();
     if (view3dOpen) {
-      if (P === AXIS_CUBE) axisOcclusion?.update(pivot, aoOn["3d"]); // #63 items 2 and 3: shared sticker and drawing representation.
-      const glow = P === AXIS_CUBE && glowOn["3d"] && axisGlow; // #63 items 2 and 3: shared sticker and drawing representation.
+      // Polygon occlusion samples the moved volumes and its glow is composited first (#63, items 2 and 3).
+      if (P === AXIS_CUBE) axisOcclusion?.update(pivot, aoOn["3d"]);
+      const glow = P === AXIS_CUBE && glowOn["3d"] && axisGlow;
       if (glow) glow.draw(renderer, camera);
       renderer.autoClear = !glow;
       renderer.render(scene, camera);
@@ -2015,6 +2017,7 @@ function bindOrbit(el: HTMLElement) {
   };
   stage.addEventListener("pointerdown", (e) => {
     if (!isOrbitTarget(e.target)) return;
+    compassStir();
     if (pts.size === 0) label = e.target instanceof Element ? e.target.closest<HTMLElement>(".cmp") : null;
     else label = null;
     try {
@@ -2057,6 +2060,7 @@ function bindOrbit(el: HTMLElement) {
   stage.addEventListener("pointermove", (e) => {
     const prev = pts.get(e.pointerId);
     if (!prev) return;
+    compassStir();
     if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= SWIPE_PX) tap.ok = false;
     const dx = e.clientX - prev.x;
     const dy = e.clientY - prev.y;
@@ -7925,7 +7929,8 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setRenderTarget(probeTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
-    const glow = mode === "drawn" && P === AXIS_CUBE && also === GLOW3D_LAYER && axisGlow; // #63 items 2 and 3: shared sticker and drawing representation.
+    // Polygon glow is an image-space pass, so the probe must composite it too (#63, items 2 and 3).
+    const glow = mode === "drawn" && P === AXIS_CUBE && also === GLOW3D_LAYER && axisGlow;
     const autoClear = renderer.autoClear;
     if (glow) {
       glow.draw(renderer, cam, probeTarget);
@@ -7971,7 +7976,8 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
   const slot = P.slotAtXYZ(Math.round(g.position.x), Math.round(g.position.y), Math.round(g.position.z));
   if (d === 6) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
   let dir = d; // Polyhedral stickers keep their index on the piece.
-  if (P !== AXIS_CUBE) { // #63 item 1: shared sticker and drawing representation.
+  // Square stickers use face directions; polygon stickers keep their local index (#63, item 1).
+  if (P !== AXIS_CUBE) {
     const n = new THREE.Vector3(...DIRS[d]).applyQuaternion(g.quaternion);
     dir = dirIndex([Math.round(n.x), Math.round(n.y), Math.round(n.z)]);
   }
@@ -8020,7 +8026,8 @@ function installProbe() {
     drawCount: () => ({ ...drawCount }),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
-      if (P !== AXIS_CUBE) return null; // #63 item 1: shared sticker and drawing representation.
+      // This probe checks the rounded normals of polygonal pieces (#63, item 1).
+      if (P !== AXIS_CUBE) return null;
       let rounded = 0, stickers = 0;
       for (const [id, group] of meshes.entries()) {
         const body = group.children.find((mesh: any) => probeInfo.get(mesh)?.d === 6);
@@ -8444,7 +8451,8 @@ function installProbe() {
       const d = COMPASS_FACES.indexOf(face);
       const id = app.current.occ[s];
       if (id < 0 || d < 0) return null;
-      if (P === AXIS_CUBE) return P.pieceShapes![id].find((f) => f.sticker?.index === d)?.sticker?.color ?? null; // #63 item 1: shared sticker and drawing representation.
+      // Polygon sticker indexes are local to the piece, rather than world face directions (#63, item 1).
+      if (P === AXIS_CUBE) return P.pieceShapes![id].find((f) => f.sticker?.index === d)?.sticker?.color ?? null;
       return app.current.colorAt(s, d);
     },
     sticker(slot: string, face: string, anyFace = false) {

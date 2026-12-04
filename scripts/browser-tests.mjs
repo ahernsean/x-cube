@@ -1607,6 +1607,22 @@ labTest("gestures: edge labels tap to look and pass drags to the puzzle", async 
   check(moved(keyboardStart, await probe("view")) && !moved(tapped, await probe("view")), "keyboard activation still looks at the label's face");
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
+labTest("edge labels: a captured label drag keeps the words folded", async ({ page, check }) => {
+  await page.waitForFunction(() => document.querySelector(".compass").classList.contains("spelled"), null, { timeout: 10000 });
+  const box = await page.locator("#compass-4").boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  check(!(await page.locator(".compass").evaluate((e) => e.classList.contains("spelled"))), "pressing a label folds the words");
+  await page.waitForTimeout(1600);
+  await page.mouse.move(x + 25, y + 10);
+  await page.waitForTimeout(1200);
+  check(!(await page.locator(".compass").evaluate((e) => e.classList.contains("spelled"))), "moving a captured pointer keeps the words folded");
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector(".compass").classList.contains("spelled"), null, { timeout: 10000 });
+  check(true, "the words unfold again when the drag rests");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
 labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ page, check, probe, startFresh, gesture, swipe }) => {
   for (const puzzle of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", puzzle);
