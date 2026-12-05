@@ -1,6 +1,6 @@
 import type * as Three from "three";
 import type { Vec3 } from "../core/geometry.ts";
-import type { ShapeFace } from "../core/axis-cube.ts";
+import type { ShapeFace } from "../core/piece-faces.ts";
 import { centroid } from "../core/polyhedron.ts";
 
 const ARC_SEGMENTS = 6;

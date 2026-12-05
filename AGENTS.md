@@ -325,7 +325,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a grid,
   the slots filled when solved, and the moves), states, applying turns. `XCUBE` is the
   X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
-  slots and turn tables and supplies its own shapes and colors. Every `State` carries its
+  slots and turn tables and supplies its own piece faces and colors. Every `State` carries its
   `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle
   too. The module's `PIECES`, `SLOT_POS` and `MOVE_DEFS` aliases belong to the X-Cube,
   whose codes, shape editor and solve operations use them. The Lab reads the selected
@@ -335,9 +335,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   view availability, and whether its shape can be edited. `COLORS` holds the
   shared names and screen values. The editor and solve method registries determine
   whether their controls are offered.
+- `src/core/piece-faces.ts`: faces in each piece's solved frame, unit-cube grid faces,
+  and the precomputed appearance of the faces under each rotation.
 - `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
-  mechanism, and the Axis Cube's shape and solved tests. Pieces carry their colored
-  polygons in their solved frame.
+  mechanism, and the Axis Cube's shape test.
 - `src/core/polyhedron.ts`: intersects half-spaces to generate the ordered polygon faces
   of a convex solid.
 - `src/core/notation.ts`: parser and formatter.
