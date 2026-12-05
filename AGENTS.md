@@ -949,8 +949,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   first turn that moves the piece goes (in `D F U2`, a top piece goes the way `U2` turns,
   not `D`). Where the sticker faces into a notch, with pieces on both sides of the spot it
   faces, the arc rises straight out of it before it swings around (and drops straight into
-  one where it lands), holding the turn back for up to 0.3 of the way at each end; the
-  lowest lift that clears is taken, turning at once where that clears too (an arc that
+  one where it lands), holding the turn back for 0.1 or 0.15 of the way at each end and
+  rising on until three times that, so it bends into the swing gradually, only
+  where no arc turning at once clears, and as little as clears (an arc that
   swung around as it rose ran into the notch's sides, and the owner saw the short way
   taken for a `U2`). Where no lift clears within the room the view shows (an X-Cube
   layer's extension in the way), the short way around is taken. It starts as an arc well outside the

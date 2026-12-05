@@ -6706,9 +6706,13 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
     // a gentler rise met the 45 degree cone only by going far out of the puzzle. The turn
     // may wait while it rises (`hold`, a share of the way at each end), so a sticker set in
     // a notch, with pieces on both sides of the spot it faces, comes straight out of it
-    // before it swings around, and goes straight into the notch it lands in.
+    // before it swings around, and goes straight into the notch it lands in. It goes on
+    // rising, more slowly, until three times the hold, so it bends into the swing over
+    // about a piece's width rather than at a corner (until twice the hold, a path bent
+    // 74 degrees in one stride).
     const arc = (lift: number, hold: number) => Array.from({ length: POINTS }, (_, i) => {
-      const t = i / (POINTS - 1), bump = lift * (1 - (1 - Math.sin(Math.PI * t)) ** 4);
+      const t = i / (POINTS - 1);
+      const bump = lift * (hold ? 1 - (1 - Math.min(1, Math.min(t, 1 - t) / (3 * hold))) ** 2 : 1 - (1 - Math.sin(Math.PI * t)) ** 4);
       const u = Math.min(1, Math.max(0, (t - hold) / (1 - 2 * hold))), turned = u * u * (3 - 2 * u);
       const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * (hold ? turned : t));
       return a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), bump);
@@ -6721,15 +6725,14 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
       const c = new THREE.CatmullRomCurve3(pts, false, "centripetal");
       return c.getPointAt(1 / 24).sub(a).normalize().dot(n0) >= COS44 && c.getPointAt(23 / 24).sub(b).normalize().dot(n1) >= COS44;
     };
-    // The lowest lift that clears, turning at once where that clears too: a turn held back
-    // only where it has to be.
-    const HOLDS = [0, 0.1, 0.2, 0.3];
-    for (let lift = 0.3; lift < ROOM; lift += 0.05) {
-      const arcs = HOLDS.map((hold) => arc(lift, hold)).filter((pts) => pts.every((p) => p.length() <= ROOM + SLACK));
-      if (!arcs.length) break;
-      const pts = arcs.find((pts) => clear(pts) && steep(pts));
-      if (pts) return pts;
-    }
+    // Turning at once if any lift clears, the lowest; the turn held back, as little as
+    // clears, only where none does.
+    for (const hold of [0, 0.1, 0.15])
+      for (let lift = 0.3; lift < ROOM; lift += 0.05) {
+        const pts = arc(lift, hold);
+        if (pts.some((p) => p.length() > ROOM + SLACK)) break;
+        if (clear(pts) && steep(pts)) return pts;
+      }
     return null;
   })() : null;
   // The arcs to start from: the short way around, and for ends on opposite sides of the

@@ -3890,7 +3890,9 @@ labTest("guide: dashed paths, the order switch, a layered core step, and a turn 
 labTest("guide: a path goes the short way around the puzzle, at an even speed", async ({ page, check, probe, settle }) => {
   // Out of shape, the first top-to-bottom step from here is R2, which takes a white core
   // edge from the bottom of the right side to its top. The spot above where its white
-  // sticker will be is filled until the turn takes that piece away.
+  // sticker will be is filled until the turn takes that piece away. Its sticker faces down
+  // between two pieces, so its path rises straight out before it swings around the right
+  // layer by the front, the way R2 turns.
   await page.locator("summary", { hasText: "State code" }).click();
   await page.fill("#code", "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL");
   await page.click("#import");
@@ -3902,7 +3904,7 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   const g = await probe("guide");
   const k = g.paths.findIndex((t) => /DR\/D > UR\/U/.test(t));
   const pts = g.pathPoints[k] ?? [];
-  check(g.alg === "R2" && k >= 0 && pts.length === 25 && pts.every(([x, , z]) => x > 0.9 && Math.abs(z) < 0.2) && g.pathsThrough === 0, `the path from the bottom of the right side to its top goes around the right side, through nothing but the piece the turn takes away (${g.alg}; ${g.paths.join("; ")}; ${JSON.stringify(pts)})`);
+  check(g.alg === "R2" && k >= 0 && pts.length === 25 && pts.every(([x]) => Math.abs(x - 1) < 0.05) && pts[12][2] > 2.5 && Math.abs(pts[2][2]) < 0.05 && g.pathsThrough === 0, `the path from the bottom of the right side to its top rises straight out and goes around the right layer by the front, through nothing but the piece the turn takes away (${g.alg}; ${g.paths.join("; ")}; ${JSON.stringify(pts)})`);
   // The flying copies' places at equal times are equally far apart (a chord across a
   // bend is a little shorter than the path), on every path; and no path leaves the view.
   const gaps = g.pathPoints.map((path) => path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1], q[2] - path[i][2])));
