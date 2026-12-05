@@ -3931,6 +3931,10 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   check(c.stage === "corners" && /Fx\.UR\/F > Fx\.DL\/F/.test(hop ?? "") && sharpest(c) < 50, `a corner moving across the front face is followed by its front sticker, with no hairpin (${c.alg}; ${c.paths.join("; ")}; ${sharpest(c).toFixed(0)} degrees)`);
 }, { motion: true });
 
+// The owner's X-Cube shape step D F U2 (debug info), in which only the U2 moves the top layer's pieces.
+const OWNER_U2 = JSON.stringify({ lab: "x-cube debug 1", base: "FJIQ JJMK UUXT LXSU CXCB LHAQ UQIB KIRK TZZW POHF SFIT", turns: "x D F U2", cursor: 1, current: "YWIQ JIUT XKDB DCSJ GSXD CKGJ DQZE LAOX YQDV TWIB JXIT", view: [-0.22774, 0.37256, 0.07585, -0.89643], solving: true, solveAnswers: { order: "kinds" }, order: "kinds",
+  steps: [{ index: 1, stage: "hold", start: 0, alg: "x" }, { index: 2, stage: "shape", start: 1, alg: "D F U2", shown: true }], lost: null, edit: null });
+
 labTest("guide: a piece whose move is one turn has its path along that turn, in its layer", async ({ page, check, probe, settle }) => {
   // The owner's saved solve: step 6 is a single R, carrying the white-green edge from the
   // front of the right layer to its top. The shortest way around the puzzle cut over the
@@ -3954,26 +3958,17 @@ labTest("guide: a piece whose move is one turn has its path along that turn, in 
   const offBack = Math.max(...corner.map((p) => Math.abs(p[2] + 1)));
   check(h?.alg === "R D R'" && i >= 0 && corner.length && offBack < 0.05, `the corner R D R' puts where B would goes around the back layer (${h?.paths}; at most ${offBack.toFixed(2)} off it)`);
   // The owner's X-Cube shape step D F U2: only the U2 moves the white core edge at the
-  // back of the top layer to the front, with the extension piece on top of it. Its path
-  // may follow any sticker of the two, and follows the one facing up, which rises straight
-  // up, goes over the top the way U2 turns (by the right, from the back), and drops onto
-  // the front; not the way D, the step's first turn about that axis, turns. The core
-  // double edge at the left of the top layer goes to the right with its two extension
-  // pieces the same way, by the back, and the flying copies turn with their paths.
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "FJIQ JJMK UUXT LXSU CXCB LHAQ UQIB KIRK TZZW POHF SFIT", turns: "x D F U2", cursor: 1, current: "YWIQ JIUT XKDB DCSJ GSXD CKGJ DQZE LAOX YQDV TWIB JXIT", view: [-0.22774, 0.37256, 0.07585, -0.89643], solving: true, solveAnswers: { order: "kinds" }, order: "kinds",
-    steps: [{ index: 1, stage: "hold", start: 0, alg: "x" }, { index: 2, stage: "shape", start: 1, alg: "D F U2", shown: true }], lost: null, edit: null }));
+  // back of the top layer to the front, with the extension piece on top of it. Its own
+  // sticker faces back into a notch; its path may follow any sticker of the two, and
+  // follows the one facing up, over the top the way U2 turns (by the right, from the
+  // back), not the way D, the step's first turn about that axis, turns.
+  await probe("restoreDebug", OWNER_U2);
   await settle();
   const x = await probe("guide");
-  /** The quarter of a U turn about the vertical axis, as a quaternion [x, y, z, w], to 0.05. */
-  const quarterU = (q) => q && Math.abs(q[0]) < 0.05 && Math.abs(q[2]) < 0.05 && Math.abs(q[1] + Math.SQRT1_2) < 0.05 && Math.abs(q[3] - Math.SQRT1_2) < 0.05;
   const j = x?.paths?.indexOf("R Ux.B/U > Ux.F/U") ?? -1;
   const edge = x?.pathPoints?.[j] ?? [];
   const level = edge.slice(6, 19).every((p) => p[1] > 2.6);
-  const straight = edge.length && Math.abs(edge[1][0]) < 0.05 && Math.abs(edge[1][2] + 1) < 0.05;
-  check(x?.alg === "D F U2" && j >= 0 && edge.length && level && straight && edge[12][0] > 0.5 && quarterU(x.runnerTurned[j]?.[6]), `the edge U2 carries goes up, over the top by the right and down, its copy turning with it (${x?.paths}; middle ${JSON.stringify(edge[12])}; second point ${JSON.stringify(edge[1])}; copy halfway ${JSON.stringify(x?.runnerTurned?.[j]?.[6])})`);
-  const m = x?.paths?.indexOf("null Ux.L/U > Ux.R/U") ?? -1;
-  const unit = x?.pathPoints?.[m] ?? [];
-  check(m >= 0 && unit.length && unit[12][2] < -0.5 && quarterU(x.runnerTurned[m]?.[6]), `the double edge U2 carries goes by the back, its copy turning the same way as its path (middle ${JSON.stringify(unit[12])}; copy halfway ${JSON.stringify(x?.runnerTurned?.[m]?.[6])})`);
+  check(x?.alg === "D F U2" && j >= 0 && edge.length && level && edge[12][0] > 0.5, `the edge U2 carries goes over the top by the right (${x?.paths}; middle ${JSON.stringify(edge[12])})`);
 });
 
 labTest("guide: paths leave and arrive nearly straight out, never bow in, and copies keep a level sticker level", async ({ page, check, probe, settle }) => {
@@ -4037,9 +4032,26 @@ labTest("guide: paths leave and arrive nearly straight out, never bow in, and co
   check(unit.stage === "coreMiddle" && unit.arrows >= 1 && unit.paths.every((t) => /^null /.test(t)) && unit.focus.length >= 3 * unit.arrows && unit.runners === unit.arrows, `each core double edge moves as a unit with the pieces against it, on a neutral path (${unit.alg}; ${unit.paths.join("; ")}; focus ${unit.focus.join(" ")})`);
 }, { motion: true });
 
+labTest("guide: a flying copy on a path along one turn turns with that turn", async ({ check, probe, settle }) => {
+  // In the owner's D F U2, the core double edge at the left of the top layer goes to the
+  // right with its two extension pieces, its path following the sticker facing up, by the
+  // back as U2 turns. That sticker faces up throughout, so a spin about it once went the
+  // nearer way for a half turn, against the path; the copy now turns a quarter the U way
+  // by halfway, as the white edge's copy does.
+  await probe("restoreDebug", OWNER_U2);
+  await settle();
+  const g = await probe("guide");
+  /** A quarter of a U turn about the vertical axis, as a quaternion [x, y, z, w], to 0.05. */
+  const quarterU = (q) => !!q && Math.abs(q[0]) < 0.05 && Math.abs(q[2]) < 0.05 && Math.abs(q[1] + Math.SQRT1_2) < 0.05 && Math.abs(q[3] - Math.SQRT1_2) < 0.05;
+  const m = g?.paths?.indexOf("null Ux.L/U > Ux.R/U") ?? -1, j = g?.paths?.indexOf("R Ux.B/U > Ux.F/U") ?? -1;
+  const unit = g?.pathPoints?.[m] ?? [];
+  check(m >= 0 && unit.length && unit[12][2] < -0.5 && quarterU(g.runnerTurned[m]?.[6]), `the double edge goes by the back, its copy turning the same way (${g?.paths}; middle ${JSON.stringify(unit[12])}; copy halfway ${JSON.stringify(g?.runnerTurned?.[m]?.[6])})`);
+  check(j >= 0 && quarterU(g.runnerTurned[j]?.[6]), `the white edge's copy turns the same way (${JSON.stringify(g?.runnerTurned?.[j]?.[6])})`);
+}, { motion: true });
+
 labTest("guide: a flying piece turns only about the axis its sticker turns about", async ({ page, check, probe, settle }) => {
   // The owner's position: Top to bottom's next step is R', which carries the white core
-  // single edge at BR (white facing back) to UR. Everything facing right keeps facing
+  // single edge at BR (white facing back) to UR, with the extension piece beside it. Everything facing right keeps facing
   // right, so the white sticker, turning from back to up, must stay square to the right
   // all the way, rather than lean out toward it with the path.
   await page.locator("summary", { hasText: "State code" }).click();
@@ -4051,7 +4063,8 @@ labTest("guide: a flying piece turns only about the axis its sticker turns about
   await page.click("#next-step");
   await settle();
   const g = await probe("guide");
-  const unit = g.paths.findIndex((t) => /^W BR\/B > UR\/U/.test(t));
+  // The path follows a white sticker of the edge's unit: its own, or its extension's.
+  const unit = g.paths.findIndex((t) => /^W (BR|Rx\.B)\/B > (UR|Rx\.U)\/U/.test(t));
   const facing = g.runnerFacing[unit] ?? [];
   check(g.alg === "R'" && unit >= 0 && facing.length === 13 && facing.every((v) => Math.abs(v[0]) < 0.03), `the edge turns only about the right's axis (${g.paths.join("; ")}; ${JSON.stringify(facing)})`);
 }, { motion: true });
