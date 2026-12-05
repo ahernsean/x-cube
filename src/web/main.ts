@@ -6530,9 +6530,16 @@ function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, 
     let angle = 2 * Math.atan2(sin, q.w) * Math.sign(v.getComponent(k));
     if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
     if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
-    // A half turn goes either way: the way the step's first turn about that axis goes.
+    // A half turn goes either way: the way the step's first turn about that axis that
+    // moves this piece goes (in D F U2, the U2 that carries a top piece, not the D).
     if (Math.abs(Math.abs(angle) - Math.PI) < 1e-3) {
-      const turn = step.turns.find((x) => P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k);
+      const sim = st.clone();
+      const turn = step.turns.find((x) => {
+        const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
+        applyTurn(sim, x);
+        const now = sim.occ.indexOf(id);
+        return P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k && (now !== was || sim.ori[now] !== wasOri);
+      });
       if (turn) angle = Math.PI * Math.sign(turnAngle(turn));
     }
     spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle });
@@ -6686,9 +6693,9 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
   };
   // A piece whose move is one turn: the sticker's own way around that turn's axis, staying
   // in its layer, lifted off the puzzle just enough to clear it and to leave and arrive
-  // within 45 degrees of straight out (see Spin). Where that would take it out of the
-  // room the view shows (an X-Cube layer's extension in the way), the short way around
-  // the puzzle is taken instead.
+  // within 45 degrees of straight out (see Spin). Where no lift clears the puzzle within
+  // the room the view shows (an X-Cube layer's extension in the way), the short way
+  // around the puzzle is taken instead.
   const spinRoute = spin ? (() => {
     const axis = new THREE.Vector3(...spin.axis);
     // The sticker's middle turned about the axis, lifted along the sticker's own facing as
@@ -6696,10 +6703,14 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
     // the face it lands on at the end, which the turn carries the one to. (Lifting away
     // from the axis instead leaves a corner's side sticker at a slant.) The lift rises
     // fast (four times as steep as a sine), runs level, and drops fast onto the new face:
-    // a gentler rise met the 45 degree cone only by going far out of the puzzle.
-    const arc = (lift: number) => Array.from({ length: POINTS }, (_, i) => {
+    // a gentler rise met the 45 degree cone only by going far out of the puzzle. The turn
+    // may wait while it rises (`hold`, a share of the way at each end), so a sticker set in
+    // a notch, with pieces on both sides of the spot it faces, comes straight out of it
+    // before it swings around, and goes straight into the notch it lands in.
+    const arc = (lift: number, hold: number) => Array.from({ length: POINTS }, (_, i) => {
       const t = i / (POINTS - 1), bump = lift * (1 - (1 - Math.sin(Math.PI * t)) ** 4);
-      const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * t);
+      const u = Math.min(1, Math.max(0, (t - hold) / (1 - 2 * hold))), turned = u * u * (3 - 2 * u);
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * (hold ? turned : t));
       return a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), bump);
     });
     const clear = (pts: any[]) => pts.every((p) => clearance(p) >= Math.min(MARGIN, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
@@ -6710,10 +6721,14 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
       const c = new THREE.CatmullRomCurve3(pts, false, "centripetal");
       return c.getPointAt(1 / 24).sub(a).normalize().dot(n0) >= COS44 && c.getPointAt(23 / 24).sub(b).normalize().dot(n1) >= COS44;
     };
+    // The lowest lift that clears, turning at once where that clears too: a turn held back
+    // only where it has to be.
+    const HOLDS = [0, 0.1, 0.2, 0.3];
     for (let lift = 0.3; lift < ROOM; lift += 0.05) {
-      const pts = arc(lift);
-      if (pts.some((p) => p.length() > ROOM + SLACK)) break;
-      if (clear(pts) && steep(pts)) return pts;
+      const arcs = HOLDS.map((hold) => arc(lift, hold)).filter((pts) => pts.every((p) => p.length() <= ROOM + SLACK));
+      if (!arcs.length) break;
+      const pts = arcs.find((pts) => clear(pts) && steep(pts));
+      if (pts) return pts;
     }
     return null;
   })() : null;

@@ -945,8 +945,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   layer, lifted off the sticker along the sticker's own facing as it turns (away from the
   axis left a corner's side sticker at a slant, and the arc was dropped), just enough to
   clear the puzzle and to leave and arrive within 45 degrees of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
-  which the owner read as a swing out of the layer). Where that arc would leave the room the
-  view shows (an X-Cube layer's extension in the way), the short way around is taken. It starts as an arc well outside the
+  which the owner read as a swing out of the layer). A half turn goes the way the step's
+  first turn that moves the piece goes (in `D F U2`, a top piece goes the way `U2` turns,
+  not `D`). Where the sticker faces into a notch, with pieces on both sides of the spot it
+  faces, the arc rises straight out of it before it swings around (and drops straight into
+  one where it lands), holding the turn back for up to 0.3 of the way at each end; the
+  lowest lift that clears is taken, turning at once where that clears too (an arc that
+  swung around as it rose ran into the notch's sides, and the owner saw the short way
+  taken for a `U2`). Where no lift clears within the room the view shows (an X-Cube
+  layer's extension in the way), the short way around is taken. It starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six
   directions) and is pulled tight like an elastic band: each point moves toward the
   middle of its neighbors and back out of whatever it is pulled into, keeping a margin

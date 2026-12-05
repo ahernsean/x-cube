@@ -3951,6 +3951,21 @@ labTest("guide: a piece whose move is one turn has its path along that turn, in 
   const corner = h?.pathPoints?.[i] ?? [];
   const offBack = Math.max(...corner.map((p) => Math.abs(p[2] + 1)));
   check(h?.alg === "R D R'" && i >= 0 && corner.length && offBack < 0.05, `the corner R D R' puts where B would goes around the back layer (${h?.paths}; at most ${offBack.toFixed(2)} off it)`);
+  // The owner's X-Cube shape step D F U2: only the U2 moves the white core edge at the
+  // back of the top layer to the front. Its half turn goes the way U2 turns (around the
+  // right side from the back), not the way the step's first turn about that axis, D,
+  // turns; and its sticker faces back between two back-extension pieces, so its path
+  // rises straight out of that notch before it swings around.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "FJIQ JJMK UUXT LXSU CXCB LHAQ UQIB KIRK TZZW POHF SFIT", turns: "x D F U2", cursor: 1, current: "YWIQ JIUT XKDB DCSJ GSXD CKGJ DQZE LAOX YQDV TWIB JXIT", view: [-0.22774, 0.37256, 0.07585, -0.89643], solving: true, solveAnswers: { order: "kinds" }, order: "kinds",
+    steps: [{ index: 1, stage: "hold", start: 0, alg: "x" }, { index: 2, stage: "shape", start: 1, alg: "D F U2", shown: true }], lost: null, edit: null }));
+  await settle();
+  const x = await probe("guide");
+  const j = x?.paths?.indexOf("W UB/B > UF/F") ?? -1;
+  const edge = x?.pathPoints?.[j] ?? [];
+  const offTop = Math.max(...edge.map((p) => Math.abs(p[1] - 1)));
+  const right = edge.length && edge[12][0] > 2.5;
+  const straight = edge.length && Math.abs(edge[2][0]) < 0.05 && edge[2][2] < -2.5;
+  check(x?.alg === "D F U2" && j >= 0 && edge.length && offTop < 0.05 && right && straight, `the edge U2 carries goes around the top layer by the right, rising straight out of the back first (${x?.paths}; at most ${offTop.toFixed(2)} off the layer; middle ${JSON.stringify(edge[12])}; third point ${JSON.stringify(edge[2])})`);
 });
 
 labTest("guide: paths leave and arrive nearly straight out, never bow in, and copies keep a level sticker level", async ({ page, check, probe, settle }) => {
