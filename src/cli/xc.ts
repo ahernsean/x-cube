@@ -52,8 +52,10 @@ function main(argv: string[]) {
       console.log(`alg: ${formatAlg(turns)}  (${turns.length} turns)`);
       if (!r.ok) console.log(`STOPPED: ${r.error}`);
       console.log(statusLine(st));
+      // The net needs stickers indexed by direction, which the Axis Cube lacks.
       if (cmd === "show" && P !== AXIS_CUBE) console.log("\n" + netView(st) + "\n");
       const e = effect(start, st);
+      // Counting visible face changes needs stickers indexed by direction, which the Axis Cube lacks.
       if (P !== AXIS_CUBE) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
       console.log(`pieces moved: ${e.moved.length}`);
       for (const c of e.cycles) console.log("  cycle: " + c);
