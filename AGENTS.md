@@ -928,9 +928,14 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   from where it ends. Shape and core steps have only inner turns, which carry each core
   corner, single edge and double edge rigidly with the extension pieces against it (two,
   one and two; `attached`), so each moves as a unit: those pieces keep their colors and
-  fly with it. A corner's or single edge's path follows its own sticker; a core double edge
-  has no sticker and is never seen, so its unit's path, in a neutral gray, follows the
-  outward sticker of one of the others. A piece that stays in its spot and only turns
+  fly with it. A corner's or single edge's path may follow any sticker of its unit, its
+  own or one of the extension pieces' against it (where the step names a color to follow,
+  as a white layer step does, only a sticker of that color, if the unit shows one), so a
+  top-layer edge whose own sticker faces into a notch can follow the sticker on top of the
+  extension above it, straight up and over (the owner's idea). A core double edge
+  has no sticker and is never seen, so its unit's path follows a sticker of one of the
+  others, by the same rule, in that sticker's color: the only gray arrows are a parity
+  step's. A piece that stays in its spot and only turns
   gets no path, which would show a move that isn't there (`twistPath`): a hairline stem
   runs straight out of its outermost corner or edge along the axis it turns about (always
   clear: nothing is beyond it), and on the stem's end a white disc, outlined dark, has the
@@ -945,8 +950,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   layer, lifted off the sticker along the sticker's own facing as it turns (away from the
   axis left a corner's side sticker at a slant, and the arc was dropped), just enough to
   clear the puzzle and to leave and arrive within 45 degrees of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
-  which the owner read as a swing out of the layer). Where that arc would leave the room the
-  view shows (an X-Cube layer's extension in the way), the short way around is taken. It starts as an arc well outside the
+  which the owner read as a swing out of the layer). A half turn goes the way the step's
+  first turn that moves the piece goes (in `D F U2`, a top piece goes the way `U2` turns,
+  not `D`). Where the sticker faces into a notch, with pieces on both sides of the spot it
+  faces, the arc rises straight out of it before it swings around (and drops straight into
+  one where it lands), holding the turn back for 0.1 or 0.15 of the way at each end and
+  rising on until three times that, so it bends into the swing gradually, only
+  where no arc turning at once clears, and as little as clears (an arc that
+  swung around as it rose ran into the notch's sides, and the owner saw the short way
+  taken for a `U2`). Where no lift clears within the room the view shows (an X-Cube
+  layer's extension in the way), the short way around is taken. It starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six
   directions) and is pulled tight like an elastic band: each point moves toward the
   middle of its neighbors and back out of whatever it is pulled into, keeping a margin
@@ -966,7 +979,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   way (leaning out only within the plane of its turn, so whatever faces along the turn's
   axis keeps facing that way), and out of its new face at the end (a sticker facing the same way at both ends
   keeps facing that way), and any spin about that sticker still needed
-  is spread evenly along the path. The sticker
+  is spread evenly along the path. A copy on a path along one turn of its layer instead
+  turns by that turn, as far around the axis as the path has gone (`spinTurns`): spread as
+  a spin, a half turn with the followed sticker facing along the axis went whichever way
+  was nearer, and the owner saw a copy spin against its path. The sticker
   followed is the one whose route costs least, so a hop to a neighboring spot stays a
   short hop and the sticker facing the way the piece goes is preferred to one whose
   path would turn back on itself; one on the faces the Home view shows is favored a little. Each loop
