@@ -480,7 +480,7 @@ labTest(
     const infoLook = await page.$$eval(".tool-btn.info", (els) =>
       els.map((e) => { const cs = getComputedStyle(e); return [cs.borderTopColor, cs.backgroundColor].join("/"); }),
     );
-    check(infoLook.length === 5 && infoLook.every((v) => v === "rgba(0, 0, 0, 0)/rgba(0, 0, 0, 0)"), "the ⓘ buttons (3D view, flat view, Turn panel), Display and Undo show just their icons, with no button edge or fill");
+    check(infoLook.length === 6 && infoLook.every((v) => v === "rgba(0, 0, 0, 0)/rgba(0, 0, 0, 0)"), "the ⓘ buttons, Display, Undo and Reset zoom show just their icons, with no button edge or fill");
     check(unitsWhole, "the notes break lines only between units like \"M like L,\", never inside one");
     check(notes.every(Boolean) && (await page.$$eval("[data-sec=turn] .legend", (els) => els.length)) === 0, `the M/E/S and x/y/z notes sit beside their buttons (${notes})`);
     // The turn field's example text fits inside it at phone width.
@@ -569,10 +569,10 @@ labTest(
     await page.waitForTimeout(300);
     const views = await page.$$eval(".views .btn", (els) => els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent).join());
     check(views === "Home", `of the view buttons only Home shows; the edge labels give the rest (${views})`);
-    // Over the 3D view: the edge labels, and small buttons in its corners (ⓘ, Display, and Undo
-    // once there is a turn to undo); the edge labels keep clear of the buttons.
+    // Over the 3D view: the edge labels, and the corner buttons. Undo shows once there
+    // is a turn to undo; Reset zoom shows only away from the fitted view.
     const corners = await page.$$eval(".stage > .corner", (els) => els.map((e) => `${e.id}:${e.hidden ? "hidden" : "shown"}`).join());
-    check(corners === "info-btn:shown,render-btn:shown,undo:hidden", `the ⓘ and Display buttons sit in the 3D view's corners, and Undo shows only with a turn to undo (${corners})`);
+    check(corners === "info-btn:shown,render-btn:shown,undo:hidden,zoom-reset:hidden", `ⓘ and Display show; Undo and Reset zoom stay hidden until needed (${corners})`);
     // Part-way through a swipe to the next panel, its tab is already the marked one.
     const mid = await page.evaluate(async () => {
       const stack = document.getElementById("stack-col");
