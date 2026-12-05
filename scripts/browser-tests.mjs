@@ -1701,7 +1701,7 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
     } else { await probe("restoreDebug", saved); await settle(); }
     check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: debug info restores zoom`);
     await zoomGesture(page, [[-10, 0], [10, 0]], [[-100, 0], [100, 0]]); await settle();
-    check(await probe("viewZoom") === 3, `${id}: zoom in is capped at 3`);
+    check(await probe("viewZoom") === 2, `${id}: zoom in is capped at twice the fit`);
     const headOn = JSON.parse(await probe("debugInfo"));
     headOn.view = [0, 0, 0, 1];
     await probe("restoreDebug", JSON.stringify(headOn)); await settle();
@@ -1714,7 +1714,14 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
     await page.waitForTimeout(500);
     check(await labelsClear(), `${id}: spelled-out labels also clear the zoom reset`);
     await zoomGesture(page, [[-100, 0], [100, 0]], [[-1, 0], [1, 0]]); await settle();
-    check(await probe("viewZoom") === 1 && await page.$eval("#zoom-reset", e => e.hidden), `${id}: zoom out clamps at 1`);
+    check(await probe("viewZoom") === 0.5 && !(await page.$eval("#zoom-reset", e => e.hidden)), `${id}: zoom out clamps at half the fit and reset remains available`);
+    check(await labelsClear(), `${id}: labels clear the reset while zoomed out`);
+    const zoomedOut = await probe("debugInfo");
+    await page.click("#zoom-reset"); await settle();
+    check(await probe("viewZoom") === 1 && await page.$eval("#zoom-reset", e => e.hidden), `${id}: reset also returns from zoomed out`);
+    await probe("restoreDebug", zoomedOut); await settle();
+    check(await probe("viewZoom") === 0.5, `${id}: debug info restores a zoomed-out view`);
+    await page.click("#zoom-reset"); await settle();
   }
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
@@ -1725,6 +1732,9 @@ labTest("zoom: Show and Lost return the view to its fit", async ({ page, check, 
   await zoomGesture(page, [[-20, 0], [20, 0]], [[-40, 0], [40, 0]]); await settle();
   await page.evaluate(() => document.getElementById("guide-show").click()); await settle();
   check(await probe("viewZoom") === 1, "Show step resets zoom");
+  await zoomGesture(page, [[-80, 0], [80, 0]], [[-20, 0], [20, 0]]); await settle();
+  await page.click("#guide-show"); await settle();
+  check(await probe("viewZoom") === 1, "Show step also resets a zoomed-out view");
   await zoomGesture(page, [[-20, 0], [20, 0]], [[-40, 0], [40, 0]]); await settle();
   await page.click("#lost"); await settle();
   check(await probe("viewZoom") === 1 && !!(await probe("lost")), "Lost resets zoom");
@@ -1739,10 +1749,10 @@ labTest("zoom: editor Show and its halo arrow return to the fit", async ({ page,
   await zoomGesture(page, [[-20, 0], [20, 0]], [[-60, 0], [60, 0]]); await settle();
   await page.waitForFunction(() => window.xcubeProbe.haloArrow().opacity === 1 && Math.abs(window.xcubeProbe.haloArrow().zoom - window.xcubeProbe.viewZoom()) < 0.01);
   const arrow = await probe("haloArrow"), view = await page.locator("#scene").boundingBox();
-  check(arrow.inside && arrow.mid && arrow.mid.x > view.x && arrow.mid.x < view.x + view.width && arrow.mid.y > view.y && arrow.mid.y < view.y + view.height, `the halo arrow stays inside the 3D view at 3x (${JSON.stringify(arrow.mid)})`);
+  check(arrow.inside && arrow.mid && arrow.mid.x > view.x && arrow.mid.x < view.x + view.width && arrow.mid.y > view.y && arrow.mid.y < view.y + view.height, `the halo arrow stays inside the 3D view at maximum zoom (${JSON.stringify(arrow.mid)})`);
   const pill = await page.locator("#halo-hide").boundingBox();
-  check(pill && pill.x >= view.x && pill.y >= view.y && pill.x + pill.width <= view.x + view.width && pill.y + pill.height <= view.y + view.height, "the Hide pill stays inside the view at 3x");
-  check(arrow.mid && await probe("haloArrowHit", arrow.mid.x, arrow.mid.y), "the arrow midpoint is tappable at 3x");
+  check(pill && pill.x >= view.x && pill.y >= view.y && pill.x + pill.width <= view.x + view.width && pill.y + pill.height <= view.y + view.height, "the Hide pill stays inside the view at maximum zoom");
+  check(arrow.mid && await probe("haloArrowHit", arrow.mid.x, arrow.mid.y), "the arrow midpoint is tappable at maximum zoom");
   if (arrow.mid) await gesture([["pointerdown", arrow.mid.x, arrow.mid.y], ["pointerup", arrow.mid.x, arrow.mid.y]]);
   await settle();
   check(await probe("viewZoom") === 1, "tapping the halo arrow resets zoom");
@@ -1750,6 +1760,16 @@ labTest("zoom: editor Show and its halo arrow return to the fit", async ({ page,
   await zoomGesture(page, [[-20, 0], [20, 0]], [[-40, 0], [40, 0]]); await settle();
   await page.click('[data-halo="show"]'); await settle();
   check(await probe("viewZoom") === 1, "editor Show resets zoom");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("zoom: guide paths remain attached and clip at the viewport", async ({ page, check, probe, settle, play }) => {
+  await play("(F' L' F) r (F' L F) r'");
+  await page.click('[data-tab="solve"]'); await page.click("#next-step"); await settle();
+  const paths = (await probe("guide")).paths;
+  await zoomGesture(page, [[-20, 0], [20, 0]], [[-60, 0], [60, 0]]); await settle();
+  const viewport = await probe("guidePathViewport");
+  check(await probe("viewZoom") === 2 && JSON.stringify((await probe("guide")).paths) === JSON.stringify(paths), "zoom keeps the guide paths attached to the same pieces");
+  check(viewport.inside > 0 && viewport.outside > 0, `paths extending beyond the 3D canvas are clipped by its viewport (${JSON.stringify(viewport)})`);
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("zoom: reset animates when motion is allowed", async ({ page, check, probe, settle }) => {
@@ -1768,6 +1788,12 @@ labTest("zoom: restart dump restores a zoom-only view", async ({ page, check, pr
   check(!(await page.$eval("#resume", e => e.hidden)), "the restart dump offers a zoomed view");
   await page.click("#resume-yes"); await settle();
   check(Math.abs(await probe("viewZoom") - 2) < 0.02, "Pick up restores the zoom");
+  await zoomGesture(page, [[-80, 0], [80, 0]], [[-20, 0], [20, 0]]); await settle();
+  await probe("saveSession");
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  await page.click("#resume-yes"); await settle();
+  check(await probe("viewZoom") === 0.5, "Pick up also restores a zoomed-out view");
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("gestures: swipes turn the layer under the finger, and a double tap undoes", async ({ page, check, probe, startFresh, gesture, swipe }) => {

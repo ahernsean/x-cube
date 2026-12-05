@@ -88,17 +88,18 @@ export const VIEWS: Record<string, Quat> = {
 let tween: { from: any; to: any; start: number; ms: number } | null = null;
 
 // Zoom changes the projection only; the fit distance stays fixed.
-const MAX_VIEW_ZOOM = 3;
+const MIN_VIEW_ZOOM = 0.5;
+const MAX_VIEW_ZOOM = 2;
 let zoomTween: { from: number; start: number; ms: number } | null = null;
 function setViewZoom(value: number) {
-  camera.zoom = Math.max(1, Math.min(MAX_VIEW_ZOOM, value));
+  camera.zoom = Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, value));
   camera.updateProjectionMatrix();
-  $("zoom-reset").hidden = camera.zoom <= 1;
+  $("zoom-reset").hidden = camera.zoom === 1;
   requestDraw();
   scheduleSession();
 }
 function resetViewZoom(ms = 350) {
-  if (camera.zoom <= 1) { zoomTween = null; return; }
+  if (camera.zoom === 1) { zoomTween = null; return; }
   zoomTween = { from: camera.zoom, start: performance.now(), ms: reduceMotionView() ? 0 : ms };
   requestDraw();
 }
@@ -1674,7 +1675,7 @@ function frame(now?: number) {
   if (zoomTween) {
     const t = zoomTween.ms ? Math.min(1, (performance.now() - zoomTween.start) / zoomTween.ms) : 1;
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    setViewZoom(zoomTween.from + (1 - zoomTween.from) * e);
+    setViewZoom(t >= 1 ? 1 : zoomTween.from + (1 - zoomTween.from) * e);
     if (t >= 1) zoomTween = null;
   }
   tickAnimation();
@@ -5895,7 +5896,7 @@ function updateShowButton() {
   btn.disabled = !guide || plainStep(guide.step) || app.cursor !== guide.start || (there && homeIsIt);
 }
 function showStepIdle(): boolean {
-  if (!showTarget || camera.zoom > 1) return false;
+  if (!showTarget || camera.zoom !== 1) return false;
   const q = tween ? tween.to : pivot.quaternion;
   return Math.abs(q.dot(showTarget)) > 0.9999;
 }
@@ -6639,9 +6640,9 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
   const n0 = new THREE.Vector3(...DIRS[fromDir]), n1 = new THREE.Vector3(...DIRS[toDir]);
   const a = new THREE.Vector3(...P.slotPos[from]).addScaledVector(n0, 0.52);
   const b = new THREE.Vector3(...P.slotPos[to]).addScaledVector(n1, 0.52);
-  // The 3D view shows about this far from the puzzle's center in every direction, however
-  // the view is turned (a portrait phone is the tightest); a route that goes farther is cut
-  // off at the edge of the view.
+  // At the fitted view this is about how far the tightest viewport reaches from the
+  // puzzle's center. Zoom changes the projection, not the path: it stays attached to
+  // the stickers and the canvas clips any part that leaves the view.
   const ROOM = 3.1;
   // A route may go this much farther where it has to (it costs), to round a piece that
   // nearly reaches the edge of the view without a tight bend.
@@ -8199,6 +8200,16 @@ function installProbe() {
     viewTurn: () => tween && { ms: tween.ms, quarters: tween.from.angleTo(tween.to) / (Math.PI / 2) },
     idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running,
     viewZoom: () => camera.zoom,
+    /** Project the guide paths to count samples clipped by the 3D viewport. */
+    guidePathViewport: () => {
+      let inside = 0, outside = 0;
+      for (const path of guide?.arrows ?? []) for (let i = 0; i <= 24; i++) {
+        const point = pivot.localToWorld(runnerPoint(path, i / 24)).project(camera);
+        if (Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1) inside++;
+        else outside++;
+      }
+      return { inside, outside };
+    },
     /** Where the step guide's plan is made ("worker" or "page"), and making it on the page from now on. */
     planWhere: () => planner.where,
     planInPage: () => void (planner.inPage = true),
@@ -8771,9 +8782,9 @@ function scheduleSession() {
   }, SESSION_DELAY_MS);
 }
 
-/** Whether there is anything worth picking up: turns, a start other than solved, a solve, Lost? or an edit. */
+/** Whether there is anything worth picking up: zoom, turns, a changed start, a solve, Lost? or an edit. */
 function sessionWorthKeeping(): boolean {
-  return !!(camera.zoom > 1 || app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
+  return !!(camera.zoom !== 1 || app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
 }
 
 function saveSession(now = false) {

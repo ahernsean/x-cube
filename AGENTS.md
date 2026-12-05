@@ -398,7 +398,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Home aligns with the turn axes, so the purple and white center is up when solved.
   Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
   pixels for edge glow. Labels and corner controls can overlap the puzzle. Pinch changes
-  `camera.zoom` from 1 to 3 without moving the camera; Home and edge labels keep it.
+  `camera.zoom` from 0.5 to 2 without moving the camera; Home and edge labels keep it.
   Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
   screen, meets the edge of the 3D view; tapping one turns the view to that face, and
@@ -452,7 +452,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Corner buttons** of the 3D view, round icons with no button edge (drawn as SVG, so the
   ⓘ and ◐ circles match): ⓘ (help) top right, ◐ (Display) bottom right, and ↶ (Undo, the
   last turn however it was made) top left, shown only while there is a turn to undo, and
-  Reset zoom bottom left while zoomed; it animates back to the fitted view.
+  Reset zoom bottom left whenever the zoom differs from the fit; it animates back to the fitted view.
 - **Color rule** for the page's controls: the accent blue (the highlight) marks a selected
   or active control (the turn amount, Order, an inverted turn button, the playing transport
   button), green a good state, and gray one that is off or doesn't apply. This file states
@@ -978,7 +978,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   piece doesn't count (the path is drawn faintly through it). Of the routes, the one
   costing least is taken: the length of it inside the puzzle costs most, then its length,
   how much it turns, and how far it leaves the room the 3D view shows (a sphere around
-  the puzzle, whatever the view's angle). A route may leave that room by up to 0.4 of a
+  the puzzle, whatever the view's angle). Paths stay attached to their stickers when
+  zoomed and portions outside the canvas are clipped. A route may leave that room by up to 0.4 of a
   piece, to round a piece near the edge of the view without a tight bend. A flying copy moves by distance along its path, so
   its speed is even (eased at the ends). It turns the way its path goes: the followed
   sticker faces out of its face at the start, away from the puzzle's center along the
