@@ -211,7 +211,7 @@ test("goals: shapeLike compares only the shape; all needs every goal", () => {
 test("search: every puzzle's default turns are its offered turns without rotations", () => {
   for (const puzzle of PUZZLES) {
     const rotations = puzzle.moves.filter((move) => move.kind === "rotation").map((move) => move.name);
-    const expected = new Set(puzzle.turnButtons.filter((name) => !rotations.includes(name)));
+    const offered = puzzle.turnButtons.filter((name) => !rotations.includes(name));
     const actual = new Set<string>();
     // Change the grip so even the X-Cube extensions that start empty can be turned.
     for (const setup of ["", ...rotations]) {
@@ -220,17 +220,12 @@ test("search: every puzzle's default turns are its offered turns without rotatio
       const { solutions } = search(start, () => true, {
         maxDepth: 1, extraDepth: 1, maxSolutions: Infinity, amounts: [1],
       });
-      for (const turn of solutions.flat()) actual.add(puzzle.moves[turn.def].name);
+      const tried = solutions.flat().map((turn) => puzzle.moves[turn.def].name);
+      assert.deepEqual(tried, offered.filter((name) => tried.includes(name)), puzzle.name);
+      for (const name of tried) actual.add(name);
     }
-    assert.deepEqual(actual, expected, puzzle.name);
+    assert.deepEqual(actual, new Set(offered), puzzle.name);
   }
-});
-
-test("search: default priority keeps the first solution when several are equally short", () => {
-  const start = State.solved();
-  const goal = looksLike(after("D L"), [start.puzzle.slotAtXYZ(-2, -1, -1)]); // Lx.DB
-  const { solutions } = search(start, goal, { maxDepth: 2 });
-  assert.deepEqual(solutions.map((turns) => formatAlg(turns)), ["L B"]);
 });
 
 test("search: stops at its node limit and says the search was incomplete", () => {

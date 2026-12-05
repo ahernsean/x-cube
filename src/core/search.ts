@@ -10,7 +10,7 @@
 import { State, applyTurn, blockedReason, type Turn } from "./puzzle.ts";
 
 export interface SearchOptions {
-  /** Which moves to use (names like "R", "r", "E"). Defaults to the puzzle's offered turns, excluding whole-puzzle rotations. */
+  /** Which moves to use. Defaults to the puzzle's offered turns in button order, excluding whole-puzzle rotations. */
   moves?: string[];
   /** Amounts to allow per move (1 = clockwise, 2 = half, 3 = counterclockwise). */
   amounts?: (1 | 2 | 3)[];
@@ -33,15 +33,9 @@ export interface SearchResult {
   complete: boolean; // false if stopped by nodeLimit
 }
 
-// Search order breaks ties between equally short solutions. Other offered turns follow in button order.
-const SEARCH_PRIORITY = new Map("R L U D F B r l f b u d M E S".split(" ").map((name, i) => [name, i]));
-const searchPriority = (name: string) => SEARCH_PRIORITY.get(name) ?? SEARCH_PRIORITY.size;
-
 export function search(start: State, goal: (st: State) => boolean, opts: SearchOptions): SearchResult {
   const { moves: MOVE_DEFS, moveByName, turnButtons } = start.puzzle;
-  const names = opts.moves ?? turnButtons
-    .filter((name) => MOVE_DEFS[moveByName.get(name)!].kind !== "rotation")
-    .sort((a, b) => searchPriority(a) - searchPriority(b));
+  const names = opts.moves ?? turnButtons.filter((name) => MOVE_DEFS[moveByName.get(name)!].kind !== "rotation");
   const amounts = opts.amounts ?? [1, 2, 3];
   const turns: Turn[] = [];
   for (const n of names) {
