@@ -1,8 +1,9 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
-import { AXIS_COLORS, axisInShape, axisPieceFaces, type ShapeFace } from "./axis-cube.ts";
+import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { axisRotation, DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { buildAppearances, gridPieceFaces, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
@@ -48,7 +49,9 @@ export interface Piece<K extends string = string> {
   id: number;
   home: number; // slot index in the solved puzzle
   kind: K;
-  /** stickers[d] = color on the piece's face that points in direction d when solved, or null. */
+  /** All faces of the piece in its solved frame, including plastic. */
+  faces: readonly ShapeFace[];
+  /** Derived direction index for grid puzzles: stickers[d] is the solved color on axis d, or null. */
   stickers: readonly (Color | null)[];
   /** For X-Cube outer pieces: direction (in the piece's own frame) of its outward face. */
   outward: number | null;
@@ -149,6 +152,8 @@ export interface PuzzleDef<K extends string = string> {
   colors: readonly Color[];
   opposites: Partial<Record<Color, Color>>;
   flatView: boolean;
+  /** Unit-cube grid cells with axis-aligned faces, for direction-indexed helpers. */
+  gridFaces: boolean;
   editableShape: boolean;
   centerLabels: "face" | "two-color";
   range: number;
@@ -160,8 +165,6 @@ export interface PuzzleDef<K extends string = string> {
   pieces: readonly Piece<K>[];
   numPieces: number;
   faceColor: readonly Color[];
-  /** Optional polyhedral faces by piece id, in the piece's solved frame. */
-  pieceShapes?: readonly (readonly ShapeFace[])[];
   moves: readonly MoveDef[];
   /** The offered turns (every move but the typed-only ones) by name, in the order the Turn panel shows them. */
   turnButtons: readonly string[];
@@ -175,10 +178,12 @@ export interface PuzzleDef<K extends string = string> {
   slotName(s: number): string;
   /** The solved occupancy keys (State.shapeKey) in each orientation, regardless of piece geometry. */
   homeShapes: readonly string[];
-  /** Look-alike class per piece: pieces with identical stickers on identical faces share a class. */
+  /** Look-alike class per piece in the solved frame. */
   appearanceClass: Int16Array;
-  /** canonOri[id * 24 + r] = smallest rotation index that makes piece `id` show its stickers in the same directions as rotation r does. */
+  /** canonOri[id * NUM_ROT + r] = first rotation of this piece with the same face appearance as r. */
   canonOri: Uint8Array;
+  /** orientedAppearance[id * NUM_ROT + r] is shared by all pieces and rotations with coincident faces. */
+  orientedAppearance: Uint16Array;
   scratchOcc: Int16Array;
   scratchOri: Uint8Array;
 }
@@ -212,13 +217,13 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
   for (let s = 0; s < numSlots; s++) {
     const p = slotPos[s];
     if (!spec.isHome(p)) continue;
-    const stickers: (Color | null)[] = [];
-    for (let d = 0; d < 6; d++) {
+    const faces = gridPieceFaces((d) => {
       const q = step3(p, d);
       const inside = spec.isInterior(q) || (spec.isSlot(q) && spec.isHome(q));
-      stickers.push(inside ? null : FACE_COLOR[d]);
-    }
-    pieces.push({ id: pieces.length, home: s, kind: spec.kindOf(p), stickers, outward: spec.outwardOf?.(p) ?? null, name: slotName(s) });
+      return inside ? null : FACE_COLOR[d];
+    });
+    const stickers = gridStickerColors(faces);
+    pieces.push({ id: pieces.length, home: s, kind: spec.kindOf(p), faces, stickers, outward: spec.outwardOf?.(p) ?? null, name: slotName(s) });
   }
 
   const moves: MoveDef[] = spec.moves.map((m) => {
@@ -254,22 +259,6 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     ),
   ];
 
-  const appearanceClass = new Int16Array(pieces.length);
-  const classes = new Map<string, number>();
-  const canonOri = new Uint8Array(pieces.length * NUM_ROT);
-  for (const c of pieces) {
-    const k = c.stickers.map((x) => x ?? "-").join("");
-    if (!classes.has(k)) classes.set(k, classes.size);
-    appearanceClass[c.id] = classes.get(k)!;
-    const first = new Map<string, number>();
-    for (let r = 0; r < NUM_ROT; r++) {
-      let sig = "";
-      for (let d = 0; d < 6; d++) if (c.stickers[d]) sig += `${c.stickers[d]}${ROT_DIR[r * 6 + d]}`;
-      if (!first.has(sig)) first.set(sig, r);
-      canonOri[c.id * NUM_ROT + r] = first.get(sig)!;
-    }
-  }
-
   return {
     id: spec.id,
     name: spec.name,
@@ -288,8 +277,8 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     slotAtXYZ,
     slotName,
     homeShapes,
-    appearanceClass,
-    canonOri,
+    gridFaces: true,
+    ...buildAppearances(pieces),
     scratchOcc: new Int16Array(numSlots),
     scratchOri: new Uint8Array(numSlots),
   };
@@ -471,6 +460,12 @@ export const CUBE3: PuzzleDef<CubeKind> = {
   },
 };
 
+const axisPieces = CUBE3.pieces.map((piece) => ({
+  ...piece,
+  faces: axisPieceFaces(CUBE3.slotPos[piece.home]),
+  stickers: DIRS.map(() => null), // This piece has no grid direction index.
+}));
+
 export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   ...CUBE3,
   id: "axis",
@@ -479,6 +474,7 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   colors: ["W", "Y", "G", "B", "R", "P"],
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "P", P: "R" },
   flatView: false,
+  gridFaces: false,
   centerLabels: "two-color",
   stateCode: {
     ranking: cube3Ranking,
@@ -487,12 +483,8 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
     slots: { prefix: "A1:" },
   },
   faceColor: AXIS_COLORS,
-  pieceShapes: CUBE3.pieces.map(({ home }) => axisPieceFaces(CUBE3.slotPos[home])),
-  // Its stickers belong to the polygons, so none are indexed by the mechanism's axes.
-  pieces: CUBE3.pieces.map((piece) => ({ ...piece, stickers: DIRS.map(() => null) })),
-  // Each piece has a unique appearance, and every rotation changes it.
-  appearanceClass: Int16Array.from(CUBE3.pieces, ({ id }) => id),
-  canonOri: Uint8Array.from({ length: CUBE3.numPieces * NUM_ROT }, (_, i) => i % NUM_ROT),
+  pieces: axisPieces,
+  ...buildAppearances(axisPieces),
   scratchOcc: new Int16Array(CUBE3.numSlots),
   scratchOri: new Uint8Array(CUBE3.numSlots),
 };
@@ -548,7 +540,7 @@ export class State {
     }
     return true;
   }
-  /** Color showing on the face of slot s pointing in world direction d (null = black/unstickered or empty). */
+  /** Grid-only: sticker color in world direction d, or null for plastic or an empty slot. */
   colorAt(s: number, d: number): Color | null {
     const id = this.occ[s];
     if (id < 0) return null;
@@ -564,23 +556,16 @@ export class State {
     for (let s = 0; s < this.occ.length; s++) k += this.occ[s] >= 0 ? "1" : "0";
     return k;
   }
-  /**
-   * Key that is equal for two states exactly when they look identical:
-   * same occupancy, and every face of every slot shows the same color.
-   * Identical twin pieces (e.g. the four white core corners) compare equal.
-   */
+  /** Within this puzzle, equal keys mean the same occupied slots and coincident turned faces. */
   appearanceKey(): string {
-    // Axis Cube's unique colored polygons also reveal rotations about a center's axis.
-    if (this.puzzle === AXIS_CUBE) return this.occ.map((id, s) => id * NUM_ROT + this.ori[s]).join(",");
-    let k = "";
-    for (let s = 0; s < this.occ.length; s++) {
-      if (this.occ[s] < 0) {
-        k += "_";
-        continue;
-      }
-      for (let d = 0; d < 6; d++) k += this.colorAt(s, d) ?? "-";
+    const { orientedAppearance } = this.puzzle;
+    const { occ, ori } = this;
+    let key = "";
+    for (let s = 0; s < occ.length; s++) {
+      const id = occ[s];
+      key += String.fromCharCode(id < 0 ? 0 : 1 + orientedAppearance[id * NUM_ROT + ori[s]]);
     }
-    return k;
+    return key;
   }
 }
 

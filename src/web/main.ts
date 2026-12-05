@@ -1384,11 +1384,8 @@ function resize() {
   let radius = 0;
   for (const piece of P.pieces) {
     const home = P.slotPos[piece.home];
-    const vertices = P.pieceShapes
-      ? P.pieceShapes[piece.id].flatMap((face) => face.vertices)
-      : [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].flatMap((y) => [-0.5, 0.5].map((z) => [x, y, z])));
-    for (const vertex of vertices)
-      radius = Math.max(radius, Math.hypot(home[0] + vertex[0], home[1] + vertex[1], home[2] + vertex[2]));
+    for (const face of piece.faces) for (const v of face.vertices)
+      radius = Math.max(radius, Math.hypot(home[0] + v[0], home[1] + v[1], home[2] + v[2]));
   }
   const halfHeight = h / 2;
   const focal = halfHeight / Math.tan((camera.fov * Math.PI) / 360);
@@ -1610,7 +1607,7 @@ function centerColors(st: State, d: number): Color[] {
   const { puzzle } = st;
   if (puzzle.centerLabels === "two-color") {
     const id = st.occ[puzzle.slotAt(DIRS[d])];
-    return (puzzle.pieceShapes?.[id] ?? []).flatMap((face) => face.sticker ? [face.sticker.color] : [])
+    return (puzzle.pieces[id]?.faces ?? []).flatMap((face) => face.sticker ? [face.sticker.color] : [])
       .sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b]));
   }
   for (let k = puzzle.range; k > 0; k -= puzzle.step) {
@@ -8241,7 +8238,7 @@ function installProbe() {
       for (const [id, group] of meshes.entries()) {
         const body = group.children.find((mesh: any) => probeInfo.get(mesh)?.d === 6);
         const normal = body.geometry.attributes.normal;
-        const faces = P.pieceShapes![id];
+        const faces = P.pieces[id].faces;
         for (let i = 0; i < normal.count; i++) {
           const x = normal.getX(i), y = normal.getY(i), z = normal.getZ(i);
           if (faces.every(({ normal: [a, b, c] }) => x * a + y * b + z * c < 0.999)) {
@@ -8668,7 +8665,7 @@ function installProbe() {
       const id = app.current.occ[s];
       if (id < 0 || d < 0) return null;
       // Polygon sticker indexes are local to the piece, rather than world face directions (#63, item 1).
-      if (P === AXIS_CUBE) return P.pieceShapes![id].find((f) => f.sticker?.index === d)?.sticker?.color ?? null;
+      if (P === AXIS_CUBE) return P.pieces[id].faces.find((f) => f.sticker?.index === d)?.sticker?.color ?? null;
       return app.current.colorAt(s, d);
     },
     sticker(slot: string, face: string, anyFace = false) {
@@ -8679,7 +8676,7 @@ function installProbe() {
       if (id < 0 || dir < 0) return null;
       const group = meshes[id];
       let center;
-      if (P.pieceShapes) {
+      if (!P.gridFaces) {
         const sticker = group.children.find((mesh: any) => probeInfo.get(mesh)?.d === dir);
         if (!sticker) return null;
         center = sticker.position.clone();
