@@ -10,7 +10,7 @@
 import { State, applyTurn, blockedReason, type Turn } from "./puzzle.ts";
 
 export interface SearchOptions {
-  /** Which moves to use (names like "R", "r", "E"). Default: DEFAULT_SEARCH_MOVES on the X-Cube. */
+  /** Which moves to use. Defaults to the puzzle's offered turns in button order, excluding whole-puzzle rotations. */
   moves?: string[];
   /** Amounts to allow per move (1 = clockwise, 2 = half, 3 = counterclockwise). */
   amounts?: (1 | 2 | 3)[];
@@ -33,17 +33,14 @@ export interface SearchResult {
   complete: boolean; // false if stopped by nodeLimit
 }
 
-/** The X-Cube's default: every inner, outer and slice turn. Other puzzles default to their face turns and slices. */
-export const DEFAULT_SEARCH_MOVES = ["R", "L", "U", "D", "F", "B", "r", "l", "f", "b", "u", "d", "M", "E", "S"];
-
 export function search(start: State, goal: (st: State) => boolean, opts: SearchOptions): SearchResult {
-  const MOVE_DEFS = start.puzzle.moves;
-  const names = opts.moves ?? (start.puzzle.id === "xcube" ? DEFAULT_SEARCH_MOVES : MOVE_DEFS.filter((d) => d.kind === "inner" || d.kind === "slice").map((d) => d.name));
+  const { moves: MOVE_DEFS, moveByName, turnButtons } = start.puzzle;
+  const names = opts.moves ?? turnButtons.filter((name) => MOVE_DEFS[moveByName.get(name)!].kind !== "rotation");
   const amounts = opts.amounts ?? [1, 2, 3];
   const turns: Turn[] = [];
   for (const n of names) {
-    const def = MOVE_DEFS.findIndex((d) => d.name === n);
-    if (def < 0) throw new Error(`unknown move ${n}`);
+    const def = moveByName.get(n);
+    if (def === undefined) throw new Error(`unknown move ${n}`);
     for (const a of amounts) turns.push({ def, amount: a });
   }
   // Two consecutive turns of the same move can be merged into one only if every amount

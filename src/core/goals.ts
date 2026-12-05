@@ -6,11 +6,7 @@
 // so "don't care" regions are simply left out of the mask.
 
 import { NUM_ROT } from "./geometry.ts";
-import { XCUBE, State } from "./puzzle.ts";
-
-/** The X-Cube's look-alike classes and canonical orientations (PuzzleDef.appearanceClass, canonOri). */
-export const APPEARANCE_CLASS: Int16Array = XCUBE.appearanceClass;
-export const CANON_ORI: Uint8Array = XCUBE.canonOri;
+import type { State } from "./puzzle.ts";
 
 /** Appearance code of one slot: -1 for empty. */
 export function slotCode(st: State, s: number): number {

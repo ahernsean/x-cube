@@ -40,9 +40,6 @@ test("cli: --puzzle cube3 turns a 3x3x3, reading its own notation", () => {
   assert.match(r.out, /^not solved$/m);
   assert.match(r.out, /^ {2}L {6}F {6}R {6}B$/m, "a net of 3 by 3 faces");
   assert.equal(xc("order", "R U", "--puzzle", "cube3").out.trim(), "looks identical to the start after 105 repetitions");
-  const solve = xc("solve", "R", "--puzzle", "cube3");
-  assert.equal(solve.status, 0, solve.err);
-  assert.match(solve.out, /cubeTopEdges +R'/);
   assert.match(xc("show", "R", "--puzzle", "megaminx").err, /unknown puzzle megaminx/);
 });
 
@@ -66,12 +63,23 @@ test("cli: steps prints a status line per turn, stopping at a refused turn", () 
   assert.match(lines[1], /^ {2}2 f {3}BLOCKED: .*6\/9/);
 });
 
-test("cli: solve prints the steps from a position to solved", () => {
+test("cli: solve prints steps for the X-Cube and 3x3x3", () => {
   const r = xc("solve", "R2 U r");
-  assert.equal(r.status, 0);
+  assert.equal(r.status, 0, r.err);
   assert.match(r.out, /^ 1 core +\S/m);
   assert.match(r.out, /\d+ turns in \d+ steps?\n$/);
   assert.match(xc("solve", "").out, /already solved/);
+
+  const cube3 = xc("solve", "R", "--puzzle", "cube3");
+  assert.equal(cube3.status, 0, cube3.err);
+  assert.match(cube3.out, /cubeTopEdges +R'/);
+});
+
+test("cli: solve is refused for a puzzle without a solve method", () => {
+  const r = xc("solve", "R", "--puzzle", "axis");
+  assert.equal(r.status, 1);
+  assert.equal(r.out, "");
+  assert.equal(r.err.trim(), "There is no solve guide for this puzzle.");
 });
 
 test("cli: effect says the corner 3-cycle moves 3 pieces and prints no flat view", () => {
@@ -198,6 +206,26 @@ test("goals: shapeLike compares only the shape; all needs every goal", () => {
   assert.ok(!shapeLike(solved)(after("R")));
   assert.ok(all(shapeLike(solved), looksLike(solved))(solved));
   assert.ok(!all(shapeLike(solved), looksLike(solved))(after("U")), "same shape, different look");
+});
+
+test("search: every puzzle's default turns are its offered turns without rotations", () => {
+  for (const puzzle of PUZZLES) {
+    const rotations = puzzle.moves.filter((move) => move.kind === "rotation").map((move) => move.name);
+    const offered = puzzle.turnButtons.filter((name) => !rotations.includes(name));
+    const actual = new Set<string>();
+    // Change the grip so even the X-Cube extensions that start empty can be turned.
+    for (const setup of ["", ...rotations]) {
+      const start = State.solved(puzzle);
+      assert.ok(applyTurns(start, parseAlg(setup, puzzle)).ok);
+      const { solutions } = search(start, () => true, {
+        maxDepth: 1, extraDepth: 1, maxSolutions: Infinity, amounts: [1],
+      });
+      const tried = solutions.flat().map((turn) => puzzle.moves[turn.def].name);
+      assert.deepEqual(tried, offered.filter((name) => tried.includes(name)), puzzle.name);
+      for (const name of tried) actual.add(name);
+    }
+    assert.deepEqual(actual, new Set(offered), puzzle.name);
+  }
 });
 
 test("search: stops at its node limit and says the search was incomplete", () => {

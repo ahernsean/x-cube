@@ -13,7 +13,7 @@ import { effect, isHomeShape, netView, statusLine } from "../core/analyze.ts";
 import { formatAlg as formatAlgOf, parseAlg as parseAlgOf } from "../core/notation.ts";
 import { AXIS_CUBE, PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
-import { planLessons } from "../core/solve.ts";
+import { METHODS, planLessons } from "../core/solve.ts";
 
 let P: PuzzleDef = XCUBE;
 const parseAlg = (src: string) => parseAlgOf(src, P);
@@ -52,8 +52,10 @@ function main(argv: string[]) {
       console.log(`alg: ${formatAlg(turns)}  (${turns.length} turns)`);
       if (!r.ok) console.log(`STOPPED: ${r.error}`);
       console.log(statusLine(st));
+      // The net needs stickers indexed by direction, which the Axis Cube lacks.
       if (cmd === "show" && P !== AXIS_CUBE) console.log("\n" + netView(st) + "\n");
       const e = effect(start, st);
+      // Counting visible face changes needs stickers indexed by direction, which the Axis Cube lacks.
       if (P !== AXIS_CUBE) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
       console.log(`pieces moved: ${e.moved.length}`);
       for (const c of e.cycles) console.log("  cycle: " + c);
@@ -90,7 +92,7 @@ function main(argv: string[]) {
       break;
     }
     case "solve": {
-      if (P === AXIS_CUBE) fail("The Axis Cube solve guide is unavailable");
+      if (!METHODS.has(P)) fail("There is no solve guide for this puzzle.");
       const r = applyTurns(st, turns);
       if (!r.ok) fail(r.error!);
       let steps;
