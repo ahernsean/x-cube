@@ -207,7 +207,8 @@ IMTM WLXQ`); like the X-Cube's, a typo is refused rather than read as another po
 Loading a code selects its puzzle, including when passed to the CLI with `--state`.
 
 Choose **Axis Cube** in the puzzle picker for the shape-changing puzzle with a tilted shell.
-Drag the 3D view to look around and use the **Turn** buttons or turn field to move the pieces.
+Drag the 3D view to look around; use two fingers to spin and pinch to zoom, then tap the
+zoom button to return to the fitted view. Use the **Turn** buttons or turn field to move the pieces.
 Its turn letters use the 3x3x3's mechanism, with each layer named for its two-color center.
 Shuffle, Undo, playback and saved positions work as on the other puzzles. Axis Cube state
 codes use a required `A2:` prefix and 24 letters, and keep each center's orientation.

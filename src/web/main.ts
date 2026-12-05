@@ -87,6 +87,22 @@ export const VIEWS: Record<string, Quat> = {
 };
 let tween: { from: any; to: any; start: number; ms: number } | null = null;
 
+// Zoom changes the projection only; the fit distance stays fixed.
+const MAX_VIEW_ZOOM = 3;
+let zoomTween: { from: number; start: number; ms: number } | null = null;
+function setViewZoom(value: number) {
+  camera.zoom = Math.max(1, Math.min(MAX_VIEW_ZOOM, value));
+  camera.updateProjectionMatrix();
+  $("zoom-reset").hidden = camera.zoom <= 1;
+  requestDraw();
+  scheduleSession();
+}
+function resetViewZoom(ms = 350) {
+  if (camera.zoom <= 1) { zoomTween = null; return; }
+  zoomTween = { from: camera.zoom, start: performance.now(), ms: reduceMotionView() ? 0 : ms };
+  requestDraw();
+}
+
 /** Turns the view to q: in 350 ms, or, given msPerQuarter, at that many milliseconds per quarter turn of the view. */
 function goToView(q: Quat, msPerQuarter?: number) {
   const to = new THREE.Quaternion(q[0], q[1], q[2], q[3]);
@@ -1493,7 +1509,7 @@ function updateCompass() {
   // any label that would cover an already placed one along its edge.
   const items: { el: HTMLElement; x: number; y: number; x0: number; y0: number; dir: any; dx: number; dy: number; inPlane: number; vis: number; away: boolean; vertical: boolean; hw: number; hh: number; scale: number; z: number }[] = [];
   // The camera's focal length in CSS pixels, for the arrows' perspective (compassArrowAngle).
-  const focal = h / 2 / Math.tan((camera.fov * Math.PI) / 360);
+  const focal = camera.zoom * h / 2 / Math.tan((camera.fov * Math.PI) / 360);
   for (let d = 0; d < 6; d++) {
     const el = document.getElementById(`compass-${d}`);
     if (!el) continue;
@@ -1515,8 +1531,8 @@ function updateCompass() {
     const len = Math.hypot(dx, dy);
     const inPlane = Math.sqrt(Math.max(0, 1 - dir.z * dir.z)); // 1 when the axis lies in the screen plane
     // Every label shows, head-on ones too (their dot or cross says which way the face points).
-    // Exactly head-on its direction on screen is undefined: it goes toward the bottom left,
-    // the corner without a button.
+    // Exactly head-on its direction on screen is undefined; use the left edge when
+    // the zoom reset occupies the bottom-left corner.
     // The order labels are placed in, so the first stay where their axes meet the edge and
     // later ones slide clear: faces toward the viewer, then faces away, each the most in the
     // screen's plane first; head-on labels (a dot or a cross, no direction to keep) last.
@@ -1524,7 +1540,7 @@ function updateCompass() {
     if (len >= 1e-3) {
       dx /= len;
       dy /= len;
-    } else [dx, dy] = [-0.8, 0.6];
+    } else [dx, dy] = $("zoom-reset").hidden ? [-0.8, 0.6] : [-1, 0];
     // On the left or right edge the word goes under the arrow (the label is narrower); on the top or bottom, beside it.
     el.classList.toggle("stack", (dx ? w / 2 / Math.abs(dx) : Infinity) < (dy ? h / 2 / Math.abs(dy) : Infinity));
     const svg = el.firstElementChild as SVGElement | null;
@@ -1655,6 +1671,12 @@ function frame(now?: number) {
     pivot.quaternion.copy(tween.from).slerp(tween.to, e);
     if (t >= 1) tween = null;
   }
+  if (zoomTween) {
+    const t = zoomTween.ms ? Math.min(1, (performance.now() - zoomTween.start) / zoomTween.ms) : 1;
+    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    setViewZoom(zoomTween.from + (1 - zoomTween.from) * e);
+    if (t >= 1) zoomTween = null;
+  }
   tickAnimation();
   tickSettle();
   if (guideArrows?.visible) {
@@ -1674,7 +1696,7 @@ function frame(now?: number) {
       r.copy.quaternion.copy(r.turns[k]).slerp(r.turns[k + 1], at - k);
     }
   }
-  const moving = !!(tween || ((anim || queue.length) && pausedAt === null) || settle || live || shapeAnim || guideArrows?.visible);
+  const moving = !!(tween || zoomTween || ((anim || queue.length) && pausedAt === null) || settle || live || shapeAnim || guideArrows?.visible);
   stepShapeAnim();
   placeHaloArrow();
   // The arrow's chevrons run along it while it shows, and it fades in and out.
@@ -1684,7 +1706,7 @@ function frame(now?: number) {
   if (showTarget) updateShowButton();
   const canvas = renderer.domElement as HTMLCanvasElement;
   const q = pivot.quaternion;
-  const viewKey = `${q.x},${q.y},${q.z},${q.w}|${canvas.clientWidth}x${canvas.clientHeight}`;
+  const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
     drawRequested = false;
@@ -1724,7 +1746,7 @@ function frame(now?: number) {
 // - Hold still on the cube for a moment, then drag: tumbles the view instead.
 // - Drag that starts on the background: tumbles the view. Sliding sideways spins the
 //   puzzle around its own vertical (U-D) axis like a turntable; up and down tips it.
-// - Two fingers: twist around the axis pointing out of the screen.
+// - Two fingers: twist around the axis pointing out of the screen and pinch to zoom.
 const SWIPE_PX = 10;
 const HOLD_TO_TUMBLE_MS = 350;
 const LAYER_MOVE: Record<number, Record<number, string>> = {
@@ -2011,6 +2033,7 @@ function bindOrbit(el: HTMLElement) {
   for (const t of ["contextmenu", "selectstart", "dragstart"]) el.addEventListener(t, (e) => e.preventDefault());
   const pts = new Map<number, { x: number; y: number }>();
   let twist: number | null = null;
+  let pinch: number | null = null;
   // A finger that went down on the cube and hasn't yet become a turn or a tumble.
   // Taps and holds are timed by each event's own timestamp (when the finger moved), not by
   // when its handler runs, so a slow frame cannot turn a quick swipe into a hold.
@@ -2026,6 +2049,10 @@ function bindOrbit(el: HTMLElement) {
   const angleOf = () => {
     const [a, b] = [...pts.values()];
     return Math.atan2(b.y - a.y, b.x - a.x);
+  };
+  const distanceOf = () => {
+    const [a, b] = [...pts.values()];
+    return Math.hypot(b.x - a.x, b.y - a.y);
   };
   const clearPending = () => {
     if (pending) clearTimeout(pending.timer);
@@ -2064,14 +2091,17 @@ function bindOrbit(el: HTMLElement) {
         };
       }
     } else {
-      // A second finger: twist. Abandon anything a single finger started.
+      // Two fingers spin and zoom together, never a layer turn or a tap.
       clearPending();
+      zoomTween = null;
+      lastTap = null;
       if (live) {
         cancelLiveTurn();
         liveId = null;
       }
     }
     twist = pts.size === 2 ? angleOf() : null;
+    pinch = pts.size === 2 ? distanceOf() : null;
   });
   stage.addEventListener("pointermove", (e) => {
     const prev = pts.get(e.pointerId);
@@ -2111,7 +2141,9 @@ function bindOrbit(el: HTMLElement) {
       pivot.quaternion.multiply(new THREE.Quaternion(yaw[0], yaw[1], yaw[2], yaw[3]));
       spin(axisQuat(1, 0, 0, dy * 0.01));
     } else if (pts.size === 2 && twist !== null) {
-      const a = angleOf();
+      const a = angleOf(), distance = distanceOf();
+      if (pinch && distance) setViewZoom(camera.zoom * distance / pinch);
+      pinch = distance;
       let d = a - twist;
       if (d > Math.PI) d -= 2 * Math.PI;
       if (d < -Math.PI) d += 2 * Math.PI;
@@ -2120,7 +2152,9 @@ function bindOrbit(el: HTMLElement) {
     }
   });
   const up = (e: PointerEvent) => {
+    const wasMulti = pts.size > 1;
     pts.delete(e.pointerId);
+    if (wasMulti) { ignore = true; lastTap = null; }
     if (pending && pending.id === e.pointerId) {
       // Lifted before any move crossed the threshold. If the finger did travel (a fast
       // flick whose moves the browser batched), treat it as a flick; otherwise a tap.
@@ -2174,6 +2208,7 @@ function bindOrbit(el: HTMLElement) {
       label = null;
     }
     twist = pts.size === 2 ? angleOf() : null;
+    pinch = pts.size === 2 ? distanceOf() : null;
   };
   stage.addEventListener("pointerup", up);
   stage.addEventListener("pointercancel", up);
@@ -3581,13 +3616,13 @@ function infoHelp(): string[] {
         ? "Tap a piece to remove it, or tap a gray box to add one."
         : "Tap a sticker to give it the picked color. Tap one that already has that color to clear it.";
     return [
-      `<strong>Editing the puzzle.</strong> ${tool} Drag anywhere to tumble the view; two fingers spin it.`,
+      `<strong>Editing the puzzle.</strong> ${tool} Drag anywhere to tumble the view; two fingers spin and pinch to zoom.`,
       'The message under the colors says whether the puzzle as shown is a valid one. ' + (P.editableShape ? 'The shape or the colors could be invalid. ' : '') + 'Invalid pieces are marked in purple, and a sticker the message calls circled has a purple ring around it. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
     ];
   }
   const gestures = solving
-    ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view."
-    : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin it. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
+    ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view and pinch to zoom."
+    : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin and pinch to zoom. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
   const labels = P.centerLabels === "two-color"
     ? "The labels point along the turn axes and show the two colors of each center. Tap a label to look along that axis."
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
@@ -3627,6 +3662,7 @@ function debugInfo(): string {
       cursor: app.cursor,
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
+      zoom: camera.zoom,
       solving,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
@@ -3956,6 +3992,8 @@ function restoreDebug(json: string) {
   app.history = parseAlg((L ? L.turns : d.turns) ?? "");
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
+  zoomTween = null;
+  setViewZoom(typeof d.zoom === "number" && Number.isFinite(d.zoom) ? d.zoom : 1);
   trail = [];
   // Older dumps recorded the X-Cube's order and always solved the 3x3x3 from the top.
   // Saved debug info predating solve questions has puzzle-specific defaults.
@@ -3991,6 +4029,8 @@ function restoreLost(d: any) {
   // The view as it was, not where the replayed questions turned it.
   tween = null;
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
+  zoomTween = null;
+  setViewZoom(typeof d.zoom === "number" && Number.isFinite(d.zoom) ? d.zoom : 1);
   if (lost || lostEdit) setMessage(`Solve and Lost? restored: ${trail.length} ${trail.length === 1 ? "step" : "steps"}, ${L.answers.length} ${L.answers.length === 1 ? "answer" : "answers"}`, "ok");
   render();
 }
@@ -4269,6 +4309,7 @@ function bindUI() {
   centerAxisLetters();
   document.fonts?.ready.then(() => centerAxisLetters());
   document.fonts?.addEventListener?.("loadingdone", () => centerAxisLetters());
+  $("zoom-reset").addEventListener("click", () => resetViewZoom());
   $("guide-show").addEventListener("click", () => ($("guide-show").textContent === "Home" ? goToView(VIEWS.home) : showGuide()));
   bindViewTools();
   $("edit-start").addEventListener("click", () => endingSolve(() => startEdit()));
@@ -5274,6 +5315,7 @@ function lostStep(): Guide | null {
 function startLost() {
   const g = lostStep();
   if (!g) return;
+  resetViewZoom();
   // A question still waiting from before ("End the solve in progress?") is about something else now.
   answerConfirm(false);
   flushAnimations();
@@ -5393,6 +5435,7 @@ function nextLostQuestion() {
   } else {
     l.phase = "confirm";
     showCandidate(l.cands[0]);
+    resetViewZoom();
     goToView(VIEWS.home); // the whole puzzle, to compare with theirs
   }
   placeLostMarker();
@@ -5652,6 +5695,7 @@ function lookAtSpot(q: Question) {
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
   const q4 = lookFrom(v);
   // As slowly as the slowest turn, so the person can follow which way the puzzle goes.
+  resetViewZoom();
   goToView([q4.x, q4.y, q4.z, q4.w], LOST_VIEW_MS_PER_QUARTER);
 }
 
@@ -5820,6 +5864,7 @@ function guideFaces(g: Guide): [number, number][] {
   return g.arrows.length ? g.arrows.flatMap((p) => [[p.from, p.fromDir], [p.to, p.toDir]] as [number, number][]) : [...g.focus].flatMap((id) => [0, 1, 2, 3, 4, 5].map((d) => [app.current.occ.indexOf(id), d] as [number, number]).filter(([s, d]) => isExposed(app.current, s, d) && app.current.colorAt(s, d)));
 }
 function showGuide() {
+  resetViewZoom();
   requestDraw();
   if (!guide) return;
   if (app.cursor !== guide.start) jump(guide.start);
@@ -5847,10 +5892,10 @@ function updateShowButton() {
   const label = there && !homeIsIt ? "Home" : "Show step";
   if (btn.textContent !== label) btn.textContent = label;
   btn.title = label === "Home" ? "Rotate the view back to Home" : "Rotate the view to where this step's paths begin and end";
-  if (there && homeIsIt) btn.disabled = true;
+  btn.disabled = !guide || plainStep(guide.step) || app.cursor !== guide.start || (there && homeIsIt);
 }
 function showStepIdle(): boolean {
-  if (!showTarget) return false;
+  if (!showTarget || camera.zoom > 1) return false;
   const q = tween ? tween.to : pivot.quaternion;
   return Math.abs(q.dot(showTarget)) > 0.9999;
 }
@@ -7250,7 +7295,7 @@ function placeHaloArrow() {
   const nearest = [...hidden].sort((a, b) => new THREE.Vector3(...P.slotPos[b]).normalize().dot(eye) - new THREE.Vector3(...P.slotPos[a]).normalize().dot(eye))[0];
   const aim: number[] = nearest !== undefined ? [nearest] : (haloArrow?.userData.slots ?? []);
   if (!aim.length) return;
-  const key = `${aim.join()}|${eye.toArray().map((v: number) => v.toFixed(2)).join()}`;
+  const key = `${aim.join()}|${camera.zoom.toFixed(2)}|${eye.toArray().map((v: number) => v.toFixed(2)).join()}`;
   if (key !== haloArrowKey || !haloArrow) {
     haloArrowKey = key;
     buildHaloArrow(eye, aim);
@@ -7285,8 +7330,8 @@ function buildHaloArrow(eye: any, slots: number[]) {
   for (const t of slots) center.add(new THREE.Vector3(...P.slotPos[t]));
   center.multiplyScalar(1 / slots.length);
   const out = center.lengthSq() > 1e-6 ? center.clone().normalize() : new THREE.Vector3(0, 1, 0);
-  const tip = center.clone().add(out.clone().multiplyScalar(HALO_ARROW.gap + (center.length() > 0 ? 0.25 : 0.5)));
-  const base = tip.clone().add(out.clone().multiplyScalar(HALO_ARROW.head));
+  let tip = center.clone().add(out.clone().multiplyScalar(HALO_ARROW.gap + (center.length() > 0 ? 0.25 : 0.5)));
+  let base = tip.clone().add(out.clone().multiplyScalar(HALO_ARROW.head));
   const R = HALO_ARROW.radius;
   // The run around the puzzle, by angle from the viewer (polar) and around the line of
   // sight (azimuth, 0 toward the target): it starts off to one side and swings round as it
@@ -7305,7 +7350,24 @@ function buildHaloArrow(eye: any, slots: number[]) {
   const lead = Array.from({ length: 24 }, (_, i) => around(i / 26));
   const above = out.clone().multiplyScalar(R);
   const turnIn = above.clone().lerp(base, 0.55);
-  const curve = new THREE.CatmullRomCurve3([...lead, above, turnIn, base], false, "centripetal");
+  // Keep the arrow within the viewport even when zoom crops the puzzle.
+  const insideView = (p: any) => {
+    if (camera.zoom <= 1) return p;
+    const projected = pivot.localToWorld(p.clone()).project(camera);
+    projected.x = Math.max(-0.65, Math.min(0.65, projected.x));
+    projected.y = Math.max(-0.65, Math.min(0.65, projected.y));
+    return pivot.worldToLocal(projected.unproject(camera));
+  };
+  const source = new THREE.CatmullRomCurve3([...lead, above, turnIn, base], false, "centripetal");
+  let curve: any = source;
+  if (camera.zoom > 1) {
+    const points = source.getSpacedPoints(80).map(insideView);
+    const clipped = new THREE.CurvePath();
+    for (let i = 1; i < points.length; i++)
+      if (points[i].distanceToSquared(points[i - 1]) > 1e-12) clipped.add(new THREE.LineCurve3(points[i - 1], points[i]));
+    curve = clipped;
+  }
+  tip = insideView(tip); base = curve.getPointAt(1);
   const pts = curve.getSpacedPoints(80);
 
   const group = new THREE.Group();
@@ -7323,7 +7385,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
     const rings = 97, perRing = 13;
     for (let i = 0; i < rings; i++) {
       const c = curve.getPointAt(i / 96);
-      const r = HALO_ARROW.tubeStart + (HALO_ARROW.tube - HALO_ARROW.tubeStart) * Math.min(1, (i / 96) * 1.6);
+      const r = (HALO_ARROW.tubeStart + (HALO_ARROW.tube - HALO_ARROW.tubeStart) * Math.min(1, (i / 96) * 1.6)) / camera.zoom;
       for (let j = 0; j < perRing; j++) {
         const k = i * perRing + j;
         const v = new THREE.Vector3(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c);
@@ -7332,7 +7394,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
     }
     tubeGeo.computeVertexNormals();
   }
-  const headGeo = new THREE.ConeGeometry(HALO_ARROW.headWidth, HALO_ARROW.head, 24);
+  const headGeo = new THREE.ConeGeometry(HALO_ARROW.headWidth / camera.zoom, Math.max(0.01, tip.distanceTo(base)), 24);
   const placeHead = (m: any) => {
     m.position.copy(base.clone().add(tip).multiplyScalar(0.5));
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(base).normalize());
@@ -7356,7 +7418,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
   add(tube2, 11);
   add(head2, 11);
   // Chevrons running along it toward the head.
-  const chevronGeo = new THREE.ConeGeometry(HALO_ARROW.tube * 1.9, HALO_ARROW.tube * 2.2, 3);
+  const chevronGeo = new THREE.ConeGeometry(HALO_ARROW.tube * 1.9 / camera.zoom, HALO_ARROW.tube * 2.2 / camera.zoom, 3);
   const chevrons = Array.from({ length: HALO_ARROW.chevrons }, () => {
     const m = new THREE.Mesh(chevronGeo, new THREE.MeshBasicMaterial({ color: 0xe2c4ff, transparent: true, depthWrite: false }));
     add(m, 13);
@@ -7366,7 +7428,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
   const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.42, 8, false), new THREE.MeshBasicMaterial({ visible: false }));
   hit.layers.set(HALO_ARROW_LAYER);
   group.add(hit);
-  group.userData = { mats, casters, hit, slots, curve, chevrons, pts, screen: [], start: curve.getPointAt(0.04), mid: curve.getPointAt(0.3) };
+  group.userData = { mats, casters, hit, slots, curve, chevrons, pts, screen: [], zoom: camera.zoom, start: curve.getPointAt(0.04), mid: curve.getPointAt(0.3) };
   haloArrow = group;
   pivot.add(group);
 }
@@ -7378,7 +7440,18 @@ function hitsHaloArrow(el: HTMLElement, clientX: number, clientY: number): boole
   const ray = new THREE.Raycaster();
   ray.layers.set(HALO_ARROW_LAYER);
   ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera);
-  return ray.intersectObject(haloArrow.userData.hit, false).length > 0;
+  if (ray.intersectObject(haloArrow.userData.hit, false).length > 0) return true;
+  if (camera.zoom <= 1) return false;
+  // A zoomed arrow can collapse against the view edge in projection; use its drawn
+  // screen path as a touch target even where its 3D tube points toward the eye.
+  const x = clientX - r.left, y = clientY - r.top;
+  const points: [number, number][] = haloArrow.userData.screen;
+  return points.some(([px, py], i) => {
+    const [qx, qy] = points[Math.min(i + 1, points.length - 1)];
+    const dx = qx - px, dy = qy - py, length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, ((x - px) * dx + (y - py) * dy) / length)) : 0;
+    return Math.hypot(x - px - t * dx, y - py - t * dy) <= 14;
+  });
 }
 
 /**
@@ -7388,6 +7461,7 @@ function hitsHaloArrow(el: HTMLElement, clientX: number, clientY: number): boole
  */
 function showHiddenHalos() {
   if (!edit) return;
+  resetViewZoom();
   const shown = highlightView();
   if (shown) {
     const own = pivot.quaternion.clone();
@@ -7510,7 +7584,7 @@ function insetRadius(slot: number): number {
   });
   // Pixels to world units at the middle's depth.
   const depth = pivot.localToWorld(new THREE.Vector3(...c)).applyMatrix4(camera.matrixWorldInverse).z;
-  const perPx = (2 * Math.abs(depth) * Math.tan((camera.fov * Math.PI) / 360)) / h;
+  const perPx = (2 * Math.abs(depth) * Math.tan((camera.fov * Math.PI) / 360)) / (h * camera.zoom);
   return Number.isFinite(r) ? r * perPx : MARK_RADIUS + MARK_TUBE;
 }
 
@@ -7658,6 +7732,7 @@ function lookFrom(v: any): any {
  * between the stickers' directions. Only on the owner's tap: a halo appearing never moves the view.
  */
 function showHighlighted() {
+  resetViewZoom();
   const q = highlightView();
   if (q) goToView([q.x, q.y, q.z, q.w]);
 }
@@ -8122,7 +8197,8 @@ function installProbe() {
   (window as any).xcubeProbe = {
     /** The view's turn in progress: its length, and how far it turns, in quarter turns. */
     viewTurn: () => tween && { ms: tween.ms, quarters: tween.from.angleTo(tween.to) / (Math.PI / 2) },
-    idle: () => !anim && !queue.length && !settle && !live && !tween && !shapeAnim && !working && !planner.running,
+    idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running,
+    viewZoom: () => camera.zoom,
     /** Where the step guide's plan is made ("worker" or "page"), and making it on the page from now on. */
     planWhere: () => planner.where,
     planInPage: () => void (planner.inPage = true),
@@ -8396,6 +8472,7 @@ function installProbe() {
       return Math.round(n / 255);
     },
     /** The haloed slots the 3D view can't show now, and where their arrow is (client coordinates; null while hidden). */
+    haloArrowHit: (x: number, y: number) => hitsHaloArrow(canvas(), x, y),
     haloArrow: () => {
       // Where on screen its start and its middle are, and how far it has faded in.
       const shown = haloArrow?.visible && haloArrowFade.value > 0;
@@ -8405,7 +8482,8 @@ function installProbe() {
         const [x, y] = toScreen(el, p);
         return { x: r.left + x, y: r.top + y };
       };
-      return { behind: hiddenHalos().map(P.slotName).sort(), opacity: Math.round(haloArrowFade.value * 100) / 100, at: shown ? scr(haloArrow.userData.start) : null, mid: shown ? scr(haloArrow.userData.mid) : null };
+      const inside = shown && haloArrow.userData.pts.every((p: any) => { const at = scr(p); return at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom; });
+      return { behind: hiddenHalos().map(P.slotName).sort(), opacity: Math.round(haloArrowFade.value * 100) / 100, zoom: shown ? haloArrow.userData.zoom : null, inside, at: shown ? scr(haloArrow.userData.start) : null, mid: shown ? scr(haloArrow.userData.mid) : null };
     },
     /**
      * Lost?: its phase, the candidates left, the question (its spot) and the answers
@@ -8695,12 +8773,12 @@ function scheduleSession() {
 
 /** Whether there is anything worth picking up: turns, a start other than solved, a solve, Lost? or an edit. */
 function sessionWorthKeeping(): boolean {
-  return !!(app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
+  return !!(camera.zoom > 1 || app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
 }
 
 function saveSession(now = false) {
   if (sessionOffered || restoring) return;
-  if (!now && (anim || queue.length || live || settle || working)) return scheduleSession();
+  if (!now && (anim || queue.length || live || settle || working || zoomTween)) return scheduleSession();
   try {
     if (!sessionWorthKeeping()) {
       if (sessionLast !== "none") localStorage.removeItem(SESSION_KEY);

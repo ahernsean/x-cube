@@ -397,7 +397,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
   Home aligns with the turn axes, so the purple and white center is up when solved.
   Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
-  pixels for edge glow. Labels and corner controls can overlap the puzzle.
+  pixels for edge glow. Labels and corner controls can overlap the puzzle. Pinch changes
+  `camera.zoom` from 1 to 3 without moving the camera; Home and edge labels keep it.
+  Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
   screen, meets the edge of the 3D view; tapping one turns the view to that face, and
   dragging from one follows the same swipe and tumble gestures as the view. Their
@@ -412,8 +414,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   surprised the owner, and read as a record button) it is a disc with a dot (toward the
   viewer) or a cross (away), as on a diagram, which the 3D view's ⓘ help explains. Every
   label shows, head-on ones too (one pointing away at 60% opacity); exactly head-on, where
-  its direction on screen is undefined, it goes toward the bottom left, the corner without a
-  button (head-on labels once faded out entirely, from before they had a dot or a cross). The arrows have no dark outline, only the
+  its direction on screen is undefined, it goes toward the bottom left, or the left edge
+  while the zoom reset occupies that corner (head-on labels once faded out entirely, from
+  before they had a dot or a cross). The arrows have no dark outline, only the
   faint `--tile-edge` hairline, without which a white arrow vanished on the pale pill (a
   play-tester turning a tipped-over puzzle asked for arrows to tell which way each face
   points; arrows standing out of the puzzle itself were mocked up too, and set aside
@@ -448,7 +451,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   The Axis Cube's labels point along the turn axes and show both colors of each center.
 - **Corner buttons** of the 3D view, round icons with no button edge (drawn as SVG, so the
   ⓘ and ◐ circles match): ⓘ (help) top right, ◐ (Display) bottom right, and ↶ (Undo, the
-  last turn however it was made) top left, shown only while there is a turn to undo.
+  last turn however it was made) top left, shown only while there is a turn to undo, and
+  Reset zoom bottom left while zoomed; it animates back to the fitted view.
 - **Color rule** for the page's controls: the accent blue (the highlight) marks a selected
   or active control (the turn amount, Order, an inverted turn button, the playing transport
   button), green a good state, and gray one that is off or doesn't apply. This file states
@@ -460,7 +464,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   nearest quarter turn on release. On every puzzle, starting a layer turn stops any view
   rotation in progress. If the system cancels the touch, the layer returns to where it
   started and no turn is recorded. Long press then drag, or drag the background, to
-  tumble the view. Two fingers spin it, and a double tap on the cube or background
+  tumble the view. Two fingers spin and pinch to zoom together; lifting one cannot make
+  a layer turn or a tap. A double tap on the cube or background
   undoes the last turn. The Lab compares the swipe with the on-screen motion of the
   touched point around each turn axis, favoring axes that lie along the touched
   surface. The touched piece's current spot along the chosen axis determines the
@@ -519,7 +524,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   over the top of the 3D view offers it ("Pick up where you left off?", what it was and
   when: "Solving, step 10 · Nov 26, 2026, 3:46:46 AM"); **Pick up** restores it as Paste
   debug info does, **Start fresh** (or a tap anywhere else) drops it. Nothing worth keeping
-  (no turns, a solved start, no solve, Lost? or edit) keeps nothing; kept for 7 days.
+  (no zoom, no turns, a solved start, no solve, Lost? or edit) keeps nothing; kept for 7 days.
   A republish while the page is open (the artifact host's hot reload, `claude.hot`) hands
   the new version the same JSON, put back as Paste debug info does, so a solve goes on from
   the same step without asking; where that fails, or a page from before handed over only the
@@ -816,7 +821,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   seen, drawn as one would on a whiteboard to say "look here" (`HALO_ARROW`): a lit tube that
   starts thin on the side facing the viewer, off to one side, runs around the puzzle just
   inside the edge of the view, then turns in and ends in a head pointing straight at those
-  pieces. It thickens toward the head and lighter chevrons run along it toward the head,
+  pieces. When zoomed, its projected path is kept inside the view and it remains tappable
+  even where the path points toward the viewer. It thickens toward the head and lighter chevrons run along it toward the head,
   so the way to follow it is plain even when the head is behind the puzzle (drawn faintly
   there); it casts a shadow, which shows its depth. It is rebuilt as the view turns, so it
   always starts on the near side; it fades out once every haloed piece is turned well
