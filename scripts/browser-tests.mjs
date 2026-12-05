@@ -4841,7 +4841,8 @@ labTest("guide: on a wide screen the big buttons sit straight under the 3D view,
   check(m.gap >= 0 && m.gap <= 16 && m.height >= 60 && Math.abs(m.left) <= 1 && Math.abs(m.right) <= 1, `the big buttons sit straight under the 3D view, as wide, and larger (${JSON.stringify(m)})`);
   // Back to a phone's width, they go back under the playback strip.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
+  // WebKit can deliver the media-query change later on a busy runner.
+  await page.waitForFunction(() => document.getElementById("solve-bar").parentElement.id === "dock");
   const inDock = await page.evaluate(() => document.getElementById("solve-bar").parentElement.id);
   check(inDock === "dock", `on a phone they are under the playback strip (${inDock})`);
 });
