@@ -6908,11 +6908,12 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     let best: StickerPath | null = null, bestScore = Infinity;
     const spin = spins.get(c.id);
     // The stickers a path may follow: the piece's own, and those of the extension pieces
-    // that move with it as a unit (a core double edge's, which has none, are below). Where
-    // the step names a color to follow and the unit shows it, only stickers of that color.
+    // that move with it as a unit (all a core double edge has, as it has none of its own).
+    // Where the step names a color to follow and the unit shows it, only stickers of that
+    // color.
     const followable = [
       ...stickers.map(({ color, face }) => ({ slot: from, face, color })),
-      ...(c.kind === "doubleEdge" ? [] : unit.flatMap((u) => P.pieces[st.occ[u]].stickers.flatMap((color, face) => (color ? [{ slot: u, face, color }] : [])))),
+      ...unit.flatMap((u) => P.pieces[st.occ[u]].stickers.flatMap((color, face) => (color ? [{ slot: u, face, color }] : []))),
     ];
     const follow = step.followColor && followable.some((f) => f.color === step.followColor) ? step.followColor : null;
     for (const { slot, face: d, color } of followable) {
@@ -6924,18 +6925,6 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
       const score = r.cost - (shown.includes(fromDir) ? 0.6 : 0) - (shown.includes(toDir) ? 0.3 : 0);
       const others = slot === from ? unit : [from, ...unit.filter((x) => x !== slot)];
       if (score < bestScore) [best, bestScore] = [{ from: slot, fromDir, to: toSlot, toDir, color, lands, dashed, piece: st.occ[slot], fromOri: st.ori[slot], toOri: after.ori[toSlot], unit: others.length ? offsets(slot, others) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined }, score];
-    }
-    // A core double edge has no sticker: its unit's path follows the outward sticker of
-    // one of the extension pieces against it, in a neutral color.
-    if (c.kind === "doubleEdge") for (const u of unit) {
-      const pu = P.slotPos[u], pf = P.slotPos[from];
-      const fromDir = dirIndex([pu[0] - pf[0], pu[1] - pf[1], pu[2] - pf[2]]);
-      const local = [0, 1, 2, 3, 4, 5].find((d) => ROT_DIR[st.ori[u] * 6 + d] === fromDir)!;
-      const toU = after.occ.indexOf(st.occ[u]), toDir = ROT_DIR[after.ori[toU] * 6 + local];
-      const r = route(st, u, fromDir, toU, toDir, spins.get(c.id));
-      const score = r.cost - (shown.includes(fromDir) ? 0.6 : 0) - (shown.includes(toDir) ? 0.3 : 0);
-      const others = offsets(u, [from, ...unit.filter((x) => x !== u)]);
-      if (score < bestScore) [best, bestScore] = [{ from: u, fromDir, to: toU, toDir, color: null, lands: false, dashed: false, piece: st.occ[u], fromOri: st.ori[u], toOri: after.ori[toU], unit: others, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spins.get(c.id) : undefined }, score];
     }
     if (best) out.push(best);
   }

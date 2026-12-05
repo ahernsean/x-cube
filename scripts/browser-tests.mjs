@@ -4011,7 +4011,8 @@ labTest("guide: paths leave and arrive nearly straight out, never bow in, and co
   check(first.alg === "R2" && lean(first) < 47 && bowIn(first) < 0.03, `a path leaves its sticker and comes onto its face within 45 degrees of straight out (${lean(first).toFixed(0)} at most, sampled a twenty-fourth of the way in), and never bows in toward the puzzle (${bowIn(first).toFixed(3)})`);
   check(steps.every((g) => g.arrows === 0 || (lean(g) < 47 && bowIn(g) < 0.03)), `so does every path of the first seven steps (${steps.map((g) => `${g.alg}: ${g.arrows ? `${lean(g).toFixed(0)} degrees, ${bowIn(g).toFixed(3)} in` : "no paths"}`).join("; ")})`);
   // A core double edge has no sticker: it and the two extension pieces against it move
-  // as one unit, on one neutral path, and all three keep their colors.
+  // as one unit, on one path that follows a sticker of one of those pieces, in its color,
+  // and all three keep their colors.
   // One corner cycle from solved: a white X-face corner hops along the top, white up at
   // both ends, and its flying copy keeps white up all the way.
   await page.click("#guide-stop");
@@ -4029,21 +4030,21 @@ labTest("guide: paths leave and arrive nearly straight out, never bow in, and co
   const level = cycle.paths.findIndex((t) => /^W [\w.]+\/U > [\w.]+\/U/.test(t));
   const facing = cycle.runnerFacing[level] ?? [];
   check(cycle.stage === "corners" && level >= 0 && facing.length === 13 && facing.every((v) => angle(v, FACE.U) < 3) && lean(cycle) < 47, `a flying copy whose sticker faces up at both ends keeps it facing up all the way (${cycle.alg}; ${cycle.paths.join("; ")}; ${JSON.stringify(facing)})`);
-  check(unit.stage === "coreMiddle" && unit.arrows >= 1 && unit.paths.every((t) => /^null /.test(t)) && unit.focus.length >= 3 * unit.arrows && unit.runners === unit.arrows, `each core double edge moves as a unit with the pieces against it, on a neutral path (${unit.alg}; ${unit.paths.join("; ")}; focus ${unit.focus.join(" ")})`);
+  check(unit.stage === "coreMiddle" && unit.arrows >= 1 && unit.paths.every((t) => /^[WYRGBO] /.test(t)) && unit.focus.length >= 3 * unit.arrows && unit.runners === unit.arrows, `each core double edge moves as a unit with the pieces against it, on a path in a sticker's color (${unit.alg}; ${unit.paths.join("; ")}; focus ${unit.focus.join(" ")})`);
 }, { motion: true });
 
 labTest("guide: a flying copy on a path along one turn turns with that turn", async ({ check, probe, settle }) => {
   // In the owner's D F U2, the core double edge at the left of the top layer goes to the
-  // right with its two extension pieces, its path following the sticker facing up, by the
-  // back as U2 turns. That sticker faces up throughout, so a spin about it once went the
-  // nearer way for a half turn, against the path; the copy now turns a quarter the U way
+  // right with its two extension pieces, its path following one of their stickers, by the
+  // back as U2 turns. With the sticker followed facing up throughout, a spin about it
+  // once went the nearer way for a half turn, against the path; the copy now turns a quarter the U way
   // by halfway, as the white edge's copy does.
   await probe("restoreDebug", OWNER_U2);
   await settle();
   const g = await probe("guide");
   /** A quarter of a U turn about the vertical axis, as a quaternion [x, y, z, w], to 0.05. */
   const quarterU = (q) => !!q && Math.abs(q[0]) < 0.05 && Math.abs(q[2]) < 0.05 && Math.abs(q[1] + Math.SQRT1_2) < 0.05 && Math.abs(q[3] - Math.SQRT1_2) < 0.05;
-  const m = g?.paths?.indexOf("null Ux.L/U > Ux.R/U") ?? -1, j = g?.paths?.indexOf("R Ux.B/U > Ux.F/U") ?? -1;
+  const m = g?.paths?.findIndex((t) => /^[WYRGBO] (Ux\.L|Lx\.U)\/\w > (Ux\.R|Rx\.U)\//.test(t)) ?? -1, j = g?.paths?.indexOf("R Ux.B/U > Ux.F/U") ?? -1;
   const unit = g?.pathPoints?.[m] ?? [];
   check(m >= 0 && unit.length && unit[12][2] < -0.5 && quarterU(g.runnerTurned[m]?.[6]), `the double edge goes by the back, its copy turning the same way (${g?.paths}; middle ${JSON.stringify(unit[12])}; copy halfway ${JSON.stringify(g?.runnerTurned?.[m]?.[6])})`);
   check(j >= 0 && quarterU(g.runnerTurned[j]?.[6]), `the white edge's copy turns the same way (${JSON.stringify(g?.runnerTurned?.[j]?.[6])})`);
