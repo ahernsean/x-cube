@@ -928,7 +928,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   from where it ends. Shape and core steps have only inner turns, which carry each core
   corner, single edge and double edge rigidly with the extension pieces against it (two,
   one and two; `attached`), so each moves as a unit: those pieces keep their colors and
-  fly with it. A corner's or single edge's path follows its own sticker; a core double edge
+  fly with it. A corner's or single edge's path may follow any sticker of its unit, its
+  own or one of the extension pieces' against it (where the step names a color to follow,
+  as a white layer step does, only a sticker of that color, if the unit shows one), so a
+  top-layer edge whose own sticker faces into a notch can follow the sticker on top of the
+  extension above it, straight up and over (the owner's idea); a core double edge
   has no sticker and is never seen, so its unit's path, in a neutral gray, follows the
   outward sticker of one of the others. A piece that stays in its spot and only turns
   gets no path, which would show a move that isn't there (`twistPath`): a hairline stem
@@ -974,7 +978,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   way (leaning out only within the plane of its turn, so whatever faces along the turn's
   axis keeps facing that way), and out of its new face at the end (a sticker facing the same way at both ends
   keeps facing that way), and any spin about that sticker still needed
-  is spread evenly along the path. The sticker
+  is spread evenly along the path. A copy on a path along one turn of its layer instead
+  turns by that turn, as far around the axis as the path has gone (`spinTurns`): spread as
+  a spin, a half turn with the followed sticker facing along the axis went whichever way
+  was nearer, and the owner saw a copy spin against its path. The sticker
   followed is the one whose route costs least, so a hop to a neighboring spot stays a
   short hop and the sticker facing the way the piece goes is preferred to one whose
   path would turn back on itself; one on the faces the Home view shows is favored a little. Each loop
