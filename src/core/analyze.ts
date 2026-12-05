@@ -101,11 +101,13 @@ export function effect(a: State, b: State): Effect {
     const sb = slotOfB[c.id];
     // relative rotation from a to b
     const rel = ROT_MUL[b.ori[sb] * NUM_ROT + ROT_INV[a.ori[sa]]];
-    // Twists on the Axis Cube use piece orientation because its stickers have no direction indices.
     if (sa !== sb) {
       next.set(sa, sb);
       moved.push({ id: c.id, name: c.name, kind: c.kind, from: slotName(sa), to: slotName(sb), rotated: rel !== 0 });
-    } else if (P === AXIS_CUBE ? rel !== 0 : stickerDirsDiffer(c.stickers, a.ori[sa], b.ori[sb])) {
+    } else if (
+      // Twists on the Axis Cube use piece orientation because its stickers have no direction indices.
+      P === AXIS_CUBE ? rel !== 0 : stickerDirsDiffer(c.stickers, a.ori[sa], b.ori[sb])
+    ) {
       twisted.push(slotName(sa));
     }
   }
