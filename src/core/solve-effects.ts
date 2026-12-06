@@ -1,6 +1,7 @@
 // Piece effects shared by the guide's stage operations, checkpoints, and paths.
 
 import { parseAlg } from "./notation.ts";
+import { hasColor } from "./piece-faces.ts";
 import { applyTurns, invertTurns, type State } from "./puzzle.ts";
 import type { SolveStep } from "./solve.ts";
 
@@ -33,9 +34,9 @@ export function guideMotion(before: State, step: SolveStep) {
     const id = before.occ[from];
     const to = positioning ? after.occ.indexOf(id) : named;
     if (to === from && after.ori[to] === before.ori[from]) return [];
-    const faces = before.puzzle.pieces[id].faces;
-    const follow = faces.some(({ sticker }) => sticker?.color === step.followColor) ? step.followColor : null;
-    const stickers = faces.flatMap(({ sticker }) =>
+    const piece = before.puzzle.pieces[id];
+    const follow = step.followColor && hasColor(piece, step.followColor) ? step.followColor : null;
+    const stickers = piece.faces.flatMap(({ sticker }) =>
       sticker && (!follow || sticker.color === follow) ? [{ color: sticker.color, face: sticker.index }] : []);
     const lands = step.lands.includes(from);
     return [{ from, to, stickers, lands, dashed: !positioning && !lands }];

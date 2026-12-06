@@ -34,7 +34,7 @@
 // unreachableReason check it.
 
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
-import { gridStickerColor, pieceStickerColors } from "./piece-faces.ts";
+import { gridStickerColor, hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
 import { fixedOrbitReachability } from "./edit-reachability.ts";
 import { COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
@@ -147,7 +147,7 @@ function noPiece(shape: State, rules: EditorRules, s: number, cs: Color[]): stri
     if (cs.includes(faceColors[k]) && cs.includes(faceColors[k + 1]))
       return `${cap(COLOR_NAME[faceColors[k]])} and ${COLOR_NAME[faceColors[k + 1]]} can never be on the same piece`;
   // Three colors on a corner go around it in a fixed order that no turn can mirror.
-  const hasColors = sameKind.some((c) => cs.every((x) => c.faces.some(({ sticker }) => sticker?.color === x)));
+  const hasColors = sameKind.some((c) => cs.every((color) => hasColor(c, color)));
   if (hasColors && cs.length === 3) return `No piece has ${listColors(cs)} arranged this way`;
   if (hasColors) return `No piece in this position can show ${listColors(cs)} this way`;
   return `No piece in this position has ${listColors(cs)}`;
@@ -298,7 +298,7 @@ const CENTER_SLOTS = DIRS.map((d) => slotAt(d));
 
 /** Slots of `st` holding pieces of this kind, optionally only those with this sticker color. */
 const slotsOf = (st: State, kind: Kind, color?: Color) =>
-  [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind && (!color || PIECES[st.occ[s]].faces.some(({ sticker }) => sticker?.color === color)));
+  [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind && (!color || hasColor(PIECES[st.occ[s]], color)));
 
 /** Trades the pieces in slots a and b, each turned to show what the other showed. False if they can't. */
 function trade(st: State, a: number, b: number): boolean {

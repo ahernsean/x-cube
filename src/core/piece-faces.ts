@@ -30,6 +30,10 @@ export function pieceStickerColors(piece: Piece): Color[] {
   return piece.faces.flatMap(({ sticker }) => sticker ? [sticker.color] : []);
 }
 
+export function hasColor(piece: Piece, color: Color): boolean {
+  return piece.faces.some(({ sticker }) => sticker?.color === color);
+}
+
 /** Grid-only: read the cached color of the cell face turned toward direction d. */
 export function gridStickerColor(piece: Piece, ori: number, d: number): Color | null {
   return piece.stickers[ROT_DIR[ROT_INV[ori] * 6 + d]];
