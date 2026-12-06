@@ -1,12 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOVE_DEFS, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { MOVE_DEFS, PUZZLES, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
 import { answerOf, bestQuestion, centerColor, endCandidates, findAsHeld, holdAs, narrow, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
+
+test("lost: direction questions are available on grid cells", () => {
+  for (const puzzle of PUZZLES) {
+    const st = State.solved(puzzle);
+    const slot = puzzle.slotAt([0, 1, 0]);
+    assert.equal(centerColor(st, UP), puzzle.gridFaces ? "W" : null, puzzle.name);
+    assert.equal(answerOf(st, { kind: "color", slot, dir: UP }), puzzle.gridFaces ? "W" : null, puzzle.name);
+  }
+});
 
 test("lost: the candidates are the right result and every single slip, each look once", () => {
   const start = State.solved();

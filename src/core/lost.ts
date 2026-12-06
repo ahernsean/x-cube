@@ -40,7 +40,7 @@ export interface Candidate {
   last: number;
 }
 
-/** A question about one spot of the puzzle as held: a face's color, or whether a spot holds a piece. */
+/** The interview points to an axis-aligned grid face or asks whether its slot holds a piece. */
 export type Question = { kind: "color"; slot: number; dir: number } | { kind: "filled"; slot: number };
 
 /** What a candidate shows at a question's spot: a color, "black" for a face without a sticker, or "yes"/"no". */
@@ -175,7 +175,7 @@ const changesShape = (P: PuzzleDef) => P.homeShapes[0].includes("0");
 
 /** Each spot that can be empty and the direction its face away from the core points: on the X-Cube, the extension spots. */
 const outerFaces = perPuzzle((P): [number, number][] =>
-  !changesShape(P)
+  !P.gridFaces || !changesShape(P)
     ? []
     : P.slotPos.flatMap((p, s) => {
         const axis = p.findIndex((c) => Math.abs(c) === P.range);
@@ -207,8 +207,9 @@ export function endCandidates(start: State, turns: readonly Turn[], ends: readon
   return out;
 }
 
-/** The color of the center facing direction d (the core center's sticker, or its extension center's). */
+/** Grid-only: the interview identifies a side by the single color that faces out at its center. */
 export function centerColor(st: State, d: number): Color | null {
+  if (!st.puzzle.gridFaces) return null;
   const v = DIRS[d];
   for (let k = st.puzzle.range; k >= 1; k -= st.puzzle.step) {
     const s = st.puzzle.slotAt([v[0] * k, v[1] * k, v[2] * k]);
@@ -246,7 +247,7 @@ const invert = (turns: readonly Turn[]): Turn[] => [...turns].reverse().map((t) 
 /** What a candidate shows at a question's spot, or null where the person couldn't see it (the face is covered, or nothing is there). */
 export function answerOf(st: State, q: Question): Answer | null {
   if (q.kind === "filled") return st.occ[q.slot] >= 0 ? "yes" : "no";
-  if (st.occ[q.slot] < 0 || !isExposed(st, q.slot, q.dir)) return null;
+  if (!st.puzzle.gridFaces || st.occ[q.slot] < 0 || !isExposed(st, q.slot, q.dir)) return null;
   return st.colorAt(q.slot, q.dir) ?? "black";
 }
 
@@ -273,6 +274,7 @@ function spotCost(P: PuzzleDef, q: Question): number {
 function questions(cands: Candidate[]): Question[] {
   const out: Question[] = [];
   const P = cands[0].state.puzzle;
+  if (!P.gridFaces) return out;
   for (let s = 0; s < P.numSlots; s++) {
     for (let d = 0; d < 6; d++) out.push({ kind: "color", slot: s, dir: d });
     if (canBeEmpty(P, s)) out.push({ kind: "filled", slot: s });

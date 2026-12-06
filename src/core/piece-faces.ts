@@ -1,4 +1,4 @@
-import { DIRS, NUM_ROT, ROTATIONS, dirIndex, matVec, type Mat3, type Vec3 } from "./geometry.ts";
+import { DIRS, NUM_ROT, ROTATIONS, ROT_DIR, ROT_INV, dirIndex, matVec, type Mat3, type Vec3 } from "./geometry.ts";
 import { convexFaces } from "./polyhedron.ts";
 import type { Color, Piece } from "./puzzle.ts";
 
@@ -23,6 +23,20 @@ export function gridStickerColors(faces: readonly ShapeFace[]): (Color | null)[]
   const colors: (Color | null)[] = DIRS.map(() => null);
   for (const { normal, sticker } of faces) if (sticker) colors[dirIndex(normal)] = sticker.color;
   return colors;
+}
+
+/** Color inventory in solved face order, including repeated colors. */
+export function pieceStickerColors(piece: Piece): Color[] {
+  return piece.faces.flatMap(({ sticker }) => sticker ? [sticker.color] : []);
+}
+
+export function hasColor(piece: Piece, color: Color): boolean {
+  return piece.faces.some(({ sticker }) => sticker?.color === color);
+}
+
+/** Grid-only: read the cached color of the cell face turned toward direction d. */
+export function gridStickerColor(piece: Piece, ori: number, d: number): Color | null {
+  return piece.stickers[ROT_DIR[ROT_INV[ori] * 6 + d]];
 }
 
 function rotatedVectorKey(rotation: Mat3, v: Vec3): string {

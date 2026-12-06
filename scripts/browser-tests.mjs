@@ -940,6 +940,9 @@ labTest("axis: arrow keys keep the selected tab among visible panels", async ({ 
     "ArrowLeft moves back to Turn");
 }, { url: hostedUrl });
 
+// Local sticker indices on the Axis Cube's solved shell.
+const AXIS_GREEN = 4, AXIS_PURPLE = 0;
+
 labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async ({ page, check, probe, play, settle, hold, counter, gesture }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const tab = (name) => page.locator(`[data-tab="${name}"]`).click();
@@ -967,7 +970,7 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
       if (slot === "?" || color !== p.model(slot, face) || piece !== modelPiece) wrong.push(`${slot}/${face}`);
     }
     return {
-      wrong,
+      wrong: [...wrong, ...p.missing3d()],
       stickers: hits.map(({ slot, face }) => `${slot}/${face}`).sort(),
       up: hits.filter(({ slot }) => slot === "U").map(({ color }) => color).sort().join(""),
     };
@@ -986,7 +989,7 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await page.locator("#undo").click();
   await settle();
   check(await probe("state") === solved, "Undo puts the Axis Cube back");
-  const from = await probe("sticker", "F", "F");
+  const from = await probe("sticker", "F", AXIS_GREEN);
   const [down, ...dragAfterHold] = drag(from, 55, 25);
   await gesture([down, 500, ...dragAfterHold]);
   await settle();
@@ -1034,12 +1037,12 @@ labTest("axis swipes: tilted stickers turn in the direction of a drag using thei
   await startFresh();
   const solved = await probe("state");
   const home = await probe("view");
-  const from = await probe("sticker", "F", "F");
+  const from = await probe("sticker", "F", AXIS_GREEN);
   const hit = await probe("at3d", from.x, from.y);
   check(hit?.slot === "F" && hit.color === "G", "the swipe starts on the front center's green sticker");
 
   // The center can turn either middle slice. A diagonal across the corner turns the front layer.
-  const corner = await probe("sticker", "UFR", "R");
+  const corner = await probe("sticker", "UFR", AXIS_PURPLE);
   for (const [at, dx, dy, move] of [[from, 5, 32, "M"], [from, 32, 12, "E"], [corner, 19, 26, "F"]]) {
     await swipe(at, dx, dy);
     const turns = await probe("turns");
@@ -1059,7 +1062,7 @@ labTest("axis swipes: tilted stickers turn in the direction of a drag using thei
   await play("R");
   await page.evaluate(() => document.querySelector('[data-view="front"]').click());
   await settle();
-  const moved = await probe("sticker", "UBR", "F");
+  const moved = await probe("sticker", "UBR", AXIS_GREEN);
   const afterR = await probe("at3d", moved.x, moved.y);
   check(afterR?.slot === "UBR" && afterR.color === "G", "the swipe hits the green sticker moved from UFR to UBR");
   await swipe(moved, -23, -24);
@@ -1466,9 +1469,9 @@ const homeSwipes = {
     ["F", "F", -40, 0, "E'"],
   ],
   axis: [
-    ["F", "F", 5, 32, "M"],
-    ["UFR", "R", 19, 26, "F"],
-    ["F", "F", -32, -12, "E'"],
+    ["F", AXIS_GREEN, 5, 32, "M"],
+    ["UFR", AXIS_PURPLE, 19, 26, "F"],
+    ["F", AXIS_GREEN, -32, -12, "E'"],
   ],
 };
 const puzzleIds = (page) => page.locator("#puzzle-picker").evaluate((picker) => [...picker.options].map((option) => option.value));

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type Draft } from "../src/core/edit.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
+import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
 
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
@@ -21,6 +21,21 @@ test("edit: unedited colors fit back to the same state, in and out of shape", ()
     assert.equal(fit.level, "reachable");
     assert.deepEqual(fit.problems, []);
     assert.ok(fit.state!.equals(st), "keeps every piece where it was");
+  }
+});
+
+test("edit: only grid puzzles expose visible colors by direction", () => {
+  for (const puzzle of PUZZLES) {
+    const st = State.solved(puzzle);
+    const colors = visibleColors(st);
+    if (puzzle.gridFaces) {
+      const fit = fitColors(st, colors);
+      assert.equal(fit.level, "reachable", puzzle.name);
+      assert.ok(fit.state?.equals(st), puzzle.name);
+    } else {
+      assert.ok(colors.every((color) => color === undefined), puzzle.name);
+      assert.throws(() => fitColors(st, colors), /No editor rules/);
+    }
   }
 });
 

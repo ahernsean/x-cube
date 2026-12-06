@@ -3,7 +3,7 @@
 
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { axisRotation, DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
-import { buildAppearances, gridPieceFaces, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
+import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
@@ -540,8 +540,7 @@ export class State {
   colorAt(s: number, d: number): Color | null {
     const id = this.occ[s];
     if (id < 0) return null;
-    const local = ROT_DIR[ROT_INV[this.ori[s]] * 6 + d];
-    return this.puzzle.pieces[id].stickers[local];
+    return gridStickerColor(this.puzzle.pieces[id], this.ori[s], d);
   }
   filled(s: number): boolean {
     return this.occ[s] >= 0;

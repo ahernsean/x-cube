@@ -1,7 +1,8 @@
 // Piece effects shared by the guide's stage operations, checkpoints, and paths.
 
 import { parseAlg } from "./notation.ts";
-import { applyTurns, invertTurns, type Color, type State } from "./puzzle.ts";
+import { hasColor } from "./piece-faces.ts";
+import { applyTurns, invertTurns, type State } from "./puzzle.ts";
 import type { SolveStep } from "./solve.ts";
 
 /** Describe pieces in the chosen presentation order, by their positions before the step. */
@@ -23,7 +24,7 @@ export function describeChanges(
   return { moved, free, lands };
 }
 
-/** The pieces and stickers the rendered guide follows, as held before the step. */
+/** The rendered grid guide follows stickers by their local cell-face indices. */
 export function guideMotion(before: State, step: SolveStep) {
   const after = before.clone();
   applyTurns(after, step.turns);
@@ -33,10 +34,10 @@ export function guideMotion(before: State, step: SolveStep) {
     const id = before.occ[from];
     const to = positioning ? after.occ.indexOf(id) : named;
     if (to === from && after.ori[to] === before.ori[from]) return [];
-    const colors = before.puzzle.pieces[id].stickers;
-    const follow = step.followColor && colors.includes(step.followColor) ? step.followColor : null;
-    const stickers = colors.flatMap((color, face): { color: Color; face: number }[] =>
-      color && (!follow || color === follow) ? [{ color, face }] : []);
+    const piece = before.puzzle.pieces[id];
+    const follow = step.followColor && hasColor(piece, step.followColor) ? step.followColor : null;
+    const stickers = piece.faces.flatMap(({ sticker }) =>
+      sticker && (!follow || sticker.color === follow) ? [{ color: sticker.color, face: sticker.index }] : []);
     const lands = step.lands.includes(from);
     return [{ from, to, stickers, lands, dashed: !positioning && !lands }];
   });
