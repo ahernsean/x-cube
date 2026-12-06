@@ -669,11 +669,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   every drop seen on a sticker is one step. The Axis Cube samples the occupied volume
   above each surface point to darken recesses. The volume follows the pieces during a
   turn, and the shading applies to plastic and stickers.
-- **Plastic:** on the X-Cube and 3x3x3, each piece is a box with rounded edges
-  (`roundedBox`), two segments across each rounding and normals set at each vertex
-  (300 triangles). At iPad resolution it looked the same as four segments (972
-  triangles). One made the corner glints blocky. The Axis Cube's polyhedral pieces have
-  curved edges and corners joined to their flat faces.
+- **Plastic:** every piece is a rounded polyhedron built from its faces. The puzzle's
+  `pieceLook` supplies its gaps, rounding and sticker shape. On the X-Cube and 3x3x3,
+  two segments on either half of each rounded edge give 300 triangles per piece and
+  retain the smooth corner glints. The Axis Cube's pieces use six segments and curved
+  corners joined to their flat faces.
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,

@@ -1,13 +1,18 @@
 import type * as Three from "three";
 import type { Vec3 } from "../core/geometry.ts";
 import type { ShapeFace } from "../core/piece-faces.ts";
-import { centroid } from "../core/polyhedron.ts";
+import { centroid, convexFaces, dot } from "../core/polyhedron.ts";
+import type { PieceLook } from "../core/puzzle.ts";
 
-const ARC_SEGMENTS = 6;
+/** Inset each face's supporting plane, retaining its sticker and shared vertices. */
+export function insetPieceFaces(faces: readonly ShapeFace[], look: PieceLook, radius = look.radius): ShapeFace[] {
+  const planes = faces.map((face) => ({ normal: face.normal, offset: dot(face.normal, face.vertices[0]) - radius - (face.sticker && !look.gapOnStickers ? 0 : look.gap) }));
+  return convexFaces(planes).map(({ plane, vertices }) => ({ ...faces[plane], vertices }));
+}
 
 /** Expand an inset polyhedron by a ball of the rounding radius. Flat faces are joined
  * by cylindrical edges and spherical corners, all with continuous surface normals. */
-export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace[], radius: number): Three.BufferGeometry {
+export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace[], radius: number, segments = 6, cornerMesh: PieceLook["cornerMesh"] = "ring"): Three.BufferGeometry {
   const positions: number[] = [], normals: number[] = [];
   const faceNormals = faces.map(({ normal }) => new THREE.Vector3(...normal));
   const vertices = new Map<Vec3, { point: Three.Vector3; normals: Three.Vector3[] }>();
@@ -16,8 +21,13 @@ export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace
     positions.push(p.x + n.x * radius, p.y + n.y * radius, p.z + n.z * radius);
     normals.push(n.x, n.y, n.z);
   };
-  const arc = (a: Three.Vector3, b: Three.Vector3) => Array.from({ length: ARC_SEGMENTS + 1 }, (_, i) =>
-    a.clone().lerp(b, i / ARC_SEGMENTS).normalize());
+  const edgeSegments = cornerMesh === "normal-grid" ? segments * 2 : segments;
+  const arc = (a: Three.Vector3, b: Three.Vector3) => Array.from({ length: edgeSegments + 1 }, (_, i) => {
+    const t = i / edgeSegments;
+    return cornerMesh === "normal-grid"
+      ? a.clone().multiplyScalar(t <= .5 ? 1 : (1 - t) * 2).addScaledVector(b, t <= .5 ? t * 2 : 1).normalize()
+      : a.clone().lerp(b, t).normalize();
+  });
 
   faces.forEach(({ vertices: polygon }, f) => {
     const n = faceNormals[f];
@@ -42,7 +52,7 @@ export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace
         continue;
       }
       const along = arc(n, other);
-      for (let k = 0; k < ARC_SEGMENTS; k++) {
+      for (let k = 0; k < edgeSegments; k++) {
         emit(points[i], along[k]);
         emit(points[i], along[k + 1]);
         emit(points[j], along[k]);
@@ -54,6 +64,21 @@ export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace
   });
 
   for (const { point, normals: around } of vertices.values()) {
+    if (cornerMesh === "normal-grid" && around.length === 3) {
+      // Three normal-space patches meet on the corner's diagonals. Their sampling
+      // matches the cylindrical edges and keeps the face-corner glints smooth.
+      for (let f = 0; f < 3; f++) {
+        const n = around[f], a = around[(f + 1) % 3], b = around[(f + 2) % 3];
+        const normal = (i: number, j: number) => n.clone().addScaledVector(a, i / segments).addScaledVector(b, j / segments).normalize();
+        const ccw = new THREE.Vector3().crossVectors(a, b).dot(n) > 0;
+        for (let i = 0; i < segments; i++) for (let j = 0; j < segments; j++) {
+          const quad = [normal(i, j), normal(i + 1, j), normal(i + 1, j + 1), normal(i, j + 1)];
+          const order = ccw ? [0, 1, 3, 1, 2, 3] : [0, 3, 1, 1, 3, 2];
+          for (const k of order) emit(point, quad[k]);
+        }
+      }
+      continue;
+    }
     const mid = new THREE.Vector3();
     for (const n of around) mid.add(n);
     mid.normalize();
@@ -64,7 +89,7 @@ export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace
     around.forEach((n, i) => {
       const rim = arc(n, around[(i + 1) % around.length]);
       const inner = rim.map((n) => mid.clone().lerp(n, 0.5).normalize());
-      for (let k = 0; k < ARC_SEGMENTS; k++) {
+      for (let k = 0; k < edgeSegments; k++) {
         for (const n of [mid, inner[k], inner[k + 1], inner[k], rim[k], inner[k + 1], inner[k + 1], rim[k], rim[k + 1]]) {
           emit(point, n);
         }
@@ -79,10 +104,12 @@ export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace
 }
 
 /** Round the corners of the sticker and leave a small border on the flat part of the plastic. */
-export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset: number) {
+export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset: number, inset = 0.014, cornerRadius = 0.075, curve: PieceLook["stickerCurve"] = "circular") {
   const center = new THREE.Vector3(...centroid(face.vertices));
   const n = new THREE.Vector3(...face.normal);
-  const u = new THREE.Vector3(...face.vertices[0]).sub(center).normalize();
+  const u = curve === "quadratic"
+    ? (Math.abs(n.x) > 0.5 ? new THREE.Vector3(0, 0, -Math.sign(n.x)) : new THREE.Vector3(Math.abs(n.z) > 0.5 ? Math.sign(n.z) : 1, 0, 0))
+    : new THREE.Vector3(...face.vertices[0]).sub(center).normalize();
   const v = new THREE.Vector3().crossVectors(n, u);
   const points = face.vertices.map((p) => {
     const rel = new THREE.Vector3(...p).sub(center);
@@ -92,7 +119,7 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
   let corners = points;
   for (const [i, a] of points.entries()) {
     const edge = points[(i + 1) % points.length].clone().sub(a).normalize();
-    const distance = (p: Three.Vector2) => edge.cross(p.clone().sub(a)) - 0.014;
+    const distance = (p: Three.Vector2) => edge.cross(p.clone().sub(a)) - inset;
     corners = corners.flatMap((b, j) => {
       const a = corners.at(j - 1)!;
       const from = distance(a), to = distance(b);
@@ -109,18 +136,21 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
     const next = corners[(i + 1) % corners.length].clone().sub(p);
     const halfAngle = prev.angleTo(next) / 2;
     const tangent = Math.tan(halfAngle);
-    const setback = Math.min(0.075 / tangent, 0.34 * Math.min(prev.length(), next.length()));
+    const setback = Math.min(cornerRadius / tangent, 0.34 * Math.min(prev.length(), next.length()));
     const radius = setback * tangent;
     const enter = p.clone().add(prev.setLength(setback));
     const leave = p.clone().add(next.setLength(setback));
     const arcCenter = prev.add(next).normalize().multiplyScalar(Math.hypot(setback, radius)).add(p);
     const start = enter.clone().sub(arcCenter).angle();
     const end = leave.clone().sub(arcCenter).angle();
-    shape.absarc(arcCenter.x, arcCenter.y, radius, start, end);
+    if (curve === "quadratic") {
+      if (i === 0) shape.moveTo(enter.x, enter.y); else shape.lineTo(enter.x, enter.y);
+      shape.quadraticCurveTo(p.x, p.y, leave.x, leave.y);
+    } else shape.absarc(arcCenter.x, arcCenter.y, radius, start, end);
   });
   shape.closePath();
   return {
-    geometry: new THREE.ShapeGeometry(shape, 6),
+    geometry: new THREE.ShapeGeometry(shape, curve === "quadratic" ? 4 : 6),
     position: center.addScaledVector(n, faceOffset + 0.002),
     rotation: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, v, n)),
   };
