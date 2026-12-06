@@ -1,7 +1,7 @@
 // Only the X-Cube changes shape; its editor follows the rules of its core and extensions.
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { isExposed } from "./analyze.ts";
-import { CUBE3, XCUBE, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color } from "./puzzle.ts";
+import { NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color } from "./puzzle.ts";
 import { UNPAINTED, outwardDir, cap, problem, numberWord, type FaceColors, type Problem } from "./edit.ts";
 
 const ALL_ROTS = [...Array(NUM_ROT).keys()];
@@ -378,7 +378,7 @@ function unitOf(s: number): number[] {
  * pieces on both sides has none). A sticker without paint is UNPAINTED.
  */
 export function draftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
-  if (d.shape.puzzle === CUBE3) {
+  if (!d.shape.puzzle.editableShape) {
     return Array.from({ length: d.shape.puzzle.numSlots * 6 }, (_, i) =>
       isExposed(d.shape, Math.floor(i / 6), i % 6) ? (paint[i] ?? UNPAINTED) : undefined,
     );
@@ -446,7 +446,7 @@ function hintedSpots(d: Draft): Map<number, number> {
  * could be on either); else -1.
  */
 export function stickerChoice(d: Draft, s: number, dir: number): number {
-  if (d.shape.puzzle !== XCUBE || outwardDir(s) >= 0 || !draftFilled(d, s)) return -1;
+  if (!d.shape.puzzle.editableShape || outwardDir(s) >= 0 || !draftFilled(d, s)) return -1;
   const n = SLOT_NEIGHBOR[s * 6 + dir];
   const bare = outerOf(s).filter((t) => !draftFilled(d, t));
   return bare.length > 1 && bare.includes(n) ? n : -1;

@@ -3921,11 +3921,14 @@ function isDebugInfo(text: string): boolean {
     if (d?.lab !== "x-cube debug 1") return false;
     const base = decodeState(d.base);
     parseAlgOf(d.turns ?? "", base.puzzle);
-    if (base.puzzle !== XCUBE) {
-      if (d.edit && (!Array.isArray(d.edit.removed) || d.edit.removed.length ||
-          !Array.isArray(d.edit.added) || d.edit.added.length || Object.keys(d.edit.faces ?? {}).length ||
-          !/^[WYGBRO]$/.test(d.edit.tool) || typeof d.edit.colors !== "string" ||
-          d.edit.colors.length !== base.puzzle.numSlots * 6 || /[^WYGBRO.]/.test(d.edit.colors))) return false;
+    if (d.edit) {
+      const colors = base.puzzle.colors as readonly string[];
+      if ((!base.puzzle.editableShape && (!Array.isArray(d.edit.removed) || d.edit.removed.length ||
+          !Array.isArray(d.edit.added) || d.edit.added.length || Object.keys(d.edit.faces ?? {}).length)) ||
+          !(colors.includes(d.edit.tool) || (base.puzzle.editableShape && d.edit.tool === "shape")) ||
+          typeof d.edit.colors !== "string" ||
+          (base.puzzle.gridFaces && d.edit.colors.length !== base.puzzle.numSlots * 6) ||
+          [...d.edit.colors].some((c) => c !== "." && !colors.includes(c))) return false;
     }
     if (d.edit && decodeState(d.edit.shape).puzzle !== base.puzzle) return false;
     return true;

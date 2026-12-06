@@ -3155,6 +3155,33 @@ labTest(
   },
 );
 
+labTest("info: debug edits use each puzzle's colors", async ({ page, check, probe, settle }) => {
+  for (const id of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    if (await page.locator("#edit-start").isHidden()) continue;
+    await page.click("#edit-start");
+    const saved = JSON.parse(await probe("debugInfo"));
+    const palette = await page.locator('.palette [data-paint]:not([data-paint="shape"])').evaluateAll((buttons) => buttons.map((b) => b.dataset.paint));
+    await page.click("#edit-cancel");
+    const paste = async (value) => {
+      await page.evaluate((j) => Object.defineProperty(navigator, "clipboard", { value: { readText: () => Promise.resolve(j) }, configurable: true }), JSON.stringify(value));
+      await page.click("#info-btn");
+      await page.click("#paste-debug");
+      await settle();
+      return page.locator("#message").textContent();
+    };
+    const bad = structuredClone(saved);
+    bad.edit.colors = ("WYGBROP".split("").find((c) => !palette.includes(c)) ?? "Z") + bad.edit.colors.slice(1);
+    await paste(bad);
+    check(await page.locator("#debug-text").isVisible(), `${id}: rejects another puzzle's color`);
+    if (await page.locator("#info-pop").isVisible()) await page.click("#info-btn");
+    check(/Debug info put back/.test(await paste(saved)), `${id}: restores an edit`);
+    await page.click("#edit-cancel");
+    await settle();
+  }
+});
+
 labTest("info: Paste debug info puts back an edit that isn't valid", async ({ page, check, probe, settle, gesture }) => {
   // An edit whose shape isn't valid has no state code; its debug info is the way back to it.
   await page.click("#edit-start");
