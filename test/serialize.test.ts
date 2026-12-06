@@ -20,7 +20,7 @@ import {
 } from "../src/core/serialize.ts";
 
 test("state codes: every puzzle keeps its index codes and slot-by-slot codes from main", () => {
-  // Recorded from main at 639c727 before the formats moved into the definitions.
+  // Recorded from main at 639c727 and 9362a8b, before the formats and faces changed.
   const saved: Record<string, {
     turns: [algorithm: string, code: string][];
     slotDraft: { point: Vec3; axis: number; code: string; reason: string };
@@ -31,6 +31,7 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
         ["R U R' F2", "GOGH WWGS KTBN NLRH NWGG CDIM QFGF VZPW ITPZ YOGT DYOE"],
         ["x M E' S2 z'", "QNDS FFFK IUEK LHDN KMNN NQFK QHXY WEQJ JLIV EPLW UFVA"],
         ["F f R U r", "ZOYH ERHU EHVY LJWP MWZV NNDJ PTTZ JJHS ATTM MPNX JUUG"],
+        ["M E M' U2 M E' M' U2", "ZWVQ APHX XMRW HWIW LUDH ZNKZ LFJK IHIB WLGG TFYZ POYB"],
       ],
       slotDraft: {
         point: [1, 1, 1],
@@ -44,6 +45,7 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
         ["", "C2:NKID DJIB PENZ YRJU IMTM WLXQ"],
         ["R U R' F2", "C2:RTAV BPLM RKVX ZCSW SDIK VXSO"],
         ["x M E' S2 z'", "C2:MAOQ JEPY WCLB UHKO LIAQ DSIJ"],
+        ["M E M' U2 M E' M' U2", "C2:PCRB ZUXS JLWB DOHZ PVSW FYHX"],
       ],
       slotDraft: {
         point: [0, 1, 0],
@@ -57,6 +59,7 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
         ["", "A2:NKID DJIB PENZ YRJU IMTM WLXR"],
         ["R U R' F2", "A2:RTAV BPLM RKVX ZCSW SDIK VXSP"],
         ["x M E' S2 z'", "A2:MAOQ JEPY WCLB UHKO LIAQ DSIK"],
+        ["M E M' U2 M E' M' U2", "A2:PCRB ZUXS JLWB DOHZ PVSW FYHY"],
       ],
       slotDraft: {
         point: [0, 1, 0],

@@ -1,8 +1,7 @@
 // Analysis: shape tests, solved test, effect of an algorithm, text views.
 
-import { axisSolved } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
-import { AXIS_CUBE, State, type Color } from "./puzzle.ts";
+import { AXIS_CUBE, State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- shape
 
@@ -25,32 +24,32 @@ export function shapeStatus(st: State): "in" | "tipped" | "out" {
   return isHomeShape(st) ? "in" : isInShape(st) ? "tipped" : "out";
 }
 
-/** Exposed faces: a face is visible when the neighboring slot is empty or outside the lattice. */
+/** Grid-only: a face is visible when the neighboring slot is empty or outside the lattice. */
 export function isExposed(st: State, s: number, d: number): boolean {
   const n = st.puzzle.slotNeighbor[s * 6 + d];
   if (n === -2) return false; // the solid center of the puzzle
   return n === -1 || st.occ[n] < 0;
 }
 
-/**
- * Solved = in shape (the X shape, on the X-Cube), and in each of the six directions every exposed face is
- * stickered and all of them are the same color.
- */
+const solvedAppearances = new WeakMap<PuzzleDef, Set<string>>();
+
+/** Solved when the faces match the solved position in any whole-puzzle orientation. */
 export function isSolved(st: State): boolean {
-  if (st.puzzle === AXIS_CUBE) return axisSolved(st);
-  if (!isInShape(st)) return false;
-  const color: (Color | null | undefined)[] = new Array(6).fill(undefined);
-  for (let s = 0; s < st.puzzle.numSlots; s++) {
-    if (st.occ[s] < 0) continue;
-    for (let d = 0; d < 6; d++) {
-      if (!isExposed(st, s, d)) continue;
-      const c = st.colorAt(s, d);
-      if (c === null) return false;
-      if (color[d] === undefined) color[d] = c;
-      else if (color[d] !== c) return false;
-    }
+  const P = st.puzzle;
+  let keys = solvedAppearances.get(P);
+  if (!keys) {
+    keys = new Set(ROTATIONS.map((m, r) => {
+      const rotated = new State(undefined, undefined, P);
+      for (const { id, home } of P.pieces) {
+        const slot = P.slotAt(matVec(m, P.slotPos[home]));
+        rotated.occ[slot] = id;
+        rotated.ori[slot] = r;
+      }
+      return rotated.appearanceKey();
+    }));
+    solvedAppearances.set(P, keys);
   }
-  return true;
+  return keys.has(st.appearanceKey());
 }
 
 // ---------------------------------------------------------------- effect

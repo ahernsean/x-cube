@@ -19,9 +19,8 @@ test("axis: the shell and cuts make 26 pieces with 42 stickers", () => {
   const faceAreas: number[][] = Array.from({ length: 6 }, () => []);
   const threeColorCorners: { slot: readonly number[]; colors: string }[] = [];
   const centers: string[] = [];
-  for (const { kind, home, id } of AXIS_CUBE.pieces) {
+  for (const { kind, home, faces } of AXIS_CUBE.pieces) {
     const slot = AXIS_CUBE.slotPos[home];
-    const faces = AXIS_CUBE.pieceShapes![id];
     const colored = faces.flatMap(({ sticker }) => sticker ? [sticker.color] : []);
     counts[kind].push(colored.length);
     if (kind === "center") centers.push(colored.sort().join(""));

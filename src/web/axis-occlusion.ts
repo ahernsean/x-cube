@@ -1,6 +1,6 @@
 import type * as Three from "three";
 import type { Plane } from "../core/polyhedron.ts";
-import type { ShapeFace } from "../core/axis-cube.ts";
+import type { ShapeFace } from "../core/piece-faces.ts";
 
 const SIZE = 56;
 // Every piece turns around the puzzle's center, so the radius of the solved shell

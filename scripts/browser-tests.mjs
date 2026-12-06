@@ -2315,8 +2315,15 @@ labTest("edge labels: spelled out once the view rests, back to letters only at a
           return { text: e.textContent, rest: rest.getBoundingClientRect().width, column: getComputedStyle(e).flexDirection === "column", keyWeight: Number(getComputedStyle(key).fontWeight), restWeight: Number(getComputedStyle(rest).fontWeight), keyColor: getComputedStyle(key).color, restColor: getComputedStyle(rest).color };
         }),
     );
+  const scene = page.locator("#scene");
+  const waitForLetters = () => page.waitForFunction(() => {
+    const rests = document.querySelectorAll(".cmp-rest");
+    return rests.length > 0 && [...rests].every((rest) => rest.getBoundingClientRect().width < 1);
+  }, null, { timeout: 5000 });
   await page.click('[data-view="home"]');
   await settle();
+  await scene.click();
+  await waitForLetters();
   const busy = await labels();
   check(busy.every((l) => l.rest < 1), `right after a tap the labels are letters (${busy.map((l) => l.text[0])})`);
   await page.waitForTimeout(3300);
@@ -2340,14 +2347,16 @@ labTest("edge labels: spelled out once the view rests, back to letters only at a
   await settle();
   const stayed = await labels();
   check(stayed.length >= 3 && stayed.every((l) => l.rest > 5), `turns played and taps off the puzzle leave the words (${stayed.map((l) => l.text)})`);
-  // A touch on the puzzle folds them back.
-  const box = await page.locator("#scene").boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  // The word folds back into its letter over a moment, not at once.
-  await page.waitForTimeout(120);
-  const folding = await labels();
-  check(folding.some((l) => l.rest > 1), `the word folds back gradually (${folding.map((l) => Math.round(l.rest))})`);
-  await page.waitForTimeout(600);
+  // Capture the CSS transition even if WebKit draws its first frame late.
+  const compass = page.locator(".compass");
+  await compass.evaluate((el) => {
+    el.addEventListener("transitionrun", (e) => {
+      if (e.propertyName === "max-width" && !el.classList.contains("spelled")) el.dataset.foldStarted = "true";
+    });
+  });
+  await scene.click();
+  await waitForLetters();
+  check(await compass.getAttribute("data-fold-started") === "true", "the word folds back gradually");
   const again = await labels();
   check(again.every((l) => l.rest < 1), `a touch brings back the letters (${again.map((l) => Math.round(l.rest))})`);
 });

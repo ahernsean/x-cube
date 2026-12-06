@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
-import { matVec, ROTATIONS } from "../src/core/geometry.ts";
+import { matVec, NUM_ROT, ROTATIONS } from "../src/core/geometry.ts";
 import { CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
 import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
@@ -29,7 +29,7 @@ test("cube3: 26 pieces, 54 stickers, 8 corners, 12 edges and 6 centers, each uni
   assert.equal(CUBE3.pieces.flatMap((p) => p.stickers.filter((c) => c)).length, 54);
   const count = (k: string) => CUBE3.pieces.filter((p) => p.kind === k).length;
   assert.deepEqual([count("corner"), count("edge"), count("center")], [8, 12, 6]);
-  assert.equal(new Set(CUBE3.appearanceClass).size, 26);
+  assert.equal(new Set(CUBE3.pieces.map(({ id }) => CUBE3.orientedAppearance[id * NUM_ROT])).size, 26);
   assert.equal(CUBE3.slotName(CUBE3.slotAt([1, 1, 1])), "UFR");
 });
 
