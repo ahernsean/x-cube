@@ -1,7 +1,7 @@
 // Analysis: shape tests, solved test, effect of an algorithm, text views.
 
-import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
-import { AXIS_CUBE, State, type Color, type PuzzleDef } from "./puzzle.ts";
+import { DIRS, FACE_NAMES, NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- shape
 
@@ -69,17 +69,10 @@ export interface Effect {
   cycles: string[];
   /** Pieces that stay in place but are rotated (and whose rotation is visible). */
   twisted: string[];
-  /** Number of exposed faces whose color differs between the two states. */
+  /** Number of exposed grid faces whose color or presence differs. Zero outside the grid. */
   visibleChanges: number;
   shapeSame: boolean;
   moved: PieceMove[];
-}
-
-/** True if piece `id` shows any sticker facing a different direction under orientation oa vs ob. */
-function stickerDirsDiffer(stickers: readonly (Color | null)[], oa: number, ob: number): boolean {
-  const st = stickers;
-  for (let d = 0; d < 6; d++) if (st[d] !== null && ROT_DIR[oa * 6 + d] !== ROT_DIR[ob * 6 + d]) return true;
-  return false;
 }
 
 /** Describe how state `b` differs from state `a`, in terms of piece movements. */
@@ -103,10 +96,7 @@ export function effect(a: State, b: State): Effect {
     if (sa !== sb) {
       next.set(sa, sb);
       moved.push({ id: c.id, name: c.name, kind: c.kind, from: slotName(sa), to: slotName(sb), rotated: rel !== 0 });
-    } else if (
-      // Twists on the Axis Cube use piece orientation because its stickers have no direction indices.
-      P === AXIS_CUBE ? rel !== 0 : stickerDirsDiffer(c.stickers, a.ori[sa], b.ori[sb])
-    ) {
+    } else if (P.orientedAppearance[c.id * NUM_ROT + a.ori[sa]] !== P.orientedAppearance[c.id * NUM_ROT + b.ori[sb]]) {
       twisted.push(slotName(sa));
     }
   }
@@ -128,12 +118,16 @@ export function effect(a: State, b: State): Effect {
     cycles.push(path.map(slotName).join(" -> ") + (closed ? " -> (back)" : ""));
   }
   let visibleChanges = 0;
-  for (let s = 0; s < P.numSlots; s++)
-    for (let d = 0; d < 6; d++) {
-      const ea = a.occ[s] >= 0 && isExposed(a, s, d);
-      const eb = b.occ[s] >= 0 && isExposed(b, s, d);
-      if (ea !== eb || (ea && a.colorAt(s, d) !== b.colorAt(s, d))) visibleChanges++;
+  // This count compares the six cell faces at each slot of a grid.
+  if (P.gridFaces) {
+    for (let s = 0; s < P.numSlots; s++) {
+      for (let d = 0; d < 6; d++) {
+        const ea = a.occ[s] >= 0 && isExposed(a, s, d);
+        const eb = b.occ[s] >= 0 && isExposed(b, s, d);
+        if (ea !== eb || (ea && a.colorAt(s, d) !== b.colorAt(s, d))) visibleChanges++;
+      }
     }
+  }
   return { cycles, twisted, visibleChanges, shapeSame: a.shapeKey() === b.shapeKey(), moved };
 }
 
