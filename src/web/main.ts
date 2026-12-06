@@ -5029,6 +5029,7 @@ let guide: Guide | null = null;
 let guideLine = "";
 const solveAnswersByPuzzle = new Map<PuzzleDef, SolveAnswers>();
 
+// Keep the old storage key so existing devices retain their guide setting.
 function solveAnswerKey(puzzle: PuzzleDef, question: string): string {
   return puzzle === XCUBE && question === "order" ? "xcube.guideMode" : `xcube.solve.${puzzle.id}.${question}`;
 }

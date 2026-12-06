@@ -43,6 +43,7 @@ function encodeSlots(st: State): string {
   return out;
 }
 
+// X1 is the X-Cube’s own slot-by-slot format.
 export function encodeX1(st: State): string {
   if (st.puzzle.stateCode.slots !== XCUBE.stateCode.slots) throw new Error("X1 is an X-Cube state code");
   return encodeSlots(st);
