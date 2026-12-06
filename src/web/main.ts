@@ -10,6 +10,8 @@ import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, draftProblems, draft
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
+import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
+import { centroid } from "../core/polyhedron.ts";
 import { axisPieceFaces } from "../core/axis-cube.ts";
 import { polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { AxisOcclusion } from "./axis-occlusion.ts";
@@ -476,6 +478,7 @@ function initScene(canvas: HTMLCanvasElement) {
       }
       pivot.remove(group);
     }
+    probeSurfaces.length = 0;
     for (const list of [meshes, bodyAo, aoFaces, glows, stickerMesh3d, tileMesh]) list.length = 0;
     for (const c of P.pieces) {
       const g = new THREE.Group();
@@ -489,7 +492,7 @@ function initScene(canvas: HTMLCanvasElement) {
         axisOcclusion!.addPiece(g, axisPieceFaces(home, AXIS_GAP, 0.022));
         const plastic = new THREE.Mesh(roundedPolyhedron(THREE, faces, AXIS_BEVEL_RADIUS), axisBodyMat);
         plastic.castShadow = plastic.receiveShadow = true;
-        probeInfo.set(plastic, { id: c.id, d: 6 });
+        registerProbeMesh(plastic, c.id);
         g.add(plastic);
         for (const face of faces) {
           if (!face.sticker) continue;
@@ -499,25 +502,27 @@ function initScene(canvas: HTMLCanvasElement) {
           sticker.position.copy(position);
           sticker.quaternion.copy(rotation);
           sticker.receiveShadow = true;
-          probeInfo.set(sticker, { id: c.id, d: index });
+          registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
           g.add(sticker);
           axisGlow!.add(THREE, sticker, STICKER[color]);
         }
         continue;
       }
+      // The box, net and glow bands use the six grid faces in direction order.
       const bodyMesh = new THREE.Mesh(withAoColors(body), bodyMat);
       bodyMesh.castShadow = true;
       bodyMesh.receiveShadow = true;
       g.add(bodyMesh);
       registerBody(c.id, bodyMesh, 0.985);
-      probeInfo.set(bodyMesh, { id: c.id, d: 6 });
+      registerProbeMesh(bodyMesh, c.id);
       const aoList: AoFace[] = [];
       aoFaces[c.id] = aoList;
-      c.stickers.forEach((col, d) => {
+      c.faces.forEach((face, d) => {
+        const col = face.sticker?.color;
         if (!col) return;
         const m = new THREE.Mesh(varyFilm(withAoColors(plane), c.id * 6 + d), matFor(col));
         m.receiveShadow = true;
-        probeInfo.set(m, { id: c.id, d });
+        registerProbeMesh(m, c.id, face);
         stickerMesh3d[c.id * 6 + d] = m;
         const [px, py, pz, rx, ry] = faceXform[d];
         m.position.set(px, py, pz);
@@ -528,14 +533,15 @@ function initScene(canvas: HTMLCanvasElement) {
       // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
       // in front of the piece's dark backing, which also hides deeper pieces.
       const occluder = new THREE.Mesh(netBody, netOccluderMat);
-      probeInfo.set(occluder, { id: c.id, d: 6 });
+      registerProbeMesh(occluder, c.id);
       occluder.layers.set(NET_LAYER);
       occluder.renderOrder = -1;
       g.add(occluder);
       for (let d = 0; d < 6; d++) {
-        const col = c.stickers[d];
+        const face = c.faces[d];
+        const col = face.sticker?.color;
         const m = new THREE.Mesh(flatSquareGeometry(), col ? netMatFor(col) : netDarkMat);
-        probeInfo.set(m, { id: c.id, d });
+        registerProbeMesh(m, c.id, face);
         if (col) tileMesh[c.id * 6 + d] = m;
         const [px, py, pz, rx, ry] = faceXform[d];
         m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
@@ -556,7 +562,7 @@ function initScene(canvas: HTMLCanvasElement) {
         for (let b = 0; b < 6; b++) {
           if (a >> 1 === b >> 1) continue;
           // No glow for unstickered side faces: no glow at an edge means the face is black.
-          const col = c.stickers[b];
+          const col = c.faces[b].sticker?.color;
           if (!col) continue;
           const A = new THREE.Vector3(...DIRS[a]);
           const B = new THREE.Vector3(...DIRS[b]);
@@ -612,7 +618,8 @@ function syncMeshes(st: State) {
     if (id < 0) continue;
     placeMesh(meshes[id], s, st.ori[s]);
     // Polygon occlusion and image-space glow update at draw time, not per grid face (#63, items 2 and 3).
-    if (st.puzzle === AXIS_CUBE) continue;
+    // The grid glow bands join square cell faces along their common edges.
+    if (!st.puzzle.gridFaces) continue;
     const o = st.ori[s];
     const exposed = [0, 1, 2, 3, 4, 5].map((d) => isExposed(st, s, ROT_DIR[o * 6 + d]));
     showGlow(id, exposed);
@@ -1168,7 +1175,7 @@ function glowDuringTurn(pose: TurnPose) {
 /** Glow and shading for a layer part-way through a turn. */
 function drawDuringTurn(pose: TurnPose) {
   // Polygon occlusion and glow follow the actual meshes during a turn (#63, items 2 and 3).
-  if (P === AXIS_CUBE) return;
+  if (!P.gridFaces) return; // Cell shading and glow bands use the grid during a turn.
   glowDuringTurn(pose);
   shadeDuringTurn(pose);
 }
@@ -1607,16 +1614,11 @@ function centerColors(st: State, d: number): Color[] {
   const { puzzle } = st;
   if (puzzle.centerLabels === "two-color") {
     const id = st.occ[puzzle.slotAt(DIRS[d])];
-    return (puzzle.pieces[id]?.faces ?? []).flatMap((face) => face.sticker ? [face.sticker.color] : [])
-      .sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b]));
+    const piece = puzzle.pieces[id];
+    return piece ? pieceStickerColors(piece).sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) : [];
   }
-  for (let k = puzzle.range; k > 0; k -= puzzle.step) {
-    const s = puzzle.slotAt([DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k]);
-    if (s < 0 || st.occ[s] < 0) continue;
-    const color = st.colorAt(s, d);
-    return color ? [color] : [];
-  }
-  return [];
+  const color = centerColor(st, d);
+  return color ? [color] : [];
 }
 
 function renderHold(st: State) {
@@ -4963,7 +4965,7 @@ function drawEdit() {
       continue;
     }
     if (want === UNPAINTED) over.push([s, dir, want]);
-    if (P.pieces[id].stickers[local] === want) continue;
+    if (drawn.colorAt(s, dir) === want) continue;
     for (const [mesh, mat] of [[stickerMesh3d[id * 6 + local], look.sticker], [tileMesh[id * 6 + local], look.tile]]) {
       if (!mesh) continue;
       mesh.userData.ownMaterial ??= mesh.material;
@@ -6130,7 +6132,7 @@ function lostKnown(): Map<number, Color> {
     const id = st.occ[slot];
     if (id < 0) return;
     const local = ROT_DIR[ROT_INV[st.ori[slot]] * 6 + dir];
-    if (P.pieces[id].stickers[local]) out.set(id * 6 + local, color);
+    if (st.colorAt(slot, dir)) out.set(id * 6 + local, color);
   };
   for (const [dir, color] of [[2, l.up], [4, l.front]] as const) {
     if (!color) continue;
@@ -6173,8 +6175,9 @@ function drawGuide() {
     for (const c of P.pieces) {
       if (within && (guideFullColor || g!.focus.has(c.id))) continue;
       const level = within && g!.free.has(c.id) ? 2 : 1;
-      c.stickers.forEach((color, d) => {
-        if (!color) return;
+      c.faces.forEach(({ sticker }) => {
+        if (!sticker) return;
+        const { color, index: d } = sticker;
         // What the person told about their puzzle shows in its color.
         const told = known.get(c.id * 6 + d);
         if (told && paintMaterial) {
@@ -6344,8 +6347,8 @@ function makeArrows(paths: StickerPath[]) {
     };
     const one = (to: any, piece: number) => {
       twice(to, withAoColors(look.body), look.bodyMat);
-      P.pieces[piece].stickers.forEach((color, d) => {
-        if (color) twice(to, withAoColors(look.plane), look.sticker(color), (m) => look.place(m, d));
+      P.pieces[piece].faces.forEach(({ sticker }) => {
+        if (sticker) twice(to, withAoColors(look.plane), look.sticker(sticker.color), (m) => look.place(m, sticker.index));
       });
     };
     one(copy, p.piece);
@@ -6500,7 +6503,7 @@ function makeArrows(paths: StickerPath[]) {
     const turned = (t: number) => ease((t - OUT - GAP) / (BACK - OUT - 2 * GAP));
     const turns = Array.from({ length: RUNNER_STEPS + 1 }, (_, k) => new THREE.Quaternion().setFromAxisAngle(axis, angle * turned(k / RUNNER_STEPS)).multiply(from));
     const place = (t: number) => home.clone().lerp(above, t < OUT ? ease(t / OUT) : t > BACK ? ease((1 - t) / (1 - BACK)) : 1);
-    const followed = Math.max(0, P.pieces[p.piece].stickers.findIndex((c) => !!c));
+    const followed = P.pieces[p.piece].faces.find(({ sticker }) => sticker)?.sticker?.index ?? 0;
     group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home } });
   }
   return group;
@@ -6929,9 +6932,10 @@ function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: 
   const tip = new THREE.Vector3(...pos.map((v) => v + Math.sign(v) * 0.5));
   const STEM = 0.9;
   const curve = new THREE.LineCurve3(tip, tip.clone().addScaledVector(axis, STEM));
-  return { from: s, fromDir, to: s, toDir, color: d >= 0 ? c.stickers[d] : null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
+  return { from: s, fromDir, to: s, toDir, color: c.faces[d]?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
 }
 
+// The grid guide routes arrows using the world directions of the cell faces.
 function stickerPaths(st: State, step: SolveStep): StickerPath[] {
   // A parity step turns whole layers: paths for every piece in them would only tangle.
   // Each turn has one neutral arrow instead, around the face of the layer it turns.
@@ -6956,7 +6960,7 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     // color.
     const followable = [
       ...stickers.map(({ color, face }) => ({ slot: from, face, color })),
-      ...unit.flatMap((u) => P.pieces[st.occ[u]].stickers.flatMap((color, face) => (color ? [{ slot: u, face, color }] : []))),
+      ...unit.flatMap((u) => P.pieces[st.occ[u]].faces.flatMap(({ sticker }) => sticker ? [{ slot: u, face: sticker.index, color: sticker.color }] : [])),
     ];
     const follow = step.followColor && followable.some((f) => f.color === step.followColor) ? step.followColor : null;
     for (const { slot, face: d, color } of followable) {
@@ -8067,7 +8071,7 @@ function endEdit(apply: boolean) {
 // it only reads: it draws into its own offscreen buffer, so the visible views don't change.
 // - model(slot, face): the color the puzzle model says is there.
 // - sticker(slot, face): where the center of the sticker appears on screen (client
-//   coordinates), to aim gestures at. For the Axis Cube, face names the solved shell face.
+//   coordinates), to aim gestures at. Use a sticker index in the piece, or a world direction for grid cells.
 // - at3d(x, y), scan3d() and flatFace(face): what is drawn there. One offscreen pass draws
 //   each sticker in a color that encodes its piece and face (an ID buffer); the slot
 //   and direction it is drawn at come from that piece's mesh transform (not from the
@@ -8076,19 +8080,24 @@ function endEdit(apply: boolean) {
 //   gloss), which gives the color.
 // Answers are meaningful only while nothing is moving (idle()).
 
-const probeInfo = new Map<any, { id: number; d: number }>();
+const probeInfo = new Map<any, number>();
+const probeSurfaces: { piece: number; face: ShapeFace | null }[] = [];
+
+function registerProbeMesh(mesh: any, piece: number, face: ShapeFace | null = null) {
+  // Code zero is reserved for the editor's meshes, which belong to no piece.
+  probeInfo.set(mesh, probeSurfaces.push({ piece, face }));
+}
 const PROBE_PLASTIC = 0x404040;
 let probeUnstickered = 0x808080; // set to the flat view's unstickered tile color
 const probeMats = new Map<string, any>();
 let probeTarget: any = null;
 
 /** The stand-in material for a mesh: its ID code, or the color of the material it is drawn with. */
-function probeMaterial(info: { id: number; d: number } | undefined, mode: "id" | "color", drawn: any) {
+function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
   let hex: number;
   if (mode === "id") {
-    const code = info ? info.id * 7 + info.d + 1 : 0; // d 0-5: a sticker or tile; 6: the plastic
-    hex = ((code & 255) << 16) | ((code >> 8) << 8);
-  } else hex = info && info.d < 6 && drawn?.color ? drawn.color.getHex() : PROBE_PLASTIC;
+    hex = ((code & 255) << 16) | (((code >> 8) & 255) << 8) | (code >> 16);
+  } else hex = probeSurfaces[code - 1]?.face && drawn?.color ? drawn.color.getHex() : PROBE_PLASTIC;
   const key = mode + hex;
   if (!probeMats.has(key)) {
     const c = new THREE.Color();
@@ -8106,7 +8115,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   pivot.traverse((o: any) => {
     if (!o.isMesh || mode === "drawn") return;
     swapped.push([o, o.material]);
-    o.material = probeMaterial(probeInfo.get(o), mode, o.material);
+    o.material = probeMaterial(probeInfo.get(o) ?? 0, mode, o.material);
   });
   const mask = cam.layers.mask;
   cam.layers.set(layer);
@@ -8148,29 +8157,28 @@ function outlineImages(w: number, h: number): [Uint8Array, Uint8Array] {
   return [plain, ringed];
 }
 
-type ProbeHit = { slot: string; face: string; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
+type ProbeHit = { slot: string; face: string | number; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
 
 
 /** What the two passes show at pixel (px, py) from the top left. */
 function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, px: number, py: number): ProbeHit {
+  if (px < 0 || px >= w || py < 0 || py >= h) return null;
   const i = ((h - 1 - Math.floor(py)) * w + Math.floor(px)) * 4;
   if (ids[i + 3] === 0) return null; // background
-  const code = ids[i] + ids[i + 1] * 256;
+  const code = ids[i] + ids[i + 1] * 256 + ids[i + 2] * 65536;
   // The editor's own meshes (a blank piece, a sticker drawn over the puzzle) belong to no piece.
   if (code === 0) return { plastic: true, slot: "editor", piece: -1 };
-  const piece = Math.floor((code - 1) / 7), d = (code - 1) % 7;
+  const { piece, face: surface } = probeSurfaces[code - 1];
   // Where it was drawn: from the mesh's own transform in the puzzle frame, not from the
   // model, so a piece drawn in the wrong place or turned the wrong way shows up.
   const g = meshes[piece];
   const slot = P.slotAtXYZ(Math.round(g.position.x), Math.round(g.position.y), Math.round(g.position.z));
-  if (d === 6) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
-  let dir = d; // Polyhedral stickers keep their index on the piece.
-  // Square stickers use face directions; polygon stickers keep their local index (#63, item 1).
-  if (P !== AXIS_CUBE) {
-    const n = new THREE.Vector3(...DIRS[d]).applyQuaternion(g.quaternion);
-    dir = dirIndex([Math.round(n.x), Math.round(n.y), Math.round(n.z)]);
+  if (!surface) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
+  let face: string | number = surface.sticker?.index ?? "?";
+  if (P.gridFaces) {
+    const n = new THREE.Vector3(...surface.normal).applyQuaternion(g.quaternion);
+    face = COMPASS_FACES[dirIndex([Math.round(n.x), Math.round(n.y), Math.round(n.z)])];
   }
-  const face = dir < 0 ? "?" : COMPASS_FACES[dir];
   let color = "?", best = Infinity;
   const named: [string, number][] = [...(Object.entries(STICKER) as [string, number][]), ["unstickered", probeUnstickered], ["plastic", PROBE_PLASTIC]];
   for (const [name, hex] of named) {
@@ -8188,6 +8196,29 @@ function probe3d() {
   const ids = probeImage(camera, 0, size.x, size.y, "id");
   const colors = probeImage(camera, 0, size.x, size.y, "color");
   return { r, at: (x: number, y: number) => probeDecode(ids, colors, size.x, size.y, ((x - r.left) / r.width) * size.x, ((y - r.top) / r.height) * size.y) };
+}
+
+/** Faces can be addressed by each piece's sticker index. Grid callers may name a world direction. */
+function probeFaceAt(st: State, s: number, face: string | number): ShapeFace | undefined {
+  const piece = st.puzzle.pieces[st.occ[s]];
+  if (!piece) return undefined;
+  if (typeof face === "number") return piece.faces.find(({ sticker }) => sticker?.index === face);
+  const d = COMPASS_FACES.indexOf(face);
+  if (!st.puzzle.gridFaces || d < 0) return undefined;
+  return piece.faces[ROT_DIR[ROT_INV[st.ori[s]] * 6 + d]];
+}
+
+function probeFacePose(st: State, s: number, face: ShapeFace) {
+  const rotation = ROTATIONS[st.ori[s]];
+  const normal = new THREE.Vector3(...matVec(rotation, face.normal));
+  const point = new THREE.Vector3(...matVec(rotation, centroid(face.vertices)))
+    .add(new THREE.Vector3(...st.puzzle.slotPos[s]));
+  return { point: pivot.localToWorld(point), normal: normal.applyQuaternion(pivot.quaternion) };
+}
+
+function probeScreen(point: any, r: DOMRect) {
+  const p = point.project(camera);
+  return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
 }
 
 function installProbe() {
@@ -8236,7 +8267,7 @@ function installProbe() {
       if (P !== AXIS_CUBE) return null;
       let rounded = 0, stickers = 0;
       for (const [id, group] of meshes.entries()) {
-        const body = group.children.find((mesh: any) => probeInfo.get(mesh)?.d === 6);
+        const body = group.children.find((mesh: any) => probeSurfaces[(probeInfo.get(mesh) ?? 0) - 1]?.face === null);
         const normal = body.geometry.attributes.normal;
         const faces = P.pieces[id].faces;
         for (let i = 0; i < normal.count; i++) {
@@ -8246,7 +8277,7 @@ function installProbe() {
             break;
           }
         }
-        stickers += group.children.filter((mesh: any) => (probeInfo.get(mesh)?.d ?? 6) < 6).length;
+        stickers += group.children.filter((mesh: any) => probeSurfaces[(probeInfo.get(mesh) ?? 0) - 1]?.face?.sticker).length;
       }
       return { rounded, stickers };
     },
@@ -8275,7 +8306,7 @@ function installProbe() {
     geometries: () => renderer.info.memory.geometries,
     guide: () => {
       if (!guide) return null;
-      const grays = [1, 2].map((level) => guideDimmed.filter((m) => stickerMesh3d.includes(m) && P.pieces.some((c) => c.stickers.some((col) => col && grayMaterial!(col, level as 1 | 2).sticker === m.material))).length);
+      const grays = [1, 2].map((level) => guideDimmed.filter((m) => stickerMesh3d.includes(m) && P.pieces.some((c) => c.faces.some(({ sticker }) => sticker && grayMaterial!(sticker.color, level as 1 | 2).sticker === m.material))).length);
       return {
         stage: guide.step.stage,
         alg: guide.step.alg,
@@ -8658,36 +8689,16 @@ function installProbe() {
     },
     /** What the effect switches currently control: glow layers, the key light's shadows, grid shading. */
     effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
-    /** The color the model says the sticker in slot shows toward face (null: none). */
-    model(slot: string, face: string) {
-      const s = slotByName(slot);
-      const d = COMPASS_FACES.indexOf(face);
-      const id = app.current.occ[s];
-      if (id < 0 || d < 0) return null;
-      // Polygon sticker indexes are local to the piece, rather than world face directions (#63, item 1).
-      if (P === AXIS_CUBE) return P.pieces[id].faces.find((f) => f.sticker?.index === d)?.sticker?.color ?? null;
-      return app.current.colorAt(s, d);
+    /** The color on the specified model face (null for plastic or empty). */
+    model(slot: string, face: string | number) {
+      return probeFaceAt(app.current, slotByName(slot), face)?.sticker?.color ?? null;
     },
-    sticker(slot: string, face: string, anyFace = false) {
+    sticker(slot: string, face: string | number, anyFace = false) {
+      const st = edit?.shown ?? app.current;
       const s = slotByName(slot);
-      const drawn = edit?.shown ?? app.current; // while editing colors, the state drawn underneath
-      const id = drawn.occ[s];
-      const dir = COMPASS_FACES.indexOf(face);
-      if (id < 0 || dir < 0) return null;
-      const group = meshes[id];
-      let center;
-      if (!P.gridFaces) {
-        const sticker = group.children.find((mesh: any) => probeInfo.get(mesh)?.d === dir);
-        if (!sticker) return null;
-        center = sticker.position.clone();
-      } else {
-        const d = [0, 1, 2, 3, 4, 5].find((k) => ROT_DIR[drawn.ori[s] * 6 + k] === dir)!;
-        if (!P.pieces[id].stickers[d] && !anyFace) return null;
-        center = new THREE.Vector3(...DIRS[d]).multiplyScalar(0.4945);
-      }
-      const p = group.localToWorld(center).project(camera);
-      const r = canvas().getBoundingClientRect();
-      return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+      const surface = probeFaceAt(st, s, face);
+      if (!surface || (!surface.sticker && !anyFace)) return null;
+      return probeScreen(probeFacePose(st, s, surface).point, canvas().getBoundingClientRect());
     },
     at3d: (x: number, y: number) => probe3d().at(x, y),
     /** Every distinct (slot, face, color) drawn in the 3D view, sampled every step CSS pixels. */
@@ -8713,19 +8724,23 @@ function installProbe() {
       for (let s = 0; s < P.numSlots; s++) {
         const id = st.occ[s];
         if (id < 0) continue;
-        for (let dir = 0; dir < 6; dir++) {
-          if (!st.colorAt(s, dir) || !isExposed(st, s, dir)) continue;
-          const local = new THREE.Vector3(...P.slotPos[s]).add(new THREE.Vector3(...DIRS[dir]).multiplyScalar(0.4945));
-          const world = pivot.localToWorld(local.clone());
-          const normal = new THREE.Vector3(...DIRS[dir]).applyQuaternion(pivot.quaternion);
-          if (normal.dot(camera.position.clone().sub(world)) <= 0) continue; // faces away
-          const p = world.project(camera);
-          const h = at(r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height);
-          const name = `${P.slotName(s)}/${COMPASS_FACES[dir]}`;
+        for (const face of P.pieces[id].faces) {
+          if (!face.sticker) continue;
+          let address: string | number = face.sticker.index;
+          if (P.gridFaces) {
+            const dir = ROT_DIR[st.ori[s] * 6 + face.sticker.index];
+            if (!isExposed(st, s, dir)) continue;
+            address = COMPASS_FACES[dir];
+          }
+          const { point, normal } = probeFacePose(st, s, face);
+          if (normal.dot(camera.position.clone().sub(point)) <= 0) continue; // faces away
+          const p = probeScreen(point, r);
+          const h = at(p.x, p.y);
+          const slot = P.slotName(s), name = `${slot}/${address}`;
           if (!h) out.push(`${name}: nothing drawn`);
-          else if (h.slot !== P.slotName(s)) continue; // hidden behind another piece
+          else if (h.slot !== slot) continue; // hidden behind another piece
           else if ("plastic" in h) out.push(`${name}: piece ${h.piece} drawn without it`);
-          else if (h.face !== COMPASS_FACES[dir] || h.piece !== id) out.push(`${name}: ${h.slot}/${h.face} of piece ${h.piece} drawn there`);
+          else if (h.face !== address || h.piece !== id) out.push(`${name}: ${h.slot}/${h.face} of piece ${h.piece} drawn there`);
         }
       }
       return out;

@@ -1,6 +1,7 @@
 // A layer-by-layer solve anchored on the starting top color. Each search follows only
 // the four pieces of its stage, using turn sequences that preserve earlier goals.
 import { CUBE3_ALGORITHMS } from "./algorithms.ts";
+import { pieceStickerColors } from "./piece-faces.ts";
 import { isSolved } from "./analyze.ts";
 import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
@@ -19,6 +20,7 @@ const algorithms = taughtAlgorithms(motion);
 const QUARTERS = ["", "2", "'"];
 
 const UP = 2, DOWN = 3;
+// The 3x3x3 guide names each grid layer by its single outward-facing center sticker.
 const cube3Center = (st: State, direction: number): Color => st.colorAt(CUBE3.slotAt(DIRS[direction]), direction)!;
 
 const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, CUBE3) }));
@@ -135,7 +137,7 @@ function* cube3Operations(state: State, { top = cube3Center(state, UP) }: SolveC
       // A piece is named only when it is the one piece this checkpoint finishes.
       const finished = stage.criterion === "solved" ? unfinished.filter(complete) : [];
       const placed = finished.length === 1 ? finished[0] : undefined;
-      const piece = placed === undefined ? "" : CUBE3.pieces[placed].stickers.filter((c) => c !== null).map((c) => COLOR_NAME[c]).join("-");
+      const piece = placed === undefined ? "" : pieceStickerColors(CUBE3.pieces[placed]).map((c) => COLOR_NAME[c]).join("-");
       const last = index === actions.length - 1 && stageDone;
       const result = piece ? ` to solve the ${piece} ${stage.kind}`
         : last ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
@@ -149,7 +151,7 @@ function* cube3Operations(state: State, { top = cube3Center(state, UP) }: SolveC
     });
     // Edges are placed by matching their stickers to the face centers.
     const referenceCenters = stage.criterion === "solved" && stage.kind === "edge"
-      ? [...new Set(ids.flatMap((id) => CUBE3.pieces[id].stickers.filter((c): c is Color => c !== null)))]
+      ? [...new Set(ids.flatMap((id) => pieceStickerColors(CUBE3.pieces[id])))]
       : [];
     return { stage: stage.stage, label, referenceCenters, followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids, lessonSolved,
       ...effects, parts: [{ name: "turns", turns: turns.length }], regrip: "" };

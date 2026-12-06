@@ -33,7 +33,8 @@
 // right. reachableXCube doesn't rely on that argument: it builds the state and has
 // unreachableReason check it.
 
-import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
+import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
+import { gridStickerColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
 import { fixedOrbitReachability } from "./edit-reachability.ts";
 import { COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
@@ -42,15 +43,16 @@ import { rotsTo, unreachableReason } from "./serialize.ts";
 /** A sticker that hasn't been painted: it may be any color. */
 export const UNPAINTED = "?";
 /**
- * Colors indexed by slot * 6 + direction: a color for a visible sticker, UNPAINTED for a
+ * The grid editor paints square cells, indexed by slot * 6 + direction: a color for a visible sticker, UNPAINTED for a
  * sticker of any color, null for a visible face without a sticker (black plastic),
  * undefined for a face that can't be seen.
  */
 export type FaceColors = (Color | typeof UNPAINTED | null | undefined)[];
 
-/** What the owner sees on the state st: its visible faces' colors. */
+/** The visible colors of the grid cells for the editor. */
 export function visibleColors(st: State): FaceColors {
   const out: FaceColors = new Array(st.puzzle.numSlots * 6).fill(undefined);
+  if (!st.puzzle.gridFaces) return out;
   for (let s = 0; s < st.puzzle.numSlots; s++) {
     if (st.occ[s] < 0) continue;
     for (let d = 0; d < 6; d++) if (isExposed(st, s, d)) out[s * 6 + d] = st.colorAt(s, d);
@@ -124,14 +126,14 @@ function shownColors(colors: FaceColors, s: number): Color[] {
 /** The pieces that can compete for a slot in the current shape. */
 const kindOf = (shape: State, s: number) => shape.puzzle.pieces[shape.occ[s]].kind;
 const piecesOf = (puzzle: PuzzleDef, kind: string) => puzzle.pieces.filter((c) => c.kind === kind);
-const oneSticker = (puzzle: PuzzleDef, kind: string) => piecesOf(puzzle, kind).every((c) => c.stickers.filter(Boolean).length <= 1);
+const oneSticker = (puzzle: PuzzleDef, kind: string) => piecesOf(puzzle, kind).every((c) => pieceStickerColors(c).length <= 1);
 
 function noPiece(shape: State, rules: EditorRules, s: number, cs: Color[]): string {
   const { puzzle } = shape;
   const kind = kindOf(shape, s);
   const sameKind = piecesOf(puzzle, kind);
   const [singular] = rules.kindNames[kind];
-  const can = new Set(sameKind.flatMap((c) => c.stickers.filter((x): x is Color => !!x)));
+  const can = new Set(sameKind.flatMap(pieceStickerColors));
   const allowed = listColors(COLOR_ORDER.filter((c) => can.has(c)), "or");
   const cannot = [...new Set(cs)].filter((c) => !can.has(c));
   // A piece with one sticker: the problem is that sticker, named as such (and circled).
@@ -145,7 +147,7 @@ function noPiece(shape: State, rules: EditorRules, s: number, cs: Color[]): stri
     if (cs.includes(faceColors[k]) && cs.includes(faceColors[k + 1]))
       return `${cap(COLOR_NAME[faceColors[k]])} and ${COLOR_NAME[faceColors[k + 1]]} can never be on the same piece`;
   // Three colors on a corner go around it in a fixed order that no turn can mirror.
-  const hasColors = sameKind.some((c) => cs.every((x) => c.stickers.includes(x)));
+  const hasColors = sameKind.some((c) => cs.every((x) => c.faces.some(({ sticker }) => sticker?.color === x)));
   if (hasColors && cs.length === 3) return `No piece has ${listColors(cs)} arranged this way`;
   if (hasColors) return `No piece in this position can show ${listColors(cs)} this way`;
   return `No piece in this position has ${listColors(cs)}`;
@@ -203,7 +205,7 @@ function candidates(shape: State, colors: FaceColors, s: number, pose: PoseRule)
       for (let d = 0; d < 6 && ok; d++) {
         const want = colors[s * 6 + d];
         if (want === undefined) continue;
-        const has = puzzle.pieces[id].stickers[ROT_DIR[ROT_INV[o] * 6 + d]];
+        const has = gridStickerColor(puzzle.pieces[id], o, d);
         if (want === UNPAINTED ? has === null : has !== want) ok = false;
       }
       if (ok) out.push([id, o]);
@@ -296,7 +298,7 @@ const CENTER_SLOTS = DIRS.map((d) => slotAt(d));
 
 /** Slots of `st` holding pieces of this kind, optionally only those with this sticker color. */
 const slotsOf = (st: State, kind: Kind, color?: Color) =>
-  [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind && (!color || PIECES[st.occ[s]].stickers.includes(color)));
+  [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind && (!color || PIECES[st.occ[s]].faces.some(({ sticker }) => sticker?.color === color)));
 
 /** Trades the pieces in slots a and b, each turned to show what the other showed. False if they can't. */
 function trade(st: State, a: number, b: number): boolean {
@@ -343,7 +345,7 @@ const UNSEEN_CHANGES: ((st: State) => boolean)[] = [
   }),
   // Spin a white or yellow center, or an extension center: only the face on its axis has a sticker.
   ...(["center", "extCenter"] as const).map((kind) => (st: State) => {
-    const s = slotsOf(st, kind).find((s) => PIECES[st.occ[s]].stickers.some((c) => c));
+    const s = slotsOf(st, kind).find((s) => PIECES[st.occ[s]].faces.some(({ sticker }) => sticker));
     if (s === undefined) return false;
     spin(st, s);
     return true;
@@ -495,7 +497,7 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
     // The colors a center of these spots' kind can have (white or yellow on a core center,
     // a side color on an extension center) that no center of that kind shows.
     const kinds = new Set(spots.map((t) => kindOf(shape, t)));
-    const can = new Set(puzzle.pieces.filter((c) => kinds.has(c.kind)).flatMap((c) => c.stickers.filter((x): x is Color => !!x)));
+    const can = new Set(puzzle.pieces.filter((c) => kinds.has(c.kind)).flatMap(pieceStickerColors));
     const there = new Set<Color>();
     for (let s = 0; s < puzzle.numSlots; s++) if (shape.occ[s] >= 0 && kinds.has(kindOf(shape, s))) for (const c of shownColors(colors, s)) there.add(c);
     const none = COLOR_ORDER.filter((c) => can.has(c) && !there.has(c));
@@ -521,7 +523,10 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
     return left.length === 1 ? `${lead} should be ${COLOR_NAME[left[0]]}` : say(left.map((c) => COLOR_NAME[c]));
   }
   const have = new Map<string, number>();
-  for (const c of puzzle.pieces) if (c.kind === kind) have.set(key(c.stickers), (have.get(key(c.stickers)) ?? 0) + 1);
+  for (const c of puzzle.pieces) if (c.kind === kind) {
+    const colors = key(pieceStickerColors(c));
+    have.set(colors, (have.get(colors) ?? 0) + 1);
+  }
   let short = new Set([...have].filter(([k, n]) => n > (shown.get(k) ?? 0)).map(([k]) => k));
   // With no piece missing, a spot's own colors are right and only their arrangement is wrong.
   if (!short.size) short = new Set(spots.map((t) => key(shownColors(colors, t))).filter((k) => have.has(k)));
@@ -588,7 +593,7 @@ function fitAt(puzzle: PuzzleDef, colors: FaceColors, t: number, id: number, pos
     for (let d = 0; d < 6 && ok; d++) {
       const want = colors[t * 6 + d];
       if (want === undefined) continue;
-      const has = c.stickers[ROT_DIR[ROT_INV[o] * 6 + d]];
+      const has = gridStickerColor(c, o, d);
       if (want === null || want === UNPAINTED) ok = want === null ? has === null : has !== null;
       else if (has === null) ok = false;
       else if (has !== want) changes.push([want, has, d]);

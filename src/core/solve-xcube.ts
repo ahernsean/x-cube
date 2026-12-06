@@ -225,7 +225,7 @@ function buildCoreTable(): Int8Array {
   return table;
 }
 
-const whiteMask = (st: State, slots: number[]) => slots.reduce((m, s, i) => m | (PIECES[st.occ[s]].stickers.includes("W") ? 1 << i : 0), 0);
+const whiteMask = (st: State, slots: number[]) => slots.reduce((m, s, i) => m | (PIECES[st.occ[s]].faces.some(({ sticker }) => sticker?.color === "W") ? 1 << i : 0), 0);
 
 function coreTurns(st: State): Turn[] {
   const table = (coreTable ??= buildCoreTable());
@@ -260,7 +260,7 @@ function coreTurns(st: State): Turn[] {
 /** The five kinds tracked, in stage order, with the slots their codes index into. */
 const TRACKED = (() => {
   const marker = (h: Vec3) => (h[1] ? (h[1] > 0 ? 2 : 3) : h[2] > 0 ? 4 : 5);
-  const of = (kind: Kind, color: "W" | "Y" | null) => PIECES.filter((c) => c.kind === kind && (!color || c.stickers.includes(color))).map((c) => c.id);
+  const of = (kind: Kind, color: "W" | "Y" | null) => PIECES.filter((c) => c.kind === kind && (!color || c.faces.some(({ sticker }) => sticker?.color === color))).map((c) => c.id);
   const kinds = [
     { stage: "coreTop", target: 1, ids: of("singleEdge", "W"), slots: EDGE_SLOTS, good: (s: number, axis: number) => SLOT_POS[s][1] === 1 && axis === 1 },
     { stage: "coreTopC", target: 1, ids: of("coreCorner", "W"), slots: CORNER_SLOTS, good: (s: number, axis: number) => SLOT_POS[s][1] === 1 && axis === 1 },
@@ -569,7 +569,7 @@ function shapeOperation(st: State): SolveStep {
 function coreOperation(st: State): SolveStep | null {
   const core = coreTurns(st);
   if (core.length) {
-    const wrong = [...CORNER_SLOTS, ...SINGLE_SLOTS].filter((s) => PIECES[st.occ[s]].stickers.includes("W") !== SLOT_POS[s][1] > 0);
+    const wrong = [...CORNER_SLOTS, ...SINGLE_SLOTS].filter((s) => PIECES[st.occ[s]].faces.some(({ sticker }) => sticker?.color === "W") !== SLOT_POS[s][1] > 0);
     return { stage: "core", goal: "Bring the white core pieces up and the yellow ones down",
       lessons: positioningLessons(core.length, "Position the core pieces while keeping the X shape", "Finish bringing the white core pieces up and the yellow ones down"), alg: formatAlg(core), turns: core, parts: [{ name: "turns", turns: core.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: "" };
   }
