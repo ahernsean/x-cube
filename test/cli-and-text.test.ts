@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
+import { effect, faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
 import { PIECES, NUM_SLOTS, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
@@ -12,7 +12,7 @@ import { decodeState, encodeState, encodeX1 } from "../src/core/serialize.ts";
 
 const after = (alg: string, from = State.solved()) => {
   const st = from.clone();
-  assert.ok(applyTurns(st, parseAlg(alg)).ok);
+  assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
 
@@ -87,6 +87,36 @@ test("cli: effect says the corner 3-cycle moves 3 pieces and prints no flat view
   assert.equal(r.status, 0, r.err);
   assert.match(r.out, /^pieces moved: 3$/m);
   assert.ok(!r.out.includes("    L          F"), "effect has no flat view");
+});
+
+test("effect: a center spin counts only when the turned faces look different", () => {
+  for (const puzzle of PUZZLES) {
+    const solved = State.solved(puzzle);
+    const turned = after("U", solved);
+    assert.deepEqual(effect(solved, turned).twisted, puzzle.gridFaces ? [] : ["U"], puzzle.name);
+    assert.deepEqual(effect(turned, solved).twisted, puzzle.gridFaces ? [] : ["U"], puzzle.name);
+  }
+});
+
+test("cli: the net and visible face changes use the grid capability", () => {
+  for (const puzzle of PUZZLES) {
+    const solved = State.solved(puzzle);
+    const turned = after("U", solved);
+    const report = effect(solved, turned);
+    for (const command of ["show", "effect"]) {
+      const { status, out, err } = xc(command, "U", "--puzzle", puzzle.id);
+      assert.equal(status, 0, err);
+      if (puzzle.gridFaces) {
+        assert.ok(report.visibleChanges > 0, puzzle.name);
+        assert.ok(out.includes(`visible face changes: ${report.visibleChanges}\n`), puzzle.name);
+        assert.equal(out.includes(netView(turned)), command === "show", puzzle.name);
+      } else {
+        assert.equal(report.visibleChanges, 0);
+        assert.doesNotMatch(out, /visible face changes|^\s+L\s+F\s+R\s+B$/m);
+        assert.match(out, /^  twisted in place: U$/m);
+      }
+    }
+  }
 });
 
 test("cli: order says R U looks like the start again after 105 repetitions, and not before", () => {

@@ -11,7 +11,7 @@
 
 import { effect, isHomeShape, netView, statusLine } from "../core/analyze.ts";
 import { formatAlg as formatAlgOf, parseAlg as parseAlgOf } from "../core/notation.ts";
-import { AXIS_CUBE, PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
+import { PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
 import { METHODS, planLessons } from "../core/solve.ts";
 
@@ -52,11 +52,10 @@ function main(argv: string[]) {
       console.log(`alg: ${formatAlg(turns)}  (${turns.length} turns)`);
       if (!r.ok) console.log(`STOPPED: ${r.error}`);
       console.log(statusLine(st));
-      // The net needs stickers indexed by direction, which the Axis Cube lacks.
-      if (cmd === "show" && P !== AXIS_CUBE) console.log("\n" + netView(st) + "\n");
+      // The text net and the face-change count describe axis-aligned grid cells.
+      if (cmd === "show" && P.gridFaces) console.log("\n" + netView(st) + "\n");
       const e = effect(start, st);
-      // Counting visible face changes needs stickers indexed by direction, which the Axis Cube lacks.
-      if (P !== AXIS_CUBE) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
+      if (P.gridFaces) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
       console.log(`pieces moved: ${e.moved.length}`);
       for (const c of e.cycles) console.log("  cycle: " + c);
       for (const t of e.twisted) console.log("  twisted in place: " + t);
