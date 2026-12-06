@@ -8071,14 +8071,15 @@ function endEdit(apply: boolean) {
 // it only reads: it draws into its own offscreen buffer, so the visible views don't change.
 // - model(slot, face): the color the puzzle model says is there.
 // - sticker(slot, face): where the center of the sticker appears on screen (client
-//   coordinates), to aim gestures at. Use a sticker index in the piece, or a world direction for grid cells.
+//   coordinates), including while its piece moves. Use a sticker index in the piece,
+//   or a world direction for grid cells.
 // - at3d(x, y), scan3d() and flatFace(face): what is drawn there. One offscreen pass draws
 //   each sticker in a color that encodes its piece and face (an ID buffer); the slot
 //   and direction it is drawn at come from that piece's mesh transform (not from the
 //   model), along with the piece the model has in that slot; a second pass draws each sticker in the plain
 //   color of the material it is drawn with (no lighting, shading, shadows, glow or
 //   gloss), which gives the color.
-// Answers are meaningful only while nothing is moving (idle()).
+// Drawing comparisons against the model are meaningful while nothing is moving (idle()).
 
 const probeInfo = new Map<any, number>();
 const probeSurfaces: { piece: number; face: ShapeFace | null }[] = [];
@@ -8698,7 +8699,10 @@ function installProbe() {
       const s = slotByName(slot);
       const surface = probeFaceAt(st, s, face);
       if (!surface || (!surface.sticker && !anyFace)) return null;
-      return probeScreen(probeFacePose(st, s, surface).point, canvas().getBoundingClientRect());
+      const center = new THREE.Vector3(...centroid(surface.vertices));
+      // The mesh follows the finger before the state records a turn.
+      const point = meshes[st.occ[s]].localToWorld(center);
+      return probeScreen(point, canvas().getBoundingClientRect());
     },
     at3d: (x: number, y: number) => probe3d().at(x, y),
     /** Every distinct (slot, face, color) drawn in the 3D view, sampled every step CSS pixels. */
