@@ -37,12 +37,9 @@ function rotatedOutlineKey(rotation: Mat3, vertices: readonly Vec3[]): string {
   return [...points.slice(first), ...points.slice(0, first)].join(";");
 }
 
-/** Precompute local symmetries and an appearance code shared by all coincident oriented pieces. */
-export function buildAppearances(pieces: readonly Piece[]) {
-  const appearanceClass = new Int16Array(pieces.length);
-  const canonOri = new Uint8Array(pieces.length * NUM_ROT);
+/** Precompute an appearance code shared by all coincident oriented pieces. */
+export function buildAppearances(pieces: readonly Piece[]): Uint16Array {
   const orientedAppearance = new Uint16Array(pieces.length * NUM_ROT);
-  const classes = new Map<number, number>();
   const orientations = new Map<string, number>();
   const outlines = new Map<readonly Vec3[], string[]>();
 
@@ -55,7 +52,6 @@ export function buildAppearances(pieces: readonly Piece[]) {
       }
       return ROTATIONS.map((m, r) => `${sticker?.color ?? "-"}:${rotatedVectorKey(m, normal)}:${outline[r]}`);
     });
-    const first = new Map<number, number>();
     for (let r = 0; r < NUM_ROT; r++) {
       const signature = faceKeys.map((keys) => keys[r]).sort().join("|");
       let code = orientations.get(signature);
@@ -65,14 +61,8 @@ export function buildAppearances(pieces: readonly Piece[]) {
         if (code >= 0xffff) throw new Error("too many piece appearances");
         orientations.set(signature, code);
       }
-      const index = id * NUM_ROT + r;
-      orientedAppearance[index] = code;
-      if (!first.has(code)) first.set(code, r);
-      canonOri[index] = first.get(code)!;
+      orientedAppearance[id * NUM_ROT + r] = code;
     }
-    const homeCode = orientedAppearance[id * NUM_ROT];
-    if (!classes.has(homeCode)) classes.set(homeCode, classes.size);
-    appearanceClass[id] = classes.get(homeCode)!;
   }
-  return { appearanceClass, canonOri, orientedAppearance };
+  return orientedAppearance;
 }

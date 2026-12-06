@@ -12,23 +12,13 @@ function legacyGridColors(puzzle: PuzzleDef): (Color | null)[][] {
   return puzzle.pieces.map(({ home }) => DIRS.map((_, d) => isExposed(solved, home, d) ? FACE_COLOR[d] : null));
 }
 
-test("faces: grid face colors, look-alike classes and canonical orientations agree with the direction index", () => {
+test("faces: grid face colors agree with the direction index", () => {
   for (const puzzle of PUZZLES.filter((p) => p.gridFaces)) {
     const colors = legacyGridColors(puzzle);
-    const classes = new Map<string, number>();
     for (const piece of puzzle.pieces) {
       const { id, faces } = piece;
       assert.equal(faces.length, 6, puzzle.name);
       assert.deepEqual(piece.stickers, colors[id], puzzle.name);
-      const key = colors[id].map((c) => c ?? "-").join("");
-      if (!classes.has(key)) classes.set(key, classes.size);
-      assert.equal(puzzle.appearanceClass[id], classes.get(key), puzzle.name);
-
-      const signatures = ROTATIONS.map((_, r) =>
-        colors[id].map((color, d) => color ? `${color}${ROT_DIR[r * 6 + d]}` : "").join(""));
-      for (let r = 0; r < NUM_ROT; r++) {
-        assert.equal(puzzle.canonOri[id * NUM_ROT + r], signatures.indexOf(signatures[r]), puzzle.name);
-      }
     }
   }
 });
@@ -76,6 +66,28 @@ function legacyAppearanceAndSolved(puzzle: PuzzleDef) {
   };
 }
 
+test("faces: oriented appearance codes preserve which rotated pieces look alike", () => {
+  for (const puzzle of PUZZLES) {
+    const { appearance } = legacyAppearanceAndSolved(puzzle);
+    const single = new State(undefined, undefined, puzzle);
+    const oldToNew = new Map<string, number>();
+    const newToOld = new Map<number, string>();
+    for (const { id, name } of puzzle.pieces) {
+      single.occ[0] = id;
+      for (let r = 0; r < NUM_ROT; r++) {
+        single.ori[0] = r;
+        const old = appearance(single);
+        const code = puzzle.orientedAppearance[id * NUM_ROT + r];
+        const label = `${puzzle.name} ${name}, rotation ${r}`;
+        assert.equal(oldToNew.get(old) ?? code, code, label);
+        assert.equal(newToOld.get(code) ?? old, old, label);
+        oldToNew.set(old, code);
+        newToOld.set(code, old);
+      }
+    }
+  }
+});
+
 test("faces: shared appearance and solved checks agree with the previous checks on every puzzle", () => {
   let seed = 2391;
   const pick = (n: number) => {
@@ -99,16 +111,6 @@ test("faces: shared appearance and solved checks agree with the previous checks 
       compareKeys(st);
       assert.equal(isSolved(st), legacy.solved(st), puzzle.name);
     };
-
-    // Exercise every old appearance on the same slot, including twins and spins.
-    const single = new State(undefined, undefined, puzzle);
-    for (const { id } of puzzle.pieces) {
-      single.occ[0] = id;
-      for (let r = 0; r < NUM_ROT; r++) {
-        single.ori[0] = r;
-        compareKeys(single);
-      }
-    }
 
     for (let r = 0; r < NUM_ROT; r++) {
       const rotated = wholeRotation(puzzle, r);
@@ -145,9 +147,8 @@ test("faces: an asymmetric outline distinguishes spins about an unchanged face n
   const [a, b, c] = face.vertices;
   const sameFace = { ...face, vertices: [b, c, a] };
   const twin = { ...piece, id: 1, faces: [sameFace] };
-  const { orientedAppearance, canonOri } = buildAppearances([piece, twin]);
+  const orientedAppearance = buildAppearances([piece, twin]);
   const spun = axisRotation(1, 1);
   assert.equal(orientedAppearance[0], orientedAppearance[NUM_ROT]);
   assert.notEqual(orientedAppearance[spun], orientedAppearance[0]);
-  assert.notEqual(canonOri[spun], canonOri[0]);
 });

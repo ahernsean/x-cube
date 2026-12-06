@@ -178,10 +178,6 @@ export interface PuzzleDef<K extends string = string> {
   slotName(s: number): string;
   /** The solved occupancy keys (State.shapeKey) in each orientation, regardless of piece geometry. */
   homeShapes: readonly string[];
-  /** Look-alike class per piece in the solved frame. */
-  appearanceClass: Int16Array;
-  /** canonOri[id * NUM_ROT + r] = first rotation of this piece with the same face appearance as r. */
-  canonOri: Uint8Array;
   /** orientedAppearance[id * NUM_ROT + r] is shared by all pieces and rotations with coincident faces. */
   orientedAppearance: Uint16Array;
   scratchOcc: Int16Array;
@@ -278,7 +274,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     slotName,
     homeShapes,
     gridFaces: true,
-    ...buildAppearances(pieces),
+    orientedAppearance: buildAppearances(pieces),
     scratchOcc: new Int16Array(numSlots),
     scratchOri: new Uint8Array(numSlots),
   };
@@ -484,7 +480,7 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   },
   faceColor: AXIS_COLORS,
   pieces: axisPieces,
-  ...buildAppearances(axisPieces),
+  orientedAppearance: buildAppearances(axisPieces),
   scratchOcc: new Int16Array(CUBE3.numSlots),
   scratchOri: new Uint8Array(CUBE3.numSlots),
 };
