@@ -1,7 +1,6 @@
 // Editing a position: its shape, and the colors of its stickers.
 //
-// The Lab's editor (Edit puzzle) lets the owner set the shape (shape editing, at the end of
-// this file) and paint the stickers that can be seen. fitColors finds a state with that shape whose
+// The Lab's editor (Edit puzzle) lets the owner set the shape (shape editing, in edit-shape.ts) and paint the stickers that can be seen. fitColors finds a state with that shape whose
 // visible faces show exactly those colors, using each piece once, or says why there is
 // none. Faces that can't be seen (pressed against a neighbor) are not constrained, so
 // hidden pieces and the hidden faces of visible ones are filled in as needed, keeping
@@ -33,6 +32,8 @@
 // right. reachableXCube doesn't rely on that argument: it builds the state and has
 // unreachableReason check it.
 
+import { UNPAINTED, outwardDir, cap, problem, numberWord, ALL_ROTS, CENTER_SLOTS, type Draft } from "./edit-common.ts";
+import { shapeDraftColors } from "./edit-shape.ts";
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { gridStickerColor, hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
@@ -41,7 +42,8 @@ import { COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR,
 import { rotsTo, unreachableReason } from "./serialize.ts";
 
 /** A sticker that hasn't been painted: it may be any color. */
-export const UNPAINTED = "?";
+export { UNPAINTED, draftFilled } from "./edit-common.ts";
+export type { Draft } from "./edit-common.ts";
 /**
  * The grid editor paints square cells, indexed by slot * 6 + direction: a color for a visible sticker, UNPAINTED for a
  * sticker of any color, null for a visible face without a sticker (black plastic),
@@ -96,13 +98,6 @@ export interface Hint {
   clause?: boolean;
 }
 
-/** Direction pointing away from the core for an outer (extension) slot, or -1. */
-export function outwardDir(s: number): number {
-  const p = SLOT_POS[s];
-  const axis = p.findIndex((c) => Math.abs(c) === 2);
-  return axis < 0 ? -1 : axis * 2 + (p[axis] > 0 ? 0 : 1);
-}
-
 /** "red, yellow, and orange". */
 function listColors(cs: Color[], and = "and"): string {
   const n = cs.map((c) => COLOR_NAME[c]);
@@ -111,7 +106,6 @@ function listColors(cs: Color[], and = "and"): string {
 
 /** The order colors are listed in. */
 const COLOR_ORDER: Color[] = ["W", "Y", "G", "B", "R", "O"];
-const ALL_ROTS = [...Array(NUM_ROT).keys()];
 
 /** The colors showing on slot s (a color twice if painted twice), in COLOR_ORDER. */
 function shownColors(colors: FaceColors, s: number): Color[] {
@@ -153,9 +147,6 @@ function noPiece(shape: State, rules: EditorRules, s: number, cs: Color[]): stri
   return `No piece in this position has ${listColors(cs)}`;
 }
 
-export const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
-
-export const problem = (text: string, slots: number[]): Problem => ({ text, slots });
 /** A problem whose text ends in `hint`, if any (else `fallback`), haloing and marking where the hint means. */
 const hinted = (text: string, slots: number[], hint: Hint | null, fallback?: string): Problem => {
   const end = hint?.text ?? fallback;
@@ -164,8 +155,6 @@ const hinted = (text: string, slots: number[], hint: Hint | null, fallback?: str
   return out;
 };
 
-const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"];
-export const numberWord = (n: number) => NUMBER_WORDS[n] ?? String(n);
 
 type PoseRule = (puzzle: PuzzleDef, s: number, id: number, ori: number) => boolean;
 type ReachableFit = { state: State; problem?: undefined } | { state: null; problem: Problem };
@@ -294,7 +283,6 @@ const SOLVED = State.solved();
 /** The core center each extension center is fused to. */
 const FUSED_TO = new Map(PIECES.filter((c) => c.kind === "extCenter").map((c) => [c.id, SOLVED.occ[SLOT_NEIGHBOR[c.home * 6 + (c.outward! ^ 1)]]]));
 /** The core center slot in each direction. */
-const CENTER_SLOTS = DIRS.map((d) => slotAt(d));
 
 /** Slots of `st` holding pieces of this kind, optionally only those with this sticker color. */
 const slotsOf = (st: State, kind: Kind, color?: Color) =>
@@ -972,5 +960,10 @@ function editorRules(puzzle: PuzzleDef): EditorRules {
 }
 
 
-export { draftFilled, draftSpots, draftProblems, draftTap, repaint, draftColors, stickerChoice } from "./edit-shape.ts";
-export type { Carry, Draft, TapResult } from "./edit-shape.ts";
+/** The colors shown by a draft, including an unfinished X-Cube shape. */
+export function draftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
+  if (d.shape.puzzle.editableShape) return shapeDraftColors(d, paint);
+  return Array.from({ length: d.shape.puzzle.numSlots * 6 }, (_, i) =>
+    isExposed(d.shape, Math.floor(i / 6), i % 6) ? (paint[i] ?? UNPAINTED) : undefined,
+  );
+}

@@ -348,6 +348,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/core/edit.ts`: the Lab's editor: fitting painted sticker colors to real pieces
   (`fitColors`) for the X-Cube and 3x3x3.
 - `src/core/edit-shape.ts`: the X-Cube shape editor (`draftTap` and the other shape draft functions).
+- `src/core/edit-common.ts`: draft state and helpers shared by the color and shape editors.
 - `src/core/edit-reachability.ts` computes the joint permutation parities and orientation
   totals that a fixed-grid puzzle's turns allow. The 3x3x3 editor uses those constraints
   to tell whether turns can reach the fitted colors.

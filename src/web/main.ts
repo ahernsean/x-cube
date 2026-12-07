@@ -1,3 +1,4 @@
+import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../core/edit-shape.ts";
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
@@ -6,7 +7,7 @@ import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError, turnsLike } from "../core/notation.ts";
 import { AXIS_CUBE, COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
-import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
+import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";

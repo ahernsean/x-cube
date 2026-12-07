@@ -1,11 +1,9 @@
 // Only the X-Cube changes shape; its editor follows the rules of its core and extensions.
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
-import { isExposed } from "./analyze.ts";
 import { NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color } from "./puzzle.ts";
-import { UNPAINTED, outwardDir, cap, problem, numberWord, type FaceColors, type Problem } from "./edit.ts";
+import { UNPAINTED, outwardDir, cap, problem, numberWord, ALL_ROTS, CENTER_SLOTS, draftFilled, type Draft } from "./edit-common.ts";
+import type { FaceColors, Problem } from "./edit.ts";
 
-const ALL_ROTS = [...Array(NUM_ROT).keys()];
-const CENTER_SLOTS = DIRS.map((d) => slotAt(d));
 
 // ---------------------------------------------------------------- shape editing
 //
@@ -95,29 +93,6 @@ function editShape(shape: State, s: number, target?: number): { shape: State; ca
   }
   return { shape: st, carries: list };
 }
-
-// A shape being edited may be wrong for a while, as paint may. A draft is a real position
-// (`shape`) and the changes tapped since that no moves of real pieces
-// account for yet: extension pieces taken away (`removed`) and blank ones put in
-// (`added`). When the changed shape is one the puzzle can have (draftProblems finds
-// nothing), the changes are made by moving real pieces and the two sets empty.
-
-export interface Draft {
-  shape: State;
-  /** Outer slots filled in `shape` that have been emptied. */
-  removed: Set<number>;
-  /** Outer slots empty in `shape` that have been filled. */
-  added: Set<number>;
-  /**
-   * For a core piece with more bare spots than its one sticker, the bare spot its sticker
-   * faces, as a tap with a color chose it (core slot → outer spot). Kept while that spot is
-   * bare; see `stickerSpot`.
-   */
-  faces?: Map<number, number>;
-}
-
-/** Whether slot s is filled in the draft's shape. */
-export const draftFilled = (d: Draft, s: number) => (d.shape.occ[s] >= 0 && !d.removed.has(s)) || d.added.has(s);
 
 const EDGE_SLOTS = ALL_SLOTS().filter((s) => outwardDir(s) < 0 && span(s) === 2);
 function ALL_SLOTS() {
@@ -377,12 +352,7 @@ function unitOf(s: number): number[] {
  * face is covered, it is on the piece's bare side, if it has just one (a core edge with
  * pieces on both sides has none). A sticker without paint is UNPAINTED.
  */
-export function draftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
-  if (!d.shape.puzzle.editableShape) {
-    return Array.from({ length: d.shape.puzzle.numSlots * 6 }, (_, i) =>
-      isExposed(d.shape, Math.floor(i / 6), i % 6) ? (paint[i] ?? UNPAINTED) : undefined,
-    );
-  }
+export function shapeDraftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
   const out: FaceColors = new Array(NUM_SLOTS * 6).fill(undefined);
   const hinted = hintedSpots(d);
   for (const s of ALL_SLOTS()) {
