@@ -10,7 +10,9 @@ test("piece mesh: grid settings keep 300 triangles and flat face corners", () =>
     const look = puzzle.pieceLook;
     const faces = insetPieceFaces(puzzle.pieces[0].faces, look);
     const geometry = roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
-    assert.equal(geometry.attributes.position.count / 3, 300);
+    assert.ok(geometry.index, "the body shares coincident vertices");
+    assert.equal(geometry.index.count / 3, 300);
+    assert.equal(geometry.attributes.position.count, 152);
     const pos = geometry.attributes.position, normals = geometry.attributes.normal;
     for (const face of faces) for (const vertex of face.vertices) {
       assert.ok(Array.from({ length: pos.count }, (_, i) => i).some((i) =>

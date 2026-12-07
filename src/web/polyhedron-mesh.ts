@@ -13,13 +13,24 @@ export function insetPieceFaces(faces: readonly ShapeFace[], look: PieceLook, ra
 /** Expand an inset polyhedron by a ball of the rounding radius. Flat faces are joined
  * by cylindrical edges and spherical corners, all with continuous surface normals. */
 export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace[], radius: number, segments = 6, cornerMesh: PieceLook["cornerMesh"] = "ring"): Three.BufferGeometry {
-  const positions: number[] = [], normals: number[] = [];
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
+  const vertexIndex = new Map<string, number>();
   const faceNormals = faces.map(({ normal }) => new THREE.Vector3(...normal));
   const vertices = new Map<Vec3, { point: Three.Vector3; normals: Three.Vector3[] }>();
   const edges = new Map<Vec3, Map<Vec3, Three.Vector3>>();
   const emit = (p: Three.Vector3, n: Three.Vector3) => {
-    positions.push(p.x + n.x * radius, p.y + n.y * radius, p.z + n.z * radius);
-    normals.push(n.x, n.y, n.z);
+    // Share only vertices with the same float32 position and normal, as uploaded to
+    // the GPU. Distinct normals at a coincident position must stay separate.
+    const values = [p.x + n.x * radius, p.y + n.y * radius, p.z + n.z * radius, n.x, n.y, n.z].map(Math.fround);
+    const key = values.join(",");
+    let index = vertexIndex.get(key);
+    if (index === undefined) {
+      index = positions.length / 3;
+      vertexIndex.set(key, index);
+      positions.push(...values.slice(0, 3));
+      normals.push(...values.slice(3));
+    }
+    indices.push(index);
   };
   const edgeSegments = cornerMesh === "normal-grid" ? segments * 2 : segments;
   const arc = (a: Three.Vector3, b: Three.Vector3) => Array.from({ length: edgeSegments + 1 }, (_, i) => {
@@ -98,6 +109,7 @@ export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace
   }
 
   const geo = new THREE.BufferGeometry();
+  geo.setIndex(indices);
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   return geo;
