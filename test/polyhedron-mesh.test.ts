@@ -41,3 +41,13 @@ test("piece mesh: face insets preserve the Axis Cube cut geometry", () => {
     }
   }
 });
+
+test("piece mesh: quadratic stickers lie on tilted faces", () => {
+  const front = XCUBE.pieces[0].faces.find(({ normal }) => normal[2] === 1)!;
+  const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
+  const rotate = (p: readonly [number, number, number]) => new THREE.Vector3(...p).applyQuaternion(tilt).toArray() as [number, number, number];
+  const face = { ...front, normal: rotate(front.normal), vertices: front.vertices.map(rotate) };
+  const sticker = polygonSticker(THREE, face, 0.07, 0.0125, 0.07, "quadratic");
+  const drawnNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(sticker.rotation);
+  assert.ok(drawnNormal.distanceTo(new THREE.Vector3(...face.normal)) < 1e-6);
+});

@@ -110,6 +110,8 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
   const u = curve === "quadratic"
     ? (Math.abs(n.x) > 0.5 ? new THREE.Vector3(0, 0, -Math.sign(n.x)) : new THREE.Vector3(Math.abs(n.z) > 0.5 ? Math.sign(n.z) : 1, 0, 0))
     : new THREE.Vector3(...face.vertices[0]).sub(center).normalize();
+  // The grid-aligned film direction is projected for tilted faces as well.
+  if (curve === "quadratic") u.addScaledVector(n, -n.dot(u)).normalize();
   const v = new THREE.Vector3().crossVectors(n, u);
   const points = face.vertices.map((p) => {
     const rel = new THREE.Vector3(...p).sub(center);
