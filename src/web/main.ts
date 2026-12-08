@@ -13,8 +13,7 @@ import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid } from "../core/polyhedron.ts";
-import { axisPieceFaces } from "../core/axis-cube.ts";
-import { polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
+import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { AxisOcclusion } from "./axis-occlusion.ts";
 import { AxisGlowRender } from "./axis-glow.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
@@ -60,8 +59,6 @@ const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let axisOcclusion: AxisOcclusion | undefined;
 let axisGlow: AxisGlowRender | undefined;
-const AXIS_BEVEL_RADIUS = 0.086;
-const AXIS_GAP = 0.008;
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 // Preset views are orientations of the pivot. "Home" is the three-quarter view.
 type Quat = [number, number, number, number]; // x, y, z, w
@@ -330,12 +327,8 @@ function initScene(canvas: HTMLCanvasElement) {
   camera.position.set(0, 0, 13.5);
   camera.lookAt(0, 0, 0);
 
-  // Pieces nearly touch, as on the real puzzle: a hairline gap between them.
-  // Rounded like a real cube's plastic. Dark gray, not black, so that inside faces
-  // facing different ways can be told apart by their shading.
-  // Two segments across each rounded edge: at iPad resolution they looked the same as four,
-  // the edge's normals being set at each vertex, with 300 triangles a piece instead of 972.
-  const body = roundedBox(0.985, BODY_RADIUS, 2);
+  // Filled by buildPieceMeshes from the current grid piece's faces.
+  let body: any, plane: any;
   // Glossy plastic: small, tight highlights that slide along the rounded edges and
   // corners as the cube tumbles (the lights stay put while the puzzle turns).
   // Glossy molded plastic. Physically based plastic reflects only ~4% at its surface,
@@ -360,7 +353,6 @@ function initScene(canvas: HTMLCanvasElement) {
   let axisBodyMat: any;
   const axisStickerMats = new Map<Color, any>();
   // Stickers sit on the flat part of each face, with rounded corners.
-  const plane = roundedSquare(0.82, 0.07);
   const mats = new Map<Color, any>();
   const dark = getComputedStyle(document.documentElement).getPropertyValue("--unstickered").trim() || "#2b2f2e";
   // Columns of vertices at the ends and where an open end is cut back to (GLOW_CUT).
@@ -464,7 +456,7 @@ function initScene(canvas: HTMLCanvasElement) {
     axisOcclusion?.clearPieces();
     axisGlow?.clear();
     // Polygonal faces need volume occlusion and a separate image-space glow (#63, items 2 and 3).
-    if (P === AXIS_CUBE && !axisOcclusion) {
+    if (!P.gridFaces && !axisOcclusion) {
       axisOcclusion = new AxisOcclusion(THREE);
       axisBodyMat = axisOcclusion.material(bodyMat.clone());
       axisBodyMat.color.setHex(0x35363a);
@@ -481,56 +473,53 @@ function initScene(canvas: HTMLCanvasElement) {
     }
     probeSurfaces.length = 0;
     for (const list of [meshes, bodyAo, aoFaces, glows, stickerMesh3d, tileMesh]) list.length = 0;
+    const generated = new Map<string, any>();
     for (const c of P.pieces) {
       const g = new THREE.Group();
       pivot.add(g);
       meshes[c.id] = g;
-      // Polygonal pieces use rounded polyhedra and polygon stickers (#63, items 2 and 3).
-      if (P === AXIS_CUBE) {
-        const home = P.slotPos[c.home];
-        const faces = axisPieceFaces(home, AXIS_GAP, AXIS_BEVEL_RADIUS);
-        // Slightly inset the volume so filtering leaves convex edges in full light.
-        axisOcclusion!.addPiece(g, axisPieceFaces(home, AXIS_GAP, 0.022));
-        const plastic = new THREE.Mesh(roundedPolyhedron(THREE, faces, AXIS_BEVEL_RADIUS), axisBodyMat);
-        plastic.castShadow = plastic.receiveShadow = true;
-        registerProbeMesh(plastic, c.id);
-        g.add(plastic);
-        for (const face of faces) {
-          if (!face.sticker) continue;
-          const { color, index } = face.sticker;
-          const { geometry, position, rotation } = polygonSticker(THREE, face, AXIS_BEVEL_RADIUS);
-          const sticker = new THREE.Mesh(varyFilm(geometry, c.id * 6 + index), matFor(color, axisOcclusion));
-          sticker.position.copy(position);
-          sticker.quaternion.copy(rotation);
-          sticker.receiveShadow = true;
-          registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
-          g.add(sticker);
-          axisGlow!.add(THREE, sticker, STICKER[color]);
-        }
-        continue;
+      // The body and sticker outlines come from the piece's faces for every puzzle.
+      const look = P.pieceLook;
+      const faces = insetPieceFaces(c.faces, look);
+      const volumeShading = !P.gridFaces;
+      if (volumeShading) axisOcclusion!.addPiece(g, insetPieceFaces(c.faces, look, 0.022));
+      const key = JSON.stringify(faces.map(({ normal, vertices }) => [normal, vertices]));
+      let geometry = generated.get(key);
+      if (!geometry) {
+        geometry = roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
+        generated.set(key, geometry);
       }
-      // The box, net and glow bands use the six grid faces in direction order.
-      const bodyMesh = new THREE.Mesh(withAoColors(body), bodyMat);
-      bodyMesh.castShadow = true;
-      bodyMesh.receiveShadow = true;
+      if (!volumeShading && c.id === 0) {
+        body = geometry;
+        const front = faces.find((f) => f.normal[2] === 1)!;
+        plane = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve).geometry;
+        copyLook!.body = body;
+        copyLook!.plane = plane;
+      }
+      const bodyMesh = new THREE.Mesh(volumeShading ? geometry : withAoColors(geometry), volumeShading ? axisBodyMat : bodyMat);
+      bodyMesh.castShadow = bodyMesh.receiveShadow = true;
       g.add(bodyMesh);
-      registerBody(c.id, bodyMesh, 0.985);
       registerProbeMesh(bodyMesh, c.id);
+      if (!volumeShading) registerBody(c.id, bodyMesh, 1 - 2 * look.gap);
       const aoList: AoFace[] = [];
       aoFaces[c.id] = aoList;
-      c.faces.forEach((face, d) => {
-        const col = face.sticker?.color;
-        if (!col) return;
-        const m = new THREE.Mesh(varyFilm(withAoColors(plane), c.id * 6 + d), matFor(col));
-        m.receiveShadow = true;
-        registerProbeMesh(m, c.id, face);
-        stickerMesh3d[c.id * 6 + d] = m;
-        const [px, py, pz, rx, ry] = faceXform[d];
-        m.position.set(px, py, pz);
-        m.rotation.set(rx, ry, 0);
-        g.add(m);
-        aoList.push(aoFace(m, d, "3d"));
-      });
+      for (const face of faces) {
+        if (!face.sticker) continue;
+        const { color, index } = face.sticker;
+        const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+        const sticker = new THREE.Mesh(varyFilm(volumeShading ? made.geometry : withAoColors(made.geometry), c.id * 6 + index), matFor(color, volumeShading ? axisOcclusion : undefined));
+        sticker.position.copy(made.position);
+        sticker.quaternion.copy(made.rotation);
+        sticker.receiveShadow = true;
+        registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
+        g.add(sticker);
+        if (volumeShading) axisGlow!.add(THREE, sticker, STICKER[color]);
+        else {
+          stickerMesh3d[c.id * 6 + index] = sticker;
+          aoList.push(aoFace(sticker, index, "3d"));
+        }
+      }
+      if (volumeShading) continue; // Grid shading, flat tiles and glow bands are item 3's drawing methods.
       // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
       // in front of the piece's dark backing, which also hides deeper pieces.
       const occluder = new THREE.Mesh(netBody, netOccluderMat);
@@ -828,62 +817,6 @@ function withAoColors(geo: any) {
   const n = g.attributes.position.count;
   g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
   return g;
-}
-
-/**
- * A cube of side `size` with edges and corners rounded to `radius`, built from a
- * subdivided box whose grid is packed near the edges and then pushed onto the
- * rounded surface. `arc` = segments across each rounded edge.
- */
-function roundedBox(size: number, radius: number, arc: number) {
-  const h = size / 2;
-  const inner = h - radius;
-  const N = 2 * arc + 1; // segments per side: arc + 1 flat + arc
-  const geo = new THREE.BoxGeometry(size, size, size, N, N, N);
-  const pos = geo.attributes.position;
-  const nor = geo.attributes.normal;
-  // Remap a grid coordinate so that `arc` segments lie within each rounded band.
-  const remap = (c: number) => {
-    const i = Math.round(((c + h) / size) * N); // 0..N
-    if (i <= arc) return -h + (radius * i) / arc;
-    if (i >= N - arc) return inner + (radius * (i - (N - arc))) / arc;
-    return -inner + ((2 * inner) * (i - arc)) / (N - 2 * arc);
-  };
-  const v = new THREE.Vector3();
-  for (let k = 0; k < pos.count; k++) {
-    v.set(remap(pos.getX(k)), remap(pos.getY(k)), remap(pos.getZ(k)));
-    const core = new THREE.Vector3(
-      Math.max(-inner, Math.min(inner, v.x)),
-      Math.max(-inner, Math.min(inner, v.y)),
-      Math.max(-inner, Math.min(inner, v.z)),
-    );
-    const out = v.clone().sub(core);
-    if (out.lengthSq() > 1e-12) {
-      out.normalize();
-      v.copy(core).addScaledVector(out, radius);
-      nor.setXYZ(k, out.x, out.y, out.z);
-    }
-    pos.setXYZ(k, v.x, v.y, v.z);
-  }
-  pos.needsUpdate = true;
-  nor.needsUpdate = true;
-  return geo;
-}
-
-/** A square of side `size` with rounded corners, in the XY plane facing +Z. */
-function roundedSquare(size: number, radius: number) {
-  const h = size / 2;
-  const s = new THREE.Shape();
-  s.moveTo(-h + radius, -h);
-  s.lineTo(h - radius, -h);
-  s.quadraticCurveTo(h, -h, h, -h + radius);
-  s.lineTo(h, h - radius);
-  s.quadraticCurveTo(h, h, h - radius, h);
-  s.lineTo(-h + radius, h);
-  s.quadraticCurveTo(-h, h, -h, h - radius);
-  s.lineTo(-h, -h + radius);
-  s.quadraticCurveTo(-h, -h, -h + radius, -h);
-  return new THREE.ShapeGeometry(s, 4);
 }
 
 function aoFace(mesh: any, d: number, view: "3d" | "flat"): AoFace {
@@ -8264,7 +8197,7 @@ function installProbe() {
     notationRows: () => notationHelp(P).rows.map((row) => row.notation),
     /** The step guide: its step, the slots (now) of the pieces it applies to, how many stickers are drawn gray at each level, and the arrows showing. */
     /** Triangles in a piece's plastic. */
-    bodyTriangles: () => copyLook!.body.index.count / 3,
+    bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */

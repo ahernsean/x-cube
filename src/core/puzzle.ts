@@ -144,9 +144,23 @@ export type ShapeRule = ({ changes: false } | { changes: true; name: string }) &
  * A puzzle as data: everything the engine reads about one kind of puzzle. Every State
  * carries the definition it belongs to, so code that has a state needs nothing else.
  */
+export interface PieceLook {
+  /** Gap on each side of a cut, and on stickered faces when gapOnStickers is true. */
+  gap: number;
+  gapOnStickers: boolean;
+  radius: number;
+  segments: number;
+  /** A normal grid preserves the grid puzzles' corner glints; a ring rounds general corners. */
+  cornerMesh: "normal-grid" | "ring";
+  stickerInset: number;
+  stickerRadius: number;
+  stickerCurve: "quadratic" | "circular";
+}
+
 export interface PuzzleDef<K extends string = string> {
   id: string;
   name: string;
+  pieceLook: PieceLook;
   stateCode: StateCodeFormat;
   shape: ShapeRule;
   colors: readonly Color[];
@@ -184,7 +198,7 @@ export interface PuzzleDef<K extends string = string> {
   scratchOri: Uint8Array;
 }
 
-export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels" | "turnButtons"> {
+export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels" | "turnButtons"> {
   const { range: R, step } = spec;
   const n = (2 * R) / step + 1;
   const onGrid = (c: number) => c >= -R && c <= R && (c + R) % step === 0;
@@ -390,8 +404,13 @@ const xCubeGrid = buildPuzzle<Kind>({
 });
 
 export const xCubeRanking = buildXCubeRanking(xCubeGrid);
+const gridPieceLook: PieceLook = {
+  gap: 0.0075, gapOnStickers: true, radius: 0.07, segments: 2, cornerMesh: "normal-grid",
+  stickerInset: 0.0125, stickerRadius: 0.07, stickerCurve: "quadratic",
+};
 export const XCUBE: PuzzleDef<Kind> = {
   ...xCubeGrid,
+  pieceLook: gridPieceLook,
   shape: { changes: true, name: "X shape", test: matchesSolvedOccupancy },
   colors: ["W", "Y", "G", "B", "R", "O"],
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
@@ -441,6 +460,7 @@ const cube3Grid = buildPuzzle<CubeKind>({
 export const cube3Ranking = buildFixedCoreRanking(cube3Grid);
 export const CUBE3: PuzzleDef<CubeKind> = {
   ...cube3Grid,
+  pieceLook: gridPieceLook,
   shape: { changes: false, test: matchesSolvedOccupancy },
   colors: ["W", "Y", "G", "B", "R", "O"],
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
@@ -465,6 +485,10 @@ const axisPieces = CUBE3.pieces.map((piece) => ({
 export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   ...CUBE3,
   id: "axis",
+  pieceLook: {
+    gap: 0.008, gapOnStickers: false, radius: 0.086, segments: 6, cornerMesh: "ring",
+    stickerInset: 0.014, stickerRadius: 0.075, stickerCurve: "circular",
+  },
   name: "Axis Cube",
   shape: { changes: true, name: "Cube shape", test: axisInShape },
   colors: ["W", "Y", "G", "B", "R", "P"],

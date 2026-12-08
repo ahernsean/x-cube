@@ -769,6 +769,24 @@ labTest("drawing: the 3D view draws every sticker in place and in the model's co
   check(aimed.length === 0, `sticker positions point at their stickers${aimed.length ? ": " + aimed.join("; ") : ""}`);
 });
 
+labTest("drawing: every puzzle in the picker draws its pieces in place", async ({ page, check, settle, sweep3d, play }) => {
+  const puzzles = await page.locator("#puzzle-picker option").evaluateAll((options) => options.map((o) => o.value));
+  for (const id of puzzles) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    let drawn = await sweep3d();
+    check(drawn.stickers > 0 && drawn.wrong.length === 0, `${id}: solved pieces match the model (${drawn.wrong.slice(0, 3).join("; ")})`);
+    await page.evaluate(() => document.querySelector('[data-tab="turn"]').click());
+    await play("R");
+    drawn = await sweep3d();
+    check(drawn.stickers > 0 && drawn.wrong.length === 0, `${id}: turned pieces match the model (${drawn.wrong.slice(0, 3).join("; ")})`);
+    await page.evaluate(() => window.xcubeProbe.faultSwap("UFR", "UFL"));
+    const faulty = await sweep3d();
+    check(faulty.wrong.length > 0, `${id}: the probe catches swapped pieces`);
+    await page.evaluate(() => window.xcubeProbe.resync());
+  }
+});
+
 labTest("drawing: the views are drawn only when something in them changes", async ({ page, check, probe, settle }) => {
   // At rest nothing is drawn; a turn draws until it settles, and the last frame shows it.
   // The edge labels unfold once, 2.5 s after the page opens (drawn while they unfold); let
