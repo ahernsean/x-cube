@@ -548,7 +548,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
   and Gloss switches, over the view and over the edge labels. On the X-Cube and 3x3x3,
-  New shading tries the volume method in 3D and is off by default. Copy debug info
+  New shading tries the volume method in 3D and is off by default. With it off the first
+  frame uses the grid materials. The idle warm-up prepares the volume shaders, and the
+  occupied field is built when it is first drawn. Copy debug info
   includes frame times for the last turn and background drag, with the settings used. Remove
   those frame times with the trial switch. Keep the shader warm-up timings.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
@@ -678,8 +680,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   every drop seen on a sticker is one step. The Axis Cube samples the occupied volume
   above each surface point to darken recesses. New shading trials that method on the
   grid puzzles. The volume follows the pieces during turns and scales the diffuse light
-  on plastic and stickers, including the key light. The 3x3x3 takes a smaller lighting
-  drop in its shallow seams.
+  on plastic and stickers, including the key light. Shallow rays and wider samples let a
+  wall's shadow fade across a neighboring face. The 3x3x3 takes a smaller lighting drop in
+  its shallow seams.
 - **Plastic:** every piece is a rounded polyhedron built from its faces. The puzzle's
   `pieceLook` supplies its gaps, rounding and sticker shape. On the X-Cube and 3x3x3,
   two segments on either half of each rounded edge give 300 triangles per piece and

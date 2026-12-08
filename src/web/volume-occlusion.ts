@@ -15,7 +15,7 @@ const rays = [0.69, 0.94].flatMap((radius, ring) => Array.from({ length: RING_RA
   const direction = [radius * Math.cos(angle), radius * Math.sin(angle), Math.sqrt(1 - radius * radius)];
   return `vec3(${direction.map((v) => v.toFixed(6)).join(", ")})`;
 })).join(",\n  ");
-const DEFAULT_RAY_STRENGTH = 0.125;
+const DEFAULT_RAY_STRENGTH = 0.118;
 
 const fragment = `
 uniform highp sampler3D pieceVolume;
@@ -44,13 +44,17 @@ float volumeAmbientLight() {
     // Only the steeper rays sample contact. A shallow contact ray can dip into
     // the bevel of a piece beside it, even across an otherwise open face.
     float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * 0.26, 1.0) : 0.0;
-    // Sample a wider patch at a distance. A narrow sample can project the
-    // shape of an individual blocker onto the shaded surface.
-    float mid = 0.80 * occupancy(start + d * 0.57, 2.0);
-    float far = 0.62 * occupancy(start + d * 1.05, 2.0);
-    blocked += max(near, max(mid, far));
+    // The mid-range sample carries a wall's shadow into the face. Progressively
+    // wider, lighter samples let it fade across the rest of the face.
+    float mid = 0.91 * occupancy(start + d * 0.73, 2.0);
+    float far = 0.56 * occupancy(start + d * 1.08, 2.0);
+    float reach = i >= ${RING_RAYS} ? 0.16 * occupancy(start + d * 1.47, 3.0) : 0.0;
+    blocked += max(max(near, mid), max(far, reach));
   }
-  return max(0.34, 1.0 - volumeRayStrength * blocked);
+  // Ease the darkest shadows into their limit so an enclosed notch keeps a gradient.
+  float darkness = volumeRayStrength * blocked;
+  float excess = max(0.0, darkness - 0.44);
+  return 1.0 - darkness + excess * excess / (excess + 0.25);
 }
 `;
 
@@ -91,7 +95,7 @@ export class VolumeOcclusion {
     this.bounds = new three.Box3();
   }
 
-  clearPieces(grid: boolean, strength = 1) {
+  configure(grid: boolean, strength = 1) {
     this.rayStrength.value = DEFAULT_RAY_STRENGTH * strength;
     const spec = grid ? GRID_FIELD : POLYGON_FIELD;
     if (spec !== this.boundsSpec) {
@@ -101,6 +105,9 @@ export class VolumeOcclusion {
       this.field = new Uint8Array(spec.size ** 3);
       this.texture.image = { data: this.field, width: spec.size, height: spec.size, depth: spec.size };
     }
+  }
+
+  clearPieces() {
     this.pieces = [];
     this.dirty = true;
   }

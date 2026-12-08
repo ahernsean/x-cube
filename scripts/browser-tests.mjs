@@ -329,6 +329,23 @@ function helpers(page) {
 
 // ---- Startup and layout.
 
+labTest("startup: an X-Cube with New shading off draws before compiling volume shaders", async ({ page, check }) => {
+  await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
+  const starts = await page.evaluate(() => window.__volumeShaderFrames);
+  check(starts.length > 0 && starts.every((draws) => draws > 0), "volume shaders are first submitted by the idle warm-up");
+}, {
+  url: hostedUrl,
+  expand: false,
+  initScript: () => {
+    window.__volumeShaderFrames = [];
+    const shaderSource = WebGL2RenderingContext.prototype.shaderSource;
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+      if (source.includes("volumeAmbientLight")) window.__volumeShaderFrames.push(window.xcubeProbe?.drawCount().view ?? 0);
+      shaderSource.call(this, shader, source);
+    };
+  },
+});
+
 labTest(
   "startup: three.js loads, the 3D view draws the cube, and the page fits 390 px",
   async ({ page, check }) => {
@@ -2878,22 +2895,34 @@ labTest("drawing trial: New shading changes the canvas and leaves Flat alone", a
     "both switch positions draw the same flat view");
 });
 
-labTest("drawing trial: the new shading darkens an X-Cube notch beside a displaced extension", async ({ page, check, probe, flip, settle, play }) => {
+labTest("drawing trial: shading fades across a sticker beside a taller extension", async ({ page, check, probe, flip, settle, play }) => {
   await play("R");
   await page.$eval('[data-view="top"]', (b) => b.click());
   await settle();
-  // R puts the right-hand extension above the U center. Take samples on the
-  // center sticker next to that wall and in the open part of the same sticker.
-  const points = [[0.38, 1.4945, 0], [0, 1.4945, 0]];
-  await flip("shade", false);
-  const unshaded = await probe("drawnLightAt", points);
-  await flip("new-shading", true);
-  await flip("shade", true);
+  const debug = JSON.parse(await probe("debugInfo"));
+  await probe("restoreDebug", JSON.stringify({ ...debug, zoom: 2 }));
   await settle();
-  const shaded = await probe("drawnLightAt", points);
-  const drops = unshaded.map((v, i) => v - shaded[i]);
-  check(drops[0] > 8 && drops[0] > drops[1] + 8, `the notch darkens more than the open sticker (${drops.join(", ")} brightness levels)`);
-});
+
+  // R puts the right-hand extension above the U center. Sample across the
+  // center sticker toward that wall, then on an open sticker across the puzzle.
+  const points = [-0.38, -0.19, 0, 0.19, 0.38, -2].map((x) => [x, 1.4945, 0]);
+  const light = async () => (await probe("drawnLightAt", points)).map((v) => v / 3);
+  const grid = await light();
+  await flip("new-shading", true);
+  await settle();
+  const volume = await light();
+  const stripe = volume.slice(0, 5);
+  check(stripe.every((value, i) => i === 0 || value < stripe[i - 1]),
+    `the sticker darkens steadily toward the wall (${stripe.map((v) => v.toFixed(1)).join(", ")})`);
+  const errors = stripe.map((value, i) => Math.abs(value - grid[i]));
+  check(Math.max(...errors) < 12 && errors.reduce((sum, n) => sum + n, 0) / errors.length < 5.5,
+    `the stripe stays close to the grid gradient (${errors.map((v) => v.toFixed(1)).join(", ")} levels apart)`);
+
+  await flip("shade", false);
+  const unshaded = await light();
+  check(unshaded[1] - volume[1] > 15 && Math.abs(unshaded[5] - volume[5]) < 1,
+    "the shadow reaches the open half of the recessed sticker and leaves the open sticker bright");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
 labTest("drawing trial: a recessed sticker shades smoothly in the reported close-up", async ({ page, check, probe, flip, settle }) => {
   const debug = {

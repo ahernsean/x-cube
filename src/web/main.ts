@@ -63,7 +63,39 @@ const drawingPointers = new Set<number>();
 const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let volumeOcclusion: VolumeOcclusion | undefined;
+let volumePiecesReady = false;
+const volumeMaterials = new WeakMap<object, any>();
+
+function volumeRenderer() {
+  return volumeOcclusion ??= new VolumeOcclusion(THREE);
+}
+
+/** Match the plain material's color and lighting, with the grid's baked colors omitted. */
+function volumeMaterial(plain: any) {
+  let shaded = volumeMaterials.get(plain);
+  if (!shaded) {
+    shaded = volumeRenderer().material(plain.clone());
+    shaded.vertexColors = false;
+    volumeMaterials.set(plain, shaded);
+    if (stickerMats.includes(plain)) stickerMats.push(shaded);
+  }
+  return shaded;
+}
+
+function prepareVolumePieces() {
+  const volume = volumeRenderer();
+  if (!volumePiecesReady) {
+    volume.configure(P.gridFaces, P.pieceLook.volumeShadeStrength);
+    for (const piece of P.pieces) {
+      volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
+    }
+    volumePiecesReady = true;
+  }
+  return volume;
+}
+
 let stickerGlow: StickerGlow | undefined;
+const imageGlowRenderer = () => stickerGlow ??= new StickerGlow(THREE);
 const NEW_SHADING_KEY = "xcube-lab-new-shading";
 const drawingTrial = {
   newShading: (() => {
@@ -356,7 +388,7 @@ function initScene(canvas: HTMLCanvasElement) {
   // Give the plastic its own (dimmer) copy of the room: with the boosted reflectance, the
   // room's bright panels otherwise mirror off whole faces. The key-light glints are unaffected.
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
-  let polygonBodyMat: any, gridBodyMat: any;
+  let polygonBodyMat: any;
   if (THREE.RoomEnvironment) {
     // Its off-screen passes compile shaders too. Let the busy notice paint first.
     prepareEnvironment = () => {
@@ -364,7 +396,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
       scene.environmentIntensity = LIGHT.env;
-      polygonBodyMat.envMap = gridBodyMat.envMap = env;
+      if (polygonBodyMat) polygonBodyMat.envMap = env;
       pmrem.dispose();
       prepareEnvironment = undefined;
     };
@@ -400,12 +432,11 @@ function initScene(canvas: HTMLCanvasElement) {
   };
   const netDarkMat = shadeFlat(new THREE.MeshBasicMaterial({ color: new THREE.Color(dark), vertexColors: true }));
   probeUnstickered = netDarkMat.color.getHex();
-  const plainStickerMats = new Map<Color, any>();
-  const matFor = (c: Color, grid = true, shade = true) => {
-    const materials = shade ? (grid ? mats : polygonStickerMats) : plainStickerMats;
+  const matFor = (c: Color, grid = true) => {
+    const materials = grid ? mats : polygonStickerMats;
     if (!materials.has(c)) {
       const m = new THREE.MeshPhysicalMaterial({ color: STICKER[c], vertexColors: grid, roughness: LIGHT.stickerRough, metalness: 0, specularIntensity: LIGHT.stickerSpec });
-      if (shade) volumeOcclusion!.material(m);
+      if (!grid) volumeRenderer().material(m);
       materials.set(c, m);
       setStickerGloss(m);
       stickerMats.push(m);
@@ -424,7 +455,6 @@ function initScene(canvas: HTMLCanvasElement) {
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = new THREE.MeshPhysicalMaterial({ color: gray, vertexColors: true, roughness: 1, metalness: 0, specularIntensity: 0 });
-      volumeOcclusion!.material(sticker);
       grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: [0, 1, 2, 3].map((open) => makeGlowMaterial(glowTex, gray, open)) });
     }
     return grayMats.get(key)!;
@@ -434,7 +464,7 @@ function initScene(canvas: HTMLCanvasElement) {
     body,
     plane,
     bodyMat,
-    sticker: (c) => matFor(c, true, false),
+    sticker: matFor,
     place: (m, d) => {
       const [px, py, pz, rx, ry] = faceXform[d];
       m.position.set(px, py, pz);
@@ -473,14 +503,16 @@ function initScene(canvas: HTMLCanvasElement) {
     const r = (v: any): Vec3 => [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
     FACE_AXES[d] = { ux: r(new THREE.Vector3(1, 0, 0).applyEuler(e)), uy: r(new THREE.Vector3(0, 1, 0).applyEuler(e)) };
   }
-  volumeOcclusion = new VolumeOcclusion(THREE);
-  polygonBodyMat = volumeOcclusion.material(bodyMat.clone());
-  polygonBodyMat.color.setHex(0x35363a);
-  polygonBodyMat.vertexColors = false;
-  gridBodyMat = volumeOcclusion.material(bodyMat.clone());
-  stickerGlow = new StickerGlow(THREE);
+  const polygonBody = () => {
+    if (!polygonBodyMat) {
+      polygonBodyMat = volumeRenderer().material(bodyMat.clone());
+      polygonBodyMat.color.setHex(0x35363a);
+      polygonBodyMat.vertexColors = false;
+    }
+    return polygonBodyMat;
+  };
   const pieceBody = (geometry: any, grid: boolean) => {
-    const mesh = new THREE.Mesh(grid ? withAoColors(geometry) : geometry, grid ? gridBodyMat : polygonBodyMat);
+    const mesh = new THREE.Mesh(grid ? withAoColors(geometry) : geometry, grid ? bodyMat : polygonBody());
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   };
@@ -507,7 +539,8 @@ function initScene(canvas: HTMLCanvasElement) {
     return m;
   };
   buildPieceMeshes = () => {
-    volumeOcclusion!.clearPieces(P.gridFaces, P.pieceLook.volumeShadeStrength);
+    volumePiecesReady = false;
+    volumeOcclusion?.clearPieces();
     stickerGlow?.clear();
     for (const group of meshes) {
       for (const mesh of group.children) {
@@ -528,7 +561,6 @@ function initScene(canvas: HTMLCanvasElement) {
       const look = P.pieceLook;
       const faces = insetPieceFaces(c.faces, look);
       const grid = P.gridFaces;
-      volumeOcclusion!.addPiece(g, insetPieceFaces(c.faces, look, 0.022));
       const key = JSON.stringify(faces.map(({ normal, vertices }) => [normal, vertices]));
       let geometry = generated.get(key);
       if (!geometry) {
@@ -554,7 +586,7 @@ function initScene(canvas: HTMLCanvasElement) {
         const sticker = pieceSticker(look, face, c.id, grid);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
-        if (!grid) stickerGlow!.add(THREE, sticker, STICKER[color]);
+        if (!grid) imageGlowRenderer().add(THREE, sticker, STICKER[color]);
         else {
           stickerMesh3d[c.id * 6 + index] = sticker;
           aoList.push(aoFace(sticker, index, "3d"));
@@ -633,6 +665,10 @@ function initScene(canvas: HTMLCanvasElement) {
       const mesh = pieceBody(geometry, grid);
       try {
         yield* compileShaderMesh(renderer, mesh, view, scene);
+        if (grid) {
+          mesh.material = volumeMaterial(mesh.material);
+          yield* compileShaderMesh(renderer, mesh, view, scene);
+        }
       } finally {
         geometry.dispose();
         if (mesh.geometry !== geometry) mesh.geometry.dispose();
@@ -642,10 +678,12 @@ function initScene(canvas: HTMLCanvasElement) {
         yield* compileShaderMesh(renderer, sticker, view, scene);
         if (!grid) {
           // Glow uses the same mask and blur programs for all sticker shapes.
-          for (const pass of stickerGlow!.shaderPasses(THREE, view, sticker.geometry, STICKER[color])) {
+          for (const pass of imageGlowRenderer().shaderPasses(THREE, view, sticker.geometry, STICKER[color])) {
             yield* compileShaderMesh(renderer, pass.mesh, pass.camera, pass.scene, pass.target);
           }
         } else {
+          sticker.material = volumeMaterial(sticker.material);
+          yield* compileShaderMesh(renderer, sticker, view, scene);
           yield* compileShaderMesh(renderer, glowBand(glowMatFor(color, 0)), view, scene);
           yield* compileShaderMesh(renderer, glowJoint(glowMatFor(color, 0)), view, scene);
         }
@@ -1743,16 +1781,30 @@ function sampleMotionFrame(now: number, motion: FrameMotion | null, token: objec
 
 /** Draw the occupied volume and the hidden-sticker image with the same settings in the view and probe. */
 function drawPuzzleView(cam: any, target: any, includeGlow: boolean) {
-  volumeOcclusion?.update(pivot, drawing3d.volumeShading && aoOn["3d"]);
+  const shading = drawing3d.volumeShading && aoOn["3d"];
+  if (shading) prepareVolumePieces().update(pivot, true);
+  else volumeOcclusion?.update(pivot, false);
   const glow = includeGlow && glowOn["3d"] && drawing3d.imageGlow && stickerGlow;
   const autoClear = renderer.autoClear;
   if (glow) {
     glow.draw(renderer, cam, target);
     renderer.autoClear = false;
   }
+  // Swap only for this pass. The editor and step guide still own the base materials.
+  const restore: [any, any][] = [];
+  if (shading && P.gridFaces) {
+    const useVolume = (mesh: any) => {
+      if (!mesh?.material.visible) return;
+      restore.push([mesh, mesh.material]);
+      mesh.material = volumeMaterial(mesh.material);
+    };
+    for (const body of bodyAo) if (body) useVolume(body.mesh);
+    for (const sticker of stickerMesh3d) useVolume(sticker);
+  }
   try {
     renderer.render(scene, cam);
   } finally {
+    for (const [mesh, material] of restore) mesh.material = material;
     renderer.autoClear = autoClear;
   }
 }
