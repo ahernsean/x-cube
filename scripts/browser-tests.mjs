@@ -2970,15 +2970,26 @@ labTest("drawing trial: the new glow leaves the editor's blank bodies, glass box
   check((await probe("outlined")).includes("Ux") && await probe("haloPixels", "3d") > 0, "the shape problem outlines the blank body");
 });
 
-labTest("drawing trial: Copy debug info records frames during a turn and a background drag", async ({ page, check, probe, flip, settle, gesture }) => {
+labTest("drawing trial: Copy debug info records frames during a turn and a background drag", async ({ page, check, probe, flip, settle }) => {
   await flip("new-shading", true);
   await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
   await page.$eval('[data-move="R"]', (b) => b.click());
   await settle();
-  const box = await page.locator("#scene").boundingBox();
-  const x = box.x + 20, y = box.y + 45;
-  await gesture([["pointerdown", x, y], ["pointermove", x + 20, y], 125, ["pointermove", x + 40, y + 10], 125, ["pointerup", x + 40, y + 10]]);
-  await settle();
+  await page.$eval("#scene", async (canvas) => {
+    const box = canvas.getBoundingClientRect();
+    const fire = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, {
+      pointerId: 7, pointerType: "touch", isPrimary: true, clientX: box.left + x, clientY: box.top + y,
+      buttons: type === "pointerup" ? 0 : 1, bubbles: true,
+    }));
+    fire("pointerdown", 20, 45);
+    for (let i = 1; i <= 3; i++) {
+      fire("pointermove", 20 + 16 * i, 45 + i * 4);
+      // Give each drag update a chance to draw even on a busy software renderer.
+      await new Promise(requestAnimationFrame);
+    }
+    fire("pointerup", 68, 57);
+  });
+  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).frameTimes.tumble, null, { polling: 100 });
   const { turn, tumble } = JSON.parse(await probe("debugInfo")).frameTimes;
   for (const sample of [turn, tumble]) {
     check(sample?.puzzle === "xcube" && sample.newShading && !sample.newGlow && sample.frames > 0 &&
