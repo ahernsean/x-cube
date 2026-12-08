@@ -8,6 +8,7 @@ export class AxisGlowRender {
   private readonly target: Three.WebGLRenderTarget;
   private readonly blur: Three.WebGLRenderTarget;
   private readonly material: Three.ShaderMaterial;
+  private readonly colors = new Map<number, Three.MeshBasicMaterial>();
   private readonly copies: { original: Three.Mesh; copy: Three.Mesh }[] = [];
   private readonly clearColor: Three.Color;
   private readonly normalBlending: Three.Blending;
@@ -23,8 +24,19 @@ export class AxisGlowRender {
     this.target = new T.WebGLRenderTarget(384, 384, { depthBuffer: true });
     this.blur = new T.WebGLRenderTarget(384, 384, { depthBuffer: false });
     this.clearColor = new T.Color();
+    // Keep the Gaussian taps in uniforms so the driver can compile a small sampling loop.
+    const radius = 16;
+    const weights = Array.from({ length: 2 * radius + 1 }, (_, tap) => Math.exp(-((tap - radius) ** 2) / 60));
     this.material = new T.ShaderMaterial({
-      uniforms: { source: { value: this.target.texture }, spread: { value: new T.Vector2() }, gain: { value: 1 }, composite: { value: false } },
+      uniforms: {
+        source: { value: this.target.texture },
+        spread: { value: new T.Vector2() },
+        gain: { value: 1 },
+        composite: { value: false },
+        weights: { value: weights },
+        tapCount: { value: weights.length },
+        weight: { value: weights.reduce((sum, w) => sum + w, 0) },
+      },
       transparent: true, depthTest: false, depthWrite: false,
       vertexShader: `
         varying vec2 p;
@@ -37,17 +49,16 @@ export class AxisGlowRender {
         uniform vec2 spread;
         uniform float gain;
         uniform bool composite;
+        uniform float weights[${weights.length}];
+        uniform int tapCount;
+        uniform float weight;
         varying vec2 p;
         void main() {
           vec4 sum = vec4(0.0);
-          float weight = 0.0;
-          for (int i = -16; i <= 16; i++) {
-            float distance = float(i);
-            float w = exp(-distance * distance / 60.0);
-            vec4 s = texture2D(source, p + distance * spread);
+          for (int i = 0; i < tapCount; i++) {
+            vec2 offset = spread * float(i - ${radius});
             // Render targets store color already multiplied by opacity.
-            sum += s * w;
-            weight += w;
+            sum += texture2D(source, p + offset) * weights[i];
           }
           float alpha = sum.a / weight;
           gl_FragColor = composite
@@ -61,17 +72,31 @@ export class AxisGlowRender {
   clear() {
     for (const { copy } of this.copies) {
       this.source.remove(copy);
-      (copy.material as Three.Material).dispose();
     }
     this.copies.length = 0;
   }
 
   add(T: typeof Three, original: Three.Mesh, color: number) {
-    const material = new T.MeshBasicMaterial({ color, side: T.BackSide, toneMapped: false });
-    const copy = new T.Mesh(original.geometry, material);
+    const copy = this.sticker(T, original.geometry, color);
     copy.matrixAutoUpdate = false;
     this.copies.push({ original, copy });
     this.source.add(copy);
+  }
+
+  private sticker(T: typeof Three, geometry: Three.BufferGeometry, color: number) {
+    let material = this.colors.get(color);
+    if (!material) {
+      material = new T.MeshBasicMaterial({ color, side: T.BackSide, toneMapped: false });
+      this.colors.set(color, material);
+    }
+    return new T.Mesh(geometry, material);
+  }
+
+  *shaderPasses(T: typeof Three, camera: Three.Camera, geometry: Three.BufferGeometry, color: number) {
+    yield { mesh: this.sticker(T, geometry, color), camera, scene: this.source, target: this.target };
+    const mesh = this.screen.children[0];
+    yield { mesh, camera: this.screenCamera, scene: this.screen, target: this.blur };
+    yield { mesh, camera: this.screenCamera, scene: this.screen, target: null };
   }
 
   draw(renderer: Three.WebGLRenderer, camera: Three.Camera, output: Three.WebGLRenderTarget | null = null) {

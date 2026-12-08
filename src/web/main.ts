@@ -16,6 +16,7 @@ import { centroid } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { AxisOcclusion } from "./axis-occlusion.ts";
 import { AxisGlowRender } from "./axis-glow.ts";
+import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
@@ -55,6 +56,10 @@ const STICKER = Object.fromEntries(
 const colorCss = (color: Color) => `#${COLORS[color].screen.toString(16).padStart(6, "0")}`;
 
 let renderer: any, scene: any, camera: any, pivot: any;
+let shaderWarmup: ShaderWarmup | undefined;
+let firstFrameStarted = 0;
+const firstFrameMs: Record<string, number> = {};
+const drawingPointers = new Set<number>();
 const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let axisOcclusion: AxisOcclusion | undefined;
@@ -116,7 +121,7 @@ function reduceMotionView() {
 /** Light levels (tuned by comparing renders; yellow must stay distinct from white). */
 const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coat: 0.5, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, filmNormal: 0.35, exposure: 1.15, shadowSoft: 12 };
 let keyLight: any = null;
-let envTex: any = null;
+let prepareEnvironment: (() => void) | undefined;
 /** What the step guide's flying copies are made of: the puzzle's own body and sticker shapes and materials. */
 let copyLook: {
   body: any;
@@ -225,18 +230,19 @@ function makeFilmTexture() {
 }
 
 /** Turn the sticker film on or off (the Gloss switch). */
-function applyGloss() {
+function setStickerGloss(m: any) {
   if (glossOn && !filmTex) filmTex = makeFilmTexture();
-  // The color layer underneath keeps its smooth, satin finish; only the clear coat
-  // carries the film's crinkles, so they show in reflections and not in the color.
-  for (const m of stickerMats) {
-    m.clearcoat = glossOn ? LIGHT.filmCoat : 0;
-    m.clearcoatRoughness = 1;
-    m.clearcoatRoughnessMap = glossOn ? filmTex!.rough : null;
-    m.clearcoatNormalMap = glossOn ? filmTex!.normal : null;
-    m.clearcoatNormalScale = new THREE.Vector2(LIGHT.filmNormal, LIGHT.filmNormal);
-    m.needsUpdate = true;
-  }
+  // The color layer stays satin. Only the clear coat carries the film's crinkles.
+  m.clearcoat = glossOn ? LIGHT.filmCoat : 0;
+  m.clearcoatRoughness = 1;
+  m.clearcoatRoughnessMap = glossOn ? filmTex!.rough : null;
+  m.clearcoatNormalMap = glossOn ? filmTex!.normal : null;
+  m.clearcoatNormalScale = new THREE.Vector2(LIGHT.filmNormal, LIGHT.filmNormal);
+  m.needsUpdate = true;
+}
+
+function applyGloss() {
+  for (const m of stickerMats) setStickerGloss(m);
 }
 
 /**
@@ -290,13 +296,6 @@ function initScene(canvas: HTMLCanvasElement) {
   // Lighting: a soft studio room environment (prefiltered for rough reflections) gives
   // most of the light and the reflections in the glossy plastic; one key light gives
   // the corner glints and the (soft) shadows.
-  if (THREE.RoomEnvironment) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    envTex = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    scene.environmentIntensity = LIGHT.env;
-    pmrem.dispose();
-  }
   const key = new THREE.DirectionalLight(0xffffff, LIGHT.key * L);
   key.position.set(4, 9, 7);
   // Shadows: the key light's shadow map covers the whole lattice. The lights stay fixed
@@ -346,11 +345,20 @@ function initScene(canvas: HTMLCanvasElement) {
   });
   // Give the plastic its own (dimmer) copy of the room: with the boosted reflectance, the
   // room's bright panels otherwise mirror off whole faces. The key-light glints are unaffected.
-  if (envTex) {
-    bodyMat.envMap = envTex;
-    bodyMat.envMapIntensity = LIGHT.plasticEnv;
-  }
+  bodyMat.envMapIntensity = LIGHT.plasticEnv;
   let axisBodyMat: any;
+  if (THREE.RoomEnvironment) {
+    // Its off-screen passes compile shaders too. Let the busy notice paint first.
+    prepareEnvironment = () => {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+      scene.environment = bodyMat.envMap = env;
+      scene.environmentIntensity = LIGHT.env;
+      if (axisBodyMat) axisBodyMat.envMap = env;
+      pmrem.dispose();
+      prepareEnvironment = undefined;
+    };
+  }
   const axisStickerMats = new Map<Color, any>();
   // Stickers sit on the flat part of each face, with rounded corners.
   const mats = new Map<Color, any>();
@@ -388,6 +396,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const m = new THREE.MeshPhysicalMaterial({ color: STICKER[c], vertexColors: !occlusion, roughness: LIGHT.stickerRough, metalness: 0, specularIntensity: LIGHT.stickerSpec });
       occlusion?.material(m);
       materials.set(c, m);
+      setStickerGloss(m);
       stickerMats.push(m);
     }
     return materials.get(c);
@@ -452,17 +461,46 @@ function initScene(canvas: HTMLCanvasElement) {
     const r = (v: any): Vec3 => [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
     FACE_AXES[d] = { ux: r(new THREE.Vector3(1, 0, 0).applyEuler(e)), uy: r(new THREE.Vector3(0, 1, 0).applyEuler(e)) };
   }
+  const prepareSurfaceMaterials = (puzzle: PuzzleDef) => {
+    // Polygonal faces need volume occlusion and a separate image-space glow (#63).
+    if (puzzle.gridFaces || axisOcclusion) return;
+    axisOcclusion = new AxisOcclusion(THREE);
+    axisBodyMat = axisOcclusion.material(bodyMat.clone());
+    axisBodyMat.color.setHex(0x35363a);
+    axisBodyMat.vertexColors = false;
+    axisGlow = new AxisGlowRender(THREE);
+  };
+  const pieceBody = (geometry: any, volume: boolean) => {
+    const mesh = new THREE.Mesh(volume ? geometry : withAoColors(geometry), volume ? axisBodyMat : bodyMat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  };
+  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number, volume: boolean) => {
+    const { color, index } = face.sticker!;
+    const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+    const mesh = new THREE.Mesh(varyFilm(volume ? made.geometry : withAoColors(made.geometry), piece * 6 + index), matFor(color, volume ? axisOcclusion : undefined));
+    mesh.position.copy(made.position);
+    mesh.quaternion.copy(made.rotation);
+    mesh.receiveShadow = true;
+    return mesh;
+  };
+  const glowBand = (material: any) => {
+    const m = new THREE.Mesh(glowPlane, material);
+    m.layers.set(GLOW3D_LAYER);
+    m.layers.enable(GLOWNET_LAYER);
+    m.renderOrder = 2;
+    return m;
+  };
+  const glowJoint = (material: any) => {
+    const m = new THREE.Mesh(glowCorner, material);
+    m.layers.set(GLOW3D_LAYER);
+    m.renderOrder = 2;
+    return m;
+  };
   buildPieceMeshes = () => {
     axisOcclusion?.clearPieces();
     axisGlow?.clear();
-    // Polygonal faces need volume occlusion and a separate image-space glow (#63, items 2 and 3).
-    if (!P.gridFaces && !axisOcclusion) {
-      axisOcclusion = new AxisOcclusion(THREE);
-      axisBodyMat = axisOcclusion.material(bodyMat.clone());
-      axisBodyMat.color.setHex(0x35363a);
-      axisBodyMat.vertexColors = false;
-      axisGlow = new AxisGlowRender(THREE);
-    }
+    prepareSurfaceMaterials(P);
     for (const group of meshes) {
       for (const mesh of group.children) {
         probeInfo.delete(mesh);
@@ -496,8 +534,7 @@ function initScene(canvas: HTMLCanvasElement) {
         copyLook!.body = body;
         copyLook!.plane = plane;
       }
-      const bodyMesh = new THREE.Mesh(volumeShading ? geometry : withAoColors(geometry), volumeShading ? axisBodyMat : bodyMat);
-      bodyMesh.castShadow = bodyMesh.receiveShadow = true;
+      const bodyMesh = pieceBody(geometry, volumeShading);
       g.add(bodyMesh);
       registerProbeMesh(bodyMesh, c.id);
       if (!volumeShading) registerBody(c.id, bodyMesh, 1 - 2 * look.gap);
@@ -506,11 +543,7 @@ function initScene(canvas: HTMLCanvasElement) {
       for (const face of faces) {
         if (!face.sticker) continue;
         const { color, index } = face.sticker;
-        const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
-        const sticker = new THREE.Mesh(varyFilm(volumeShading ? made.geometry : withAoColors(made.geometry), c.id * 6 + index), matFor(color, volumeShading ? axisOcclusion : undefined));
-        sticker.position.copy(made.position);
-        sticker.quaternion.copy(made.rotation);
-        sticker.receiveShadow = true;
+        const sticker = pieceSticker(look, face, c.id, volumeShading);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
         if (volumeShading) axisGlow!.add(THREE, sticker, STICKER[color]);
@@ -522,21 +555,18 @@ function initScene(canvas: HTMLCanvasElement) {
       if (volumeShading) continue; // Grid shading, flat tiles and glow bands are item 3's drawing methods.
       // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
       // in front of the piece's dark backing, which also hides deeper pieces.
-      const occluder = new THREE.Mesh(netBody, netOccluderMat);
+      const occluder = copyLook!.flat.body();
       registerProbeMesh(occluder, c.id);
-      occluder.layers.set(NET_LAYER);
-      occluder.renderOrder = -1;
       g.add(occluder);
       for (let d = 0; d < 6; d++) {
         const face = c.faces[d];
         const col = face.sticker?.color;
-        const m = new THREE.Mesh(flatSquareGeometry(), col ? netMatFor(col) : netDarkMat);
+        const m = copyLook!.flat.tile(col ? netMatFor(col) : netDarkMat);
         registerProbeMesh(m, c.id, face);
         if (col) tileMesh[c.id * 6 + d] = m;
         const [px, py, pz, rx, ry] = faceXform[d];
         m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
         m.rotation.set(rx, ry, 0);
-        m.layers.set(NET_LAYER);
         g.add(m);
         aoList.push(aoFace(m, d, "flat"));
       }
@@ -558,20 +588,15 @@ function initScene(canvas: HTMLCanvasElement) {
           const B = new THREE.Vector3(...DIRS[b]);
           const X = new THREE.Vector3().crossVectors(B, A);
           const mats = [0, 1, 2, 3].map((open) => glowMatFor(col, open));
-          const m = new THREE.Mesh(glowPlane, mats[0]);
+          const m = glowBand(mats[0]);
           m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, B, A));
           m.position.copy(A.clone().multiplyScalar(GLOW_DEPTH)).add(B.clone().multiplyScalar(GLOW_START + GLOW_WIDTH / 2));
-          m.layers.set(GLOW3D_LAYER);
-          m.layers.enable(GLOWNET_LAYER);
-          m.renderOrder = 2;
           m.visible = false;
           g.add(m);
           const lo = dirIndex([-X.x, -X.y, -X.z]), hi = dirIndex([X.x, X.y, X.z]);
           // The corner joint's frame: x along A, y along B, so the band at the hi end lies at -z.
-          const corner = new THREE.Mesh(glowCorner, mats[0]);
+          const corner = glowJoint(mats[0]);
           corner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(A, B, new THREE.Vector3().crossVectors(A, B)));
-          corner.layers.set(GLOW3D_LAYER);
-          corner.renderOrder = 2;
           corner.visible = false;
           g.add(corner);
           list.push({ mesh: m, a, b, lo, hi, mats, corner });
@@ -579,11 +604,67 @@ function initScene(canvas: HTMLCanvasElement) {
       glows[c.id] = list;
       aoList.sort((a, b) => a.d - b.d);
     }
-    applyGloss();
   };
+
+  // The piece surfaces share programs across colors and shapes. Use one body and one
+  // sticker made by the drawing code so geometry attributes and shader hooks match.
+  function* warmPuzzleShaders() {
+    const view = camera.clone();
+    view.layers.enable(GLOW3D_LAYER);
+    const flat = netCams[0].cam.clone();
+    flat.layers.enable(GLOWNET_LAYER);
+    const puzzles = PUZZLES.filter((puzzle) => puzzle !== P).concat(P);
+    for (const puzzle of puzzles) {
+      const volume = !puzzle.gridFaces;
+      const piece = puzzle.pieces.find((p) => p.faces.some((f) => f.sticker))!;
+      const look = puzzle.pieceLook;
+      const faces = insetPieceFaces(piece.faces, look);
+      const face = faces.find((f) => f.sticker)!;
+      const color = face.sticker!.color;
+      prepareSurfaceMaterials(puzzle);
+      const geometry = roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
+      const mesh = pieceBody(geometry, volume);
+      try {
+        yield* compileShaderMesh(renderer, mesh, view, scene);
+      } finally {
+        geometry.dispose();
+        if (mesh.geometry !== geometry) mesh.geometry.dispose();
+      }
+      const sticker = pieceSticker(look, face, piece.id, volume);
+      try {
+        yield* compileShaderMesh(renderer, sticker, view, scene);
+        if (volume) {
+          for (const pass of axisGlow!.shaderPasses(THREE, view, sticker.geometry, STICKER[color])) {
+            yield* compileShaderMesh(renderer, pass.mesh, pass.camera, pass.scene, pass.target);
+          }
+        } else {
+          yield* compileShaderMesh(renderer, glowBand(glowMatFor(color, 0)), view, scene);
+          yield* compileShaderMesh(renderer, glowJoint(glowMatFor(color, 0)), view, scene);
+        }
+      } finally {
+        sticker.geometry.dispose();
+      }
+    }
+    // The six flat cameras share the unlit puzzle materials and glow layer.
+    for (const puzzle of puzzles) {
+      if (!puzzle.flatView) continue;
+      const color = puzzle.pieces.flatMap((piece) => piece.faces).find((face) => face.sticker)!.sticker!.color;
+      const r = flatRenderer();
+      yield* compileShaderMesh(r, copyLook!.flat.body(), flat, scene);
+      const tile = copyLook!.flat.tile(netMatFor(color));
+      try {
+        yield* compileShaderMesh(r, tile, flat, scene);
+      } finally {
+        tile.geometry.dispose();
+      }
+      yield* compileShaderMesh(r, glowBand(glowMatFor(color, 0)), flat, scene);
+    }
+  }
+
   buildPieceMeshes();
   applyGlowSettings();
   initNetAnimation();
+  shaderWarmup = new ShaderWarmup(warmPuzzleShaders, () => drawCount.view > 0 && !drawRequested && !busy && !working && !drawingPointers.size && !renderer.getContext().isContextLost());
   bindOrbit(canvas);
   resize();
   window.addEventListener("resize", resize);
@@ -591,6 +672,37 @@ function initScene(canvas: HTMLCanvasElement) {
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => resize()).observe(renderer.domElement);
   syncMeshes(app.current);
   frame();
+}
+
+/** Match the lighting, geometry and output target of the pass that uses the program. */
+function* compileShaderMesh(r: any, mesh: any, cam: any, targetScene: any, target: any = null) {
+  if (!mesh.layers.test(cam.layers) || r.getContext().isContextLost()) return;
+  const parallel = r.extensions.has("KHR_parallel_shader_compile");
+  let programs: { getUniforms(): unknown }[] = [];
+  const finish = () => {
+    for (const program of programs) program.getUniforms();
+  };
+  yield () => {
+    const saved = r.getRenderTarget();
+    const before = r.info.programs.length;
+    r.setRenderTarget(target);
+    try {
+      if (parallel) {
+        const ready = r.compileAsync(mesh, cam, targetScene);
+        programs = r.info.programs.slice(before);
+        return ready;
+      }
+      r.compile(mesh, cam, targetScene);
+      programs = r.info.programs.slice(before);
+      finish();
+    } finally {
+      r.setRenderTarget(saved);
+    }
+  };
+  // r186 defers link-status and uniform/attribute lookup to first use. Without the
+  // extension, finish that work with the compile; otherwise wait for the link and the
+  // next quiet slice so even shader setup stays out of turns and gestures.
+  if (parallel && programs.length) yield finish;
 }
 
 function placeMesh(g: any, slot: number, ori: number) {
@@ -1574,6 +1686,7 @@ const WIDE = window.matchMedia("(min-width: 900px)");
 let drawRequested = true;
 function requestDraw() {
   drawRequested = true;
+  shaderWarmup?.defer();
 }
 let drawnViewKey = "";
 let arrowWasShown = false;
@@ -1581,6 +1694,11 @@ for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "keydo
   document.addEventListener(type, requestDraw, { capture: true, passive: true });
 }
 document.addEventListener("pointermove", (e) => (e.buttons || e.pointerType === "touch") && requestDraw(), { capture: true, passive: true });
+document.addEventListener("pointerdown", (e) => drawingPointers.add(e.pointerId), true);
+for (const type of ["pointerup", "pointercancel"] as const) {
+  window.addEventListener(type, (e) => drawingPointers.delete(e.pointerId), true);
+}
+window.addEventListener("blur", () => drawingPointers.clear());
 // Pointer activity is tracked in bindOrbit, including pointers captured by the stage.
 document.getElementById("scene")?.addEventListener("wheel", compassStir, { passive: true });
 compassStir(); // the first quiet spell starts with the page
@@ -1648,17 +1766,20 @@ function frame(now?: number) {
     placeHidePill();
     showMarks();
     const view3dOpen = !view3dSection?.classList.contains("collapsed") || !WIDE.matches;
+    shaderWarmup?.defer();
     if (view3dOpen) updateCompass();
     renderNetAnimation();
     if (view3dOpen) {
+      prepareEnvironment?.();
       // Polygon occlusion samples the moved volumes and its glow is composited first (#63, items 2 and 3).
-      if (P === AXIS_CUBE) axisOcclusion?.update(pivot, aoOn["3d"]);
-      const glow = P === AXIS_CUBE && glowOn["3d"] && axisGlow;
+      if (!P.gridFaces) axisOcclusion?.update(pivot, aoOn["3d"]);
+      const glow = !P.gridFaces && glowOn["3d"] && axisGlow;
       if (glow) glow.draw(renderer, camera);
       renderer.autoClear = !glow;
       renderer.render(scene, camera);
       renderer.autoClear = true;
       drawCount.view++;
+      if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
       if (edit?.highlight || lostOutlined()) {
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -1671,6 +1792,7 @@ function frame(now?: number) {
     $("busy").classList.remove("on");
     $("busy").hidden = true;
   }
+  shaderWarmup?.schedule();
   requestAnimationFrame(frame);
 }
 
@@ -2297,13 +2419,19 @@ let netOnScreen = false;
 const drawCount = { view: 0, flat: 0, flatCalls: 0 };
 const netCams: { cam: any; face: string; view: Vec3; up: number[] }[] = [];
 
-function initNetAnimation() {
+function flatRenderer() {
+  if (netRenderer) return netRenderer;
   const canvas = $("net-canvas") as HTMLCanvasElement;
   netRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   matchR128Look(netRenderer);
   netRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   netRenderer.setScissorTest(true);
   netRenderer.setClearColor(0x000000, 0);
+  return netRenderer;
+}
+
+function initNetAnimation() {
+  const canvas = $("net-canvas");
   new IntersectionObserver((entries) => {
     for (const e of entries) netOnScreen = e.isIntersecting;
     requestDraw();
@@ -2345,11 +2473,12 @@ function aimNetCam(nc: (typeof netCams)[number], q: any) {
 }
 
 function renderNetAnimation() {
-  if (!P.flatView || !netRenderer || !netOnScreen) return;
+  if (!P.flatView || !netOnScreen) return;
   const net = $("net");
   const canvas = $("net-canvas");
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
+  flatRenderer();
   const size = netRenderer.getSize(new THREE.Vector2());
   if (size.x !== w || size.y !== h) netRenderer.setSize(w, h, false);
   netRenderer.setScissor(0, 0, w, h);
@@ -2637,6 +2766,7 @@ function showBusy(text: string) {
 /** Switch definitions after flushing old motion and before recomputing with the new turns. */
 function changePuzzle(next: PuzzleDef) {
   if (P === next) return;
+  firstFrameStarted = performance.now();
   // The first drawing of a puzzle prepares its materials, which can take seconds on a phone.
   showBusy(`Loading the ${next.name}…`);
   puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor });
@@ -3576,6 +3706,17 @@ function renderInfo() {
   $("info-text").innerHTML = parts.map((t) => `<p class="hint">${t}</p>`).join("");
 }
 
+function shaderTimings() {
+  const ms = (n: number) => Math.round(n * 10) / 10;
+  return {
+    parallelCompile: renderer?.extensions.has("KHR_parallel_shader_compile") ?? false,
+    finishedMs: shaderWarmup?.finishedMs == null ? null : ms(shaderWarmup.finishedMs),
+    longestSliceMs: ms(shaderWarmup?.longestSliceMs ?? 0),
+    slices: shaderWarmup?.slices ?? 0,
+    firstFrameMs: Object.fromEntries(Object.entries(firstFrameMs).map(([id, time]) => [id, ms(time)])),
+  };
+}
+
 /**
  * Everything needed to see what the Lab is showing and doing, as JSON, for a developer:
  * the start and the turns, where the view is, the solve, and an edit in progress with
@@ -3591,6 +3732,7 @@ function debugInfo(): string {
       lab: "x-cube debug 1",
       at: new Date().toISOString(),
       device: { agent: navigator.userAgent, touch: navigator.maxTouchPoints, width: innerWidth, height: innerHeight, ratio: devicePixelRatio },
+      shaderWarmup: shaderTimings(),
       base: encodeState(app.base),
       turns: formatAlg(app.history),
       cursor: app.cursor,
@@ -4409,6 +4551,8 @@ function bindUI() {
   const shadows = $("shadows") as HTMLInputElement;
   shadows.checked = shadowsOn;
   shadows.addEventListener("change", () => {
+    showBusy("Updating shadows…");
+    shaderWarmup?.restart();
     shadowsOn = shadows.checked;
     if (keyLight) keyLight.castShadow = shadowsOn;
     try {
@@ -4420,6 +4564,8 @@ function bindUI() {
   const gloss = $("gloss") as HTMLInputElement;
   gloss.checked = glossOn;
   gloss.addEventListener("change", () => {
+    showBusy("Updating gloss…");
+    shaderWarmup?.restart();
     glossOn = gloss.checked;
     applyGloss();
     try {
@@ -4431,6 +4577,7 @@ function bindUI() {
   const glow = $("glow") as HTMLInputElement;
   glow.checked = glowOn["3d"] && glowOn.flat;
   glow.addEventListener("change", () => {
+    if (glow.checked) showBusy("Updating edge glow…");
     glowOn["3d"] = glowOn.flat = glow.checked;
     applyGlowSettings();
   });
@@ -8189,6 +8336,11 @@ function installProbe() {
     turns: () => formatAlg(app.history.slice(0, app.cursor)),
     /** The first busy notices and 3D view drawings, in order. */
     busyLog: () => [...busyLog],
+    shaderTimings,
+    shaderPrograms: () => ({
+      view: renderer.info.programs.map((p: any) => p.id),
+      flat: netRenderer?.info.programs.map((p: any) => p.id) ?? [],
+    }),
     /** The turns of the last shuffle (the page doesn't show them). */
     shuffleTurns: () => shuffleAlg,
     moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis, typedOnly: !!typedOnly, needsFull: !!needsFull })),
@@ -8700,11 +8852,12 @@ function installProbe() {
       return cells.map((row) => cells.map((col) => probeDecode(ids, colors, n, n, toPx(col), toPx(row))));
     },
   };
-  // Tests change what is shown through the probe, with no input event, so every call asks
-  // for a frame to be drawn.
+  // Tests can change the view through the probe without input. Polling drawing and
+  // warm-up progress must leave the frame and idle scheduler alone.
   const probe = (window as any).xcubeProbe;
+  const readOnly = new Set(["idle", "drawCount", "shaderTimings", "shaderPrograms"]);
   for (const [k, f] of Object.entries(probe))
-    if (typeof f === "function" && k !== "idle" && k !== "drawCount")
+    if (typeof f === "function" && !readOnly.has(k))
       probe[k] = function (this: any, ...a: any[]) {
         requestDraw();
         return (f as any).apply(this, a);
@@ -8822,6 +8975,7 @@ function hotBoot() {
     bindUI();
     // The first drawing prepares the puzzle's materials, as a change of puzzle does, so the
     // notice goes up before initScene draws.
+    firstFrameStarted = performance.now();
     showBusy(`Loading the ${P.name}…`);
     initScene($("scene") as HTMLCanvasElement);
     installProbe();
