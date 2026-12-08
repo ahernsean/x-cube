@@ -394,7 +394,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the guide's flying pieces, the halo's arrow), when the view's orientation or size
   changes, after any input event, and when a function that changes what is shown asks
   (`render`, `syncMeshes`, `renderEdit`, `drawEdit`, the guide's, `applyShading`, any probe
-  call). At rest nothing is drawn, which spares a phone's battery.
+  call that affects drawing). At rest nothing is drawn, which spares a phone's battery.
+  After the first frame and a quiet spell, shader warm-up prepares one material per idle
+  slice using the same mesh factories and output targets as the views. Input and motion
+  postpone the next slice. Flat opens its WebGL renderer on demand or during warm-up.
 - **Views:** Home (three-quarter), Front, Back, Left, Right, Up, Down. The side views tip
   the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
   Home aligns with the turn axes, so the purple and white center is up when solved.
@@ -540,6 +543,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   A puzzle change shows it, and so does the page opening (on the puzzle it remembers): the
   first drawing of a puzzle prepares its materials, which for
   the Axis Cube took about a second in a desktop browser and a few on an iPhone.
+  Shadows, Gloss and turning Edge glow on also use the notice for first-use work.
+  Copy debug info includes the time from navigation to warm-up completion, its longest
+  blocking slice and the time from starting the load or selection to each puzzle's first draw.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
   and Gloss switches, over the view and over the edge labels.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The

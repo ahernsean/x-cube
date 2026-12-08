@@ -342,6 +342,8 @@ labTest(
     const expected = engine === "chromium" ? process.env.EXPECT_RENDERER : undefined;
     if (expected) check(renderer.includes(expected), `Chromium draws with ${expected}`);
 
+    // The probe is installed before the startup notice lets the first frame draw.
+    await page.waitForFunction(() => window.xcubeProbe.drawCount().view > 0);
     // The 3D view really draws: sample the canvas right after a frame renders (the
     // drawing buffer is not preserved, so it must be read in the same frame). At rest no
     // frame is drawn, so one is asked for (any probe call asks), and the Lab's own frame
@@ -1668,6 +1670,97 @@ labTest("busy: opening the page on a remembered puzzle shows the notice until it
   // animation frame.
   const log = await probe("busyLog");
   check(log.slice(0, 4).join(" ") === "show skip skip draw", `the notice is up, and painted, before the first drawing (${log.slice(0, 6).join(" ")})`);
+});
+
+labTest("busy: Shadows and Gloss show the notice before drawing the new variant", async ({ page, check }) => {
+  for (const id of ["shadows", "gloss"]) {
+    const notice = await page.evaluate((id) => {
+      const input = document.getElementById(id);
+      input.checked = false;
+      input.dispatchEvent(new Event("change"));
+      const pill = document.getElementById("busy");
+      return pill.hidden ? "" : pill.textContent;
+    }, id);
+    check(notice === `Updating ${id}…`, `${id}: the notice is up before drawing`);
+    await page.waitForFunction(() => document.getElementById("busy").hidden);
+  }
+});
+
+for (const startup of ["xcube", "axis"]) {
+  labTest(`shaders: after warming from ${startup}, the picker and Flat reuse their programs`, async ({ page, check, probe }) => {
+    await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
+    const programs = await probe("shaderPrograms");
+    const unchanged = async () => JSON.stringify(await probe("shaderPrograms")) === JSON.stringify(programs);
+    check(programs.view.length > 0 && programs.flat.length > 0, "both renderers have programs ready");
+    check((await probe("drawCount")).flat === 0, "Flat has stayed off screen while its shaders warmed");
+    for (const id of (await puzzleIds(page)).filter((id) => id !== startup)) {
+      await page.selectOption("#puzzle-picker", id);
+      await page.waitForFunction(() => document.getElementById("busy").hidden);
+      check(await unchanged(), `${id}: the first view adds or replaces no programs`);
+    }
+    const flatTab = page.locator('[data-tab="flat"]');
+    if (!(await flatTab.isVisible())) {
+      await page.selectOption("#puzzle-picker", "xcube");
+      await page.waitForFunction(() => document.getElementById("busy").hidden);
+    }
+    await flatTab.click();
+    await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
+    check(await unchanged(), "all six flat cameras use the warmed programs");
+    const debug = JSON.parse(await probe("debugInfo")).shaderWarmup;
+    check(debug.finishedMs > 0 && debug.longestSliceMs >= 0 && debug.firstFrameMs[startup] > 0, "Copy debug info includes warm-up and first-frame times");
+  }, {
+    url: hostedUrl,
+    expand: false,
+    initScript: `localStorage.setItem("xcube-lab-puzzle", "${startup}")`,
+  });
+}
+
+labTest("shaders: a turn plays between warm-up slices without parallel compilation", async ({ page, check, probe }) => {
+  await page.waitForFunction(() => window.__warmTurn?.finished, null, { timeout: 60000 });
+  const turn = await page.evaluate(() => window.__warmTurn);
+  check(turn.started > 0 && turn.drewWhileMoving && turn.turns === "R", "a turn started and drew in progress before the warm-up finished");
+  check(turn.ended === turn.started, "no warm-up slices ran during the turn");
+  await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
+  const timing = await probe("shaderTimings");
+  check(!timing.parallelCompile && timing.slices > turn.ended, "the non-parallel warm-up resumed after the turn");
+  const programs = await probe("shaderPrograms");
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  check(JSON.stringify(await probe("shaderPrograms")) === JSON.stringify(programs), "the fallback warmed the programs used by the picker");
+}, {
+  url: hostedUrl, expand: false, motion: true,
+  initScript: () => {
+    const gl = WebGL2RenderingContext.prototype;
+    const getExtension = gl.getExtension;
+    gl.getExtension = function (name) {
+      return name.toLowerCase() === "khr_parallel_shader_compile" ? null : getExtension.call(this, name);
+    };
+    const supported = gl.getSupportedExtensions;
+    gl.getSupportedExtensions = function () {
+      return supported.call(this).filter((name) => name !== "KHR_parallel_shader_compile");
+    };
+    const idle = window.requestIdleCallback?.bind(window) ?? ((run) => setTimeout(() => run({ timeRemaining: () => 10 }), 0));
+    window.requestIdleCallback = (run, options) => idle((deadline) => {
+      run(deadline);
+      const probe = window.xcubeProbe;
+      const timing = probe?.shaderTimings();
+      if (!timing?.slices || timing.finishedMs !== null || window.__warmTurn) return;
+      const initialDraws = probe.drawCount().view;
+      const turn = window.__warmTurn = { started: timing.slices, drewWhileMoving: false };
+      document.querySelector('[data-move="R"]').click();
+      function track() {
+        if (!probe.idle()) {
+          turn.drewWhileMoving ||= probe.drawCount().view > initialDraws;
+          requestAnimationFrame(track);
+          return;
+        }
+        turn.ended = probe.shaderTimings().slices;
+        turn.turns = probe.turns();
+        turn.finished = true;
+      }
+      requestAnimationFrame(track);
+    }, options);
+  },
 });
 
 labTest("edge labels: a captured label drag keeps the words folded", async ({ page, check }) => {
