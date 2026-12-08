@@ -1,8 +1,9 @@
+import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../src/core/edit-shape.ts";
 // The editor (src/core/edit.ts): fitting painted sticker colors to real pieces, and
 // editing the shape.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { UNPAINTED, draftColors, draftFilled, draftProblems, draftSpots, draftTap, fitColors, repaint, stickerChoice, visibleColors, type Draft } from "../src/core/edit.ts";
+import { UNPAINTED, draftColors, draftFilled, fitColors, visibleColors, type Draft } from "../src/core/edit.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
