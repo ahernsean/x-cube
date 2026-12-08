@@ -2848,7 +2848,7 @@ for (const puzzle of ["xcube", "cube3"]) {
   });
 }
 
-labTest("drawing trial: New shading changes the canvas and leave Flat alone", async ({ page, check, probe, flip, play }) => {
+labTest("drawing trial: New shading changes the canvas and leaves Flat alone", async ({ page, check, probe, flip, play }) => {
   await play("R");
   const pixels = (id) => page.evaluate((id) => new Promise((resolve) => {
     window.xcubeProbe.state(); // request a draw before reading the non-preserved buffer
@@ -2894,6 +2894,42 @@ labTest("drawing trial: the new shading darkens an X-Cube notch beside a displac
   const drops = unshaded.map((v, i) => v - shaded[i]);
   check(drops[0] > 8 && drops[0] > drops[1] + 8, `the notch darkens more than the open sticker (${drops.join(", ")} brightness levels)`);
 });
+
+// Hold the same right turn part-way through while changing the shading method.
+for (const [puzzle, grip, gap, open] of [
+  ["xcube", "Fx.R", [110, 104], [92, 46]],
+  ["cube3", "FR", [86, 89], [118, 53]],
+]) {
+  labTest(`drawing trial: ${puzzle} volume shading matches the grid in a turning gap`, async ({ page, check, probe, flip, gesture }) => {
+    const at = await probe("sticker", grip, "F");
+    await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
+    check(!(await probe("idle")), "the layer is held part-way through the turn");
+    const grid = await probe("drawnLight", false);
+    await flip("new-shading", true);
+    await page.waitForFunction(() => document.getElementById("busy").hidden);
+    const volume = await probe("drawnLight", false);
+    // Average a patch in the gap and a patch on an open sticker in the same Home view.
+    // The probe gives 192 rows from the bottom. Each pixel is the sum of its RGB channels.
+    const mean = (frame, [x, y]) => {
+      let total = 0;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) total += frame[(191 - y - dy) * 192 + x + dx];
+      return total / (25 * 3);
+    };
+    for (const [label, patch, tolerance] of [["turning gap", gap, 5], ["open sticker", open, 2]]) {
+      const before = mean(grid, patch);
+      const after = mean(volume, patch);
+      check(before > 10 && Math.abs(before - after) <= tolerance,
+        `${label} stays close to the grid brightness (${before.toFixed(1)} → ${after.toFixed(1)})`);
+    }
+    await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
+  }, {
+    motion: true,
+    url: hostedUrl,
+    context: { ...labContext(), viewport: { width: 390, height: 844 } },
+    initScript: `localStorage.setItem("xcube-lab-puzzle", "${puzzle}")`,
+  });
+}
 
 labTest("drawing trial: Copy debug info records frames during a turn and a background drag", async ({ page, check, probe, flip, settle }) => {
   await flip("new-shading", true);

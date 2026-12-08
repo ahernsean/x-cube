@@ -8,40 +8,48 @@ import type { ShapeFace } from "../core/piece-faces.ts";
 const POLYGON_FIELD = { size: 56, half: 2.72 };
 const GRID_FIELD = { size: 80, half: 3.2 };
 
-const rays = Array.from({ length: 10 }, (_, i) => {
-  const r = Math.sqrt((i + 0.5) / 10);
-  const angle = i * Math.PI * (3 - Math.sqrt(5));
-  return `vec3(${[r * Math.cos(angle), r * Math.sin(angle), Math.sqrt(1 - r * r)].map((v) => v.toFixed(6)).join(", ")})`;
-}).join(",\n  ");
+const RING_RAYS = 6;
+// Steep rays see close corners. Shallow rays reach along a face to the next wall.
+const rays = [0.69, 0.94].flatMap((radius, ring) => Array.from({ length: RING_RAYS }, (_, i) => {
+  const angle = (i + ring / 2) * 2 * Math.PI / RING_RAYS;
+  const direction = [radius * Math.cos(angle), radius * Math.sin(angle), Math.sqrt(1 - radius * radius)];
+  return `vec3(${direction.map((v) => v.toFixed(6)).join(", ")})`;
+})).join(",\n  ");
+const DEFAULT_RAY_STRENGTH = 0.12;
 
 const fragment = `
 uniform highp sampler3D pieceVolume;
 uniform bool volumeShade;
 uniform float volumeWidth;
+uniform float volumeRayStrength;
 varying vec3 piecePosition, pieceNormal;
 
 float occupancy(vec3 p) {
-  return texture(pieceVolume, p / volumeWidth + 0.5).r;
+  // The first mip level filters the voxel edges so the separate rays blend on a face.
+  return textureLod(pieceVolume, p / volumeWidth + 0.5, 1.0).r;
 }
 
 float volumeAmbientLight() {
-  const vec3 rays[10] = vec3[10](
+  const vec3 rays[${2 * RING_RAYS}] = vec3[${2 * RING_RAYS}](
   ${rays}
   );
   vec3 n = normalize(pieceNormal);
   vec3 u = normalize(cross(abs(n.z) < 0.8 ? vec3(0, 0, 1) : vec3(0, 1, 0), n));
   vec3 v = cross(n, u);
-  // Offset from the surface to avoid sampling its own voxels through the linear filter.
-  vec3 start = piecePosition + n * 0.078;
+  // Offset beyond the surface so samples don't catch the piece itself through the filter.
+  vec3 start = piecePosition + n * 0.10;
+  mat3 frame = mat3(u, v, n);
   float blocked = 0.0;
-  for (int i = 0; i < 10; i++) {
-    vec3 d = mat3(u, v, n) * rays[i];
-    float near = occupancy(start + d * 0.09);
-    float mid = occupancy(start + d * 0.22);
-    float far = occupancy(start + d * 0.38);
-    blocked += max(near, max(0.83 * mid, 0.42 * far));
+  for (int i = 0; i < ${2 * RING_RAYS}; i++) {
+    vec3 d = frame * rays[i];
+    // Only the steeper rays sample contact. A shallow contact ray can dip into
+    // the bevel of a piece beside it, even across an otherwise open face.
+    float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * 0.26) : 0.0;
+    float mid = 0.80 * occupancy(start + d * 0.57);
+    float far = 0.62 * occupancy(start + d * 1.05);
+    blocked += max(near, max(mid, far));
   }
-  return 1.0 - 0.087 * blocked;
+  return max(0.34, 1.0 - volumeRayStrength * blocked);
 }
 `;
 
@@ -53,12 +61,13 @@ interface Occluder {
   points: Three.Vector3[];
 }
 
-/** Local, short-range ambient occlusion sampled from the moving puzzle's occupied volume. */
+/** Local ambient occlusion sampled from the moving puzzle's occupied volume. */
 export class VolumeOcclusion {
   private readonly three: typeof Three;
   private field = new Uint8Array(POLYGON_FIELD.size ** 3);
   private boundsSpec = POLYGON_FIELD;
   private readonly width = { value: 2 * POLYGON_FIELD.half };
+  private readonly rayStrength = { value: DEFAULT_RAY_STRENGTH };
   private readonly texture: Three.Data3DTexture;
   private readonly toPuzzle: { value: Three.Matrix4 };
   private readonly shade = { value: false };
@@ -72,14 +81,17 @@ export class VolumeOcclusion {
     this.three = three;
     this.texture = new three.Data3DTexture(this.field, POLYGON_FIELD.size, POLYGON_FIELD.size, POLYGON_FIELD.size);
     this.texture.format = three.RedFormat;
-    this.texture.minFilter = this.texture.magFilter = three.LinearFilter;
+    this.texture.minFilter = three.LinearMipmapNearestFilter;
+    this.texture.magFilter = three.LinearFilter;
+    this.texture.generateMipmaps = true;
     this.toPuzzle = { value: new three.Matrix4() };
     this.transform = new three.Matrix4();
     this.point = new three.Vector3();
     this.bounds = new three.Box3();
   }
 
-  clearPieces(grid: boolean) {
+  clearPieces(grid: boolean, strength = 1) {
+    this.rayStrength.value = DEFAULT_RAY_STRENGTH * strength;
     const spec = grid ? GRID_FIELD : POLYGON_FIELD;
     if (spec !== this.boundsSpec) {
       this.texture.dispose();
@@ -112,6 +124,7 @@ export class VolumeOcclusion {
       shader.uniforms.toPuzzleFrame = this.toPuzzle;
       shader.uniforms.volumeShade = this.shade;
       shader.uniforms.volumeWidth = this.width;
+      shader.uniforms.volumeRayStrength = this.rayStrength;
       shader.vertexShader = `
 uniform mat4 toPuzzleFrame;
 varying vec3 piecePosition, pieceNormal;
@@ -129,8 +142,10 @@ if (!volumeShade) {
 #include <aomap_fragment>
 if (volumeShade) {
   float ao = volumeAmbientLight();
+  // The grid's vertex colors darken the diffuse color under both lights.
+  // Keep the reflections and clear coat separate, as the vertex colors do.
+  reflectedLight.directDiffuse *= ao;
   reflectedLight.indirectDiffuse *= ao;
-  reflectedLight.indirectSpecular *= mix(1.0, ao, 0.7);
 }
 `);
     };

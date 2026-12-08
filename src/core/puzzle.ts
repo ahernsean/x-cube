@@ -155,6 +155,8 @@ export interface PieceLook {
   stickerInset: number;
   stickerRadius: number;
   stickerCurve: "quadratic" | "circular";
+  /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
+  volumeShadeStrength?: number;
 }
 
 export interface PuzzleDef<K extends string = string> {
@@ -460,7 +462,8 @@ const cube3Grid = buildPuzzle<CubeKind>({
 export const cube3Ranking = buildFixedCoreRanking(cube3Grid);
 export const CUBE3: PuzzleDef<CubeKind> = {
   ...cube3Grid,
-  pieceLook: gridPieceLook,
+  // The shallow seams need a smaller lighting drop than a recess between extensions.
+  pieceLook: { ...gridPieceLook, volumeShadeStrength: 0.60 },
   shape: { changes: false, test: matchesSolvedOccupancy },
   colors: ["W", "Y", "G", "B", "R", "O"],
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },

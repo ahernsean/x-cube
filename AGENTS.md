@@ -675,8 +675,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   bands pixel by pixel (`shadeFlat`), so it needs no vertices inside it. A
   visible face at depth 0 or below has always been unstickered in sampled positions, so
   every drop seen on a sticker is one step. The Axis Cube samples the occupied volume
-  above each surface point to darken recesses. The volume follows the pieces during a
-  turn, and the shading applies to plastic and stickers.
+  above each surface point to darken recesses. New shading trials that method on the
+  grid puzzles. The volume follows the pieces during turns and scales the diffuse light
+  on plastic and stickers, including the key light. The 3x3x3 takes a smaller lighting
+  drop in its shallow seams.
 - **Plastic:** every piece is a rounded polyhedron built from its faces. The puzzle's
   `pieceLook` supplies its gaps, rounding and sticker shape. On the X-Cube and 3x3x3,
   two segments on either half of each rounded edge give 300 triangles per piece and

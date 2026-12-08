@@ -507,7 +507,7 @@ function initScene(canvas: HTMLCanvasElement) {
     return m;
   };
   buildPieceMeshes = () => {
-    volumeOcclusion!.clearPieces(P.gridFaces);
+    volumeOcclusion!.clearPieces(P.gridFaces, P.pieceLook.volumeShadeStrength);
     stickerGlow?.clear();
     for (const group of meshes) {
       for (const mesh of group.children) {
