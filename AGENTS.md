@@ -547,8 +547,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
-  and Gloss switches, over the view and over the edge labels. Shading controls the 3D
-  and flat views together. The field for 3D shading is built when it is first used.
+  and Gloss switches in a single column, over the view and over the edge labels. Keep
+  panels over the 3D view compact. Use shorter labels or icons when space is tight so
+  the puzzle stays visible. Shading controls the 3D and flat views together. The field
+  for 3D shading is built when it is first used.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
   root is padded by the safe-area insets (as the artifact host's skeleton also pads it; in
   the Claude app the top inset covers the app's own bar too) and the body fills the rest,

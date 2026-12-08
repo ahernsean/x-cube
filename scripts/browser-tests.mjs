@@ -425,7 +425,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 5 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 4 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -2856,21 +2856,29 @@ labTest("state codes: tapping in empties the field; bad text is marked and can't
   check(algX && (await page.$eval("#alg", (i) => i.value)) === "" && !(await page.isVisible("#alg + .field-clear")), "the turn field's ✕ shows with text and empties it");
 });
 
-// ---- Display layout and volume shading.
-
-labTest("effects: the four Display controls fit in a short phone viewport", async ({ page, check }) => {
-  await page.click("#render-btn");
-  const fits = await page.evaluate(() => {
-    const info = document.getElementById("info-btn").getBoundingClientRect();
-    const infoReachable = document.elementFromPoint(info.x + info.width / 2, info.y + info.height / 2)?.closest("#info-btn");
-    const labels = [...document.querySelectorAll("#render-pop label")];
-    return !!infoReachable && labels.map((label) => label.htmlFor).join(" ") === "glow shade shadows gloss" && labels.every((label) => {
-      const rect = label.getBoundingClientRect();
-      return rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+for (const [width, height] of [[440, 748], [390, 844]]) {
+  labTest(`layout: the Display switches fit in one column at ${width} × ${height}`, async ({ page, check }) => {
+    await page.click("#render-btn");
+    const layout = await page.evaluate(() => {
+      const panel = document.getElementById("render-pop");
+      const box = panel.getBoundingClientRect();
+      const view = document.getElementById("scene").getBoundingClientRect();
+      const labels = [...panel.querySelectorAll("label")];
+      const rows = labels.map((label) => label.getBoundingClientRect());
+      return {
+        fits: box.top >= view.top && box.bottom <= view.bottom && box.left >= view.left && box.right <= view.right,
+        switches: labels.map((label) => label.htmlFor).join(" "),
+        oneColumn: rows.every((row, i) => row.left === rows[0].left && (i === 0 || row.top >= rows[i - 1].bottom)),
+        reachable: rows.every((row, i) => document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2)?.closest("label") === labels[i]),
+      };
     });
-  });
-  check(fits, "all four switches stay on screen and the info button stays reachable");
-}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 375, height: 560 } }, expand: false });
+    check(layout.fits, "the full Display panel stays inside the 3D view");
+    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
+      "all four switches are reachable and stacked in one column");
+  }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
+}
+
+// ---- Volume shading.
 
 labTest("shading: the shadow fades across a sticker beside a taller extension", async ({ page, check, probe, flip, settle, play }) => {
   await play("R");
