@@ -2,12 +2,11 @@ import type * as Three from "three";
 import type { Plane } from "../core/polyhedron.ts";
 import type { ShapeFace } from "../core/piece-faces.ts";
 
-const SIZE = 56;
-// Every piece turns around the puzzle's center, so the radius of the solved shell
-// (sqrt(3) * 1.5) also bounds it throughout a turn.
-const HALF = 2.72;
-const CELL = (2 * HALF) / SIZE;
-const FIRST = -HALF + CELL / 2;
+// Keep the original field for tilted pieces. Grid pieces can extend to 2.5 units
+// at rest and sweep up to hypot(2.5, 1.5) in a layer turn. The 80-cell field
+// leaves empty space beyond that sweep and resolves the sides of the notches.
+const POLYGON_FIELD = { size: 56, half: 2.72 };
+const GRID_FIELD = { size: 80, half: 3.2 };
 
 const rays = Array.from({ length: 10 }, (_, i) => {
   const r = Math.sqrt((i + 0.5) / 10);
@@ -16,29 +15,30 @@ const rays = Array.from({ length: 10 }, (_, i) => {
 }).join(",\n  ");
 
 const fragment = `
-uniform highp sampler3D axisVolume;
-uniform bool axisShade;
-varying vec3 axisPosition, axisNormal;
+uniform highp sampler3D pieceVolume;
+uniform bool volumeShade;
+uniform float volumeWidth;
+varying vec3 piecePosition, pieceNormal;
 
-float axisOccupancy(vec3 p) {
-  return texture(axisVolume, p / ${(2 * HALF).toFixed(2)} + 0.5).r;
+float occupancy(vec3 p) {
+  return texture(pieceVolume, p / volumeWidth + 0.5).r;
 }
 
-float axisAmbientLight() {
+float volumeAmbientLight() {
   const vec3 rays[10] = vec3[10](
   ${rays}
   );
-  vec3 n = normalize(axisNormal);
+  vec3 n = normalize(pieceNormal);
   vec3 u = normalize(cross(abs(n.z) < 0.8 ? vec3(0, 0, 1) : vec3(0, 1, 0), n));
   vec3 v = cross(n, u);
   // Offset from the surface to avoid sampling its own voxels through the linear filter.
-  vec3 start = axisPosition + n * 0.078;
+  vec3 start = piecePosition + n * 0.078;
   float blocked = 0.0;
   for (int i = 0; i < 10; i++) {
     vec3 d = mat3(u, v, n) * rays[i];
-    float near = axisOccupancy(start + d * 0.09);
-    float mid = axisOccupancy(start + d * 0.22);
-    float far = axisOccupancy(start + d * 0.38);
+    float near = occupancy(start + d * 0.09);
+    float mid = occupancy(start + d * 0.22);
+    float far = occupancy(start + d * 0.38);
     blocked += max(near, max(0.83 * mid, 0.42 * far));
   }
   return 1.0 - 0.087 * blocked;
@@ -47,15 +47,18 @@ float axisAmbientLight() {
 
 interface Occluder {
   group: Three.Group;
+  visible: boolean;
   local: Three.Matrix4;
   planes: Plane[];
   points: Three.Vector3[];
 }
 
 /** Local, short-range ambient occlusion sampled from the moving puzzle's occupied volume. */
-export class AxisOcclusion {
+export class VolumeOcclusion {
   private readonly three: typeof Three;
-  private readonly field = new Uint8Array(SIZE ** 3);
+  private field = new Uint8Array(POLYGON_FIELD.size ** 3);
+  private boundsSpec = POLYGON_FIELD;
+  private readonly width = { value: 2 * POLYGON_FIELD.half };
   private readonly texture: Three.Data3DTexture;
   private readonly toPuzzle: { value: Three.Matrix4 };
   private readonly shade = { value: false };
@@ -67,7 +70,7 @@ export class AxisOcclusion {
 
   constructor(three: typeof Three) {
     this.three = three;
-    this.texture = new three.Data3DTexture(this.field, SIZE, SIZE, SIZE);
+    this.texture = new three.Data3DTexture(this.field, POLYGON_FIELD.size, POLYGON_FIELD.size, POLYGON_FIELD.size);
     this.texture.format = three.RedFormat;
     this.texture.minFilter = this.texture.magFilter = three.LinearFilter;
     this.toPuzzle = { value: new three.Matrix4() };
@@ -76,7 +79,15 @@ export class AxisOcclusion {
     this.bounds = new three.Box3();
   }
 
-  clearPieces() {
+  clearPieces(grid: boolean) {
+    const spec = grid ? GRID_FIELD : POLYGON_FIELD;
+    if (spec !== this.boundsSpec) {
+      this.texture.dispose();
+      this.boundsSpec = spec;
+      this.width.value = 2 * spec.half;
+      this.field = new Uint8Array(spec.size ** 3);
+      this.texture.image = { data: this.field, width: spec.size, height: spec.size, depth: spec.size };
+    }
     this.pieces = [];
     this.dirty = true;
   }
@@ -84,6 +95,7 @@ export class AxisOcclusion {
   addPiece(group: Three.Group, faces: readonly ShapeFace[]) {
     this.pieces.push({
       group,
+      visible: group.visible,
       local: new this.three.Matrix4(),
       planes: faces.map(({ normal, vertices: [p] }) => ({
         normal,
@@ -94,24 +106,29 @@ export class AxisOcclusion {
   }
 
   material(mat: Three.MeshPhysicalMaterial) {
-    mat.customProgramCacheKey = () => "axis-ambient-occlusion";
+    mat.customProgramCacheKey = () => "volume-ambient-occlusion";
     mat.onBeforeCompile = (shader) => {
-      shader.uniforms.axisVolume = { value: this.texture };
-      shader.uniforms.axisToPuzzle = this.toPuzzle;
-      shader.uniforms.axisShade = this.shade;
+      shader.uniforms.pieceVolume = { value: this.texture };
+      shader.uniforms.toPuzzleFrame = this.toPuzzle;
+      shader.uniforms.volumeShade = this.shade;
+      shader.uniforms.volumeWidth = this.width;
       shader.vertexShader = `
-uniform mat4 axisToPuzzle;
-varying vec3 axisPosition, axisNormal;
+uniform mat4 toPuzzleFrame;
+varying vec3 piecePosition, pieceNormal;
 ` + shader.vertexShader.replace("#include <worldpos_vertex>", `
 #include <worldpos_vertex>
-mat4 axisFromModel = axisToPuzzle * modelMatrix;
-axisPosition = (axisFromModel * vec4(transformed, 1.0)).xyz;
-axisNormal = mat3(axisFromModel) * normal;
+mat4 fromModel = toPuzzleFrame * modelMatrix;
+piecePosition = (fromModel * vec4(transformed, 1.0)).xyz;
+pieceNormal = mat3(fromModel) * normal;
 `);
-      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <aomap_fragment>", `
+      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <color_fragment>", `
+if (!volumeShade) {
+  #include <color_fragment>
+}
+`).replace("#include <aomap_fragment>", `
 #include <aomap_fragment>
-if (axisShade) {
-  float ao = axisAmbientLight();
+if (volumeShade) {
+  float ao = volumeAmbientLight();
   reflectedLight.indirectDiffuse *= ao;
   reflectedLight.indirectSpecular *= mix(1.0, ao, 0.7);
 }
@@ -129,6 +146,11 @@ if (axisShade) {
     // Piece groups are attached directly to the view pivot or to a turning layer under it.
     for (const piece of this.pieces) {
       const { group } = piece;
+      if (piece.visible !== group.visible) {
+        piece.visible = group.visible;
+        this.dirty = true;
+      }
+      if (!piece.visible) continue;
       group.updateMatrix();
       if (group.parent === pivot) this.transform.copy(group.matrix);
       else {
@@ -142,12 +164,15 @@ if (axisShade) {
     if (!this.dirty) return;
 
     this.field.fill(0);
-    for (const piece of this.pieces) this.rasterize(piece);
+    for (const piece of this.pieces) if (piece.visible) this.rasterize(piece);
     this.texture.needsUpdate = true;
     this.dirty = false;
   }
 
   private rasterize(piece: Occluder) {
+    const { size, half } = this.boundsSpec;
+    const cell = (2 * half) / size;
+    const first = -half + cell / 2;
     const e = piece.local.elements;
     const planes = piece.planes.map(({ normal: [a, b, c], offset }) => {
       const x = e[0] * a + e[4] * b + e[8] * c;
@@ -157,14 +182,14 @@ if (axisShade) {
     });
     const bounds = this.bounds.makeEmpty();
     for (const p of piece.points) bounds.expandByPoint(this.point.copy(p).applyMatrix4(piece.local));
-    const ceil = (x: number) => Math.max(0, Math.ceil((x - FIRST) / CELL));
-    const floor = (x: number) => Math.min(SIZE - 1, Math.floor((x - FIRST) / CELL));
+    const ceil = (x: number) => Math.max(0, Math.ceil((x - first) / cell));
+    const floor = (x: number) => Math.min(size - 1, Math.floor((x - first) / cell));
 
     // Intersect each x-parallel row with the convex piece and fill the covered voxels.
     for (let iz = ceil(bounds.min.z); iz <= floor(bounds.max.z); iz++) {
-      const z = FIRST + iz * CELL;
+      const z = first + iz * cell;
       for (let iy = ceil(bounds.min.y); iy <= floor(bounds.max.y); iy++) {
-        const y = FIRST + iy * CELL;
+        const y = first + iy * cell;
         let left = bounds.min.x, right = bounds.max.x;
         for (const n of planes) {
           const dx = n.offset - n.y * y - n.z * z;
@@ -174,7 +199,7 @@ if (axisShade) {
         }
         const lo = ceil(left), hi = floor(right);
         if (lo > hi) continue;
-        const start = SIZE * (iy + SIZE * iz);
+        const start = size * (iy + size * iz);
         this.field.fill(255, start + lo, start + hi + 1);
       }
     }

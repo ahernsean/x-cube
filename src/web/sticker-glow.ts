@@ -1,7 +1,9 @@
 import type * as Three from "three";
 
+type GlowSticker = Three.Mesh<Three.BufferGeometry, Three.Material & { color?: Three.Color }>;
+
 /** A soft image of the hidden stickers, drawn behind the opaque puzzle. */
-export class AxisGlowRender {
+export class StickerGlow {
   private readonly source: Three.Scene;
   private readonly screen: Three.Scene;
   private readonly screenCamera: Three.OrthographicCamera;
@@ -9,13 +11,17 @@ export class AxisGlowRender {
   private readonly blur: Three.WebGLRenderTarget;
   private readonly material: Three.ShaderMaterial;
   private readonly colors = new Map<number, Three.MeshBasicMaterial>();
-  private readonly copies: { original: Three.Mesh; copy: Three.Mesh }[] = [];
+  private readonly copies: { original: GlowSticker; copy: Three.Mesh }[] = [];
+  private readonly overlays: typeof this.copies = [];
   private readonly clearColor: Three.Color;
   private readonly normalBlending: Three.Blending;
   private readonly noBlending: Three.Blending;
 
-  constructor(privateThree: typeof Three) {
-    const T = privateThree;
+  private readonly three: typeof Three;
+
+  constructor(three: typeof Three) {
+    this.three = three;
+    const T = three;
     this.normalBlending = T.NormalBlending;
     this.noBlending = T.NoBlending;
     this.source = new T.Scene();
@@ -70,40 +76,72 @@ export class AxisGlowRender {
   }
 
   clear() {
-    for (const { copy } of this.copies) {
-      this.source.remove(copy);
-    }
-    this.copies.length = 0;
+    this.clearCopies(this.copies);
+    this.clearCopies(this.overlays);
   }
 
-  add(T: typeof Three, original: Three.Mesh, color: number) {
-    const copy = this.sticker(T, original.geometry, color);
+  private clearCopies(list: typeof this.copies) {
+    for (const { copy } of list) this.source.remove(copy);
+    list.length = 0;
+  }
+
+  add(original: GlowSticker) {
+    this.addCopy(original, this.copies);
+  }
+
+  setOverlays(stickers: GlowSticker[]) {
+    this.clearCopies(this.overlays);
+    for (const sticker of stickers) this.addCopy(sticker, this.overlays);
+  }
+
+  private addCopy(original: GlowSticker, list: typeof this.copies) {
+    const copy = this.sticker(original.geometry, original.material.color?.getHex() ?? 0);
     copy.matrixAutoUpdate = false;
-    this.copies.push({ original, copy });
+    list.push({ original, copy });
     this.source.add(copy);
   }
 
-  private sticker(T: typeof Three, geometry: Three.BufferGeometry, color: number) {
-    let material = this.colors.get(color);
+  private color(hex: number) {
+    let material = this.colors.get(hex);
     if (!material) {
-      material = new T.MeshBasicMaterial({ color, side: T.BackSide, toneMapped: false });
-      this.colors.set(color, material);
+      const T = this.three;
+      material = new T.MeshBasicMaterial({ color: hex, side: T.BackSide, toneMapped: false });
+      this.colors.set(hex, material);
     }
-    return new T.Mesh(geometry, material);
+    return material;
   }
 
-  *shaderPasses(T: typeof Three, camera: Three.Camera, geometry: Three.BufferGeometry, color: number) {
-    yield { mesh: this.sticker(T, geometry, color), camera, scene: this.source, target: this.target };
+  private sticker(geometry: Three.BufferGeometry, color: number) {
+    return new this.three.Mesh(geometry, this.color(color));
+  }
+
+  /** The same visibility and color used to draw the image mask. */
+  colorOf(sticker: GlowSticker): number | undefined {
+    if (!sticker.material.visible || sticker.material.userData.skipGlow) return undefined;
+    for (let node: Three.Object3D | null = sticker; node; node = node.parent) {
+      if (!node.visible) return undefined;
+    }
+    return sticker.material.color?.getHex();
+  }
+
+  *shaderPasses(camera: Three.Camera, geometry: Three.BufferGeometry, color: number) {
+    yield { mesh: this.sticker(geometry, color), camera, scene: this.source, target: this.target };
     const mesh = this.screen.children[0];
     yield { mesh, camera: this.screenCamera, scene: this.screen, target: this.blur };
     yield { mesh, camera: this.screenCamera, scene: this.screen, target: null };
   }
 
-  draw(renderer: Three.WebGLRenderer, camera: Three.Camera, output: Three.WebGLRenderTarget | null = null) {
+  draw(renderer: Three.WebGLRenderer, camera: Three.Camera, output: Three.WebGLRenderTarget | null = null, filter?: (mesh: GlowSticker) => boolean) {
     camera.updateMatrixWorld();
-    for (const { original, copy } of this.copies) {
-      original.updateWorldMatrix(true, false);
-      copy.matrix.copy(original.matrixWorld);
+    for (const list of [this.copies, this.overlays]) {
+      for (const { original, copy } of list) {
+        const hex = this.colorOf(original);
+        copy.visible = hex !== undefined && (!filter || filter(original));
+        if (!copy.visible) continue;
+        copy.material = this.color(hex!);
+        original.updateWorldMatrix(true, false);
+        copy.matrix.copy(original.matrixWorld);
+      }
     }
     const alpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColor);

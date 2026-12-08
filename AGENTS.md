@@ -372,9 +372,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/cli/xc.ts`: command-line driver (see `README.md`, "Commands").
 - `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
   stickers with rounded corners.
-- `src/web/axis-occlusion.ts`: ambient occlusion from the Axis Cube's occupied volume,
+- `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
-- `src/web/axis-glow.ts`: a soft image of the Axis Cube's hidden stickers, drawn
+- `src/web/sticker-glow.ts`: a soft image of the puzzle's hidden stickers, drawn
   behind the opaque puzzle so the halo continues around corners.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
@@ -547,7 +547,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
-  and Gloss switches, over the view and over the edge labels.
+  and Gloss switches, over the view and over the edge labels. On the X-Cube and 3x3x3,
+  New shading and New glow try the volume and image methods in 3D, independently and off
+  by default. Copy debug info includes frame times for the last turn and background drag,
+  with the settings used.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
   root is padded by the safe-area insets (as the artifact host's skeleton also pads it; in
   the Claude app the top inset covers the app's own bar too) and the body fills the rest,

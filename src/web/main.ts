@@ -5,7 +5,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError, turnsLike } from "../core/notation.ts";
-import { AXIS_CUBE, COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
+import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -14,8 +14,8 @@ import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, sol
 import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
-import { AxisOcclusion } from "./axis-occlusion.ts";
-import { AxisGlowRender } from "./axis-glow.ts";
+import { VolumeOcclusion } from "./volume-occlusion.ts";
+import { StickerGlow } from "./sticker-glow.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
@@ -62,8 +62,23 @@ const firstFrameMs: Record<string, number> = {};
 const drawingPointers = new Set<number>();
 const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
-let axisOcclusion: AxisOcclusion | undefined;
-let axisGlow: AxisGlowRender | undefined;
+let volumeOcclusion: VolumeOcclusion | undefined;
+let stickerGlow: StickerGlow | undefined;
+const drawingTrial = { newShading: false, newGlow: false };
+const trialSwitches = [
+  ["new-shading", "newShading", "Updating shading…"],
+  ["new-glow", "newGlow", "Updating edge glow…"],
+] as const;
+for (const [id, key] of trialSwitches) {
+  try { drawingTrial[key] = localStorage.getItem(`xcube-lab-${id}`) === "1"; } catch { /* storage unavailable */ }
+}
+
+// A puzzle without grid faces already uses both general methods. The trial settings
+// choose between methods wherever both exist.
+const drawing3d = {
+  get volumeShading() { return drawingTrial.newShading || !P.gridFaces; },
+  get imageGlow() { return drawingTrial.newGlow || !P.gridFaces; },
+};
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 // Preset views are orientations of the pivot. "Home" is the three-quarter view.
 type Quat = [number, number, number, number]; // x, y, z, w
@@ -346,7 +361,7 @@ function initScene(canvas: HTMLCanvasElement) {
   // Give the plastic its own (dimmer) copy of the room: with the boosted reflectance, the
   // room's bright panels otherwise mirror off whole faces. The key-light glints are unaffected.
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
-  let axisBodyMat: any;
+  let polygonBodyMat: any, gridBodyMat: any;
   if (THREE.RoomEnvironment) {
     // Its off-screen passes compile shaders too. Let the busy notice paint first.
     prepareEnvironment = () => {
@@ -354,12 +369,12 @@ function initScene(canvas: HTMLCanvasElement) {
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
       scene.environmentIntensity = LIGHT.env;
-      if (axisBodyMat) axisBodyMat.envMap = env;
+      polygonBodyMat.envMap = gridBodyMat.envMap = env;
       pmrem.dispose();
       prepareEnvironment = undefined;
     };
   }
-  const axisStickerMats = new Map<Color, any>();
+  const polygonStickerMats = new Map<Color, any>();
   // Stickers sit on the flat part of each face, with rounded corners.
   const mats = new Map<Color, any>();
   const dark = getComputedStyle(document.documentElement).getPropertyValue("--unstickered").trim() || "#2b2f2e";
@@ -390,18 +405,19 @@ function initScene(canvas: HTMLCanvasElement) {
   };
   const netDarkMat = shadeFlat(new THREE.MeshBasicMaterial({ color: new THREE.Color(dark), vertexColors: true }));
   probeUnstickered = netDarkMat.color.getHex();
-  const matFor = (c: Color, occlusion?: AxisOcclusion) => {
-    const materials = occlusion ? axisStickerMats : mats;
+  const plainStickerMats = new Map<Color, any>();
+  const matFor = (c: Color, grid = true, shade = true) => {
+    const materials = shade ? (grid ? mats : polygonStickerMats) : plainStickerMats;
     if (!materials.has(c)) {
-      const m = new THREE.MeshPhysicalMaterial({ color: STICKER[c], vertexColors: !occlusion, roughness: LIGHT.stickerRough, metalness: 0, specularIntensity: LIGHT.stickerSpec });
-      occlusion?.material(m);
+      const m = new THREE.MeshPhysicalMaterial({ color: STICKER[c], vertexColors: grid, roughness: LIGHT.stickerRough, metalness: 0, specularIntensity: LIGHT.stickerSpec });
+      if (shade) volumeOcclusion!.material(m);
       materials.set(c, m);
       setStickerGloss(m);
       stickerMats.push(m);
     }
     return materials.get(c);
   };
-  paintMaterial = { sticker: matFor, tile: netMatFor, darkTile: netDarkMat, glow: (c: Color) => [0, 1, 2, 3].map((open) => glowMatFor(c, open)) };
+  paintMaterial = { sticker: (c) => matFor(c), tile: netMatFor, darkTile: netDarkMat, glow: (c: Color) => [0, 1, 2, 3].map((open) => glowMatFor(c, open)) };
   // Grays for the step guide: level 1 for pieces a step leaves alone, level 2 (darker)
   // for those it may leave anywhere, the same for every color.
   const grayMats = new Map<string, { sticker: any; tile: any; glow: any[] }>();
@@ -413,6 +429,8 @@ function initScene(canvas: HTMLCanvasElement) {
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = new THREE.MeshPhysicalMaterial({ color: gray, vertexColors: true, roughness: 1, metalness: 0, specularIntensity: 0 });
+      volumeOcclusion!.material(sticker);
+      sticker.userData.skipGlow = true;
       grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: [0, 1, 2, 3].map((open) => makeGlowMaterial(glowTex, gray, open)) });
     }
     return grayMats.get(key)!;
@@ -422,7 +440,7 @@ function initScene(canvas: HTMLCanvasElement) {
     body,
     plane,
     bodyMat,
-    sticker: matFor,
+    sticker: (c) => matFor(c, true, false),
     place: (m, d) => {
       const [px, py, pz, rx, ry] = faceXform[d];
       m.position.set(px, py, pz);
@@ -461,24 +479,21 @@ function initScene(canvas: HTMLCanvasElement) {
     const r = (v: any): Vec3 => [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
     FACE_AXES[d] = { ux: r(new THREE.Vector3(1, 0, 0).applyEuler(e)), uy: r(new THREE.Vector3(0, 1, 0).applyEuler(e)) };
   }
-  const prepareSurfaceMaterials = (puzzle: PuzzleDef) => {
-    // Polygonal faces need volume occlusion and a separate image-space glow (#63).
-    if (puzzle.gridFaces || axisOcclusion) return;
-    axisOcclusion = new AxisOcclusion(THREE);
-    axisBodyMat = axisOcclusion.material(bodyMat.clone());
-    axisBodyMat.color.setHex(0x35363a);
-    axisBodyMat.vertexColors = false;
-    axisGlow = new AxisGlowRender(THREE);
-  };
-  const pieceBody = (geometry: any, volume: boolean) => {
-    const mesh = new THREE.Mesh(volume ? geometry : withAoColors(geometry), volume ? axisBodyMat : bodyMat);
+  volumeOcclusion = new VolumeOcclusion(THREE);
+  polygonBodyMat = volumeOcclusion.material(bodyMat.clone());
+  polygonBodyMat.color.setHex(0x35363a);
+  polygonBodyMat.vertexColors = false;
+  gridBodyMat = volumeOcclusion.material(bodyMat.clone());
+  stickerGlow = new StickerGlow(THREE);
+  const pieceBody = (geometry: any, grid: boolean) => {
+    const mesh = new THREE.Mesh(grid ? withAoColors(geometry) : geometry, grid ? gridBodyMat : polygonBodyMat);
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   };
-  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number, volume: boolean) => {
+  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number, grid: boolean) => {
     const { color, index } = face.sticker!;
     const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
-    const mesh = new THREE.Mesh(varyFilm(volume ? made.geometry : withAoColors(made.geometry), piece * 6 + index), matFor(color, volume ? axisOcclusion : undefined));
+    const mesh = new THREE.Mesh(varyFilm(grid ? withAoColors(made.geometry) : made.geometry, piece * 6 + index), matFor(color, grid));
     mesh.position.copy(made.position);
     mesh.quaternion.copy(made.rotation);
     mesh.receiveShadow = true;
@@ -498,9 +513,8 @@ function initScene(canvas: HTMLCanvasElement) {
     return m;
   };
   buildPieceMeshes = () => {
-    axisOcclusion?.clearPieces();
-    axisGlow?.clear();
-    prepareSurfaceMaterials(P);
+    volumeOcclusion!.clearPieces(P.gridFaces);
+    stickerGlow?.clear();
     for (const group of meshes) {
       for (const mesh of group.children) {
         probeInfo.delete(mesh);
@@ -519,40 +533,40 @@ function initScene(canvas: HTMLCanvasElement) {
       // The body and sticker outlines come from the piece's faces for every puzzle.
       const look = P.pieceLook;
       const faces = insetPieceFaces(c.faces, look);
-      const volumeShading = !P.gridFaces;
-      if (volumeShading) axisOcclusion!.addPiece(g, insetPieceFaces(c.faces, look, 0.022));
+      const grid = P.gridFaces;
+      volumeOcclusion!.addPiece(g, insetPieceFaces(c.faces, look, 0.022));
       const key = JSON.stringify(faces.map(({ normal, vertices }) => [normal, vertices]));
       let geometry = generated.get(key);
       if (!geometry) {
         geometry = roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
         generated.set(key, geometry);
       }
-      if (!volumeShading && c.id === 0) {
+      if (grid && c.id === 0) {
         body = geometry;
         const front = faces.find((f) => f.normal[2] === 1)!;
         plane = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve).geometry;
         copyLook!.body = body;
         copyLook!.plane = plane;
       }
-      const bodyMesh = pieceBody(geometry, volumeShading);
+      const bodyMesh = pieceBody(geometry, grid);
       g.add(bodyMesh);
       registerProbeMesh(bodyMesh, c.id);
-      if (!volumeShading) registerBody(c.id, bodyMesh, 1 - 2 * look.gap);
+      if (grid) registerBody(c.id, bodyMesh, 1 - 2 * look.gap);
       const aoList: AoFace[] = [];
       aoFaces[c.id] = aoList;
       for (const face of faces) {
         if (!face.sticker) continue;
-        const { color, index } = face.sticker;
-        const sticker = pieceSticker(look, face, c.id, volumeShading);
+        const { index } = face.sticker;
+        const sticker = pieceSticker(look, face, c.id, grid);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
-        if (volumeShading) axisGlow!.add(THREE, sticker, STICKER[color]);
-        else {
-          stickerMesh3d[c.id * 6 + index] = sticker;
+        stickerGlow!.add(sticker);
+        stickerMesh3d[c.id * 6 + index] = sticker;
+        if (grid) {
           aoList.push(aoFace(sticker, index, "3d"));
         }
       }
-      if (volumeShading) continue; // Grid shading, flat tiles and glow bands are item 3's drawing methods.
+      if (!grid) continue; // The grid methods and Flat need square cell faces.
       // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
       // in front of the piece's dark backing, which also hides deeper pieces.
       const occluder = copyLook!.flat.body();
@@ -615,26 +629,26 @@ function initScene(canvas: HTMLCanvasElement) {
     flat.layers.enable(GLOWNET_LAYER);
     const puzzles = PUZZLES.filter((puzzle) => puzzle !== P).concat(P);
     for (const puzzle of puzzles) {
-      const volume = !puzzle.gridFaces;
+      const grid = puzzle.gridFaces;
       const piece = puzzle.pieces.find((p) => p.faces.some((f) => f.sticker))!;
       const look = puzzle.pieceLook;
       const faces = insetPieceFaces(piece.faces, look);
       const face = faces.find((f) => f.sticker)!;
       const color = face.sticker!.color;
-      prepareSurfaceMaterials(puzzle);
       const geometry = roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
-      const mesh = pieceBody(geometry, volume);
+      const mesh = pieceBody(geometry, grid);
       try {
         yield* compileShaderMesh(renderer, mesh, view, scene);
       } finally {
         geometry.dispose();
         if (mesh.geometry !== geometry) mesh.geometry.dispose();
       }
-      const sticker = pieceSticker(look, face, piece.id, volume);
+      const sticker = pieceSticker(look, face, piece.id, grid);
       try {
         yield* compileShaderMesh(renderer, sticker, view, scene);
-        if (volume) {
-          for (const pass of axisGlow!.shaderPasses(THREE, view, sticker.geometry, STICKER[color])) {
+        if (!grid) {
+          // Glow uses the same mask and blur programs for all sticker shapes.
+          for (const pass of stickerGlow!.shaderPasses(view, sticker.geometry, STICKER[color])) {
             yield* compileShaderMesh(renderer, pass.mesh, pass.camera, pass.scene, pass.target);
           }
         } else {
@@ -1081,7 +1095,8 @@ function rotAxis(axis: number, c: number, s: number, v: number[]): number[] {
 
 /** Recompute shading for the faces near a turning layer, from where pieces actually are. */
 function shadeDuringTurn(pose: TurnPose) {
-  if (!aoOn["3d"] && !aoOn.flat) return;
+  const shadeGrid = aoOn["3d"] && !drawing3d.volumeShading;
+  if (!shadeGrid && !aoOn.flat) return;
   const d = P.moves[pose.def];
   const axis = d.axis;
   const c = Math.cos(pose.angle), sn = Math.sin(pose.angle);
@@ -1170,7 +1185,7 @@ function shadeDuringTurn(pose: TurnPose) {
         continue;
       }
       const f = [fx, fy, fz];
-      per.push(aoOn["3d"] ? CORNER_SIGNS.map(([sx, sy]) => cornerValue(filled, f, ux, uy, sx, sy)) : null);
+      per.push(shadeGrid ? CORNER_SIGNS.map(([sx, sy]) => cornerValue(filled, f, ux, uy, sx, sy)) : null);
       perFlat.push(aoOn.flat ? flatNeighbors(filled, f, ux, uy) : null);
     }
     applyToPiece(id, per, perFlat);
@@ -1220,8 +1235,7 @@ function glowDuringTurn(pose: TurnPose) {
 
 /** Glow and shading for a layer part-way through a turn. */
 function drawDuringTurn(pose: TurnPose) {
-  // Polygon occlusion and glow follow the actual meshes during a turn (#63, items 2 and 3).
-  if (!P.gridFaces) return; // Cell shading and glow bands use the grid during a turn.
+  if (!P.gridFaces) return; // The flat view still updates the grid effects.
   glowDuringTurn(pose);
   shadeDuringTurn(pose);
 }
@@ -1410,7 +1424,7 @@ function applyGlowSettings() {
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
-  if (glowOn["3d"]) camera.layers.enable(GLOW3D_LAYER);
+  if (glowOn["3d"] && !drawing3d.imageGlow) camera.layers.enable(GLOW3D_LAYER);
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
@@ -1706,6 +1720,49 @@ for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type
 document.addEventListener("visibilitychange", requestDraw);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", requestDraw);
 
+type FrameMotion = "turn" | "tumble";
+type FrameSample = typeof drawingTrial & { puzzle: string; frames: number; medianMs: number; slowestMs: number };
+const lastFrameTimes: Partial<Record<FrameMotion, FrameSample>> = {};
+let tumbleGesture: object | null = null;
+let frameSample: { motion: FrameMotion; token: object; settings: typeof drawingTrial; puzzle: string; at: number | null; intervals: number[] } | null = null;
+
+function sampleMotionFrame(now: number, motion: FrameMotion | null, token: object | null, drew: boolean) {
+  // An interval ends on the next animation callback, after the browser has had a
+  // chance to render. Record intervals after motion draws, including the last draw.
+  if (frameSample?.at != null && now > frameSample.at) frameSample.intervals.push(now - frameSample.at);
+  if (frameSample && (frameSample.token !== token || frameSample.puzzle !== P.id)) {
+    const { intervals, motion: kind, puzzle, settings } = frameSample;
+    intervals.sort((a, b) => a - b);
+    const n = intervals.length;
+    if (n) lastFrameTimes[kind] = {
+      puzzle, ...settings, frames: n,
+      medianMs: +((intervals[(n - 1) >> 1] + intervals[n >> 1]) / 2).toFixed(1),
+      slowestMs: +intervals[n - 1].toFixed(1),
+    };
+    frameSample = null;
+  }
+  if (motion && token) {
+    frameSample ??= { motion, token, settings: { ...drawingTrial }, puzzle: P.id, at: null, intervals: [] };
+    frameSample.at = drew ? now : null;
+  }
+}
+
+/** Draw the occupied volume and the hidden-sticker image with the same settings in the view and probe. */
+function drawPuzzleView(cam: any, target: any, includeGlow: boolean, glowFilter?: (mesh: any) => boolean) {
+  volumeOcclusion?.update(pivot, drawing3d.volumeShading && aoOn["3d"]);
+  const glow = includeGlow && glowOn["3d"] && drawing3d.imageGlow && stickerGlow;
+  const autoClear = renderer.autoClear;
+  if (glow) {
+    glow.draw(renderer, cam, target, glowFilter);
+    renderer.autoClear = false;
+  }
+  try {
+    renderer.render(scene, cam);
+  } finally {
+    renderer.autoClear = autoClear;
+  }
+}
+
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
   // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
@@ -1729,8 +1786,10 @@ function frame(now?: number) {
     setViewZoom(t >= 1 ? 1 : zoomTween.from + (1 - zoomTween.from) * e);
     if (t >= 1) zoomTween = null;
   }
+  const turnBeforeFrame = pausedAt === null && (anim?.group || live?.group || settle?.live.group);
   tickAnimation();
   tickSettle();
+  const turnGroup = pausedAt === null && (anim?.group || live?.group || settle?.live.group || turnBeforeFrame);
   if (guideArrows?.visible) {
     // One loop: the copies travel (eased at both ends), rest where they arrive, vanish, and
     // after a short gap start again.
@@ -1760,6 +1819,7 @@ function frame(now?: number) {
   const q = pivot.quaternion;
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
+  let drew = false;
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
     drawRequested = false;
     drawnViewKey = viewKey;
@@ -1771,13 +1831,8 @@ function frame(now?: number) {
     renderNetAnimation();
     if (view3dOpen) {
       prepareEnvironment?.();
-      // Polygon occlusion samples the moved volumes and its glow is composited first (#63, items 2 and 3).
-      if (!P.gridFaces) axisOcclusion?.update(pivot, aoOn["3d"]);
-      const glow = !P.gridFaces && glowOn["3d"] && axisGlow;
-      if (glow) glow.draw(renderer, camera);
-      renderer.autoClear = !glow;
-      renderer.render(scene, camera);
-      renderer.autoClear = true;
+      drawPuzzleView(camera, null, true);
+      drew = true;
       drawCount.view++;
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
@@ -1791,6 +1846,10 @@ function frame(now?: number) {
     busy = "";
     $("busy").classList.remove("on");
     $("busy").hidden = true;
+  }
+  if (now !== undefined) {
+    if (document.hidden) frameSample = null;
+    else sampleMotionFrame(now, turnGroup ? "turn" : tumbleGesture ? "tumble" : null, turnGroup || tumbleGesture, drew);
   }
   shaderWarmup?.schedule();
   requestAnimationFrame(frame);
@@ -2147,6 +2206,7 @@ function bindOrbit(el: HTMLElement) {
         };
       }
     } else {
+      tumbleGesture = null;
       // Two fingers spin and zoom together, never a layer turn or a tap.
       clearPending();
       zoomTween = null;
@@ -2192,6 +2252,7 @@ function bindOrbit(el: HTMLElement) {
     }
     if (ignore || live) return;
     if (pts.size === 1) {
+      if (dx || dy) tumbleGesture ??= {};
       tween = null;
       const yaw = axisQuat(0, 1, 0, dx * 0.01);
       pivot.quaternion.multiply(new THREE.Quaternion(yaw[0], yaw[1], yaw[2], yaw[3]));
@@ -2210,6 +2271,7 @@ function bindOrbit(el: HTMLElement) {
   const up = (e: PointerEvent) => {
     const wasMulti = pts.size > 1;
     pts.delete(e.pointerId);
+    tumbleGesture = null;
     if (wasMulti) { ignore = true; lastTap = null; }
     if (pending && pending.id === e.pointerId) {
       // Lifted before any move crossed the threshold. If the finger did travel (a fast
@@ -2776,6 +2838,7 @@ function changePuzzle(next: PuzzleDef) {
   algField().value = "";
   app.modifier = 1;
   buildPieceMeshes();
+  applyGlowSettings();
   resize();
   updatePuzzleControls();
   try {
@@ -3733,6 +3796,8 @@ function debugInfo(): string {
       at: new Date().toISOString(),
       device: { agent: navigator.userAgent, touch: navigator.maxTouchPoints, width: innerWidth, height: innerHeight, ratio: devicePixelRatio },
       shaderWarmup: shaderTimings(),
+      drawingTrial: { ...drawingTrial },
+      frameTimes: lastFrameTimes,
       base: encodeState(app.base),
       turns: formatAlg(app.history),
       cursor: app.cursor,
@@ -4301,6 +4366,7 @@ function buildMoveButtons() {
 
 function updatePuzzleControls() {
   buildMoveButtons();
+  for (const [id] of trialSwitches) $(id).closest("label")!.hidden = !P.gridFaces;
   const outer = P.moves.some((move) => move.needsFull);
   const outerTurns = P.moves.some((move) => !move.typedOnly && (move.kind === "outer" || !!move.needsFull));
   const palette = document.querySelector<HTMLElement>(".palette")!;
@@ -4548,6 +4614,17 @@ function bindUI() {
     aoOn["3d"] = aoOn.flat = shade.checked;
     if (!anim) applyShadingSettings();
   });
+  for (const [id, key, message] of trialSwitches) {
+    const input = $(id) as HTMLInputElement;
+    input.checked = drawingTrial[key];
+    input.addEventListener("change", () => {
+      showBusy(message);
+      drawingTrial[key] = input.checked;
+      frameSample = null;
+      applyGlowSettings();
+      try { localStorage.setItem(`xcube-lab-${id}`, input.checked ? "1" : "0"); } catch { /* storage unavailable */ }
+    });
+  }
   const shadows = $("shadows") as HTMLInputElement;
   shadows.checked = shadowsOn;
   shadows.addEventListener("change", () => {
@@ -4863,6 +4940,7 @@ function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
   for (const g of overlays) g.parent?.remove(g);
   outlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.1), transparent: true, depthWrite: false });
   flatOutlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.06), transparent: true, depthWrite: false });
+  const paintedStickers: any[] = [];
   list.forEach(([t, d, color], n) => {
     if (n === overlays.length) {
       const g = new THREE.Group();
@@ -4873,12 +4951,16 @@ function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
     }
     const g = overlays[n];
     g.userData.slot = t;
+    g.userData.face = d;
     const [sticker, outline, tile, flatOutline] = g.children;
     const painted = color !== UNPAINTED;
     g.position.set(P.slotPos[t][0], P.slotPos[t][1], P.slotPos[t][2]);
     sticker.visible = painted;
     outline.visible = flatOutline.visible = !painted;
-    if (painted) sticker.material = paintMaterial!.sticker(color);
+    if (painted) {
+      sticker.material = copyLook!.sticker(color);
+      paintedStickers.push(sticker);
+    }
     tile.material = painted ? paintMaterial!.tile(color) : paintMaterial!.darkTile;
     copyLook!.place(sticker, d);
     copyLook!.place(outline, d);
@@ -4886,6 +4968,7 @@ function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
     copyLook!.flat.place(flatOutline, d, 0.504);
     pivot.add(g);
   });
+  stickerGlow?.setOverlays(paintedStickers);
 }
 
 /** The ghost under a point of the 3D view, unless a piece (hit `h`) is in front of it. */
@@ -8194,7 +8277,7 @@ function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
 }
 
 /** The scene drawn by cam into a w x h offscreen buffer, as RGBA rows from the bottom ("drawn": with the meshes' own materials). */
-function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number): Uint8Array {
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number, glowFilter?: (mesh: any) => boolean): Uint8Array {
   probeTarget ??= new THREE.WebGLRenderTarget(1, 1);
   if (probeTarget.width !== w || probeTarget.height !== h) probeTarget.setSize(w, h);
   const swapped: [any, any][] = [];
@@ -8205,7 +8288,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   });
   const mask = cam.layers.mask;
   cam.layers.set(layer);
-  if (also !== undefined) cam.layers.enable(also);
+  if (also !== undefined && (also !== GLOW3D_LAYER || !drawing3d.imageGlow)) cam.layers.enable(also);
   const clear = renderer.getClearColor(new THREE.Color());
   const alpha = renderer.getClearAlpha();
   const out = new Uint8Array(w * h * 4);
@@ -8213,15 +8296,8 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setRenderTarget(probeTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
-    // Polygon glow is an image-space pass, so the probe must composite it too (#63, items 2 and 3).
-    const glow = mode === "drawn" && P === AXIS_CUBE && also === GLOW3D_LAYER && axisGlow;
-    const autoClear = renderer.autoClear;
-    if (glow) {
-      glow.draw(renderer, cam, probeTarget);
-      renderer.autoClear = false;
-    }
-    renderer.render(scene, cam);
-    renderer.autoClear = autoClear;
+    if (mode === "drawn" && layer === 0) drawPuzzleView(cam, probeTarget, also === GLOW3D_LAYER, glowFilter);
+    else renderer.render(scene, cam);
     renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
   } finally {
     renderer.setRenderTarget(null);
@@ -8230,6 +8306,35 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     for (const [o, m] of swapped) o.material = m;
   }
   return out;
+}
+
+/** The softened sticker mask, with the same blend as the 3D view. */
+function probeStickerGlow(size: number, filter?: (mesh: any) => boolean) {
+  probeTarget ??= new THREE.WebGLRenderTarget(size, size);
+  probeTarget.setSize(size, size);
+  const pixels = new Uint8Array(size * size * 4);
+  if (!drawing3d.imageGlow || !glowOn["3d"]) return pixels;
+  try {
+    stickerGlow!.draw(renderer, camera, probeTarget, filter);
+    renderer.readRenderTargetPixels(probeTarget, 0, 0, size, size, pixels);
+  } finally {
+    renderer.setRenderTarget(null);
+  }
+  return pixels;
+}
+
+function probeDrawnLight(includeGlow: boolean) {
+  const size = 192;
+  const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow ? GLOW3D_LAYER : undefined);
+  return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
+}
+
+function probeGlowStickers(slot: number, face: string) {
+  const st = edit?.shown ?? app.current;
+  const d = COMPASS_FACES.indexOf(face);
+  const local = ROT_DIR[ROT_INV[st.ori[slot]] * 6 + d];
+  const sticker = stickerMesh3d[st.occ[slot] * 6 + local];
+  return [sticker, ...overlays.filter((g) => g.parent && g.userData.slot === slot && g.userData.face === d).map((g) => g.children[0])].filter(Boolean);
 }
 
 /** The 3D view drawn at w by h without and with the halo's outline, as probeImage gives them. */
@@ -8355,7 +8460,7 @@ function installProbe() {
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).
-      if (P !== AXIS_CUBE) return null;
+      if (P.gridFaces) return null;
       let rounded = 0, stickers = 0;
       for (const [id, group] of meshes.entries()) {
         const body = group.children.find((mesh: any) => probeSurfaces[(probeInfo.get(mesh) ?? 0) - 1]?.face === null);
@@ -8372,27 +8477,37 @@ function installProbe() {
       }
       return { rounded, stickers };
     },
-    /** Brightness of the rendered Axis Cube, with the option to include edge glow. */
-    axisDrawnFrame: (includeGlow = false) => {
-      const size = 192;
-      // As frame() would before drawing: the Shading switch and the pieces' places, now,
-      // so the answer doesn't depend on whether a frame has run since the last change.
-      axisOcclusion?.update(pivot, aoOn["3d"]);
-      const glow = includeGlow && camera.layers.isEnabled(GLOW3D_LAYER) ? GLOW3D_LAYER : undefined;
-      const pixels = probeImage(camera, 0, size, size, "drawn", glow);
-      return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
+    /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
+    drawnLight: probeDrawnLight,
+    axisDrawnFrame: probeDrawnLight,
+    axisGlowPixels: () => Array.from(probeStickerGlow(192)),
+    stickerGlowPixels: (slot: string, face: string) => {
+      const stickers = new Set(probeGlowStickers(slotByName(slot), face));
+      return Array.from(probeStickerGlow(192, (mesh) => stickers.has(mesh)));
     },
-    /** The glow alone as premultiplied RGBA, for checking its color through the fade. */
-    axisGlowPixels: () => {
+    /** Visible glow from one sticker after the opaque pieces have been drawn over it. */
+    stickerGlowVisible(slot: string, face: string) {
+      const stickers = new Set(probeGlowStickers(slotByName(slot), face));
       const size = 192;
-      probeTarget ??= new THREE.WebGLRenderTarget(size, size);
-      probeTarget.setSize(size, size);
-      axisGlow!.draw(renderer, camera, probeTarget);
-      const pixels = new Uint8Array(size * size * 4);
-      renderer.readRenderTargetPixels(probeTarget, 0, 0, size, size, pixels);
-      renderer.setRenderTarget(null);
-      return Array.from(pixels);
+      const before = probeImage(camera, 0, size, size, "drawn");
+      const after = probeImage(camera, 0, size, size, "drawn", GLOW3D_LAYER, (mesh) => stickers.has(mesh));
+      let count = 0;
+      for (let i = 3; i < after.length; i += 4) if (after[i] - before[i] > 12) count++;
+      return count;
     },
+    /** Sample light on specific points of exposed surfaces, in the puzzle's frame. */
+    drawnLightAt(points: Vec3[]) {
+      const size = 192;
+      const frame = probeDrawnLight(false);
+      return points.map((point) => {
+        const p = pivot.localToWorld(new THREE.Vector3(...point)).project(camera);
+        return frame[Math.floor((p.y + 1) * size / 2) * size + Math.floor((p.x + 1) * size / 2)];
+      });
+    },
+    /** Which pieces contribute their stickers to the new glow. */
+    imageGlowSlots: () => Array.from(app.current.occ).flatMap((id, slot) =>
+      id >= 0 && P.pieces[id].faces.some(({ sticker }) => sticker &&
+        stickerGlow!.colorOf(stickerMesh3d[id * 6 + sticker.index]) !== undefined) ? [P.slotName(slot)] : []),
     /** Geometries the renderer holds right now, to check that the guide frees its own. */
     geometries: () => renderer.info.memory.geometries,
     guide: () => {
@@ -8540,6 +8655,7 @@ function installProbe() {
     // how much halo a view draws. A flat-view face letter: the glow alone (its pixels'
     // summed opacity, in whole pixels). "3d": how many pixels of the puzzle as drawn the
     // rims change, so a rim hidden behind the puzzle counts nothing.
+    blankSlots: () => blanks.filter((g) => g.parent && g.children[0].visible).map((g) => P.slotName(g.userData.slot)),
     highlighted: () => (edit?.highlight ?? []).map(P.slotName),
     /** The pieces the halo marks: those named, or for one nothing shows, those around it. */
     haloed: () => haloSlots().map(P.slotName).sort(),
@@ -8701,29 +8817,39 @@ function installProbe() {
      * a face's flat-view camera (view "U", "F", ...): its opacity (0-1) at the point
      * offset from the slot's center by each [face, distance], in the puzzle's frame.
      */
-    /** The colors the glow bands showing the sticker in slot, facing face, are drawn in. */
+    /** The colors of a sticker's glow in either 3D method. */
     glowColors(slot: string, face: string) {
       const s = slotByName(slot);
+      const byHex = new Map(Object.entries(STICKER).map(([c, h]) => [h, c]));
+      if (drawing3d.imageGlow) {
+        return [...new Set(probeGlowStickers(s, face).map((m) => byHex.get(stickerGlow!.colorOf(m)!)).filter(Boolean))].sort();
+      }
       const st = edit?.shown ?? app.current;
       const local = ROT_DIR[ROT_INV[st.ori[s]] * 6 + COMPASS_FACES.indexOf(face)];
-      const byHex = new Map(Object.entries(STICKER).map(([c, h]) => [h, c]));
-      return [...new Set(glows[st.occ[s]].filter((g) => g.b === local).flatMap((g) => [g.mesh, g.corner]).map((m) => byHex.get(m.material.uniforms.color.value.getHex())))].sort();
+      return [...new Set((glows[st.occ[s]] ?? []).filter((g) => g.b === local && g.mesh.material.visible)
+        .map((g) => byHex.get(g.mesh.material.uniforms.color.value.getHex())))].sort();
     },
     /** Where the glow lies: depth of a band below its face, and the radius of a rounded corner. */
     glowShape: () => ({ depth: GLOW_DEPTH, round: GLOW_ROUND }),
     glowAt(slot: string, view: string, points: [string, number][][]) {
       const s = slotByName(slot);
-      const own = new Set(glows[app.current.occ[s]].flatMap((g) => [g.mesh, g.corner]));
+      const st = edit?.shown ?? app.current;
+      const id = st.occ[s];
       const nc = netCams.find((c) => c.face === view);
       const cam = nc ? aimNetCam(nc, pivot.quaternion) : camera;
       const n = 400;
-      const hidden: any[] = [];
-      for (const list of glows) for (const g of list ?? []) for (const m of [g.mesh, g.corner]) if (m.visible && !own.has(m)) (hidden.push(m), (m.visible = false));
       let img: Uint8Array;
-      try {
-        img = probeImage(cam, nc ? GLOWNET_LAYER : GLOW3D_LAYER, n, n, "drawn");
-      } finally {
-        for (const m of hidden) m.visible = true;
+      if (!nc && drawing3d.imageGlow) {
+        img = probeStickerGlow(n, (mesh) => mesh.parent === meshes[id] || mesh.parent?.userData.slot === s);
+      } else {
+        const own = new Set((glows[id] ?? []).flatMap((g) => [g.mesh, g.corner]));
+        const hidden: any[] = [];
+        for (const list of glows) for (const g of list ?? []) for (const m of [g.mesh, g.corner]) if (m.visible && !own.has(m)) (hidden.push(m), (m.visible = false));
+        try {
+          img = probeImage(cam, nc ? GLOWNET_LAYER : GLOW3D_LAYER, n, n, "drawn");
+        } finally {
+          for (const m of hidden) m.visible = true;
+        }
       }
       cam.updateMatrixWorld();
       return points.map((offs) => {
