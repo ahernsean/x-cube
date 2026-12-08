@@ -64,20 +64,15 @@ const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let volumeOcclusion: VolumeOcclusion | undefined;
 let stickerGlow: StickerGlow | undefined;
-const drawingTrial = { newShading: false, newGlow: false };
-const trialSwitches = [
-  ["new-shading", "newShading", "Updating shading…"],
-  ["new-glow", "newGlow", "Updating edge glow…"],
-] as const;
-for (const [id, key] of trialSwitches) {
-  try { drawingTrial[key] = localStorage.getItem(`xcube-lab-${id}`) === "1"; } catch { /* storage unavailable */ }
-}
-
-// A puzzle without grid faces already uses both general methods. The trial settings
-// choose between methods wherever both exist.
+const NEW_SHADING_KEY = "xcube-lab-new-shading";
+const drawingTrial = {
+  newShading: (() => {
+    try { return localStorage.getItem(NEW_SHADING_KEY) === "1"; } catch { return false; }
+  })(),
+};
 const drawing3d = {
   get volumeShading() { return drawingTrial.newShading || !P.gridFaces; },
-  get imageGlow() { return drawingTrial.newGlow || !P.gridFaces; },
+  get imageGlow() { return !P.gridFaces; },
 };
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 // Preset views are orientations of the pivot. "Home" is the three-quarter view.
@@ -430,7 +425,6 @@ function initScene(canvas: HTMLCanvasElement) {
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = new THREE.MeshPhysicalMaterial({ color: gray, vertexColors: true, roughness: 1, metalness: 0, specularIntensity: 0 });
       volumeOcclusion!.material(sticker);
-      sticker.userData.skipGlow = true;
       grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: [0, 1, 2, 3].map((open) => makeGlowMaterial(glowTex, gray, open)) });
     }
     return grayMats.get(key)!;
@@ -556,13 +550,13 @@ function initScene(canvas: HTMLCanvasElement) {
       aoFaces[c.id] = aoList;
       for (const face of faces) {
         if (!face.sticker) continue;
-        const { index } = face.sticker;
+        const { color, index } = face.sticker;
         const sticker = pieceSticker(look, face, c.id, grid);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
-        stickerGlow!.add(sticker);
-        stickerMesh3d[c.id * 6 + index] = sticker;
-        if (grid) {
+        if (!grid) stickerGlow!.add(THREE, sticker, STICKER[color]);
+        else {
+          stickerMesh3d[c.id * 6 + index] = sticker;
           aoList.push(aoFace(sticker, index, "3d"));
         }
       }
@@ -648,7 +642,7 @@ function initScene(canvas: HTMLCanvasElement) {
         yield* compileShaderMesh(renderer, sticker, view, scene);
         if (!grid) {
           // Glow uses the same mask and blur programs for all sticker shapes.
-          for (const pass of stickerGlow!.shaderPasses(view, sticker.geometry, STICKER[color])) {
+          for (const pass of stickerGlow!.shaderPasses(THREE, view, sticker.geometry, STICKER[color])) {
             yield* compileShaderMesh(renderer, pass.mesh, pass.camera, pass.scene, pass.target);
           }
         } else {
@@ -1748,12 +1742,12 @@ function sampleMotionFrame(now: number, motion: FrameMotion | null, token: objec
 }
 
 /** Draw the occupied volume and the hidden-sticker image with the same settings in the view and probe. */
-function drawPuzzleView(cam: any, target: any, includeGlow: boolean, glowFilter?: (mesh: any) => boolean) {
+function drawPuzzleView(cam: any, target: any, includeGlow: boolean) {
   volumeOcclusion?.update(pivot, drawing3d.volumeShading && aoOn["3d"]);
   const glow = includeGlow && glowOn["3d"] && drawing3d.imageGlow && stickerGlow;
   const autoClear = renderer.autoClear;
   if (glow) {
-    glow.draw(renderer, cam, target, glowFilter);
+    glow.draw(renderer, cam, target);
     renderer.autoClear = false;
   }
   try {
@@ -4366,7 +4360,7 @@ function buildMoveButtons() {
 
 function updatePuzzleControls() {
   buildMoveButtons();
-  for (const [id] of trialSwitches) $(id).closest("label")!.hidden = !P.gridFaces;
+  $("new-shading").closest("label")!.hidden = !P.gridFaces;
   const outer = P.moves.some((move) => move.needsFull);
   const outerTurns = P.moves.some((move) => !move.typedOnly && (move.kind === "outer" || !!move.needsFull));
   const palette = document.querySelector<HTMLElement>(".palette")!;
@@ -4614,17 +4608,14 @@ function bindUI() {
     aoOn["3d"] = aoOn.flat = shade.checked;
     if (!anim) applyShadingSettings();
   });
-  for (const [id, key, message] of trialSwitches) {
-    const input = $(id) as HTMLInputElement;
-    input.checked = drawingTrial[key];
-    input.addEventListener("change", () => {
-      showBusy(message);
-      drawingTrial[key] = input.checked;
-      frameSample = null;
-      applyGlowSettings();
-      try { localStorage.setItem(`xcube-lab-${id}`, input.checked ? "1" : "0"); } catch { /* storage unavailable */ }
-    });
-  }
+  const newShading = $("new-shading") as HTMLInputElement;
+  newShading.checked = drawingTrial.newShading;
+  newShading.addEventListener("change", () => {
+    showBusy("Updating shading…");
+    drawingTrial.newShading = newShading.checked;
+    frameSample = null;
+    try { localStorage.setItem(NEW_SHADING_KEY, newShading.checked ? "1" : "0"); } catch { /* storage unavailable */ }
+  });
   const shadows = $("shadows") as HTMLInputElement;
   shadows.checked = shadowsOn;
   shadows.addEventListener("change", () => {
@@ -4940,7 +4931,6 @@ function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
   for (const g of overlays) g.parent?.remove(g);
   outlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.1), transparent: true, depthWrite: false });
   flatOutlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.06), transparent: true, depthWrite: false });
-  const paintedStickers: any[] = [];
   list.forEach(([t, d, color], n) => {
     if (n === overlays.length) {
       const g = new THREE.Group();
@@ -4951,16 +4941,12 @@ function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
     }
     const g = overlays[n];
     g.userData.slot = t;
-    g.userData.face = d;
     const [sticker, outline, tile, flatOutline] = g.children;
     const painted = color !== UNPAINTED;
     g.position.set(P.slotPos[t][0], P.slotPos[t][1], P.slotPos[t][2]);
     sticker.visible = painted;
     outline.visible = flatOutline.visible = !painted;
-    if (painted) {
-      sticker.material = copyLook!.sticker(color);
-      paintedStickers.push(sticker);
-    }
+    if (painted) sticker.material = copyLook!.sticker(color);
     tile.material = painted ? paintMaterial!.tile(color) : paintMaterial!.darkTile;
     copyLook!.place(sticker, d);
     copyLook!.place(outline, d);
@@ -4968,7 +4954,6 @@ function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
     copyLook!.flat.place(flatOutline, d, 0.504);
     pivot.add(g);
   });
-  stickerGlow?.setOverlays(paintedStickers);
 }
 
 /** The ghost under a point of the 3D view, unless a piece (hit `h`) is in front of it. */
@@ -8277,7 +8262,7 @@ function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
 }
 
 /** The scene drawn by cam into a w x h offscreen buffer, as RGBA rows from the bottom ("drawn": with the meshes' own materials). */
-function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number, glowFilter?: (mesh: any) => boolean): Uint8Array {
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number): Uint8Array {
   probeTarget ??= new THREE.WebGLRenderTarget(1, 1);
   if (probeTarget.width !== w || probeTarget.height !== h) probeTarget.setSize(w, h);
   const swapped: [any, any][] = [];
@@ -8296,7 +8281,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setRenderTarget(probeTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
-    if (mode === "drawn" && layer === 0) drawPuzzleView(cam, probeTarget, also === GLOW3D_LAYER, glowFilter);
+    if (mode === "drawn" && layer === 0) drawPuzzleView(cam, probeTarget, also === GLOW3D_LAYER);
     else renderer.render(scene, cam);
     renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
   } finally {
@@ -8309,13 +8294,13 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
 }
 
 /** The softened sticker mask, with the same blend as the 3D view. */
-function probeStickerGlow(size: number, filter?: (mesh: any) => boolean) {
+function probeStickerGlow(size: number) {
   probeTarget ??= new THREE.WebGLRenderTarget(size, size);
   probeTarget.setSize(size, size);
   const pixels = new Uint8Array(size * size * 4);
   if (!drawing3d.imageGlow || !glowOn["3d"]) return pixels;
   try {
-    stickerGlow!.draw(renderer, camera, probeTarget, filter);
+    stickerGlow!.draw(renderer, camera, probeTarget);
     renderer.readRenderTargetPixels(probeTarget, 0, 0, size, size, pixels);
   } finally {
     renderer.setRenderTarget(null);
@@ -8327,14 +8312,6 @@ function probeDrawnLight(includeGlow: boolean) {
   const size = 192;
   const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow ? GLOW3D_LAYER : undefined);
   return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
-}
-
-function probeGlowStickers(slot: number, face: string) {
-  const st = edit?.shown ?? app.current;
-  const d = COMPASS_FACES.indexOf(face);
-  const local = ROT_DIR[ROT_INV[st.ori[slot]] * 6 + d];
-  const sticker = stickerMesh3d[st.occ[slot] * 6 + local];
-  return [sticker, ...overlays.filter((g) => g.parent && g.userData.slot === slot && g.userData.face === d).map((g) => g.children[0])].filter(Boolean);
 }
 
 /** The 3D view drawn at w by h without and with the halo's outline, as probeImage gives them. */
@@ -8481,20 +8458,6 @@ function installProbe() {
     drawnLight: probeDrawnLight,
     axisDrawnFrame: probeDrawnLight,
     axisGlowPixels: () => Array.from(probeStickerGlow(192)),
-    stickerGlowPixels: (slot: string, face: string) => {
-      const stickers = new Set(probeGlowStickers(slotByName(slot), face));
-      return Array.from(probeStickerGlow(192, (mesh) => stickers.has(mesh)));
-    },
-    /** Visible glow from one sticker after the opaque pieces have been drawn over it. */
-    stickerGlowVisible(slot: string, face: string) {
-      const stickers = new Set(probeGlowStickers(slotByName(slot), face));
-      const size = 192;
-      const before = probeImage(camera, 0, size, size, "drawn");
-      const after = probeImage(camera, 0, size, size, "drawn", GLOW3D_LAYER, (mesh) => stickers.has(mesh));
-      let count = 0;
-      for (let i = 3; i < after.length; i += 4) if (after[i] - before[i] > 12) count++;
-      return count;
-    },
     /** Sample light on specific points of exposed surfaces, in the puzzle's frame. */
     drawnLightAt(points: Vec3[]) {
       const size = 192;
@@ -8504,10 +8467,6 @@ function installProbe() {
         return frame[Math.floor((p.y + 1) * size / 2) * size + Math.floor((p.x + 1) * size / 2)];
       });
     },
-    /** Which pieces contribute their stickers to the new glow. */
-    imageGlowSlots: () => Array.from(app.current.occ).flatMap((id, slot) =>
-      id >= 0 && P.pieces[id].faces.some(({ sticker }) => sticker &&
-        stickerGlow!.colorOf(stickerMesh3d[id * 6 + sticker.index]) !== undefined) ? [P.slotName(slot)] : []),
     /** Geometries the renderer holds right now, to check that the guide frees its own. */
     geometries: () => renderer.info.memory.geometries,
     guide: () => {
@@ -8655,7 +8614,6 @@ function installProbe() {
     // how much halo a view draws. A flat-view face letter: the glow alone (its pixels'
     // summed opacity, in whole pixels). "3d": how many pixels of the puzzle as drawn the
     // rims change, so a rim hidden behind the puzzle counts nothing.
-    blankSlots: () => blanks.filter((g) => g.parent && g.children[0].visible).map((g) => P.slotName(g.userData.slot)),
     highlighted: () => (edit?.highlight ?? []).map(P.slotName),
     /** The pieces the halo marks: those named, or for one nothing shows, those around it. */
     haloed: () => haloSlots().map(P.slotName).sort(),
@@ -8817,13 +8775,10 @@ function installProbe() {
      * a face's flat-view camera (view "U", "F", ...): its opacity (0-1) at the point
      * offset from the slot's center by each [face, distance], in the puzzle's frame.
      */
-    /** The colors of a sticker's glow in either 3D method. */
+    /** The colors of the bands around a sticker. */
     glowColors(slot: string, face: string) {
       const s = slotByName(slot);
       const byHex = new Map(Object.entries(STICKER).map(([c, h]) => [h, c]));
-      if (drawing3d.imageGlow) {
-        return [...new Set(probeGlowStickers(s, face).map((m) => byHex.get(stickerGlow!.colorOf(m)!)).filter(Boolean))].sort();
-      }
       const st = edit?.shown ?? app.current;
       const local = ROT_DIR[ROT_INV[st.ori[s]] * 6 + COMPASS_FACES.indexOf(face)];
       return [...new Set((glows[st.occ[s]] ?? []).filter((g) => g.b === local && g.mesh.material.visible)
@@ -8838,18 +8793,14 @@ function installProbe() {
       const nc = netCams.find((c) => c.face === view);
       const cam = nc ? aimNetCam(nc, pivot.quaternion) : camera;
       const n = 400;
+      const own = new Set((glows[id] ?? []).flatMap((g) => [g.mesh, g.corner]));
+      const hidden: any[] = [];
+      for (const list of glows) for (const g of list ?? []) for (const m of [g.mesh, g.corner]) if (m.visible && !own.has(m)) (hidden.push(m), (m.visible = false));
       let img: Uint8Array;
-      if (!nc && drawing3d.imageGlow) {
-        img = probeStickerGlow(n, (mesh) => mesh.parent === meshes[id] || mesh.parent?.userData.slot === s);
-      } else {
-        const own = new Set((glows[id] ?? []).flatMap((g) => [g.mesh, g.corner]));
-        const hidden: any[] = [];
-        for (const list of glows) for (const g of list ?? []) for (const m of [g.mesh, g.corner]) if (m.visible && !own.has(m)) (hidden.push(m), (m.visible = false));
-        try {
-          img = probeImage(cam, nc ? GLOWNET_LAYER : GLOW3D_LAYER, n, n, "drawn");
-        } finally {
-          for (const m of hidden) m.visible = true;
-        }
+      try {
+        img = probeImage(cam, nc ? GLOWNET_LAYER : GLOW3D_LAYER, n, n, "drawn");
+      } finally {
+        for (const m of hidden) m.visible = true;
       }
       cam.updateMatrixWorld();
       return points.map((offs) => {

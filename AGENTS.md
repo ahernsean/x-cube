@@ -548,9 +548,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
   and Gloss switches, over the view and over the edge labels. On the X-Cube and 3x3x3,
-  New shading and New glow try the volume and image methods in 3D, independently and off
-  by default. Copy debug info includes frame times for the last turn and background drag,
-  with the settings used.
+  New shading tries the volume method in 3D and is off by default. Copy debug info
+  includes frame times for the last turn and background drag, with the settings used.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
   root is padded by the safe-area insets (as the artifact host's skeleton also pads it; in
   the Claude app the top inset covers the app's own bar too) and the body fills the rest,

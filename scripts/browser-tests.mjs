@@ -404,7 +404,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 6 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 5 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -2808,7 +2808,7 @@ labTest("state codes: tapping in empties the field; bad text is marked and can't
   check(algX && (await page.$eval("#alg", (i) => i.value)) === "" && !(await page.isVisible("#alg + .field-clear")), "the turn field's ✕ shows with text and empties it");
 });
 
-// ---- The alternative shading and glow in the 3D view.
+// ---- The alternative shading in the 3D view.
 
 labTest("drawing trial: all Display controls fit in a short phone viewport", async ({ page, check }) => {
   await page.click("#render-btn");
@@ -2820,104 +2820,35 @@ labTest("drawing trial: all Display controls fit in a short phone viewport", asy
       return rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
     });
   });
-  check(fits, "all six switches stay on screen and the info button stays reachable");
+  check(fits, "all five switches stay on screen and the info button stays reachable");
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 375, height: 560 } }, expand: false });
 
-labTest("drawing trial: each switch keeps its own setting across reloads", async ({ page, check, flip }) => {
-  const settings = () => page.evaluate(() => ["new-shading", "new-glow"].map((id) => document.getElementById(id).checked).join());
-  check(await settings() === "false,false", "both methods start off");
+labTest("drawing trial: New shading keeps its setting across reloads", async ({ page, check, flip }) => {
+  const enabled = () => page.$eval("#new-shading", (input) => input.checked);
+  check(!(await enabled()), "New shading starts off");
   for (const shade of [true, false]) {
     await flip("new-shading", shade);
-    await flip("new-glow", !shade);
     await page.reload();
     await page.waitForFunction(() => window.xcubeProbe?.drawCount().view > 0);
-    check(await settings() === `${shade},${!shade}`, "the two settings survived the reload independently");
+    check(await enabled() === shade, "New shading keeps its setting");
   }
 }, { url: hostedUrl, expand: false });
 
 for (const puzzle of ["xcube", "cube3"]) {
-  labTest(`drawing trial: ${puzzle} switches reuse the warmed programs`, async ({ page, check, probe, flip }) => {
+  labTest(`drawing trial: ${puzzle} New shading reuses the warmed programs`, async ({ page, check, probe, flip }) => {
     await page.selectOption("#puzzle-picker", puzzle);
     await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
     const before = await probe("shaderPrograms");
-    for (const [id, on] of [["new-shading", true], ["new-glow", true], ["new-shading", false], ["new-glow", false]]) {
+    for (const on of [true, false]) {
       const draws = (await probe("drawCount")).view;
-      await flip(id, on);
+      await flip("new-shading", on);
       await page.waitForFunction((draws) => window.xcubeProbe.drawCount().view > draws && document.getElementById("busy").hidden, draws);
-      check(JSON.stringify(await probe("shaderPrograms")) === JSON.stringify(before), `${id} ${on ? "on" : "off"} creates no programs`);
+      check(JSON.stringify(await probe("shaderPrograms")) === JSON.stringify(before), `New shading ${on ? "on" : "off"} creates no programs`);
     }
   });
-
-  labTest(`drawing trial: ${puzzle} glow takes a sticker's new color and skips a sticker with no color yet`, async ({ page, check, probe, flip, gesture, settle }) => {
-    await page.selectOption("#puzzle-picker", puzzle);
-    await flip("new-glow", true);
-    await settle();
-    const slot = puzzle === "xcube" ? "Fx.U" : "UF";
-    await page.click("#edit-start");
-    await page.click('[data-paint="R"]');
-    const tap = async () => {
-      await page.locator("#scene").scrollIntoViewIfNeeded();
-      const { x, y } = await probe("sticker", slot, "F");
-      await gesture([["pointerdown", x, y], ["pointerup", x, y]]);
-    };
-    await tap();
-    check((await probe("glowColors", slot, "F")).join() === "R", "the edited sticker sends red to the mask");
-    check(await probe("haloPixels", "3d") > 0, "the edit problem draws a halo outline");
-    await page.$eval('[data-view="back"]', (b) => b.click());
-    await settle();
-    const pixels = await probe("stickerGlowPixels", slot, "F");
-    check(pixels.some((r, i) => i % 4 === 0 && pixels[i + 3] > 20 && r > pixels[i + 1] * 2 && r > pixels[i + 2] * 2), "the hidden sticker actually draws a red glow");
-    await page.$eval('[data-view="home"]', (b) => b.click());
-    await settle();
-    await tap();
-    await page.$eval('[data-view="back"]', (b) => b.click());
-    await settle();
-    const blank = await probe("stickerGlowPixels", slot, "F");
-    check((await probe("glowColors", slot, "F")).length === 0 && blank.every((v) => v === 0), "the sticker with no color yet sends no pixels to the mask");
-  });
-
-  labTest(`drawing trial: ${puzzle} step glow follows the focus and flying pieces stay lit`, async ({ page, check, probe, flip, settle, play }) => {
-    await page.selectOption("#puzzle-picker", puzzle);
-    await flip("new-glow", true);
-    await settle();
-    await play("R U R' U'");
-    await page.click('[data-tab="solve"]');
-    await page.click("#next-step");
-    await settle();
-    for (let i = 0; i < 6 && !(await probe("guide"))?.gray; i++) {
-      await page.click("#guide-start");
-      await page.waitForFunction(() => !document.getElementById("next-step").disabled, null, { timeout: 60000 });
-      await page.click("#next-step");
-      await settle();
-    }
-    const guide = await probe("guide");
-    const glowing = await probe("imageGlowSlots");
-    check(guide?.gray > 0 && glowing.length > 0 && glowing.every((slot) => guide.focus.includes(slot)), "only the step's pieces send stickers to the glow mask");
-    check(guide?.runners > 0 && guide.flyersLit, "the guide still draws its flying pieces with lit materials and shadows");
-    await page.click("#guide-colors");
-    await settle();
-    check((await probe("imageGlowSlots")).length > glowing.length, "Full color restores the other pieces' glow");
-  }, { motion: true });
-
-  labTest(`drawing trial: ${puzzle} glow is revealed between layers during a turn`, async ({ check, probe, flip, gesture, settle }) => {
-    // The yellow sticker is on the stationary layer. Start and back out of a right turn.
-    const extension = puzzle === "xcube";
-    const grip = extension ? "Fx.R" : "FR", stationary = extension ? "Fx.D" : "DF";
-    await flip("new-glow", true);
-    await settle();
-    const glow = () => probe("stickerGlowVisible", stationary, "D");
-    const before = await glow();
-    const at = await probe("sticker", grip, "F");
-    await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
-    const during = await glow();
-    await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
-    const after = await glow();
-    check(during > before && before === after && (await probe("turns")) === "",
-      `the seam reveals glow while the neighboring layer moves away (${before} → ${during} → ${after} pixels)`);
-  }, { motion: true, url: hostedUrl, initScript: `localStorage.setItem("xcube-lab-puzzle", "${puzzle}")` });
 }
 
-labTest("drawing trial: the switches change the canvas and leave Flat alone", async ({ page, check, probe, flip, play }) => {
+labTest("drawing trial: New shading changes the canvas and leave Flat alone", async ({ page, check, probe, flip, play }) => {
   await play("R");
   const pixels = (id) => page.evaluate((id) => new Promise((resolve) => {
     window.xcubeProbe.state(); // request a draw before reading the non-preserved buffer
@@ -2934,17 +2865,13 @@ labTest("drawing trial: the switches change the canvas and leave Flat alone", as
   await flip("new-shading", true);
   await page.waitForFunction(() => document.getElementById("busy").hidden);
   const sceneShade = await pixels("scene");
-  await flip("new-glow", true);
-  await page.waitForFunction(() => document.getElementById("busy").hidden);
-  const sceneBoth = await pixels("scene");
-  check(changes(sceneStart, sceneShade) > 100 && changes(sceneShade, sceneBoth) > 100, "each switch changes the 3D canvas");
+  check(changes(sceneStart, sceneShade) > 100, "New shading changes the 3D canvas");
 
   const n = (await probe("drawCount")).flat;
   await page.click('[data-tab="flat"]');
   await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, n);
   const flatStart = await pixels("net-canvas");
   await flip("new-shading", false);
-  await flip("new-glow", false);
   await page.waitForFunction(() => document.getElementById("busy").hidden);
   const flatEnd = await pixels("net-canvas");
   check(flatStart.some((value, i) => i % 4 === 3 && value > 128) && changes(flatStart, flatEnd) === 0,
@@ -2966,21 +2893,6 @@ labTest("drawing trial: the new shading darkens an X-Cube notch beside a displac
   const shaded = await probe("drawnLightAt", points);
   const drops = unshaded.map((v, i) => v - shaded[i]);
   check(drops[0] > 8 && drops[0] > drops[1] + 8, `the notch darkens more than the open sticker (${drops.join(", ")} brightness levels)`);
-});
-
-labTest("drawing trial: the new glow leaves the editor's blank bodies, glass boxes and halo in place", async ({ page, check, probe, flip, gesture, settle }) => {
-  await flip("new-glow", true);
-  await settle();
-  await page.click("#edit-start");
-  await page.click('[data-paint="shape"]');
-  const boxes = await probe("ghostBoxes");
-  check(boxes.some((box) => box.slot === "Ux"), "Shape draws a glass box in the empty spot above the center");
-  const at = await probe("spot", "Ux");
-  await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
-  await settle();
-  check((await probe("blankSlots")).includes("Ux") && !(await probe("ghostBoxes")).some((box) => box.slot === "Ux"),
-    "filling the spot draws a blank body in the glass box's place");
-  check((await probe("outlined")).includes("Ux") && await probe("haloPixels", "3d") > 0, "the shape problem outlines the blank body");
 });
 
 labTest("drawing trial: Copy debug info records frames during a turn and a background drag", async ({ page, check, probe, flip, settle }) => {
@@ -3005,7 +2917,7 @@ labTest("drawing trial: Copy debug info records frames during a turn and a backg
   await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).frameTimes.tumble, null, { polling: 100 });
   const { turn, tumble } = JSON.parse(await probe("debugInfo")).frameTimes;
   for (const sample of [turn, tumble]) {
-    check(sample?.puzzle === "xcube" && sample.newShading && !sample.newGlow && sample.frames > 0 &&
+    check(sample?.puzzle === "xcube" && sample.newShading && sample.frames > 0 &&
       sample.slowestMs >= sample.medianMs && sample.medianMs > 0, `the measurement includes valid frame times and the settings used (${JSON.stringify(sample)})`);
   }
 }, { motion: true });
