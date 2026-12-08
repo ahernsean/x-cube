@@ -241,7 +241,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .stage > .pop { z-index: 60; } /* above the edge labels */
 #render-pop { width: max-content; }
 @media (max-width: 899px) and (max-height: 820px) {
-  #render-pop:has(label[for="new-shading"]:not([hidden])) { grid-template-columns: repeat(2, max-content); }
+  #render-pop { grid-template-columns: repeat(2, max-content); }
 }
 .stage > .pop.near-top { top: 40px; right: 6px; }
 .stage > .pop.near-bottom { top: auto; bottom: 40px; right: 6px; }
@@ -563,7 +563,6 @@ details[open] summary { margin-bottom: 8px; }
       <div class="pop near-bottom" id="render-pop" hidden>
         <label class="keep" for="glow"><input type="checkbox" id="glow"> Edge glow</label>
         <label class="keep" for="shade"><input type="checkbox" id="shade"> Shading</label>
-        <label class="keep" for="new-shading"><input type="checkbox" id="new-shading"> New shading</label>
         <label class="keep" for="shadows"><input type="checkbox" id="shadows"> Shadows</label>
         <label class="keep" for="gloss"><input type="checkbox" id="gloss"> Gloss</label>
       </div>

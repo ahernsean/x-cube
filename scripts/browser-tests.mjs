@@ -329,14 +329,18 @@ function helpers(page) {
 
 // ---- Startup and layout.
 
-labTest("startup: an X-Cube with New shading off draws before compiling volume shaders", async ({ page, check }) => {
-  await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
+labTest("startup: the X-Cube uses volume shading on its first frame", async ({ page, check, probe }) => {
+  await page.waitForFunction(() => window.xcubeProbe.drawCount().view > 0);
   const starts = await page.evaluate(() => window.__volumeShaderFrames);
-  check(starts.length > 0 && starts.every((draws) => draws > 0), "volume shaders are first submitted by the idle warm-up");
+  check(starts.includes(0), "the first frame submits a volume shader");
+  const debug = JSON.parse(await probe("debugInfo"));
+  check(debug.shaderWarmup.firstFrameMs.xcube > 0 && !("drawingTrial" in debug) && !("frameTimes" in debug),
+    "Copy debug info keeps first-frame timing and drops the trial data");
 }, {
   url: hostedUrl,
   expand: false,
   initScript: () => {
+    localStorage.setItem("xcube-lab-new-shading", "0");
     window.__volumeShaderFrames = [];
     const shaderSource = WebGL2RenderingContext.prototype.shaderSource;
     WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
@@ -1703,8 +1707,29 @@ labTest("busy: Shadows and Gloss show the notice before drawing the new variant"
   }
 });
 
+labTest("busy: enabling Shading after loading with it off gives the first draw a notice", async ({ page, check, flip }) => {
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  check(!(await page.locator("#shade").isChecked()), "the saved Shading setting is used at startup");
+  const notice = await page.evaluate(() => {
+    const input = document.getElementById("shade");
+    input.checked = true;
+    input.dispatchEvent(new Event("change"));
+    const pill = document.getElementById("busy");
+    return pill.hidden ? "" : pill.textContent;
+  });
+  check(notice === "Updating shading…", "the notice is up before the field is built");
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  await flip("shade", false);
+  await flip("shade", true);
+  check(await page.locator("#busy").isHidden(), "the occupied field is already prepared on the next enable");
+}, {
+  url: hostedUrl,
+  expand: false,
+  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}')`,
+});
+
 for (const startup of ["xcube", "axis"]) {
-  labTest(`shaders: after warming from ${startup}, the picker and Flat reuse their programs`, async ({ page, check, probe }) => {
+  labTest(`shaders: after warming from ${startup}, the picker, Flat and Shading reuse their programs`, async ({ page, check, probe, flip }) => {
     await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
     const programs = await probe("shaderPrograms");
     const unchanged = async () => JSON.stringify(await probe("shaderPrograms")) === JSON.stringify(programs);
@@ -1723,6 +1748,12 @@ for (const startup of ["xcube", "axis"]) {
     await flatTab.click();
     await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
     check(await unchanged(), "all six flat cameras use the warmed programs");
+    for (const enabled of [false, true]) {
+      const draws = (await probe("drawCount")).view;
+      await flip("shade", enabled);
+      await page.waitForFunction((draws) => window.xcubeProbe.drawCount().view > draws, draws);
+      check(await unchanged(), `Shading ${enabled ? "on" : "off"} uses the warmed programs`);
+    }
     const debug = JSON.parse(await probe("debugInfo")).shaderWarmup;
     check(debug.finishedMs > 0 && debug.longestSliceMs >= 0 && debug.firstFrameMs[startup] > 0, "Copy debug info includes warm-up and first-frame times");
   }, {
@@ -2825,77 +2856,23 @@ labTest("state codes: tapping in empties the field; bad text is marked and can't
   check(algX && (await page.$eval("#alg", (i) => i.value)) === "" && !(await page.isVisible("#alg + .field-clear")), "the turn field's ✕ shows with text and empties it");
 });
 
-// ---- The alternative shading in the 3D view.
+// ---- Display layout and volume shading.
 
-labTest("drawing trial: all Display controls fit in a short phone viewport", async ({ page, check }) => {
+labTest("effects: the four Display controls fit in a short phone viewport", async ({ page, check }) => {
   await page.click("#render-btn");
   const fits = await page.evaluate(() => {
     const info = document.getElementById("info-btn").getBoundingClientRect();
     const infoReachable = document.elementFromPoint(info.x + info.width / 2, info.y + info.height / 2)?.closest("#info-btn");
-    return !!infoReachable && [...document.querySelectorAll("#render-pop label")].every((label) => {
+    const labels = [...document.querySelectorAll("#render-pop label")];
+    return !!infoReachable && labels.map((label) => label.htmlFor).join(" ") === "glow shade shadows gloss" && labels.every((label) => {
       const rect = label.getBoundingClientRect();
       return rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
     });
   });
-  check(fits, "all five switches stay on screen and the info button stays reachable");
+  check(fits, "all four switches stay on screen and the info button stays reachable");
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 375, height: 560 } }, expand: false });
 
-labTest("drawing trial: New shading keeps its setting across reloads", async ({ page, check, flip }) => {
-  const enabled = () => page.$eval("#new-shading", (input) => input.checked);
-  check(!(await enabled()), "New shading starts off");
-  for (const shade of [true, false]) {
-    await flip("new-shading", shade);
-    await page.reload();
-    await page.waitForFunction(() => window.xcubeProbe?.drawCount().view > 0);
-    check(await enabled() === shade, "New shading keeps its setting");
-  }
-}, { url: hostedUrl, expand: false });
-
-for (const puzzle of ["xcube", "cube3"]) {
-  labTest(`drawing trial: ${puzzle} New shading reuses the warmed programs`, async ({ page, check, probe, flip }) => {
-    await page.selectOption("#puzzle-picker", puzzle);
-    await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
-    const before = await probe("shaderPrograms");
-    for (const on of [true, false]) {
-      const draws = (await probe("drawCount")).view;
-      await flip("new-shading", on);
-      await page.waitForFunction((draws) => window.xcubeProbe.drawCount().view > draws && document.getElementById("busy").hidden, draws);
-      check(JSON.stringify(await probe("shaderPrograms")) === JSON.stringify(before), `New shading ${on ? "on" : "off"} creates no programs`);
-    }
-  });
-}
-
-labTest("drawing trial: New shading changes the canvas and leaves Flat alone", async ({ page, check, probe, flip, play }) => {
-  await play("R");
-  const pixels = (id) => page.evaluate((id) => new Promise((resolve) => {
-    window.xcubeProbe.state(); // request a draw before reading the non-preserved buffer
-    requestAnimationFrame(() => {
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 160;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(document.getElementById(id), 0, 0, 160, 160);
-      resolve(Array.from(ctx.getImageData(0, 0, 160, 160).data));
-    });
-  }), id);
-  const changes = (before, after) => before.filter((value, i) => Math.abs(value - after[i]) > 8).length;
-  const sceneStart = await pixels("scene");
-  await flip("new-shading", true);
-  await page.waitForFunction(() => document.getElementById("busy").hidden);
-  const sceneShade = await pixels("scene");
-  check(changes(sceneStart, sceneShade) > 100, "New shading changes the 3D canvas");
-
-  const n = (await probe("drawCount")).flat;
-  await page.click('[data-tab="flat"]');
-  await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, n);
-  const flatStart = await pixels("net-canvas");
-  await flip("new-shading", false);
-  await page.waitForFunction(() => document.getElementById("busy").hidden);
-  const flatEnd = await pixels("net-canvas");
-  check(flatStart.some((value, i) => i % 4 === 3 && value > 128) && changes(flatStart, flatEnd) === 0,
-    "both switch positions draw the same flat view");
-});
-
-labTest("drawing trial: shading fades across a sticker beside a taller extension", async ({ page, check, probe, flip, settle, play }) => {
+labTest("shading: the shadow fades across a sticker beside a taller extension", async ({ page, check, probe, flip, settle, play }) => {
   await play("R");
   await page.$eval('[data-view="top"]', (b) => b.click());
   await settle();
@@ -2907,16 +2884,13 @@ labTest("drawing trial: shading fades across a sticker beside a taller extension
   // center sticker toward that wall, then on an open sticker across the puzzle.
   const points = [-0.38, -0.19, 0, 0.19, 0.38, -2].map((x) => [x, 1.4945, 0]);
   const light = async () => (await probe("drawnLightAt", points)).map((v) => v / 3);
-  const grid = await light();
-  await flip("new-shading", true);
-  await settle();
   const volume = await light();
   const stripe = volume.slice(0, 5);
   check(stripe.every((value, i) => i === 0 || value < stripe[i - 1]),
     `the sticker darkens steadily toward the wall (${stripe.map((v) => v.toFixed(1)).join(", ")})`);
-  const errors = stripe.map((value, i) => Math.abs(value - grid[i]));
-  check(Math.max(...errors) < 12 && errors.reduce((sum, n) => sum + n, 0) / errors.length < 5.5,
-    `the stripe stays close to the grid gradient (${errors.map((v) => v.toFixed(1)).join(", ")} levels apart)`);
+  const approved = [247, 231, 187, 144, 119];
+  check(stripe.every((value, i) => Math.abs(value - approved[i]) < 5),
+    "the gradient retains the approved brightness across the sticker");
 
   await flip("shade", false);
   const unshaded = await light();
@@ -2924,7 +2898,7 @@ labTest("drawing trial: shading fades across a sticker beside a taller extension
     "the shadow reaches the open half of the recessed sticker and leaves the open sticker bright");
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
-labTest("drawing trial: a recessed sticker shades smoothly in the reported close-up", async ({ page, check, probe, flip, settle }) => {
+labTest("shading: a recessed sticker shades smoothly in the reported close-up", async ({ check, probe, settle }) => {
   const debug = {
     lab: "x-cube debug 1",
     base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS",
@@ -2937,9 +2911,6 @@ labTest("drawing trial: a recessed sticker shades smoothly in the reported close
   await probe("restoreDebug", JSON.stringify(debug));
   await settle();
   check(await probe("state") === debug.current, "the saved position is restored");
-  const grid = await probe("drawnLight", false);
-  await flip("new-shading", true);
-  await page.waitForFunction(() => document.getElementById("busy").hidden);
   const volume = await probe("drawnLight", false);
 
   // Patches inside the upper white sticker. Brightness is the mean of the RGB
@@ -2950,9 +2921,9 @@ labTest("drawing trial: a recessed sticker shades smoothly in the reported close
       for (let x = left; x < right; x++) sum += frame[(191 - y) * 192 + x] / 3;
     return sum / ((right - left) * (bottom - top));
   };
-  const shade = (frame) => mean(frame, 87, 108, 40, 71);
-  check(Math.abs(shade(grid) - shade(volume)) < 7,
-    `the recessed sticker stays near grid brightness (${shade(grid).toFixed(1)} → ${shade(volume).toFixed(1)})`);
+  const shade = mean(volume, 87, 108, 40, 71);
+  check(Math.abs(shade - 115.3) < 5,
+    `the recessed sticker retains its brightness (${shade.toFixed(1)})`);
 
   let dip = 0;
   for (let y = 56; y <= 66; y++) {
@@ -2964,19 +2935,18 @@ labTest("drawing trial: a recessed sticker shades smoothly in the reported close
   check(dip < 2, `no dark patch interrupts the gradient across the sticker (${dip.toFixed(1)} levels)`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
-// Hold the same right turn part-way through while changing the shading method.
-for (const [puzzle, grip, gap, open] of [
-  ["xcube", "Fx.R", [110, 104], [92, 46]],
-  ["cube3", "FR", [86, 89], [118, 53]],
+// Hold a right turn part-way through to sample the exposed gap and an open sticker.
+for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
+  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5, 172.7],
+  ["cube3", "FR", [86, 89], [118, 53], 20.4, 96.3],
 ]) {
-  labTest(`drawing trial: ${puzzle} volume shading matches the grid in a turning gap`, async ({ page, check, probe, flip, gesture }) => {
+  labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
     const at = await probe("sticker", grip, "F");
     await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
     check(!(await probe("idle")), "the layer is held part-way through the turn");
-    const grid = await probe("drawnLight", false);
-    await flip("new-shading", true);
-    await page.waitForFunction(() => document.getElementById("busy").hidden);
     const volume = await probe("drawnLight", false);
+    await flip("shade", false);
+    const unshaded = await probe("drawnLight", false);
     // Average a patch in the gap and a patch on an open sticker in the same Home view.
     // The probe gives 192 rows from the bottom. Each pixel is the sum of its RGB channels.
     const mean = (frame, [x, y]) => {
@@ -2985,12 +2955,12 @@ for (const [puzzle, grip, gap, open] of [
         for (let dx = -2; dx <= 2; dx++) total += frame[(191 - y - dy) * 192 + x + dx];
       return total / (25 * 3);
     };
-    for (const [label, patch, tolerance] of [["turning gap", gap, 5], ["open sticker", open, 2]]) {
-      const before = mean(grid, patch);
-      const after = mean(volume, patch);
-      check(before > 10 && Math.abs(before - after) <= tolerance,
-        `${label} stays close to the grid brightness (${before.toFixed(1)} → ${after.toFixed(1)})`);
-    }
+    const shadedGap = mean(volume, gap);
+    const shadedOpen = mean(volume, open);
+    check(Math.abs(shadedGap - gapBrightness) < 5 && mean(unshaded, gap) - shadedGap > 5,
+      `the face in the gap is shaded (${mean(unshaded, gap).toFixed(1)} → ${shadedGap.toFixed(1)})`);
+    check(Math.abs(shadedOpen - openBrightness) < 3 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
+      `the open sticker stays bright (${shadedOpen.toFixed(1)})`);
     await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
   }, {
     motion: true,
@@ -2999,33 +2969,6 @@ for (const [puzzle, grip, gap, open] of [
     initScript: `localStorage.setItem("xcube-lab-puzzle", "${puzzle}")`,
   });
 }
-
-labTest("drawing trial: Copy debug info records frames during a turn and a background drag", async ({ page, check, probe, flip, settle }) => {
-  await flip("new-shading", true);
-  await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
-  await page.$eval('[data-move="R"]', (b) => b.click());
-  await settle();
-  await page.$eval("#scene", async (canvas) => {
-    const box = canvas.getBoundingClientRect();
-    const fire = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, {
-      pointerId: 7, pointerType: "touch", isPrimary: true, clientX: box.left + x, clientY: box.top + y,
-      buttons: type === "pointerup" ? 0 : 1, bubbles: true,
-    }));
-    fire("pointerdown", 20, 45);
-    for (let i = 1; i <= 3; i++) {
-      fire("pointermove", 20 + 16 * i, 45 + i * 4);
-      // Give each drag update a chance to draw even on a busy software renderer.
-      await new Promise(requestAnimationFrame);
-    }
-    fire("pointerup", 68, 57);
-  });
-  await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).frameTimes.tumble, null, { polling: 100 });
-  const { turn, tumble } = JSON.parse(await probe("debugInfo")).frameTimes;
-  for (const sample of [turn, tumble]) {
-    check(sample?.puzzle === "xcube" && sample.newShading && sample.frames > 0 &&
-      sample.slowestMs >= sample.medianMs && sample.medianMs > 0, `the measurement includes valid frame times and the settings used (${JSON.stringify(sample)})`);
-  }
-}, { motion: true });
 
 // ---- The effect switches, edge glow and shading.
 

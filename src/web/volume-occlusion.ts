@@ -142,16 +142,11 @@ mat4 fromModel = toPuzzleFrame * modelMatrix;
 piecePosition = (fromModel * vec4(transformed, 1.0)).xyz;
 pieceNormal = mat3(fromModel) * normal;
 `);
-      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <color_fragment>", `
-if (!volumeShade) {
-  #include <color_fragment>
-}
-`).replace("#include <aomap_fragment>", `
+      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <aomap_fragment>", `
 #include <aomap_fragment>
 if (volumeShade) {
   float ao = volumeAmbientLight();
-  // The grid's vertex colors darken the diffuse color under both lights.
-  // Keep the reflections and clear coat separate, as the vertex colors do.
+  // Shade the key light and the room's diffuse light. Keep the reflections and film.
   reflectedLight.directDiffuse *= ao;
   reflectedLight.indirectDiffuse *= ao;
 }

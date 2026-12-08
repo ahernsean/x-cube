@@ -62,28 +62,11 @@ const firstFrameMs: Record<string, number> = {};
 const drawingPointers = new Set<number>();
 const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
-let volumeOcclusion: VolumeOcclusion | undefined;
+let volumeOcclusion: VolumeOcclusion;
 let volumePiecesReady = false;
-const volumeMaterials = new WeakMap<object, any>();
-
-function volumeRenderer() {
-  return volumeOcclusion ??= new VolumeOcclusion(THREE);
-}
-
-/** Match the plain material's color and lighting, with the grid's baked colors omitted. */
-function volumeMaterial(plain: any) {
-  let shaded = volumeMaterials.get(plain);
-  if (!shaded) {
-    shaded = volumeRenderer().material(plain.clone());
-    shaded.vertexColors = false;
-    volumeMaterials.set(plain, shaded);
-    if (stickerMats.includes(plain)) stickerMats.push(shaded);
-  }
-  return shaded;
-}
 
 function prepareVolumePieces() {
-  const volume = volumeRenderer();
+  const volume = volumeOcclusion;
   if (!volumePiecesReady) {
     volume.configure(P.gridFaces, P.pieceLook.volumeShadeStrength);
     for (const piece of P.pieces) {
@@ -96,16 +79,6 @@ function prepareVolumePieces() {
 
 let stickerGlow: StickerGlow | undefined;
 const imageGlowRenderer = () => stickerGlow ??= new StickerGlow(THREE);
-const NEW_SHADING_KEY = "xcube-lab-new-shading";
-const drawingTrial = {
-  newShading: (() => {
-    try { return localStorage.getItem(NEW_SHADING_KEY) === "1"; } catch { return false; }
-  })(),
-};
-const drawing3d = {
-  get volumeShading() { return drawingTrial.newShading || !P.gridFaces; },
-  get imageGlow() { return !P.gridFaces; },
-};
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 // Preset views are orientations of the pivot. "Home" is the three-quarter view.
 type Quat = [number, number, number, number]; // x, y, z, w
@@ -383,12 +356,14 @@ function initScene(canvas: HTMLCanvasElement) {
     specularColor: new THREE.Color(LIGHT.plasticSpec, LIGHT.plasticSpec, LIGHT.plasticSpec),
     clearcoat: LIGHT.coat,
     clearcoatRoughness: LIGHT.coatRough,
-    vertexColors: true,
   });
   // Give the plastic its own (dimmer) copy of the room: with the boosted reflectance, the
   // room's bright panels otherwise mirror off whole faces. The key-light glints are unaffected.
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
-  let polygonBodyMat: any;
+  const volume = volumeOcclusion = new VolumeOcclusion(THREE);
+  const gridBodyMat = volume.material(bodyMat.clone());
+  const polygonBodyMat = volume.material(bodyMat.clone());
+  polygonBodyMat.color.setHex(0x35363a);
   if (THREE.RoomEnvironment) {
     // Its off-screen passes compile shaders too. Let the busy notice paint first.
     prepareEnvironment = () => {
@@ -396,12 +371,12 @@ function initScene(canvas: HTMLCanvasElement) {
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
       scene.environmentIntensity = LIGHT.env;
-      if (polygonBodyMat) polygonBodyMat.envMap = env;
+      gridBodyMat.envMap = polygonBodyMat.envMap = env;
       pmrem.dispose();
       prepareEnvironment = undefined;
     };
   }
-  const polygonStickerMats = new Map<Color, any>();
+  const copyStickerMats = new Map<Color, any>();
   // Stickers sit on the flat part of each face, with rounded corners.
   const mats = new Map<Color, any>();
   const dark = getComputedStyle(document.documentElement).getPropertyValue("--unstickered").trim() || "#2b2f2e";
@@ -432,11 +407,11 @@ function initScene(canvas: HTMLCanvasElement) {
   };
   const netDarkMat = shadeFlat(new THREE.MeshBasicMaterial({ color: new THREE.Color(dark), vertexColors: true }));
   probeUnstickered = netDarkMat.color.getHex();
-  const matFor = (c: Color, grid = true) => {
-    const materials = grid ? mats : polygonStickerMats;
+  const matFor = (c: Color, shading = true) => {
+    const materials = shading ? mats : copyStickerMats;
     if (!materials.has(c)) {
-      const m = new THREE.MeshPhysicalMaterial({ color: STICKER[c], vertexColors: grid, roughness: LIGHT.stickerRough, metalness: 0, specularIntensity: LIGHT.stickerSpec });
-      if (!grid) volumeRenderer().material(m);
+      const m = new THREE.MeshPhysicalMaterial({ color: STICKER[c], roughness: LIGHT.stickerRough, metalness: 0, specularIntensity: LIGHT.stickerSpec });
+      if (shading) volume.material(m);
       materials.set(c, m);
       setStickerGloss(m);
       stickerMats.push(m);
@@ -454,7 +429,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const v = level === 1 ? 0.55 : 0.24;
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
-      const sticker = new THREE.MeshPhysicalMaterial({ color: gray, vertexColors: true, roughness: 1, metalness: 0, specularIntensity: 0 });
+      const sticker = volume.material(new THREE.MeshPhysicalMaterial({ color: gray, roughness: 1, metalness: 0, specularIntensity: 0 }));
       grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: [0, 1, 2, 3].map((open) => makeGlowMaterial(glowTex, gray, open)) });
     }
     return grayMats.get(key)!;
@@ -464,7 +439,7 @@ function initScene(canvas: HTMLCanvasElement) {
     body,
     plane,
     bodyMat,
-    sticker: matFor,
+    sticker: (c) => matFor(c, false),
     place: (m, d) => {
       const [px, py, pz, rx, ry] = faceXform[d];
       m.position.set(px, py, pz);
@@ -503,23 +478,15 @@ function initScene(canvas: HTMLCanvasElement) {
     const r = (v: any): Vec3 => [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
     FACE_AXES[d] = { ux: r(new THREE.Vector3(1, 0, 0).applyEuler(e)), uy: r(new THREE.Vector3(0, 1, 0).applyEuler(e)) };
   }
-  const polygonBody = () => {
-    if (!polygonBodyMat) {
-      polygonBodyMat = volumeRenderer().material(bodyMat.clone());
-      polygonBodyMat.color.setHex(0x35363a);
-      polygonBodyMat.vertexColors = false;
-    }
-    return polygonBodyMat;
-  };
   const pieceBody = (geometry: any, grid: boolean) => {
-    const mesh = new THREE.Mesh(grid ? withAoColors(geometry) : geometry, grid ? bodyMat : polygonBody());
+    const mesh = new THREE.Mesh(geometry, grid ? gridBodyMat : polygonBodyMat);
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   };
-  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number, grid: boolean) => {
+  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number) => {
     const { color, index } = face.sticker!;
     const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
-    const mesh = new THREE.Mesh(varyFilm(grid ? withAoColors(made.geometry) : made.geometry, piece * 6 + index), matFor(color, grid));
+    const mesh = new THREE.Mesh(varyFilm(made.geometry, piece * 6 + index), matFor(color));
     mesh.position.copy(made.position);
     mesh.quaternion.copy(made.rotation);
     mesh.receiveShadow = true;
@@ -540,18 +507,20 @@ function initScene(canvas: HTMLCanvasElement) {
   };
   buildPieceMeshes = () => {
     volumePiecesReady = false;
-    volumeOcclusion?.clearPieces();
+    volume.clearPieces();
     stickerGlow?.clear();
+    const discarded = new Set<any>();
     for (const group of meshes) {
       for (const mesh of group.children) {
         probeInfo.delete(mesh);
         const geo = mesh.geometry;
-        if (geo !== netBody && geo !== glowPlane && geo !== glowCorner) geo.dispose();
+        if (geo !== netBody && geo !== glowPlane && geo !== glowCorner) discarded.add(geo);
       }
       pivot.remove(group);
     }
+    for (const geometry of discarded) geometry.dispose();
     probeSurfaces.length = 0;
-    for (const list of [meshes, bodyAo, aoFaces, glows, stickerMesh3d, tileMesh]) list.length = 0;
+    for (const list of [meshes, flatShadeFaces, glows, stickerMesh3d, tileMesh]) list.length = 0;
     const generated = new Map<string, any>();
     for (const c of P.pieces) {
       const g = new THREE.Group();
@@ -577,20 +546,14 @@ function initScene(canvas: HTMLCanvasElement) {
       const bodyMesh = pieceBody(geometry, grid);
       g.add(bodyMesh);
       registerProbeMesh(bodyMesh, c.id);
-      if (grid) registerBody(c.id, bodyMesh, 1 - 2 * look.gap);
-      const aoList: AoFace[] = [];
-      aoFaces[c.id] = aoList;
       for (const face of faces) {
         if (!face.sticker) continue;
         const { color, index } = face.sticker;
-        const sticker = pieceSticker(look, face, c.id, grid);
+        const sticker = pieceSticker(look, face, c.id);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
         if (!grid) imageGlowRenderer().add(THREE, sticker, STICKER[color]);
-        else {
-          stickerMesh3d[c.id * 6 + index] = sticker;
-          aoList.push(aoFace(sticker, index, "3d"));
-        }
+        else stickerMesh3d[c.id * 6 + index] = sticker;
       }
       if (!grid) continue; // The grid methods and Flat need square cell faces.
       // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
@@ -598,6 +561,8 @@ function initScene(canvas: HTMLCanvasElement) {
       const occluder = copyLook!.flat.body();
       registerProbeMesh(occluder, c.id);
       g.add(occluder);
+      const tiles: FlatShadeFace[] = [];
+      flatShadeFaces[c.id] = tiles;
       for (let d = 0; d < 6; d++) {
         const face = c.faces[d];
         const col = face.sticker?.color;
@@ -608,7 +573,7 @@ function initScene(canvas: HTMLCanvasElement) {
         m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
         m.rotation.set(rx, ry, 0);
         g.add(m);
-        aoList.push(aoFace(m, d, "flat"));
+        tiles.push({ mesh: m, d });
       }
       // Edge glow: for every pair of adjacent faces (a, b), a soft band lying in face a's
       // plane, starting at the shared edge and fading outward, in face b's color. It is
@@ -642,7 +607,6 @@ function initScene(canvas: HTMLCanvasElement) {
           list.push({ mesh: m, a, b, lo, hi, mats, corner });
         }
       glows[c.id] = list;
-      aoList.sort((a, b) => a.d - b.d);
     }
   };
 
@@ -665,15 +629,10 @@ function initScene(canvas: HTMLCanvasElement) {
       const mesh = pieceBody(geometry, grid);
       try {
         yield* compileShaderMesh(renderer, mesh, view, scene);
-        if (grid) {
-          mesh.material = volumeMaterial(mesh.material);
-          yield* compileShaderMesh(renderer, mesh, view, scene);
-        }
       } finally {
         geometry.dispose();
-        if (mesh.geometry !== geometry) mesh.geometry.dispose();
       }
-      const sticker = pieceSticker(look, face, piece.id, grid);
+      const sticker = pieceSticker(look, face, piece.id);
       try {
         yield* compileShaderMesh(renderer, sticker, view, scene);
         if (!grid) {
@@ -682,8 +641,6 @@ function initScene(canvas: HTMLCanvasElement) {
             yield* compileShaderMesh(renderer, pass.mesh, pass.camera, pass.scene, pass.target);
           }
         } else {
-          sticker.material = volumeMaterial(sticker.material);
-          yield* compileShaderMesh(renderer, sticker, view, scene);
           yield* compileShaderMesh(renderer, glowBand(glowMatFor(color, 0)), view, scene);
           yield* compileShaderMesh(renderer, glowJoint(glowMatFor(color, 0)), view, scene);
         }
@@ -765,13 +722,12 @@ function syncMeshes(st: State) {
     const id = st.occ[s];
     if (id < 0) continue;
     placeMesh(meshes[id], s, st.ori[s]);
-    // Polygon occlusion and image-space glow update at draw time, not per grid face (#63, items 2 and 3).
     // The grid glow bands join square cell faces along their common edges.
     if (!st.puzzle.gridFaces) continue;
     const o = st.ori[s];
     const exposed = [0, 1, 2, 3, 4, 5].map((d) => isExposed(st, s, ROT_DIR[o * 6 + d]));
     showGlow(id, exposed);
-    shadePiece(st, s, o, id);
+    applyFlatShading(id, aoOn.flat ? DIRS.map((_, d) => gridNeighbors(st, s, o, d)) : null);
   }
 }
 
@@ -785,42 +741,6 @@ function showGlow(id: number, exposed: boolean[]) {
   }
 }
 
-/** Grid shading for all six faces of the piece in `slot`, applied to its sticker, tile and plastic. */
-function shadePiece(st: State, slot: number, ori: number, id: number) {
-  const per: (number[] | null)[] = [], perFlat: (number[] | null)[] = [];
-  for (let d = 0; d < 6; d++) {
-    per.push(aoOn["3d"] ? gridCorners(st, slot, ori, d) : null);
-    perFlat.push(aoOn.flat ? gridNeighbors(st, slot, ori, d) : null);
-  }
-  applyToPiece(id, per, perFlat);
-}
-
-// Second ring: grid spots two cells out along the face, with less weight, so big
-// notches get deeper shading than small steps. (in-plane offsets along ux, uy; weight)
-const FAR_RING: [number, number, number][] = [
-  [2, 0, 1],
-  [0, 2, 1],
-  [2, 1, 0.75],
-  [1, 2, 0.75],
-  [2, 2, 0.5],
-];
-const FAR_RING_TOTAL = FAR_RING.reduce((t, r) => t + r[2], 0);
-const FAR_WEIGHT = 0.22; // how much a fully filled second ring darkens a corner
-
-/**
- * Brightness of one face corner. `fill(x, y, z)` says how filled a spot is (0..1);
- * f = the spot just in front of the face; ux, uy = the face's in-plane axes;
- * sx, sy = which corner. Used both at rest (filled = 0 or 1) and mid-turn (continuous).
- */
-function cornerValue(fill: (x: number, y: number, z: number) => number, f: readonly number[], ux: readonly number[], uy: readonly number[], sx: number, sy: number) {
-  const at = (i: number, j: number) => fill(f[0] + i * sx * ux[0] + j * sy * uy[0], f[1] + i * sx * ux[1] + j * sy * uy[1], f[2] + i * sx * ux[2] + j * sy * uy[2]);
-  const s1 = at(1, 0), s2 = at(0, 1), s3 = at(1, 1);
-  const near = levelBrightness((1 - s1 * s2) * (3 - (s1 + s2 + s3)));
-  let far = 0;
-  for (const [i, j, w] of FAR_RING) far += w * at(i, j);
-  return near * (1 - (FAR_WEIGHT * far) / FAR_RING_TOTAL);
-}
-
 /** Smoothstep easing of the blend across a face, so shading meets cleanly at face edges. */
 const ease = (t: number) => t * t * (3 - 2 * t);
 
@@ -828,7 +748,7 @@ const ease = (t: number) => t * t * (3 - 2 * t);
  * Flat-view darkness cast on a face by the grid spots around the spot in front of it:
  * [the four diagonal spots in CORNER_SIGNS order, then the edge spots at -x, +x, -y, +y].
  * A filled edge spot is a neighbor standing nearer than the face along that edge; a
- * filled diagonal spot, one touching only that corner. Same arguments as cornerValue.
+ * filled diagonal spot, one touching only that corner.
  */
 function flatNeighbors(fill: (x: number, y: number, z: number) => number, f: readonly number[], ux: readonly number[], uy: readonly number[]): number[] {
   const at = (i: number, j: number) => fill(f[0] + i * ux[0] + j * uy[0], f[1] + i * ux[1] + j * uy[1], f[2] + i * ux[2] + j * uy[2]);
@@ -849,101 +769,37 @@ function restFrame(slot: number, ori: number, d: number) {
   return { front: [p[0] + n[0], p[1] + n[1], p[2] + n[2]], ux: matVec(R, FACE_AXES[d].ux), uy: matVec(R, FACE_AXES[d].uy) };
 }
 
-/** Four corner values for face d of the piece in `slot` (grid rule), 3D view. */
-function gridCorners(st: State, slot: number, ori: number, d: number): number[] {
-  const { front, ux, uy } = restFrame(slot, ori, d);
-  const fill = (x: number, y: number, z: number) => (filledAt(st, [x, y, z]) ? 1 : 0);
-  return CORNER_SIGNS.map(([sx, sy]) => cornerValue(fill, front, ux, uy, sx, sy));
-}
-
 /** Flat-view neighbor darkness for face d of the piece in `slot` (see flatNeighbors). */
 function gridNeighbors(st: State, slot: number, ori: number, d: number): number[] {
   const { front, ux, uy } = restFrame(slot, ori, d);
   return flatNeighbors((x, y, z) => (filledAt(st, [x, y, z]) ? 1 : 0), front, ux, uy);
 }
 
-/**
- * Apply per-face shading (index = face direction in the piece's frame; null = leave as
- * is) to the piece's sticker faces and plastic body (`per`, corner values) and its flat
- * tiles (`perFlat`, neighbor darkness).
- */
-function applyToPiece(id: number, per: (number[] | null)[], perFlat: (number[] | null)[]) {
-  requestDraw();
-  for (const f of aoFaces[id] ?? []) {
-    const flat = f.view === "flat";
-    const c = (flat ? perFlat : per)[f.d];
-    if (!aoOn[f.view]) {
-      const none = flat ? FLAT_NONE : CORNERS_NONE;
-      if (!f.cur || f.cur.some((v, i) => v !== none[i])) applyShading(f, none);
-    } else if (c) applyShading(f, c);
-  }
-  const b = bodyAo[id];
-  if (!b) return;
-  const col = b.mesh.geometry.attributes.color;
-  const arr = col.array as Float32Array;
-  if (!aoOn["3d"]) {
-    if (b.shaded) {
-      arr.fill(1);
-      col.needsUpdate = true;
-      b.shaded = false;
-    }
-    return;
-  }
-  for (let i = 0; i < b.face.length; i++) {
-    const c = per[b.face[i]];
-    if (!c) continue;
-    const u = ease(b.u[i]), w = ease(b.v[i]);
-    const top = c[0] * (1 - u) + c[1] * u;
-    const bottom = c[2] * (1 - u) + c[3] * u;
-    arr[i * 3] = arr[i * 3 + 1] = arr[i * 3 + 2] = bottom * (1 - w) + top * w;
-  }
-  col.needsUpdate = true;
-  b.shaded = true;
-}
-
-/** The plane axes of each face direction (piece frame), shared by stickers, tiles and plastic. */
+/** The plane axes of each square face in the piece's frame. */
 const FACE_AXES: { ux: Vec3; uy: Vec3 }[] = [];
-/** Per-piece plastic body: which face each vertex belongs to, and its position across that face. */
-const bodyAo: { mesh: any; face: Uint8Array; u: Float32Array; v: Float32Array; shaded: boolean }[] = [];
 
-function registerBody(id: number, mesh: any, size: number) {
-  const pos = mesh.geometry.attributes.position;
-  const nor = mesh.geometry.attributes.normal;
-  const n = pos.count;
-  const face = new Uint8Array(n), u = new Float32Array(n), v = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i);
-    const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-    const d = ax >= ay && ax >= az ? (nx > 0 ? 0 : 1) : ay >= az ? (ny > 0 ? 2 : 3) : nz > 0 ? 4 : 5;
-    face[i] = d;
-    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    const { ux, uy } = FACE_AXES[d];
-    u[i] = Math.max(0, Math.min(1, (p[0] * ux[0] + p[1] * ux[1] + p[2] * ux[2]) / size + 0.5));
-    v[i] = Math.max(0, Math.min(1, (p[0] * uy[0] + p[1] * uy[1] + p[2] * uy[2]) / size + 0.5));
-  }
-  bodyAo[id] = { mesh, face, u, v, shaded: false };
-}
-
-// ------------------------------------------------------------------ corner shading (ambient occlusion)
-//
-// Grid-based ambient occlusion, as in block-building games. For each corner of a
-// visible face, look at the three grid spots in front of the face around that corner
-// (two along the edges, one diagonal). Filled spots darken the corner; both edge
-// spots filled makes it darkest. Corners blend smoothly across the face. Pieces
-// flush with the face (same plane) don't count, so flat surfaces get no lines.
-
-interface AoFace {
+interface FlatShadeFace {
   mesh: any;
   d: number; // face direction in the piece's own frame
-  ux: Vec3; // the plane's local x axis, in the piece's own frame
-  uy: Vec3;
-  extent: number; // the face's full width, for blending corner values across it
-  view: "3d" | "flat";
-  cur?: number[]; // corner values currently shown
+  cur?: number[]; // neighbor darkness currently drawn
 }
-const aoFaces: AoFace[][] = [];
-// Brightness by number of open spots around a corner (0 = boxed in, 3 = open).
-const AO_LEVELS = [0.39, 0.575, 0.765, 1];
+const flatShadeFaces: FlatShadeFace[][] = [];
+
+function applyFlatShading(id: number, perFace: (number[] | null)[] | null) {
+  for (const face of flatShadeFaces[id] ?? []) {
+    const values = perFace === null ? FLAT_NONE : perFace[face.d];
+    if (!values || face.cur?.every((v, i) => v === values[i])) continue;
+    const { flatAoA: a, flatAoB: b, flatAoC: c } = face.mesh.geometry.attributes;
+    for (let i = 0; i < 4; i++) {
+      a.setXYZ(i, values[0], values[1], values[2]);
+      b.setXYZ(i, values[3], values[4], values[5]);
+      c.setXY(i, values[6], values[7]);
+    }
+    a.needsUpdate = b.needsUpdate = c.needsUpdate = true;
+    face.cur = values;
+  }
+}
+
 // The flat view shades a tile from its neighbors in the view: each neighbor standing
 // nearer casts a band along the shared edge (or, touching only a corner, a patch in that
 // corner) that is darkest at the edge and gone within FLAT_AO_RAMP of the tile. Where
@@ -952,7 +808,6 @@ const AO_LEVELS = [0.39, 0.575, 0.765, 1];
 const FLAT_AO_RAMP = 0.3;
 const FLAT_EDGE_DARK = 0.45;
 const FLAT_DIAG_DARK = 0.25;
-const CORNERS_NONE = [1, 1, 1, 1];
 const FLAT_NONE = [0, 0, 0, 0, 0, 0, 0, 0];
 // The four corners of a face, as (x, y) signs in the plane's own coordinates.
 const CORNER_SIGNS: [number, number][] = [
@@ -969,25 +824,6 @@ const aoOn = (() => {
     return { "3d": true, flat: true };
   }
 })();
-
-function withAoColors(geo: any) {
-  const g = geo.clone();
-  const n = g.attributes.position.count;
-  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
-  return g;
-}
-
-function aoFace(mesh: any, d: number, view: "3d" | "flat"): AoFace {
-  const round = (v: any): Vec3 => [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
-  return {
-    mesh,
-    d,
-    ux: round(new THREE.Vector3(1, 0, 0).applyEuler(mesh.rotation)),
-    uy: round(new THREE.Vector3(0, 1, 0).applyEuler(mesh.rotation)),
-    extent: view === "3d" ? 0.985 : 0.92,
-    view,
-  };
-}
 
 function filledAt(st: State, p: Vec3): boolean {
   if (p[0] === 0 && p[1] === 0 && p[2] === 0) return true; // the solid center
@@ -1057,45 +893,9 @@ function shadeFlat<T>(mat: T): T {
   return mat;
 }
 
-/**
- * Write shading onto a face: for a 3D face (any vertex layout), four corner brightness
- * values blended across it as vertex colors; for a flat-view square, its neighbor darkness
- * (see flatNeighbors), which its material turns into shading pixel by pixel.
- */
-function applyShading(f: AoFace, vals: number[]) {
-  requestDraw();
-  f.cur = vals.slice();
-  const flat = f.view === "flat";
-  if (flat) {
-    const g = f.mesh.geometry, a = g.attributes.flatAoA, b = g.attributes.flatAoB, c = g.attributes.flatAoC;
-    for (let i = 0; i < 4; i++) {
-      a.setXYZ(i, vals[0], vals[1], vals[2]);
-      b.setXYZ(i, vals[3], vals[4], vals[5]);
-      c.setXY(i, vals[6], vals[7]);
-    }
-    a.needsUpdate = b.needsUpdate = c.needsUpdate = true;
-    return;
-  }
-  const col = f.mesh.geometry.attributes.color;
-  const arr = col.array as Float32Array;
-  const pos = f.mesh.geometry.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = Math.max(0, Math.min(1, pos.getX(i) / f.extent + 0.5)); // 0 at -x, 1 at +x
-    const y = Math.max(0, Math.min(1, pos.getY(i) / f.extent + 0.5)); // 0 at -y, 1 at +y
-    const u = ease(x), w = ease(y);
-    const top = vals[0] * (1 - u) + vals[1] * u;
-    const bottom = vals[2] * (1 - u) + vals[3] * u;
-    arr[i * 3] = arr[i * 3 + 1] = arr[i * 3 + 2] = bottom * (1 - w) + top * w;
-  }
-  col.needsUpdate = true;
-}
-
-// ------------------------------------------------------------------ shading while a layer turns
-//
-// Real occlusion, recomputed every frame: the same three-spots-per-corner rule, but each
-// spot's "filled" amount is continuous: it depends on how far the spot is from the
-// nearest piece's center, measured in that piece's own (possibly tilted) frame.
-// At rest every piece sits on the grid and this matches the grid shading exactly.
+// For Flat during a turn, a grid spot can be partly filled. Measure its distance
+// from the nearest piece center in that piece's frame. At rest this matches the
+// whole-cell calculation.
 
 /** How "filled" a spot is, from its distance d to a piece center (cube-shaped distance). */
 const fillAt = (d: number) => {
@@ -1104,12 +904,6 @@ const fillAt = (d: number) => {
   const t = (0.75 - d) / 0.4;
   return t * t * (3 - 2 * t);
 };
-
-function levelBrightness(level: number) {
-  const l = Math.max(0, Math.min(3, level));
-  const i = Math.min(2, Math.floor(l));
-  return AO_LEVELS[i] + (AO_LEVELS[i + 1] - AO_LEVELS[i]) * (l - i);
-}
 
 interface TurnPose {
   def: number;
@@ -1126,9 +920,8 @@ function rotAxis(axis: number, c: number, s: number, v: number[]): number[] {
 }
 
 /** Recompute shading for the faces near a turning layer, from where pieces actually are. */
-function shadeDuringTurn(pose: TurnPose) {
-  const shadeGrid = aoOn["3d"] && !drawing3d.volumeShading;
-  if (!shadeGrid && !aoOn.flat) return;
+function shadeFlatDuringTurn(pose: TurnPose) {
+  if (!aoOn.flat) return;
   const d = P.moves[pose.def];
   const axis = d.axis;
   const c = Math.cos(pose.angle), sn = Math.sin(pose.angle);
@@ -1193,7 +986,6 @@ function shadeDuringTurn(pose: TurnPose) {
     }
     return best;
   };
-  const corner = [1, 1, 1, 1];
   for (let slot = 0; slot < P.numSlots; slot++) {
     const id = st.occ[slot];
     if (id < 0) continue;
@@ -1206,21 +998,19 @@ function shadeDuringTurn(pose: TurnPose) {
       const g = matVec(R, v);
       return moving ? rotAxis(axis, c, sn, [g[0], g[1], g[2]]) : [g[0], g[1], g[2]];
     };
-    const per: (number[] | null)[] = [], perFlat: (number[] | null)[] = [];
+    const perFlat: (number[] | null)[] = [];
     for (let fd = 0; fd < 6; fd++) {
       const n = tf(DIRS[fd]), ux = tf(FACE_AXES[fd].ux), uy = tf(FACE_AXES[fd].uy);
       const fx = center[0] + n[0], fy = center[1] + n[1], fz = center[2] + n[2];
       // A face covered by a piece that isn't moving can't be seen: leave it.
       if (!moving && staticAt(fx, fy, fz)) {
-        per.push(null);
         perFlat.push(null);
         continue;
       }
       const f = [fx, fy, fz];
-      per.push(shadeGrid ? CORNER_SIGNS.map(([sx, sy]) => cornerValue(filled, f, ux, uy, sx, sy)) : null);
-      perFlat.push(aoOn.flat ? flatNeighbors(filled, f, ux, uy) : null);
+      perFlat.push(flatNeighbors(filled, f, ux, uy));
     }
-    applyToPiece(id, per, perFlat);
+    applyFlatShading(id, perFlat);
   }
 }
 
@@ -1267,9 +1057,9 @@ function glowDuringTurn(pose: TurnPose) {
 
 /** Glow and shading for a layer part-way through a turn. */
 function drawDuringTurn(pose: TurnPose) {
-  if (!P.gridFaces) return; // The flat view still updates the grid effects.
+  if (!P.gridFaces) return; // Only square faces use glow bands and Flat.
   glowDuringTurn(pose);
-  shadeDuringTurn(pose);
+  shadeFlatDuringTurn(pose);
 }
 
 /** How many glow bands differ from the rest glow at the start of a turn, over every turnable layer (should be 0). */
@@ -1291,9 +1081,9 @@ function shadeRestError() {
   let worst = 0;
   for (let def = 0; def < P.moves.length; def++) {
     if (P.moves[def].kind === "rotation") continue;
-    const before = new Map<AoFace, number[]>();
-    for (const list of aoFaces) for (const f of list ?? []) if (f.cur) before.set(f, f.cur.slice());
-    shadeDuringTurn({ def, angle: 0, before: app.current });
+    const before = new Map<FlatShadeFace, number[]>();
+    for (const list of flatShadeFaces) for (const f of list ?? []) if (f.cur) before.set(f, f.cur);
+    shadeFlatDuringTurn({ def, angle: 0, before: app.current });
     for (const [f, v] of before) for (let i = 0; i < v.length; i++) worst = Math.max(worst, Math.abs(v[i] - f.cur![i]));
     syncMeshes(app.current);
   }
@@ -1456,7 +1246,7 @@ function applyGlowSettings() {
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
-  if (glowOn["3d"] && !drawing3d.imageGlow) camera.layers.enable(GLOW3D_LAYER);
+  if (glowOn["3d"] && P.gridFaces) camera.layers.enable(GLOW3D_LAYER);
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
@@ -1752,59 +1542,19 @@ for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type
 document.addEventListener("visibilitychange", requestDraw);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", requestDraw);
 
-type FrameMotion = "turn" | "tumble";
-type FrameSample = typeof drawingTrial & { puzzle: string; frames: number; medianMs: number; slowestMs: number };
-const lastFrameTimes: Partial<Record<FrameMotion, FrameSample>> = {};
-let tumbleGesture: object | null = null;
-let frameSample: { motion: FrameMotion; token: object; settings: typeof drawingTrial; puzzle: string; at: number | null; intervals: number[] } | null = null;
-
-function sampleMotionFrame(now: number, motion: FrameMotion | null, token: object | null, drew: boolean) {
-  // An interval ends on the next animation callback, after the browser has had a
-  // chance to render. Record intervals after motion draws, including the last draw.
-  if (frameSample?.at != null && now > frameSample.at) frameSample.intervals.push(now - frameSample.at);
-  if (frameSample && (frameSample.token !== token || frameSample.puzzle !== P.id)) {
-    const { intervals, motion: kind, puzzle, settings } = frameSample;
-    intervals.sort((a, b) => a - b);
-    const n = intervals.length;
-    if (n) lastFrameTimes[kind] = {
-      puzzle, ...settings, frames: n,
-      medianMs: +((intervals[(n - 1) >> 1] + intervals[n >> 1]) / 2).toFixed(1),
-      slowestMs: +intervals[n - 1].toFixed(1),
-    };
-    frameSample = null;
-  }
-  if (motion && token) {
-    frameSample ??= { motion, token, settings: { ...drawingTrial }, puzzle: P.id, at: null, intervals: [] };
-    frameSample.at = drew ? now : null;
-  }
-}
-
 /** Draw the occupied volume and the hidden-sticker image with the same settings in the view and probe. */
 function drawPuzzleView(cam: any, target: any, includeGlow: boolean) {
-  const shading = drawing3d.volumeShading && aoOn["3d"];
-  if (shading) prepareVolumePieces().update(pivot, true);
-  else volumeOcclusion?.update(pivot, false);
-  const glow = includeGlow && glowOn["3d"] && drawing3d.imageGlow && stickerGlow;
+  if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
+  else volumeOcclusion.update(pivot, false);
+  const glow = includeGlow && glowOn["3d"] && !P.gridFaces && stickerGlow;
   const autoClear = renderer.autoClear;
   if (glow) {
     glow.draw(renderer, cam, target);
     renderer.autoClear = false;
   }
-  // Swap only for this pass. The editor and step guide still own the base materials.
-  const restore: [any, any][] = [];
-  if (shading && P.gridFaces) {
-    const useVolume = (mesh: any) => {
-      if (!mesh?.material.visible) return;
-      restore.push([mesh, mesh.material]);
-      mesh.material = volumeMaterial(mesh.material);
-    };
-    for (const body of bodyAo) if (body) useVolume(body.mesh);
-    for (const sticker of stickerMesh3d) useVolume(sticker);
-  }
   try {
     renderer.render(scene, cam);
   } finally {
-    for (const [mesh, material] of restore) mesh.material = material;
     renderer.autoClear = autoClear;
   }
 }
@@ -1832,10 +1582,8 @@ function frame(now?: number) {
     setViewZoom(t >= 1 ? 1 : zoomTween.from + (1 - zoomTween.from) * e);
     if (t >= 1) zoomTween = null;
   }
-  const turnBeforeFrame = pausedAt === null && (anim?.group || live?.group || settle?.live.group);
   tickAnimation();
   tickSettle();
-  const turnGroup = pausedAt === null && (anim?.group || live?.group || settle?.live.group || turnBeforeFrame);
   if (guideArrows?.visible) {
     // One loop: the copies travel (eased at both ends), rest where they arrive, vanish, and
     // after a short gap start again.
@@ -1865,7 +1613,6 @@ function frame(now?: number) {
   const q = pivot.quaternion;
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
-  let drew = false;
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
     drawRequested = false;
     drawnViewKey = viewKey;
@@ -1878,7 +1625,6 @@ function frame(now?: number) {
     if (view3dOpen) {
       prepareEnvironment?.();
       drawPuzzleView(camera, null, true);
-      drew = true;
       drawCount.view++;
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
@@ -1892,10 +1638,6 @@ function frame(now?: number) {
     busy = "";
     $("busy").classList.remove("on");
     $("busy").hidden = true;
-  }
-  if (now !== undefined) {
-    if (document.hidden) frameSample = null;
-    else sampleMotionFrame(now, turnGroup ? "turn" : tumbleGesture ? "tumble" : null, turnGroup || tumbleGesture, drew);
   }
   shaderWarmup?.schedule();
   requestAnimationFrame(frame);
@@ -2252,7 +1994,6 @@ function bindOrbit(el: HTMLElement) {
         };
       }
     } else {
-      tumbleGesture = null;
       // Two fingers spin and zoom together, never a layer turn or a tap.
       clearPending();
       zoomTween = null;
@@ -2298,7 +2039,6 @@ function bindOrbit(el: HTMLElement) {
     }
     if (ignore || live) return;
     if (pts.size === 1) {
-      if (dx || dy) tumbleGesture ??= {};
       tween = null;
       const yaw = axisQuat(0, 1, 0, dx * 0.01);
       pivot.quaternion.multiply(new THREE.Quaternion(yaw[0], yaw[1], yaw[2], yaw[3]));
@@ -2317,7 +2057,6 @@ function bindOrbit(el: HTMLElement) {
   const up = (e: PointerEvent) => {
     const wasMulti = pts.size > 1;
     pts.delete(e.pointerId);
-    tumbleGesture = null;
     if (wasMulti) { ignore = true; lastTap = null; }
     if (pending && pending.id === e.pointerId) {
       // Lifted before any move crossed the threshold. If the finger did travel (a fast
@@ -2598,7 +2337,7 @@ function renderNetAnimation() {
   scene.updateMatrixWorld();
   const flat: { mesh: any; n: any }[] = [];
   const consider = (mesh: any) => mesh.visible && flat.push({ mesh, n: mesh.getWorldDirection(new THREE.Vector3()) });
-  for (const list of aoFaces) for (const f of list ?? []) if (f.view === "flat") consider(f.mesh);
+  for (const list of flatShadeFaces) for (const f of list ?? []) consider(f.mesh);
   for (const list of glows) for (const gl of list ?? []) consider(gl.mesh);
   let calls = 0;
   for (const el of net.querySelectorAll<HTMLElement>(".netface")) {
@@ -3842,8 +3581,6 @@ function debugInfo(): string {
       at: new Date().toISOString(),
       device: { agent: navigator.userAgent, touch: navigator.maxTouchPoints, width: innerWidth, height: innerHeight, ratio: devicePixelRatio },
       shaderWarmup: shaderTimings(),
-      drawingTrial: { ...drawingTrial },
-      frameTimes: lastFrameTimes,
       base: encodeState(app.base),
       turns: formatAlg(app.history),
       cursor: app.cursor,
@@ -4412,7 +4149,6 @@ function buildMoveButtons() {
 
 function updatePuzzleControls() {
   buildMoveButtons();
-  $("new-shading").closest("label")!.hidden = !P.gridFaces;
   const outer = P.moves.some((move) => move.needsFull);
   const outerTurns = P.moves.some((move) => !move.typedOnly && (move.kind === "outer" || !!move.needsFull));
   const palette = document.querySelector<HTMLElement>(".palette")!;
@@ -4657,16 +4393,9 @@ function bindUI() {
   const shade = $("shade") as HTMLInputElement;
   shade.checked = aoOn["3d"] && aoOn.flat;
   shade.addEventListener("change", () => {
+    if (shade.checked && !volumePiecesReady) showBusy("Updating shading…");
     aoOn["3d"] = aoOn.flat = shade.checked;
     if (!anim) applyShadingSettings();
-  });
-  const newShading = $("new-shading") as HTMLInputElement;
-  newShading.checked = drawingTrial.newShading;
-  newShading.addEventListener("change", () => {
-    showBusy("Updating shading…");
-    drawingTrial.newShading = newShading.checked;
-    frameSample = null;
-    try { localStorage.setItem(NEW_SHADING_KEY, newShading.checked ? "1" : "0"); } catch { /* storage unavailable */ }
   });
   const shadows = $("shadows") as HTMLInputElement;
   shadows.checked = shadowsOn;
@@ -4928,7 +4657,7 @@ function placeGhosts() {
   }
   placeMarkers(blanks, edit ? [...edit.added] : [], () => {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(withAoColors(copyLook!.body), copyLook!.bodyMat);
+    const body = new THREE.Mesh(copyLook!.body.clone(), copyLook!.bodyMat);
     body.castShadow = body.receiveShadow = true;
     g.add(body, copyLook!.flat.body());
     for (let d = 0; d < 6; d++) {
@@ -4987,7 +4716,7 @@ function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
     if (n === overlays.length) {
       const g = new THREE.Group();
       const flat = copyLook!.flat;
-      g.add(new THREE.Mesh(withAoColors(copyLook!.plane), outlineMaterial), new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.82), outlineMaterial));
+      g.add(new THREE.Mesh(copyLook!.plane.clone(), outlineMaterial), new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.82), outlineMaterial));
       g.add(flat.tile(paintMaterial!.darkTile), flat.tile(flatOutlineMaterial));
       overlays.push(g);
     }
@@ -6551,9 +6280,9 @@ function makeArrows(paths: StickerPath[]) {
       }
     };
     const one = (to: any, piece: number) => {
-      twice(to, withAoColors(look.body), look.bodyMat);
+      twice(to, look.body.clone(), look.bodyMat);
       P.pieces[piece].faces.forEach(({ sticker }) => {
-        if (sticker) twice(to, withAoColors(look.plane), look.sticker(sticker.color), (m) => look.place(m, sticker.index));
+        if (sticker) twice(to, look.plane.clone(), look.sticker(sticker.color), (m) => look.place(m, sticker.index));
       });
     };
     one(copy, p.piece);
@@ -8325,7 +8054,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   });
   const mask = cam.layers.mask;
   cam.layers.set(layer);
-  if (also !== undefined && (also !== GLOW3D_LAYER || !drawing3d.imageGlow)) cam.layers.enable(also);
+  if (also !== undefined && (also !== GLOW3D_LAYER || P.gridFaces)) cam.layers.enable(also);
   const clear = renderer.getClearColor(new THREE.Color());
   const alpha = renderer.getClearAlpha();
   const out = new Uint8Array(w * h * 4);
@@ -8350,7 +8079,7 @@ function probeStickerGlow(size: number) {
   probeTarget ??= new THREE.WebGLRenderTarget(size, size);
   probeTarget.setSize(size, size);
   const pixels = new Uint8Array(size * size * 4);
-  if (!drawing3d.imageGlow || !glowOn["3d"]) return pixels;
+  if (P.gridFaces || !glowOn["3d"]) return pixels;
   try {
     stickerGlow!.draw(renderer, camera, probeTarget);
     renderer.readRenderTargetPixels(probeTarget, 0, 0, size, size, pixels);
@@ -8887,9 +8616,9 @@ function installProbe() {
      */
     flatShadeProfile() {
       let shaded = 0, channels = 0, edgeErr = 0, middle = 1, darkest = 1;
-      for (const list of aoFaces)
+      for (const list of flatShadeFaces)
         for (const f of list ?? []) {
-          if (f.view !== "flat" || !f.cur) continue;
+          if (!f.cur) continue;
           const n = f.cur;
           if (n.some((v) => v > 0)) shaded++;
           if ((n[4] > 0 && n[5] > 0) || (n[6] > 0 && n[7] > 0)) channels++;
@@ -8907,7 +8636,7 @@ function installProbe() {
         }
       return { shaded, channels, edgeErr, middle, darkest, oneBand: 1 - FLAT_EDGE_DARK };
     },
-    /** What the effect switches currently control: glow layers, the key light's shadows, grid shading. */
+    /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
     effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
     /** The color on the specified model face (null for plastic or empty). */
     model(slot: string, face: string | number) {

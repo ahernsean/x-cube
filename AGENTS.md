@@ -547,12 +547,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
-  and Gloss switches, over the view and over the edge labels. On the X-Cube and 3x3x3,
-  New shading tries the volume method in 3D and is off by default. With it off the first
-  frame uses the grid materials. The idle warm-up prepares the volume shaders, and the
-  occupied field is built when it is first drawn. Copy debug info
-  includes frame times for the last turn and background drag, with the settings used. Remove
-  those frame times with the trial switch. Keep the shader warm-up timings.
+  and Gloss switches, over the view and over the edge labels. Shading controls the 3D
+  and flat views together. The field for 3D shading is built when it is first used.
 - **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
   root is padded by the safe-area insets (as the artifact host's skeleton also pads it; in
   the Claude app the top inset covers the app's own bar too) and the body fills the rest,
@@ -668,21 +664,17 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Axis Cube draws its hidden stickers into an offscreen image and softens that image
   behind the opaque puzzle. The halo follows the pieces and continues around corners.
   Stickers facing the camera contribute through the puzzle's lighting.
-- **Shading:** on the X-Cube and 3x3x3, grid-based ambient occlusion. Filled grid spots
-  in front of each face corner darken it (three near and five farther with less weight).
-  The darkness blends across the face. Applied to stickers and plastic; recomputed every frame during turns. The flat
-  view shades each tile from its neighbors in the view instead: each neighbor standing
+- **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
+  The volume follows the pieces during turns and scales the diffuse light on plastic and
+  stickers, including the key light. Shallow rays and wider samples let a wall's shadow
+  fade across a neighboring face. The 3x3x3 takes a smaller lighting drop in its shallow
+  seams. The flat view shades each tile from its neighbors in the view: each neighbor standing
   nearer casts a band along the shared edge (a patch, if it touches only a corner), dark
   at the edge and gone within 30% of the tile; where bands overlap the darker wins. Each
   square is two triangles carrying its eight darkness values, and its material works out the
   bands pixel by pixel (`shadeFlat`), so it needs no vertices inside it. A
   visible face at depth 0 or below has always been unstickered in sampled positions, so
-  every drop seen on a sticker is one step. The Axis Cube samples the occupied volume
-  above each surface point to darken recesses. New shading trials that method on the
-  grid puzzles. The volume follows the pieces during turns and scales the diffuse light
-  on plastic and stickers, including the key light. Shallow rays and wider samples let a
-  wall's shadow fade across a neighboring face. The 3x3x3 takes a smaller lighting drop in
-  its shallow seams.
+  every drop seen on a sticker is one step.
 - **Plastic:** every piece is a rounded polyhedron built from its faces. The puzzle's
   `pieceLook` supplies its gaps, rounding and sticker shape. On the X-Cube and 3x3x3,
   two segments on either half of each rounded edge give 300 triangles per piece and
@@ -1168,7 +1160,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   gesture means.
 
 Tried and removed: screen-space ambient occlusion (SAO, then GTAO). Both showed artifacts
-on this scene that the grid shading does not have.
+on this scene.
 
 ## Working conventions
 
