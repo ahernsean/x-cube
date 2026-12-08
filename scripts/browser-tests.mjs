@@ -878,7 +878,7 @@ labTest("drawing: the flat view is drawn only while it is on screen", async ({ p
   check(hidden === 0, `with the Start panel showing, the flat view isn't drawn (${hidden} frames in half a second)`);
   const before = (await probe("drawCount")).flat;
   await page.click(`[data-tab="flat"]`);
-  await page.waitForTimeout(800);
+  await page.waitForFunction((before) => window.xcubeProbe.drawCount().flat > before, before);
   const shown = (await probe("drawCount")).flat - before;
   check(shown > 0, `once the Flat panel shows, it is drawn (${shown} frames)`);
   // Each of the six cameras draws only the squares and glow bands facing it. Drawing all
@@ -2346,7 +2346,7 @@ labTest("edge labels: an arrow is drawn in perspective, its head wider than its 
   check(taper.U > 1.15 && taper.D < 0.87, `Up, tipped toward you, widens toward its head; Down narrows (${JSON.stringify(taper)})`);
 });
 
-labTest("edge labels: each arrow runs along its face's axis where the arrow is, slid or not, letters or words", async ({ page, check, probe, settle }) => {
+labTest("edge labels: each arrow runs along its face's axis where the arrow is, slid or not, letters or words", async ({ page, check }) => {
   // The owner's views at an iPhone's size: Left slides down clear of Undo, Right up clear of
   // Display. In the second, Left's axis points well away, so its vanishing point is near the
   // label and the arrow, above the word once it is spelled out, needs its own angle.
@@ -2358,22 +2358,28 @@ labTest("edge labels: each arrow runs along its face's axis where the arrow is, 
     { turns: "R' S' R b R' S R b' y r F' M' F r' F' M F", cursor: 17, current: "NWPD MOED TCWD UTUM IXBH LIEA SVBG RWHC YIQX QCDI ICUS", view: [-0.19057, 0.52563, 0.12215, -0.82005], slid: null },
   ];
   for (const v of views) {
-    await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({ lab: "x-cube debug 1", base: solved, turns: v.turns, cursor: v.cursor, current: v.current, view: v.view, solving: false, order: "kinds", steps: [], lost: null, edit: null }));
-    await settle();
+    const before = await page.evaluate((j) => {
+      const probe = window.xcubeProbe;
+      const draws = probe.drawCount().view;
+      document.getElementById("scene").dispatchEvent(new WheelEvent("wheel"));
+      probe.restoreDebug(j);
+      return draws;
+    }, JSON.stringify({ lab: "x-cube debug 1", base: solved, turns: v.turns, cursor: v.cursor, current: v.current, view: v.view, solving: false, order: "kinds", steps: [], lost: null, edit: null }));
+    await page.waitForFunction((before) => window.xcubeProbe.drawCount().view > before, before);
     for (const spelled of [false, true]) {
-      if (spelled) {
-        await page.waitForSelector(".compass.spelled", { timeout: 8000 });
-        await page.waitForTimeout(600);
-      }
-      const labels = await page.evaluate(() => {
+      await waitForCompassWords(page, spelled);
+      const rows = await page.evaluate(() => {
         const r = document.getElementById("scene").getBoundingClientRect();
-        return [...document.querySelectorAll(".cmp")].map((el) => {
-          const b = el.getBoundingClientRect(), a = el.querySelector(".cmp-arrow"), s = el.querySelector(".cmp-dir").getBoundingClientRect();
-          return { face: el.textContent[0], x: s.left + s.width / 2, y: s.top + s.height / 2, arrow: a.style.display === "none" ? null : Number(a.getAttribute("data-angle")), fromMiddle: (Math.atan2(b.top + b.height / 2 - (r.top + r.height / 2), b.left + b.width / 2 - (r.left + r.width / 2)) * 180) / Math.PI };
+        return [...document.querySelectorAll(".cmp")].flatMap((el) => {
+          const a = el.querySelector(".cmp-arrow");
+          if (a.style.display === "none") return [];
+          const b = el.getBoundingClientRect(), s = el.querySelector(".cmp-dir").getBoundingClientRect();
+          const face = el.textContent[0], arrow = Number(a.dataset.angle);
+          const axis = window.xcubeProbe.axisAt(face, s.left + s.width / 2, s.top + s.height / 2);
+          const fromMiddle = Math.atan2(b.top + b.height / 2 - (r.top + r.height / 2), b.left + b.width / 2 - (r.left + r.width / 2)) * 180 / Math.PI;
+          return [{ face, arrow, axis: +axis.toFixed(1), slid: Math.abs(((fromMiddle - arrow + 540) % 360) - 180) > 2 }];
         });
       });
-      const rows = [];
-      for (const l of labels) if (l.arrow !== null) rows.push({ face: l.face, arrow: l.arrow, axis: +(await probe("axisAt", l.face, l.x, l.y)).toFixed(1), slid: off(l.fromMiddle, l.arrow) > 2 });
       const tag = `${v.turns ? "view " + (views.indexOf(v) + 1) : ""}, ${spelled ? "words" : "letters"}`;
       if (v.slid && !spelled) {
         const slid = rows.filter((r) => r.slid).map((r) => r.face).sort().join("");
@@ -2466,6 +2472,19 @@ labTest("edge labels: one per face, inside the 3D view; tapping one turns that f
   check(!moved(frontView, labelView) && fxHit?.slot === "Fx", "tapping the F label turns to the Front view, front center in sight");
 });
 
+/** Wait for the final width and the draw that places the labels at that width. */
+async function waitForCompassWords(page, spelled) {
+  await page.waitForFunction((spelled) => {
+    const compass = document.querySelector(".compass");
+    if (compass.classList.contains("spelled") !== spelled) return false;
+    return [...compass.querySelectorAll(".cmp-rest")].every((rest) => {
+      const width = rest.getBoundingClientRect().width;
+      return (spelled ? width > 5 : width < 1) && rest.getAnimations().every((animation) => animation.playState === "finished");
+    });
+  }, spelled, { timeout: 8000 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
 labTest("edge labels: spelled out once the view rests, back to letters only at a touch on the puzzle, the letter bolder", async ({ page, check, settle }) => {
   // Each shown label: its text, how wide the rest of the word is drawn, its layout, and the letter's weight against the rest's.
   const labels = () =>
@@ -2488,7 +2507,7 @@ labTest("edge labels: spelled out once the view rests, back to letters only at a
   await waitForLetters();
   const busy = await labels();
   check(busy.every((l) => l.rest < 1), `right after a tap the labels are letters (${busy.map((l) => l.text[0])})`);
-  await page.waitForTimeout(3300);
+  await waitForCompassWords(page, true);
   const rested = await labels();
   check(rested.length >= 3 && rested.every((l) => ["Right", "Left", "Up", "Down", "Front", "Back"].includes(l.text) && l.rest > 5), `after a rest they spell out their faces (${rested.map((l) => `${l.text} ${Math.round(l.rest)}px`)})`);
   check(rested.every((l) => l.keyWeight > l.restWeight && l.keyColor !== l.restColor), `the first letter, the turn's letter, is bolder and darker than the rest (${JSON.stringify(rested[0])})`);

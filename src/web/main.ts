@@ -1537,6 +1537,10 @@ for (const type of ["pointerup", "pointercancel"] as const) {
 window.addEventListener("blur", () => drawingPointers.clear());
 // Pointer activity is tracked in bindOrbit, including pointers captured by the stage.
 document.getElementById("scene")?.addEventListener("wheel", compassStir, { passive: true });
+// A slow draw can skip the end of the fold window. Place the labels at their final size.
+document.querySelector<HTMLElement>(".compass")?.addEventListener("transitionend", (e) => {
+  if (e.propertyName === "max-width") requestDraw();
+});
 compassStir(); // the first quiet spell starts with the page
 for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type, requestDraw);
 document.addEventListener("visibilitychange", requestDraw);
