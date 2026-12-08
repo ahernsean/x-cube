@@ -2895,6 +2895,46 @@ labTest("drawing trial: the new shading darkens an X-Cube notch beside a displac
   check(drops[0] > 8 && drops[0] > drops[1] + 8, `the notch darkens more than the open sticker (${drops.join(", ")} brightness levels)`);
 });
 
+labTest("drawing trial: a recessed sticker shades smoothly in the reported close-up", async ({ page, check, probe, flip, settle }) => {
+  const debug = {
+    lab: "x-cube debug 1",
+    base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS",
+    turns: "E' M' E",
+    cursor: 3,
+    current: "IOIT HNPV ISJE NTHG IDGS ZEFN EXJZ MNQN FQGZ GHSQ GFTR",
+    view: [-0.02496, 0.99685, 0.07516, -0.00307],
+    zoom: 2,
+  };
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+  check(await probe("state") === debug.current, "the saved position is restored");
+  const grid = await probe("drawnLight", false);
+  await flip("new-shading", true);
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  const volume = await probe("drawnLight", false);
+
+  // Patches inside the upper white sticker. Brightness is the mean of the RGB
+  // channels and the 192 × 192 probe returns the bottom row first.
+  const mean = (frame, left, right, top, bottom) => {
+    let sum = 0;
+    for (let y = top; y < bottom; y++)
+      for (let x = left; x < right; x++) sum += frame[(191 - y) * 192 + x] / 3;
+    return sum / ((right - left) * (bottom - top));
+  };
+  const shade = (frame) => mean(frame, 87, 108, 40, 71);
+  check(Math.abs(shade(grid) - shade(volume)) < 7,
+    `the recessed sticker stays near grid brightness (${shade(grid).toFixed(1)} → ${shade(volume).toFixed(1)})`);
+
+  let dip = 0;
+  for (let y = 56; y <= 66; y++) {
+    const left = mean(volume, 85, 90, y - 1, y + 2);
+    const right = mean(volume, 102, 107, y - 1, y + 2);
+    const middle = mean(volume, 92, 98, y - 1, y + 2);
+    dip = Math.max(dip, (left + right) / 2 - middle);
+  }
+  check(dip < 2, `no dark patch interrupts the gradient across the sticker (${dip.toFixed(1)} levels)`);
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
+
 // Hold the same right turn part-way through while changing the shading method.
 for (const [puzzle, grip, gap, open] of [
   ["xcube", "Fx.R", [110, 104], [92, 46]],

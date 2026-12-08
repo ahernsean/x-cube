@@ -15,7 +15,7 @@ const rays = [0.69, 0.94].flatMap((radius, ring) => Array.from({ length: RING_RA
   const direction = [radius * Math.cos(angle), radius * Math.sin(angle), Math.sqrt(1 - radius * radius)];
   return `vec3(${direction.map((v) => v.toFixed(6)).join(", ")})`;
 })).join(",\n  ");
-const DEFAULT_RAY_STRENGTH = 0.12;
+const DEFAULT_RAY_STRENGTH = 0.125;
 
 const fragment = `
 uniform highp sampler3D pieceVolume;
@@ -24,9 +24,8 @@ uniform float volumeWidth;
 uniform float volumeRayStrength;
 varying vec3 piecePosition, pieceNormal;
 
-float occupancy(vec3 p) {
-  // The first mip level filters the voxel edges so the separate rays blend on a face.
-  return textureLod(pieceVolume, p / volumeWidth + 0.5, 1.0).r;
+float occupancy(vec3 p, float level) {
+  return textureLod(pieceVolume, p / volumeWidth + 0.5, level).r;
 }
 
 float volumeAmbientLight() {
@@ -44,9 +43,11 @@ float volumeAmbientLight() {
     vec3 d = frame * rays[i];
     // Only the steeper rays sample contact. A shallow contact ray can dip into
     // the bevel of a piece beside it, even across an otherwise open face.
-    float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * 0.26) : 0.0;
-    float mid = 0.80 * occupancy(start + d * 0.57);
-    float far = 0.62 * occupancy(start + d * 1.05);
+    float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * 0.26, 1.0) : 0.0;
+    // Sample a wider patch at a distance. A narrow sample can project the
+    // shape of an individual blocker onto the shaded surface.
+    float mid = 0.80 * occupancy(start + d * 0.57, 2.0);
+    float far = 0.62 * occupancy(start + d * 1.05, 2.0);
     blocked += max(near, max(mid, far));
   }
   return max(0.34, 1.0 - volumeRayStrength * blocked);
