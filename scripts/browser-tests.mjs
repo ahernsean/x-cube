@@ -342,6 +342,8 @@ labTest(
     const expected = engine === "chromium" ? process.env.EXPECT_RENDERER : undefined;
     if (expected) check(renderer.includes(expected), `Chromium draws with ${expected}`);
 
+    // The probe is installed before the startup notice lets the first frame draw.
+    await page.waitForFunction(() => window.xcubeProbe.drawCount().view > 0);
     // The 3D view really draws: sample the canvas right after a frame renders (the
     // drawing buffer is not preserved, so it must be read in the same frame). At rest no
     // frame is drawn, so one is asked for (any probe call asks), and the Lab's own frame
