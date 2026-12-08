@@ -329,6 +329,27 @@ function helpers(page) {
 
 // ---- Startup and layout.
 
+labTest("startup: the X-Cube uses volume shading on its first frame", async ({ page, check, probe }) => {
+  await page.waitForFunction(() => window.xcubeProbe.drawCount().view > 0);
+  const starts = await page.evaluate(() => window.__volumeShaderFrames);
+  check(starts.includes(0), "the first frame submits a volume shader");
+  const debug = JSON.parse(await probe("debugInfo"));
+  check(debug.shaderWarmup.firstFrameMs.xcube > 0 && !("drawingTrial" in debug) && !("frameTimes" in debug),
+    "Copy debug info keeps first-frame timing and drops the trial data");
+}, {
+  url: hostedUrl,
+  expand: false,
+  initScript: () => {
+    localStorage.setItem("xcube-lab-new-shading", "0");
+    window.__volumeShaderFrames = [];
+    const shaderSource = WebGL2RenderingContext.prototype.shaderSource;
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+      if (source.includes("volumeAmbientLight")) window.__volumeShaderFrames.push(window.xcubeProbe?.drawCount().view ?? 0);
+      shaderSource.call(this, shader, source);
+    };
+  },
+});
+
 labTest(
   "startup: three.js loads, the 3D view draws the cube, and the page fits 390 px",
   async ({ page, check }) => {
@@ -857,7 +878,7 @@ labTest("drawing: the flat view is drawn only while it is on screen", async ({ p
   check(hidden === 0, `with the Start panel showing, the flat view isn't drawn (${hidden} frames in half a second)`);
   const before = (await probe("drawCount")).flat;
   await page.click(`[data-tab="flat"]`);
-  await page.waitForTimeout(800);
+  await page.waitForFunction((before) => window.xcubeProbe.drawCount().flat > before, before);
   const shown = (await probe("drawCount")).flat - before;
   check(shown > 0, `once the Flat panel shows, it is drawn (${shown} frames)`);
   // Each of the six cameras draws only the squares and glow bands facing it. Drawing all
@@ -1686,8 +1707,29 @@ labTest("busy: Shadows and Gloss show the notice before drawing the new variant"
   }
 });
 
+labTest("busy: enabling Shading after loading with it off gives the first draw a notice", async ({ page, check, flip }) => {
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  check(!(await page.locator("#shade").isChecked()), "the saved Shading setting is used at startup");
+  const notice = await page.evaluate(() => {
+    const input = document.getElementById("shade");
+    input.checked = true;
+    input.dispatchEvent(new Event("change"));
+    const pill = document.getElementById("busy");
+    return pill.hidden ? "" : pill.textContent;
+  });
+  check(notice === "Updating shading…", "the notice is up before the field is built");
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  await flip("shade", false);
+  await flip("shade", true);
+  check(await page.locator("#busy").isHidden(), "the occupied field is already prepared on the next enable");
+}, {
+  url: hostedUrl,
+  expand: false,
+  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}')`,
+});
+
 for (const startup of ["xcube", "axis"]) {
-  labTest(`shaders: after warming from ${startup}, the picker and Flat reuse their programs`, async ({ page, check, probe }) => {
+  labTest(`shaders: after warming from ${startup}, the picker, Flat and Shading reuse their programs`, async ({ page, check, probe, flip }) => {
     await page.waitForFunction(() => window.xcubeProbe.shaderTimings().finishedMs !== null, null, { polling: 100, timeout: 60000 });
     const programs = await probe("shaderPrograms");
     const unchanged = async () => JSON.stringify(await probe("shaderPrograms")) === JSON.stringify(programs);
@@ -1706,6 +1748,12 @@ for (const startup of ["xcube", "axis"]) {
     await flatTab.click();
     await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
     check(await unchanged(), "all six flat cameras use the warmed programs");
+    for (const enabled of [false, true]) {
+      const draws = (await probe("drawCount")).view;
+      await flip("shade", enabled);
+      await page.waitForFunction((draws) => window.xcubeProbe.drawCount().view > draws, draws);
+      check(await unchanged(), `Shading ${enabled ? "on" : "off"} uses the warmed programs`);
+    }
     const debug = JSON.parse(await probe("debugInfo")).shaderWarmup;
     check(debug.finishedMs > 0 && debug.longestSliceMs >= 0 && debug.firstFrameMs[startup] > 0, "Copy debug info includes warm-up and first-frame times");
   }, {
@@ -2298,7 +2346,7 @@ labTest("edge labels: an arrow is drawn in perspective, its head wider than its 
   check(taper.U > 1.15 && taper.D < 0.87, `Up, tipped toward you, widens toward its head; Down narrows (${JSON.stringify(taper)})`);
 });
 
-labTest("edge labels: each arrow runs along its face's axis where the arrow is, slid or not, letters or words", async ({ page, check, probe, settle }) => {
+labTest("edge labels: each arrow runs along its face's axis where the arrow is, slid or not, letters or words", async ({ page, check }) => {
   // The owner's views at an iPhone's size: Left slides down clear of Undo, Right up clear of
   // Display. In the second, Left's axis points well away, so its vanishing point is near the
   // label and the arrow, above the word once it is spelled out, needs its own angle.
@@ -2310,22 +2358,28 @@ labTest("edge labels: each arrow runs along its face's axis where the arrow is, 
     { turns: "R' S' R b R' S R b' y r F' M' F r' F' M F", cursor: 17, current: "NWPD MOED TCWD UTUM IXBH LIEA SVBG RWHC YIQX QCDI ICUS", view: [-0.19057, 0.52563, 0.12215, -0.82005], slid: null },
   ];
   for (const v of views) {
-    await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({ lab: "x-cube debug 1", base: solved, turns: v.turns, cursor: v.cursor, current: v.current, view: v.view, solving: false, order: "kinds", steps: [], lost: null, edit: null }));
-    await settle();
+    const before = await page.evaluate((j) => {
+      const probe = window.xcubeProbe;
+      const draws = probe.drawCount().view;
+      document.getElementById("scene").dispatchEvent(new WheelEvent("wheel"));
+      probe.restoreDebug(j);
+      return draws;
+    }, JSON.stringify({ lab: "x-cube debug 1", base: solved, turns: v.turns, cursor: v.cursor, current: v.current, view: v.view, solving: false, order: "kinds", steps: [], lost: null, edit: null }));
+    await page.waitForFunction((before) => window.xcubeProbe.drawCount().view > before, before);
     for (const spelled of [false, true]) {
-      if (spelled) {
-        await page.waitForSelector(".compass.spelled", { timeout: 8000 });
-        await page.waitForTimeout(600);
-      }
-      const labels = await page.evaluate(() => {
+      await waitForCompassWords(page, spelled);
+      const rows = await page.evaluate(() => {
         const r = document.getElementById("scene").getBoundingClientRect();
-        return [...document.querySelectorAll(".cmp")].map((el) => {
-          const b = el.getBoundingClientRect(), a = el.querySelector(".cmp-arrow"), s = el.querySelector(".cmp-dir").getBoundingClientRect();
-          return { face: el.textContent[0], x: s.left + s.width / 2, y: s.top + s.height / 2, arrow: a.style.display === "none" ? null : Number(a.getAttribute("data-angle")), fromMiddle: (Math.atan2(b.top + b.height / 2 - (r.top + r.height / 2), b.left + b.width / 2 - (r.left + r.width / 2)) * 180) / Math.PI };
+        return [...document.querySelectorAll(".cmp")].flatMap((el) => {
+          const a = el.querySelector(".cmp-arrow");
+          if (a.style.display === "none") return [];
+          const b = el.getBoundingClientRect(), s = el.querySelector(".cmp-dir").getBoundingClientRect();
+          const face = el.textContent[0], arrow = Number(a.dataset.angle);
+          const axis = window.xcubeProbe.axisAt(face, s.left + s.width / 2, s.top + s.height / 2);
+          const fromMiddle = Math.atan2(b.top + b.height / 2 - (r.top + r.height / 2), b.left + b.width / 2 - (r.left + r.width / 2)) * 180 / Math.PI;
+          return [{ face, arrow, axis: +axis.toFixed(1), slid: Math.abs(((fromMiddle - arrow + 540) % 360) - 180) > 2 }];
         });
       });
-      const rows = [];
-      for (const l of labels) if (l.arrow !== null) rows.push({ face: l.face, arrow: l.arrow, axis: +(await probe("axisAt", l.face, l.x, l.y)).toFixed(1), slid: off(l.fromMiddle, l.arrow) > 2 });
       const tag = `${v.turns ? "view " + (views.indexOf(v) + 1) : ""}, ${spelled ? "words" : "letters"}`;
       if (v.slid && !spelled) {
         const slid = rows.filter((r) => r.slid).map((r) => r.face).sort().join("");
@@ -2418,6 +2472,19 @@ labTest("edge labels: one per face, inside the 3D view; tapping one turns that f
   check(!moved(frontView, labelView) && fxHit?.slot === "Fx", "tapping the F label turns to the Front view, front center in sight");
 });
 
+/** Wait for the final width and the draw that places the labels at that width. */
+async function waitForCompassWords(page, spelled) {
+  await page.waitForFunction((spelled) => {
+    const compass = document.querySelector(".compass");
+    if (compass.classList.contains("spelled") !== spelled) return false;
+    return [...compass.querySelectorAll(".cmp-rest")].every((rest) => {
+      const width = rest.getBoundingClientRect().width;
+      return (spelled ? width > 5 : width < 1) && rest.getAnimations().every((animation) => animation.playState === "finished");
+    });
+  }, spelled, { timeout: 8000 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
 labTest("edge labels: spelled out once the view rests, back to letters only at a touch on the puzzle, the letter bolder", async ({ page, check, settle }) => {
   // Each shown label: its text, how wide the rest of the word is drawn, its layout, and the letter's weight against the rest's.
   const labels = () =>
@@ -2440,7 +2507,7 @@ labTest("edge labels: spelled out once the view rests, back to letters only at a
   await waitForLetters();
   const busy = await labels();
   check(busy.every((l) => l.rest < 1), `right after a tap the labels are letters (${busy.map((l) => l.text[0])})`);
-  await page.waitForTimeout(3300);
+  await waitForCompassWords(page, true);
   const rested = await labels();
   check(rested.length >= 3 && rested.every((l) => ["Right", "Left", "Up", "Down", "Front", "Back"].includes(l.text) && l.rest > 5), `after a rest they spell out their faces (${rested.map((l) => `${l.text} ${Math.round(l.rest)}px`)})`);
   check(rested.every((l) => l.keyWeight > l.restWeight && l.keyColor !== l.restColor), `the first letter, the turn's letter, is bolder and darker than the rest (${JSON.stringify(rested[0])})`);
@@ -2807,6 +2874,128 @@ labTest("state codes: tapping in empties the field; bad text is marked and can't
   await page.click("#alg + .field-clear");
   check(algX && (await page.$eval("#alg", (i) => i.value)) === "" && !(await page.isVisible("#alg + .field-clear")), "the turn field's ✕ shows with text and empties it");
 });
+
+for (const [width, height] of [[440, 748], [390, 844]]) {
+  labTest(`layout: the Display switches fit in one column at ${width} × ${height}`, async ({ page, check }) => {
+    await page.click("#render-btn");
+    const layout = await page.evaluate(() => {
+      const panel = document.getElementById("render-pop");
+      const box = panel.getBoundingClientRect();
+      const view = document.getElementById("scene").getBoundingClientRect();
+      const labels = [...panel.querySelectorAll("label")];
+      const rows = labels.map((label) => label.getBoundingClientRect());
+      return {
+        fits: box.top >= view.top && box.bottom <= view.bottom && box.left >= view.left && box.right <= view.right,
+        switches: labels.map((label) => label.htmlFor).join(" "),
+        oneColumn: rows.every((row, i) => row.left === rows[0].left && (i === 0 || row.top >= rows[i - 1].bottom)),
+        reachable: rows.every((row, i) => document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2)?.closest("label") === labels[i]),
+      };
+    });
+    check(layout.fits, "the full Display panel stays inside the 3D view");
+    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
+      "all four switches are reachable and stacked in one column");
+  }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
+}
+
+// ---- Volume shading.
+
+labTest("shading: the shadow fades across a sticker beside a taller extension", async ({ page, check, probe, flip, settle, play }) => {
+  await play("R");
+  await page.$eval('[data-view="top"]', (b) => b.click());
+  await settle();
+  const debug = JSON.parse(await probe("debugInfo"));
+  await probe("restoreDebug", JSON.stringify({ ...debug, zoom: 2 }));
+  await settle();
+
+  // R puts the right-hand extension above the U center. Sample across the
+  // center sticker toward that wall, then on an open sticker across the puzzle.
+  const points = [-0.38, -0.19, 0, 0.19, 0.38, -2].map((x) => [x, 1.4945, 0]);
+  const light = async () => (await probe("drawnLightAt", points)).map((v) => v / 3);
+  const volume = await light();
+  const stripe = volume.slice(0, 5);
+  check(stripe.every((value, i) => i === 0 || value < stripe[i - 1]),
+    `the sticker darkens steadily toward the wall (${stripe.map((v) => v.toFixed(1)).join(", ")})`);
+  const approved = [247, 231, 187, 144, 119];
+  check(stripe.every((value, i) => Math.abs(value - approved[i]) < 5),
+    "the gradient retains the approved brightness across the sticker");
+
+  await flip("shade", false);
+  const unshaded = await light();
+  check(unshaded[1] - volume[1] > 15 && Math.abs(unshaded[5] - volume[5]) < 1,
+    "the shadow reaches the open half of the recessed sticker and leaves the open sticker bright");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
+
+labTest("shading: a recessed sticker shades smoothly in the reported close-up", async ({ check, probe, settle }) => {
+  const debug = {
+    lab: "x-cube debug 1",
+    base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS",
+    turns: "E' M' E",
+    cursor: 3,
+    current: "IOIT HNPV ISJE NTHG IDGS ZEFN EXJZ MNQN FQGZ GHSQ GFTR",
+    view: [-0.02496, 0.99685, 0.07516, -0.00307],
+    zoom: 2,
+  };
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+  check(await probe("state") === debug.current, "the saved position is restored");
+  const volume = await probe("drawnLight", false);
+
+  // Patches inside the upper white sticker. Brightness is the mean of the RGB
+  // channels and the 192 × 192 probe returns the bottom row first.
+  const mean = (frame, left, right, top, bottom) => {
+    let sum = 0;
+    for (let y = top; y < bottom; y++)
+      for (let x = left; x < right; x++) sum += frame[(191 - y) * 192 + x] / 3;
+    return sum / ((right - left) * (bottom - top));
+  };
+  const shade = mean(volume, 87, 108, 40, 71);
+  check(Math.abs(shade - 115.3) < 5,
+    `the recessed sticker retains its brightness (${shade.toFixed(1)})`);
+
+  let dip = 0;
+  for (let y = 56; y <= 66; y++) {
+    const left = mean(volume, 85, 90, y - 1, y + 2);
+    const right = mean(volume, 102, 107, y - 1, y + 2);
+    const middle = mean(volume, 92, 98, y - 1, y + 2);
+    dip = Math.max(dip, (left + right) / 2 - middle);
+  }
+  check(dip < 2, `no dark patch interrupts the gradient across the sticker (${dip.toFixed(1)} levels)`);
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
+
+// Hold a right turn part-way through to sample the exposed gap and an open sticker.
+for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
+  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5, 172.7],
+  ["cube3", "FR", [86, 89], [118, 53], 20.4, 96.3],
+]) {
+  labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
+    const at = await probe("sticker", grip, "F");
+    await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
+    check(!(await probe("idle")), "the layer is held part-way through the turn");
+    const volume = await probe("drawnLight", false);
+    await flip("shade", false);
+    const unshaded = await probe("drawnLight", false);
+    // Average a patch in the gap and a patch on an open sticker in the same Home view.
+    // The probe gives 192 rows from the bottom. Each pixel is the sum of its RGB channels.
+    const mean = (frame, [x, y]) => {
+      let total = 0;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) total += frame[(191 - y - dy) * 192 + x + dx];
+      return total / (25 * 3);
+    };
+    const shadedGap = mean(volume, gap);
+    const shadedOpen = mean(volume, open);
+    check(Math.abs(shadedGap - gapBrightness) < 5 && mean(unshaded, gap) - shadedGap > 5,
+      `the face in the gap is shaded (${mean(unshaded, gap).toFixed(1)} → ${shadedGap.toFixed(1)})`);
+    check(Math.abs(shadedOpen - openBrightness) < 3 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
+      `the open sticker stays bright (${shadedOpen.toFixed(1)})`);
+    await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
+  }, {
+    motion: true,
+    url: hostedUrl,
+    context: { ...labContext(), viewport: { width: 390, height: 844 } },
+    initScript: `localStorage.setItem("xcube-lab-puzzle", "${puzzle}")`,
+  });
+}
 
 // ---- The effect switches, edge glow and shading.
 
