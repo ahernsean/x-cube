@@ -2810,6 +2810,19 @@ labTest("state codes: tapping in empties the field; bad text is marked and can't
 
 // ---- The alternative shading and glow in the 3D view.
 
+labTest("drawing trial: all Display controls fit in a short phone viewport", async ({ page, check }) => {
+  await page.click("#render-btn");
+  const fits = await page.evaluate(() => {
+    const info = document.getElementById("info-btn").getBoundingClientRect();
+    const infoReachable = document.elementFromPoint(info.x + info.width / 2, info.y + info.height / 2)?.closest("#info-btn");
+    return !!infoReachable && [...document.querySelectorAll("#render-pop label")].every((label) => {
+      const rect = label.getBoundingClientRect();
+      return rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    });
+  });
+  check(fits, "all six switches stay on screen and the info button stays reachable");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 375, height: 560 } }, expand: false });
+
 labTest("drawing trial: each switch keeps its own setting across reloads", async ({ page, check, flip }) => {
   const settings = () => page.evaluate(() => ["new-shading", "new-glow"].map((id) => document.getElementById(id).checked).join());
   check(await settings() === "false,false", "both methods start off");
