@@ -14,23 +14,22 @@ export class StickerGlow {
   private readonly normalBlending: Three.Blending;
   private readonly noBlending: Three.Blending;
 
-  constructor(privateThree: typeof Three) {
-    const T = privateThree;
-    this.normalBlending = T.NormalBlending;
-    this.noBlending = T.NoBlending;
-    this.source = new T.Scene();
-    this.screen = new T.Scene();
-    this.screenCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this.target = new T.WebGLRenderTarget(384, 384, { depthBuffer: true });
-    this.blur = new T.WebGLRenderTarget(384, 384, { depthBuffer: false });
-    this.clearColor = new T.Color();
+  constructor(three: typeof Three) {
+    this.normalBlending = three.NormalBlending;
+    this.noBlending = three.NoBlending;
+    this.source = new three.Scene();
+    this.screen = new three.Scene();
+    this.screenCamera = new three.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.target = new three.WebGLRenderTarget(384, 384, { depthBuffer: true });
+    this.blur = new three.WebGLRenderTarget(384, 384, { depthBuffer: false });
+    this.clearColor = new three.Color();
     // Keep the Gaussian taps in uniforms so the driver can compile a small sampling loop.
     const radius = 16;
     const weights = Array.from({ length: 2 * radius + 1 }, (_, tap) => Math.exp(-((tap - radius) ** 2) / 60));
-    this.material = new T.ShaderMaterial({
+    this.material = new three.ShaderMaterial({
       uniforms: {
         source: { value: this.target.texture },
-        spread: { value: new T.Vector2() },
+        spread: { value: new three.Vector2() },
         gain: { value: 1 },
         composite: { value: false },
         weights: { value: weights },
@@ -66,7 +65,7 @@ export class StickerGlow {
             : sum / weight;
         }`,
     });
-    this.screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), this.material));
+    this.screen.add(new three.Mesh(new three.PlaneGeometry(2, 2), this.material));
   }
 
   clear() {
