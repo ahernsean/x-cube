@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { DIRS, dirIndex } from "../src/core/geometry.ts";
 import { convexFaces, cross, dot, subtract } from "../src/core/polyhedron.ts";
 import { AXIS_CUBE, CUBE3, XCUBE } from "../src/core/puzzle.ts";
-import { glowEdges } from "../src/core/glow-geometry.ts";
-import { exposedFaces } from "../src/core/glow-exposure.ts";
+import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../src/core/glow-geometry.ts";
+import { exposedFaces, exposedRanges, exposedSamples } from "../src/core/glow-exposure.ts";
 import { isExposed } from "../src/core/analyze.ts";
 import { ROT_DIR } from "../src/core/geometry.ts";
 import { State, applyTurn } from "../src/core/puzzle.ts";
@@ -53,8 +53,47 @@ test("glow: axis sticker edges have adjacent faces and joined ends", () => {
     for (const edge of edges) {
       assert.ok(edge.lo >= 0 && edge.hi >= 0);
       for (const neighbor of [edge.lo, edge.hi]) assert.ok(edges.some((other) => other.b === edge.b && other.a === neighbor));
+      const axis = subtract(edge.end, edge.start), length2 = dot(axis, axis);
+      for (const sample of glowEdgeSamples(piece.faces, edge)) {
+        assert.ok(Math.abs(dot(subtract(sample.point, edge.start), axis) / length2 - GLOW_EDGE_INSET / 2) < 1e-8);
+        assert.ok(Math.abs(dot(subtract(sample.end!, edge.start), axis) / length2 - (1 - GLOW_EDGE_INSET / 2)) < 1e-8);
+      }
     }
   }
+});
+
+test("glow: a partially covered axis face remains exposed beside its sticker edge", () => {
+  const st = State.solved(AXIS_CUBE);
+  applyTurn(st, { def: AXIS_CUBE.moveByName.get("R")!, amount: 1 });
+  const id = 12, faces = AXIS_CUBE.pieces[id].faces;
+  const edge = glowEdges(faces).find((e) => e.a === 2 && e.b === 0)!;
+  const samples = AXIS_CUBE.pieces.map(() => [] as ReturnType<typeof glowEdgeSamples>[number][]);
+  samples[id] = glowEdgeSamples(faces, edge);
+  assert.equal(exposedFaces(st)[id][2], false);
+  assert.deepEqual(exposedSamples(st, samples)[id], [true, true]);
+  assert.deepEqual(exposedSamples(st, samples, { def: AXIS_CUBE.moveByName.get("U")!, angle: 0 })[id], [true, true]);
+  const covered = glowEdges(faces).find((e) => e.a === 5 && e.b === 0)!;
+  samples[id] = glowEdgeSamples(faces, covered);
+  assert.deepEqual(exposedSamples(st, samples)[id], [false, true]);
+});
+
+test("glow: an exposed end is found even when the edge midpoint is covered", () => {
+  const st = State.solved(AXIS_CUBE);
+  applyTurn(st, { def: AXIS_CUBE.moveByName.get("R")!, amount: 1 });
+  const id = 14, faces = AXIS_CUBE.pieces[id].faces;
+  const edge = glowEdges(faces).find((e) => e.a === 2 && e.b === 0)!;
+  const samples = AXIS_CUBE.pieces.map(() => [] as ReturnType<typeof glowEdgeSamples>[number][]);
+  samples[id] = glowEdgeSamples(faces, edge);
+  const ranges = exposedRanges(st, samples)[id];
+  assert.ok(ranges[0].some(([start, end]) => start > .5 && end === 1));
+  assert.deepEqual(ranges[1], [[0, 1]]);
+  assert.deepEqual(exposedRanges(st, samples, { def: AXIS_CUBE.moveByName.get("R")!, angle: .2 })[id][0], [[0, 1]]);
+  const sameLayer = exposedRanges(st, samples, { def: AXIS_CUBE.moveByName.get("U")!, angle: .2 })[id][0];
+  assert.equal(sameLayer.length, 1);
+  assert.ok(Math.abs(sameLayer[0][0] - ranges[0][0][0]) < 1e-8 && sameLayer[0][1] === 1);
+  const midpoint = samples[id][0];
+  samples[id] = [{ face: midpoint.face, point: midpoint.point.map((v, i) => (v + midpoint.end![i]) / 2) as [number, number, number] }];
+  assert.equal(exposedSamples(st, samples)[id][0], false);
 });
 
 test("glow: a piece without colored stickers has no bands", () => {
@@ -74,6 +113,7 @@ test("glow: geometric exposure at turn start agrees with rest", () => {
 test("glow: geometric exposure matches the cube turn rule", () => {
   for (const puzzle of [XCUBE, CUBE3]) {
     const st = State.solved(puzzle);
+    const samples = puzzle.pieces.map((piece) => glowEdges(piece.faces).flatMap((edge) => glowEdgeSamples(piece.faces, edge)));
     for (let state = 0; state < 3; state++) {
       for (let def = 0; def < puzzle.moves.length; def++) {
         const move = puzzle.moves[def], moving = new Set(move.slots);
@@ -87,15 +127,16 @@ test("glow: geometric exposure matches the cube turn rule", () => {
             const slot = puzzle.slotAtXYZ(rounded[0], rounded[1], rounded[2]);
             return slot >= 0 && st.occ[slot] >= 0 && moving.has(slot) === group;
           };
-          const exposed = exposedFaces(st, { def, angle });
+          const ranges = exposedRanges(st, samples, { def, angle });
           for (let slot = 0; slot < puzzle.numSlots; slot++) {
             const id = st.occ[slot];
             if (id < 0) continue;
             const mine = moving.has(slot), p = puzzle.slotPos[slot];
-            for (let face = 0; face < 6; face++) {
+            for (let sampleIndex = 0; sampleIndex < samples[id].length; sampleIndex++) {
+              const face = samples[id][sampleIndex].face;
               const n = DIRS[ROT_DIR[st.ori[slot] * 6 + face]], own = p.map((v, i) => v + n[i]);
               const expected = !has(own, mine) && !has(rotate(own, mine ? 1 : -1), !mine);
-              assert.equal(exposed[id][face], expected, `${puzzle.name}, ${move.name}, angle ${angle}, slot ${slot}, face ${face}`);
+              assert.deepEqual(ranges[id][sampleIndex], expected ? [[0, 1]] : [], `${puzzle.name}, ${move.name}, angle ${angle}, slot ${slot}, face ${face}`);
             }
           }
         }
