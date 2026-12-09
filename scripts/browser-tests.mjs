@@ -3818,7 +3818,7 @@ labTest("shape editing: the extension a hint means, among a hidden corner's thre
   check(/Remove an extension from this corner, probably the circled one\./.test(line) && marks.list.map((m) => m.slot + "/" + m.face).join() === "Lx.UB/piece" && marks.px > 0 && under?.slot === "Lx.UB", `the extension the hint means is circled, as a whole piece (${JSON.stringify({ line, marks, under })})`);
 });
 
-labTest("shape editing: a tap on the arrow turns to the view Show turns to", async ({ page, check, probe, settle }) => {
+labTest("shape editing: a tap on the arrow turns to the view Show turns to", async ({ page, check, probe, settle, gesture }) => {
   // From a play-tester's edit, its core edge with no extensions (the second problem), its
   // spots behind the puzzle as it is turned. The arrow's tap and Show went to different
   // views; they agree now.
@@ -3834,9 +3834,10 @@ labTest("shape editing: a tap on the arrow turns to the view Show turns to", asy
   await open();
   check(/This core edge has no extensions/.test(await page.$eval("#edit-status", (e) => e.textContent)), "the second problem is a core edge's");
   await page.waitForFunction(() => window.xcubeProbe.haloArrow().opacity === 1);
+  await page.waitForFunction(() => { const mid = window.xcubeProbe.haloArrow().mid; return mid && window.xcubeProbe.haloArrowHit(mid.x, mid.y); });
   const mid = (await probe("haloArrow")).mid;
-  await page.mouse.click(mid.x, mid.y);
-  await settle();
+  check(await probe("haloArrowHit", mid.x, mid.y), "the tap is on the arrow");
+  await gesture([["pointerdown", mid.x, mid.y], ["pointerup", mid.x, mid.y]]);
   const byArrow = await view();
   await open();
   await page.click("#edit-status");
