@@ -179,6 +179,8 @@ export interface PuzzleDef<K extends string = string> {
   /** slotNeighbor[s * 6 + d] = slot next to s in direction d, -1 if outside the grid, -2 for the puzzle's solid interior. */
   slotNeighbor: Int16Array;
   pieces: readonly Piece<K>[];
+  /** Fixed solid at the mechanism's center, omitted from the movable pieces. */
+  interiorFaces: readonly ShapeFace[];
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -280,6 +282,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     numSlots,
     slotNeighbor,
     pieces,
+    interiorFaces: spec.isInterior([0, 0, 0]) ? gridPieceFaces(() => null) : [],
     numPieces: pieces.length,
     faceColor: FACE_COLOR,
     moves,

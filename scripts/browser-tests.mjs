@@ -1136,74 +1136,45 @@ labTest("axis: rounded pieces carry all their stickers and shading darkens reces
   check(on.every((p, i) => Math.abs(p - restored[i]) < 3), "re-enabling Shading restores the same contact shadows");
 }, { url: hostedUrl });
 
-labTest("axis: edge glow shows around angled faces and follows the pieces through turns", async ({ page, check, probe, play, settle, flip }) => {
+labTest("axis: edge glow bands follow angled faces and turns", async ({ page, check, probe, play, settle, flip, gesture }) => {
   await page.selectOption("#puzzle-picker", "axis");
-  await page.locator("#render-btn").click();
-  check(await page.locator("#glow").isVisible() && await page.locator("#glow").isChecked(), "the display panel offers Edge glow");
-  await page.locator("#render-btn").click();
-
-  const changedPixels = (a, b) => a.filter((p, i) => Math.abs(p - b[i]) > 16).length;
+  await settle();
+  const changed = (a, b) => a.filter((p, i) => Math.abs(p - b[i]) > 16).length;
   const solved = await probe("axisDrawnFrame");
   const solvedGlow = await probe("axisDrawnFrame", true);
-  check(changedPixels(solved, solvedGlow) > 100, "colored glow is visible around the solved puzzle's edges");
-
-  const glowPixels = await probe("axisGlowPixels");
-  let faded = 0, darkened = 0;
-  for (let i = 0; i < glowPixels.length; i += 4) {
-    const alpha = glowPixels[i + 3];
-    if (alpha < 20 || alpha > 220) continue;
-    faded++;
-    // Every palette color has a channel sum above 1.0. Blurring may mix colors,
-    // but that bound still holds after dividing out the stored opacity.
-    if (glowPixels[i] + glowPixels[i + 1] + glowPixels[i + 2] < alpha * 0.98 - 3) darkened++;
-  }
-  check(faded > 100 && darkened === 0,
-    `the fading halo keeps its sticker colors (${darkened} dark pixels among ${faded} samples)`);
-
-  // Look under the solved shell as in the corner comparison. The glow must
-  // continue from the side to the underside through the lower-left bend.
-  const debug = await probe("debugInfo");
-  await page.addStyleTag({ content: "#scene { width: 400px !important; height: 400px !important; }" });
-  await page.evaluate(() => dispatchEvent(new Event("resize")));
-  const cornerView = await page.evaluate(() => {
-    const T = window.THREE;
-    return new T.Quaternion().setFromEuler(new T.Euler(-0.48, -0.66, 0))
-      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI))
-      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 1, 1).normalize(), -Math.PI / 3)).toArray();
-  });
-  const pose = JSON.parse(debug);
-  await probe("restoreDebug", JSON.stringify({ ...pose, view: cornerView }));
-  await settle();
-  const corner = await probe("axisDrawnFrame");
-  const cornerGlow = await probe("axisDrawnFrame", true);
-  // Read the silhouette from the unlit background. WebGL rows run bottom to top.
-  let run = 0, longest = 0;
-  for (let y = 35; y < 95; y++) {
-    const left = Array.from({ length: 192 }, (_, x) => x).find((x) => corner[x + y * 192] > 5);
-    const lit = left !== undefined && [1, 2, 3, 4].some((offset) => {
-      const i = left - offset + y * 192;
-      return cornerGlow[i] - corner[i] > 12;
-    });
-    if (lit) {
-      run++;
-    } else run = 0;
-    longest = Math.max(longest, run);
-  }
-  check(longest > 8, `the halo continues along the side into the underside corner (${longest} consecutive rows)`);
-  await probe("restoreDebug", debug);
-  await settle();
-
+  const initial = await probe("glowStats");
+  check(initial.total === 132 && initial.shown > 0 && initial.joints > 0, `angled sticker edges make bands and joined corners (${JSON.stringify(initial)})`);
+  const facing = await probe("glowFacing");
+  check(facing && facing.away > 1000 && facing.toward < facing.away * .05, `a band appears when its sticker faces away and fades when it faces the viewer (${JSON.stringify(facing)})`);
+  const paint = await probe("glowPaintTrial", "P");
+  check(paint.painted && paint.blank && paint.focus && paint.other, `paint, unpainted stickers and the step focus use the piece's sticker index (${JSON.stringify(paint)})`);
+  check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its edge glow (${changed(solved, solvedGlow)} pixels)`);
+  check((await probe("glowRestError")) === 0, "the glow at the start of every turn matches the rest position");
   await page.locator('[data-tab="turn"]').click();
   await play("R U F' M2");
   const turned = await probe("axisDrawnFrame");
   const turnedGlow = await probe("axisDrawnFrame", true);
-  check(changedPixels(turned, turnedGlow) > 100 && changedPixels(solvedGlow, turnedGlow) > 500,
-    "the new position draws glow beside its turned pieces");
+  check(changed(turned, turnedGlow) > 20 && changed(solvedGlow, turnedGlow) > 500, "the turned position draws glow beside its pieces");
+  check((await probe("glowRestError")) === 0, "the shuffled glow also matches the start of every turn");
+  const beforeTurn = await probe("glowSnapshot");
+  await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
+  await page.fill("#alg", "R"); await page.click("#load"); await page.click("#fwd");
+  await page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done !== null && t.done > .2 && t.done < .9; });
+  const during = await probe("glowSnapshot");
+  check(during.some((v, i) => v !== beforeTurn[i]), "bands and joints respond while a layer turns");
+  await settle();
+  const box = await page.locator("#scene").boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await gesture([["pointerdown", x, y], 500, ...Array.from({ length: 20 }, (_, i) => [["pointermove", x + (i + 1) * 3, y], 120]).flat(), ["pointerup", x + 60, y]]);
+  const timing = JSON.parse(await probe("debugInfo")).frameTimesMs.axis;
+  check(timing?.turn.length > 1 && timing?.tumble.length > 0, `debug info records turn and tumble frame intervals (${JSON.stringify({ turn: timing?.turn.length, tumble: timing?.tumble.length })})`);
+  const afterTurn = await probe("axisDrawnFrame");
+  const afterTurnGlow = await probe("axisDrawnFrame", true);
   await flip("glow", false);
   await settle();
   const hidden = await probe("axisDrawnFrame", true);
-  check(changedPixels(turned, hidden) === 0 && changedPixels(turnedGlow, hidden) > 100, "turning Edge glow off clears the bands");
-}, { url: hostedUrl });
+  check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Edge glow off clears the bands");
+}, { url: hostedUrl, motion: true });
 
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
@@ -1754,12 +1725,14 @@ for (const startup of ["xcube", "axis"]) {
       await page.waitForFunction((draws) => window.xcubeProbe.drawCount().view > draws, draws);
       check(await unchanged(), `Shading ${enabled ? "on" : "off"} uses the warmed programs`);
     }
+    await flip("glow", true);
+    check(await unchanged(), "enabling Edge glow uses the warmed programs");
     const debug = JSON.parse(await probe("debugInfo")).shaderWarmup;
     check(debug.finishedMs > 0 && debug.longestSliceMs >= 0 && debug.firstFrameMs[startup] > 0, "Copy debug info includes warm-up and first-frame times");
   }, {
     url: hostedUrl,
     expand: false,
-    initScript: `localStorage.setItem("xcube-lab-puzzle", "${startup}")`,
+    initScript: `localStorage.setItem("xcube-lab-puzzle", "${startup}"); localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
   });
 }
 
