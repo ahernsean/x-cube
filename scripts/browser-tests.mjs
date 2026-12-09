@@ -1136,7 +1136,7 @@ labTest("axis: rounded pieces carry all their stickers and shading darkens reces
   check(on.every((p, i) => Math.abs(p - restored[i]) < 3), "re-enabling Shading restores the same contact shadows");
 }, { url: hostedUrl });
 
-labTest("axis: edge glow bands follow angled faces and turns", async ({ page, check, probe, play, settle, flip, gesture }) => {
+labTest("axis: edge glow bands follow angled faces and turns", async ({ page, check, probe, play, settle, flip }) => {
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
   const changed = (a, b) => a.filter((p, i) => Math.abs(p - b[i]) > 16).length;
@@ -1163,11 +1163,6 @@ labTest("axis: edge glow bands follow angled faces and turns", async ({ page, ch
   const during = await probe("glowSnapshot");
   check(during.some((v, i) => v !== beforeTurn[i]), "bands and joints respond while a layer turns");
   await settle();
-  const box = await page.locator("#scene").boundingBox();
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await gesture([["pointerdown", x, y], 500, ...Array.from({ length: 20 }, (_, i) => [["pointermove", x + (i + 1) * 3, y], 120]).flat(), ["pointerup", x + 60, y]]);
-  const timing = JSON.parse(await probe("debugInfo")).frameTimesMs.axis;
-  check(timing?.turn.length > 1 && timing?.tumble.length > 0, `debug info records turn and tumble frame intervals (${JSON.stringify({ turn: timing?.turn.length, tumble: timing?.tumble.length })})`);
   const afterTurn = await probe("axisDrawnFrame");
   const afterTurnGlow = await probe("axisDrawnFrame", true);
   await flip("glow", false);

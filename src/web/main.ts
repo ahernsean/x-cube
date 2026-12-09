@@ -1482,21 +1482,6 @@ function drawPuzzleView(cam: any, _target: any, _includeGlow: boolean) {
   renderer.render(scene, cam);
 }
 
-// PR-only phone measurements: remove this recording and its debug field before merge.
-const frameSamples: Record<string, { turn: number[]; tumble: number[] }> = {};
-let previousMeasuredFrame: { puzzle: string; kind: "turn" | "tumble"; at: number } | undefined;
-function recordFrameTime(kind: "turn" | "tumble" | null, now: number | undefined) {
-  if (!kind || now === undefined) { previousMeasuredFrame = undefined; return; }
-  const old = previousMeasuredFrame;
-  if (old && old.puzzle === P.id && old.kind === kind) {
-    const entry = frameSamples[P.id] ??= { turn: [], tumble: [] };
-    const samples = entry[kind];
-    samples.push(Math.round((now - old.at) * 10) / 10);
-    if (samples.length > 300) samples.shift();
-  }
-  previousMeasuredFrame = { puzzle: P.id, kind, at: now };
-}
-
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
   // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
@@ -1551,8 +1536,6 @@ function frame(now?: number) {
   const q = pivot.quaternion;
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
-  const measuringTumble = drawingPointers.size > 0 && (viewKey !== drawnViewKey || previousMeasuredFrame?.kind === "tumble");
-  recordFrameTime(anim || live || settle ? "turn" : measuringTumble ? "tumble" : null, now);
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
     drawRequested = false;
     drawnViewKey = viewKey;
@@ -3521,7 +3504,6 @@ function debugInfo(): string {
       at: new Date().toISOString(),
       device: { agent: navigator.userAgent, touch: navigator.maxTouchPoints, width: innerWidth, height: innerHeight, ratio: devicePixelRatio },
       shaderWarmup: shaderTimings(),
-      frameTimesMs: frameSamples,
       base: encodeState(app.base),
       turns: formatAlg(app.history),
       cursor: app.cursor,
