@@ -1,6 +1,6 @@
-import type { Vec3 } from "../core/geometry.ts";
-import type { ShapeFace } from "../core/piece-faces.ts";
-import { cross, dot, subtract } from "../core/polyhedron.ts";
+import type { Vec3 } from "./geometry.ts";
+import type { ShapeFace } from "./piece-faces.ts";
+import { cross, dot, subtract } from "./polyhedron.ts";
 
 /** A sticker edge and the two faces at its ends, in piece-local coordinates. */
 export interface GlowEdge {

@@ -1,9 +1,10 @@
-import { ROTATIONS, matVec, type Vec3 } from "../core/geometry.ts";
-import { centroid, dot } from "../core/polyhedron.ts";
-import type { State } from "../core/puzzle.ts";
+import { ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { centroid, dot } from "./polyhedron.ts";
+import type { State } from "./puzzle.ts";
 
 interface Plane { normal: Vec3; offset: number }
-interface Solid { id: number; center: Vec3; radius: number; planes: Plane[]; moving: boolean }
+interface Solid { id: number; center: Vec3; radius: number; planes: Plane[] }
+type MovingSolid = Solid & { moving: boolean };
 interface Contact { center: Vec3; other: Vec3; moving: boolean }
 type Motion = { def: number; angle: number };
 const plus = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -13,7 +14,7 @@ function turn(v: Vec3, axis: number, angle: number): Vec3 {
   const c = Math.cos(angle), s = Math.sin(angle), [x, y, z] = v;
   return axis === 0 ? [x, c * y - s * z, s * y + c * z] : axis === 1 ? [c * x + s * z, y, -s * x + c * z] : [c * x - s * y, s * x + c * y, z];
 }
-function interior(st: State, axis = 0, angle = 0, moving = false): Solid | undefined {
+function interior(st: State, axis = 0, angle = 0, moving = false): MovingSolid | undefined {
   const faces = st.puzzle.interiorFaces;
   if (!faces.length) return undefined;
   return { id: moving ? -2 : -1, center: [0, 0, 0], moving,
@@ -29,19 +30,17 @@ export function exposedFaces(st: State, motion?: Motion): boolean[][] {
 
 function sampleExposure(st: State): boolean[][] {
   const solids: Solid[] = [];
-  const moving = new Set<number>();
-  const transform = (_slot: number, v: Vec3): Vec3 => v;
   for (let slot = 0; slot < st.puzzle.numSlots; slot++) {
     const id = st.occ[slot];
     if (id < 0) continue;
-    const center = transform(slot, st.puzzle.slotPos[slot]), rotation = ROTATIONS[st.ori[slot]];
+    const center = st.puzzle.slotPos[slot], rotation = ROTATIONS[st.ori[slot]];
     const faces = st.puzzle.pieces[id].faces;
     const planes = faces.map((f) => {
-      const normal = transform(slot, matVec(rotation, f.normal));
+      const normal = matVec(rotation, f.normal);
       return { normal, offset: dot(f.normal, f.vertices[0]) + dot(normal, center) };
     });
     const radius = Math.max(...faces.flatMap((f) => f.vertices.map((v) => Math.hypot(...v))));
-    solids.push({ id, center, radius, planes, moving: moving.has(slot) });
+    solids.push({ id, center, radius, planes });
   }
   const core = interior(st);
   if (core) solids.push(core);
@@ -49,9 +48,9 @@ function sampleExposure(st: State): boolean[][] {
   for (let slot = 0; slot < st.puzzle.numSlots; slot++) {
     const id = st.occ[slot];
     if (id < 0) continue;
-    const center = transform(slot, st.puzzle.slotPos[slot]), rotation = ROTATIONS[st.ori[slot]];
+    const center = st.puzzle.slotPos[slot], rotation = ROTATIONS[st.ori[slot]];
     result[id] = st.puzzle.pieces[id].faces.map((face) => {
-      const point = plus(center, transform(slot, matVec(rotation, plus(centroid(face.vertices), scale(face.normal, .001)))));
+      const point = plus(center, matVec(rotation, plus(centroid(face.vertices), scale(face.normal, .001))));
       return !solids.some((solid) => solid.id !== id && distance(point, solid.center) <= solid.radius + 1e-8 &&
         solid.planes.every(({ normal, offset }) => dot(normal, point) <= offset + 1e-8));
     });
@@ -79,7 +78,7 @@ function alignedContacts(st: State, def: number): Contact[][][] {
   for (const s of slots) contacts[st.occ[s]] = st.puzzle.pieces[st.occ[s]].faces.map(() => []);
   for (const angle of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
     const tf = (slot: number, v: Vec3): Vec3 => moving.has(slot) ? turn(v, move.axis, angle) : v;
-    const solids: Solid[] = slots.map((slot) => {
+    const solids: MovingSolid[] = slots.map((slot) => {
       const id = st.occ[slot], rotation = ROTATIONS[st.ori[slot]], center = tf(slot, st.puzzle.slotPos[slot]);
       const faces = st.puzzle.pieces[id].faces;
       return { id, center, moving: moving.has(slot), radius: Math.max(...faces.flatMap((f) => f.vertices.map((v) => Math.hypot(...v)))),

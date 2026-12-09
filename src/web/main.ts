@@ -14,9 +14,9 @@ import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, sol
 import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
-import { glowEdges } from "./glow-geometry.ts";
+import { glowEdges } from "../core/glow-geometry.ts";
 import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
-import { exposedFaces } from "./glow-exposure.ts";
+import { exposedFaces } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
@@ -1476,7 +1476,7 @@ document.addEventListener("visibilitychange", requestDraw);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", requestDraw);
 
 /** Draw the occupied volume with the same settings in the view and probe. */
-function drawPuzzleView(cam: any, _target: any, _includeGlow: boolean) {
+function drawPuzzleView(cam: any) {
   if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
   else volumeOcclusion.update(pivot, false);
   renderer.render(scene, cam);
@@ -1547,7 +1547,7 @@ function frame(now?: number) {
     renderNetAnimation();
     if (view3dOpen) {
       prepareEnvironment?.();
-      drawPuzzleView(camera, null, true);
+      drawPuzzleView(camera);
       drawCount.view++;
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
@@ -7989,7 +7989,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setRenderTarget(probeTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
-    if (mode === "drawn" && layer === 0) drawPuzzleView(cam, probeTarget, also === GLOW3D_LAYER);
+    if (mode === "drawn" && layer === 0) drawPuzzleView(cam);
     else renderer.render(scene, cam);
     renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
   } finally {

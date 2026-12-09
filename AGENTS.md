@@ -374,8 +374,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   stickers with rounded corners.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
-- `src/web/glow-geometry.ts`, `glow-mesh.ts`, `glow-exposure.ts`: sticker-edge bands,
-  rounded joints and geometric exposure during a turn, shared by the 3D views.
+- `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
+  during a turn; `src/web/glow-mesh.ts`: their bands and rounded joints in three.js.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at

@@ -1,6 +1,6 @@
 import type * as Three from "three";
 import type { ShapeFace } from "../core/piece-faces.ts";
-import type { GlowEdge } from "./glow-geometry.ts";
+import type { GlowEdge } from "../core/glow-geometry.ts";
 
 /** Construction parameters shared by the band shader and the mesh generator. */
 export interface GlowMeshLook {
