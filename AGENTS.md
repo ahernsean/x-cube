@@ -374,8 +374,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   stickers with rounded corners.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
-- `src/web/sticker-glow.ts`: a soft image of the puzzle's hidden stickers, drawn
-  behind the opaque puzzle so the halo continues around corners.
+- `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
+  during a turn; `src/web/glow-mesh.ts`: their bands and rounded joints in three.js.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
@@ -663,9 +663,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   which sees only one side of a corner. Recomputed every frame during turns, from where
   the pieces are right then: a face between a turning layer and its neighbors is
   exposed, and glows, from just after the turn starts until just before it ends. The
-  Axis Cube draws its hidden stickers into an offscreen image and softens that image
-  behind the opaque puzzle. The halo follows the pieces and continues around corners.
-  Stickers facing the camera contribute through the puzzle's lighting.
+  bands and their joints are built from each piece's faces and edges for every puzzle;
+  Flat uses the same bands with their ends faded.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow
