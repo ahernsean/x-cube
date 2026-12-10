@@ -4235,7 +4235,9 @@ function updatePuzzleControls() {
   $("outer-turns").hidden = !outerTurns;
   $("outer-grid").hidden = !outer;
   $("shape-tool").hidden = !P.editableShape;
-  $("edit-start").title = P.editableShape ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
+  $("edit-start").title = EDITOR_RULES.get(P)?.tool === "placements"
+    ? "Match the pieces on your puzzle"
+    : P.editableShape ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
   buildSolveQuestions();
   fillNotationHelp();
 }

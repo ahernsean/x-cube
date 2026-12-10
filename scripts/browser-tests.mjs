@@ -998,9 +998,9 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await settle();
   const solved = await probe("state");
   check(/^A2:/.test(solved) && await page.locator("#shape-chip").isVisible(), "the picker opens a solved Axis Cube");
-  check(await page.locator("#edit-start").isHidden() && await page.locator('[data-tab="solve"]').isHidden() &&
+  check(await page.locator("#edit-start").isVisible() && await page.locator('[data-tab="solve"]').isHidden() &&
     await page.locator('[data-tab="flat"]').isHidden() && await page.locator('[data-tab="start"]').getAttribute("aria-selected") === "true",
-  "the picker leaves Edit puzzle, Solve and Flat out and brings Start into view");
+  "the picker brings Start and Edit puzzle into view and leaves Solve and Flat out");
   const layout = await page.locator("#hold").evaluate((e) => ({
     fits: e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     words: e.innerText.replace(/\s+/g, " "),
