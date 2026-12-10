@@ -29,6 +29,10 @@ import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
+import { placementChoices, placementDraft } from "../src/core/edit.ts";
+import { parseAlg } from "../src/core/notation.ts";
+import { AXIS_CUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
 // in CI it is installed into node_modules.
@@ -1494,7 +1498,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
   const expected = {
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
-    axis: { palette: "W Y G B R P", edit: false, solve: false, flat: false, outer: false, shape: false },
+    axis: { palette: "W Y G B R P", edit: true, solve: false, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -3155,6 +3159,95 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
   check(restError < 1e-6, `live shading at the start of every turn matches the rest shading (largest difference ${restError})`);
 }, { motion: true });
 
+// ---- Piece placement editing.
+
+labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and restores an A1 draft", async ({ page, check, probe, settle, gesture }) => {
+  const puzzle = AXIS_CUBE;
+  const target = State.solved(puzzle);
+  const alg = "R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2";
+  assert.ok(applyTurns(target, parseAlg(alg, puzzle)).ok);
+  const last = puzzle.numSlots - 1;
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click("#edit-start");
+  const status = page.locator("#edit-status");
+  const done = page.locator("#edit-done");
+  const next = page.locator("#placement-next");
+  const info = async () => JSON.parse(await probe("debugInfo"));
+  const choose = (id, ori) => page.locator(`#placement-list [data-piece="${id}"][data-orientation="${ori}"]`).click();
+  const right = (s) => choose(target.occ[s], target.ori[s]);
+  async function tapSpot(s) {
+    const name = puzzle.slotName(s);
+    for (const view of [null, "home", "front", "back", "left", "right", "top", "bottom"]) {
+      if (view) {
+        await page.evaluate((v) => document.querySelector(`[data-view="${v}"]`).click(), view);
+        await settle();
+      }
+      await page.locator("#scene").scrollIntoViewIfNeeded();
+      const at = await probe("placementSpot", name);
+      if (!at) continue;
+      await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
+      if ((await info()).edit.spot === s) return;
+    }
+    assert.fail(`Could not tap ${name}`);
+  }
+  check(await done.isDisabled() && /0 of 26/.test(await status.innerText()), "starts with 26 spots to match");
+  check(await page.locator("#edit-palette").isHidden(), "the placement picker is the editing tool");
+  check(await page.evaluate(() => document.documentElement.clientWidth === 390 && document.documentElement.scrollWidth <= 390), "the editor fits at 390 px");
+  const first = puzzle.slotAt([-1, 1, 1]);
+  await tapSpot(first);
+  check(await page.locator(".placement-card").count() === 24, "a scene tap opens the 24 placements for that spot");
+  await right(first);
+  check(/1 of 26/.test(await status.innerText()) && (await info()).edit.placement.choices[0][1] === target.occ[first], "the first spot is matched");
+  const drawn = await probe("placementSpot", puzzle.slotName(first));
+  check(drawn && (await probe("at3d", drawn.x, drawn.y))?.piece === target.occ[first], "the confirmed piece is drawn in the spot");
+  for (let s = 0; s < last; s++) {
+    if (s === first) continue;
+    await next.click();
+    assert.equal((await info()).edit.spot, s);
+    await right(s);
+  }
+
+  await next.click();
+  const twin = puzzle.slotAt([1, 1, -1]), duplicate = target.occ[twin];
+  const scratch = placementDraft(target);
+  const placements = placementChoices(scratch, last).available;
+  const dup = placements.find(({ id }) => id === duplicate);
+  check(await page.locator(".placement-card").count() === 3, "only the last available corner's orientations are shown first");
+  await page.click("#placement-used");
+  await choose(dup.id, dup.ori);
+  check(/Two spots show the red corner/.test(await status.innerText()) && await done.isDisabled(), "names the duplicate corner and blocks Done");
+  const originalView = await probe("view");
+  await status.getByRole("button", { name: "Show", exact: true }).click();
+  await settle();
+  check(moved(originalView, await probe("view")) && await probe("haloPixels", "3d") > 0, "Show turns to the duplicate and draws its halo");
+  await status.getByRole("button", { name: "Hide", exact: true }).click();
+  check(await page.locator("#halo-hide").isHidden(), "Hide takes the halo away");
+  await status.getByRole("button", { name: "Next problem", exact: true }).click();
+  check(/The purple corner isn't anywhere/.test(await status.innerText()), "the stepper names the missing corner");
+  await tapSpot(last);
+  const unturned = placements.find(({ id, ori }) => id === target.occ[last] && ori !== target.ori[last]);
+  await choose(unturned.id, unturned.ori);
+  const bad = await info();
+  check(/^A1:/.test(bad.edit.placement.position) && /needs to be rotated/.test(await status.innerText()) && await done.isDisabled(), "a complete unreachable draft is kept as A1");
+
+  await page.click("#edit-cancel");
+  await page.evaluate((json) => Object.defineProperty(navigator, "clipboard", { value: { readText: async () => json }, configurable: true }), JSON.stringify(bad));
+  await page.click("#info-btn");
+  await page.click("#paste-debug");
+  await settle();
+  check((await info()).edit?.placement.position === bad.edit.placement.position, "Paste debug info puts the A1 draft back");
+  await page.reload();
+  await page.locator("#resume-yes").click();
+  await settle();
+  check((await info()).edit?.placement.position === bad.edit.placement.position && await done.isDisabled(), "restart restores the same invalid edit");
+
+  await tapSpot(last);
+  await right(last);
+  check(await done.isEnabled(), "correcting the orientation enables Done");
+  await done.click();
+  check(await probe("state") === encodeState(target) && await page.locator("#base-label").innerText() === "Edited", "Done gives the exact A2 position as Edited");
+});
+
 // ---- Color editing.
 
 labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async ({ page, check, probe, settle, gesture, play }) => {
@@ -3493,6 +3586,10 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
     await settle();
     if (await page.locator("#edit-start").isHidden()) continue;
     await page.click("#edit-start");
+    if (await page.locator("#edit-palette").isHidden()) {
+      await page.click("#edit-cancel");
+      continue;
+    }
     const saved = JSON.parse(await probe("debugInfo"));
     const palette = await page.locator('.palette [data-paint]:not([data-paint="shape"])').evaluateAll((buttons) => buttons.map((b) => b.dataset.paint));
     await page.click("#edit-cancel");

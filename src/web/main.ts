@@ -7,12 +7,12 @@ import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type
 import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError, turnsLike } from "../core/notation.ts";
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
-import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, visibleColors, type FaceColors, type Fit } from "../core/edit.ts";
+import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
-import { centroid } from "../core/polyhedron.ts";
+import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
@@ -73,6 +73,9 @@ function prepareVolumePieces() {
     volume.configure(P.gridFaces, P.pieceLook.volumeShadeStrength);
     for (const piece of P.pieces) {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
+    }
+    for (const copy of placementCopies) {
+      volume.addPiece(copy.mesh, insetPieceFaces(P.pieces[copy.id].faces, P.pieceLook, 0.022));
     }
     volumePiecesReady = true;
   }
@@ -546,7 +549,7 @@ function initScene(canvas: HTMLCanvasElement) {
         const sticker = pieceSticker(look, face, c.id);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
-        stickerMesh3d[c.id * 6 + index] = sticker;
+        (stickerMesh3d[c.id] ??= [])[index] = sticker;
       }
       if (grid) {
         // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
@@ -1612,10 +1615,14 @@ function frame(now?: number) {
       drawCount.view++;
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
-      if (edit?.highlight || lostOutlined()) {
+      const selected = edit?.placement?.selected ?? null;
+      const highlight = edit?.highlight || lostOutlined();
+      if (highlight || selected !== null) {
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-        drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio());
+        if (highlight) drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio());
+        if (selected !== null) drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio(), drawnAt(edit!.shown, selected));
       }
+      drawPlacementCards();
     }
   }
   if (busy === "draw") {
@@ -1663,7 +1670,7 @@ function pickCube(el: HTMLElement, clientX: number, clientY: number): CubeHit | 
     if (!h.face) continue;
     let o = h.object;
     while (o.parent && o.parent !== pivot) o = o.parent;
-    if ((!meshes.includes(o) && !blanks.includes(o)) || !o.visible || !o.parent) continue;
+    if ((!isPieceMesh(o) && !blanks.includes(o)) || !o.visible || !o.parent) continue;
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld).applyQuaternion(inv);
     // Snap to the nearest face direction (rounded edges give in-between normals).
     const ax = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
@@ -2078,7 +2085,9 @@ function bindOrbit(el: HTMLElement) {
       } else if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
       else if (isTap && edit) {
         const h = pickCube(el, e.clientX, e.clientY);
-        if (edit.paint === "shape") tapShape(el, e.clientX, e.clientY, h);
+        if (edit.placement) {
+          if (h) selectPlacementSlot(P.slotAt(h.cell));
+        } else if (edit.paint === "shape") tapShape(el, e.clientX, e.clientY, h);
         else if (!shapeFirst(el, e.clientX, e.clientY, h) && h) paintSticker(P.slotAtXYZ(h.cell[0], h.cell[1], h.cell[2]), h.faceDir);
       } else if (isTap && !lost && (pausedAt !== null || ((anim || queue.length) && !shuffling))) {
         // A tap while turns play pauses them, at once; a tap while paused goes on.
@@ -3521,6 +3530,10 @@ function setupCollapsibles() {
  */
 function infoHelp(): string[] {
   if (edit) {
+    if (edit.placement) return [
+      "<strong>Editing the puzzle.</strong> Follow the cuts on your puzzle, then tap the matching spot. Choose the piece and which way it faces. Gray pieces still need matching. Drag anywhere to tumble the view.",
+      'Pieces to check are marked in purple. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
+    ];
     const tool =
       edit.paint === "shape"
         ? "Tap a piece to remove it, or tap a gray box to add one."
@@ -3596,7 +3609,16 @@ function debugInfo(): string {
         const l = lost ?? lostEdit;
         return l && { turns: formatAlg(l.saved.history), cursor: l.saved.cursor, shown: l.saved.guide?.start ?? null, answers: l.log, editing: !!lostEdit };
       })(),
-      edit: edit && {
+      edit: edit?.placement ? {
+        shape: encodeState(edit.shape),
+        placement: edit.fit.state ? { position: encodeState(edit.fit.state) } : {
+          choices: [...edit.placement.matched].map((s) => [s, edit!.shown.occ[s], edit!.shown.ori[s]]),
+        },
+        spot: edit.placement.selected,
+        problems: edit.fit.problems.map((p) => ({ text: p.text, slots: p.slots.map(name) })),
+        selected: edit.selected,
+        hidden: edit.hidden,
+      } : edit && {
         shape: encodeState(edit.shape),
         removed: [...edit.removed].map(name),
         added: [...edit.added].map(name),
@@ -3844,6 +3866,11 @@ function isDebugInfo(text: string): boolean {
     const base = decodeState(d.base);
     parseAlgOf(d.turns ?? "", base.puzzle);
     if (d.edit) {
+      const shape = decodeState(d.edit.shape);
+      if (shape.puzzle !== base.puzzle) return false;
+      const rules = EDITOR_RULES.get(base.puzzle);
+      if (rules?.tool === "placements") return readPlacementEdit(shape, d.edit) !== null;
+      if (rules?.tool !== "colors") return false;
       const colors = base.puzzle.colors as readonly string[];
       if ((!base.puzzle.editableShape && (!Array.isArray(d.edit.removed) || d.edit.removed.length ||
           !Array.isArray(d.edit.added) || d.edit.added.length || Object.keys(d.edit.faces ?? {}).length)) ||
@@ -3852,7 +3879,6 @@ function isDebugInfo(text: string): boolean {
           (base.puzzle.gridFaces && d.edit.colors.length !== base.puzzle.numSlots * 6) ||
           [...d.edit.colors].some((c) => c !== "." && !colors.includes(c))) return false;
     }
-    if (d.edit && decodeState(d.edit.shape).puzzle !== base.puzzle) return false;
     return true;
   } catch {
     return false;
@@ -3966,16 +3992,42 @@ function restoreEdit(de: any, open = true) {
   const e = edit!;
   e.shape = decodeState(de.shape);
   e.shown = e.shape.clone();
-  e.removed = new Set(de.removed.map(slotByName));
-  e.added = new Set(de.added.map(slotByName));
-  e.faces = new Map(Object.entries(de.faces ?? {}).map(([c, t]) => [slotByName(c), slotByName(t as string)]));
-  e.colors = [...de.colors].map((c: string) => (c === "." ? undefined : (c as Color)));
-  e.paint = de.tool;
+  if (e.placement) {
+    const restored = readPlacementEdit(e.shape, de);
+    if (restored) e.placement = restored;
+  } else {
+    e.removed = new Set(de.removed.map(slotByName));
+    e.added = new Set(de.added.map(slotByName));
+    e.faces = new Map(Object.entries(de.faces ?? {}).map(([c, t]) => [slotByName(c), slotByName(t as string)]));
+    e.colors = [...de.colors].map((c: string) => (c === "." ? undefined : (c as Color)));
+    e.paint = de.tool;
+  }
   e.selected = de.selected ?? "";
   e.hidden = de.hidden ?? null;
   refitEdit();
   renderEdit();
   render();
+}
+
+function readPlacementEdit(shape: State, saved: any): PlacementEdit | null {
+  const entry = saved.placement;
+  if (!entry) return null;
+  const draft = placementDraft(shape);
+  const spot = saved.spot ?? null;
+  if (spot !== null && (!Number.isInteger(spot) || !shape.puzzle.slotPos[spot])) return null;
+  if (typeof entry.position === "string") {
+    const position = decodeState(entry.position);
+    if (position.puzzle !== shape.puzzle) return null;
+    draft.position = position;
+    draft.matched = new Set(shape.puzzle.slotPos.keys());
+  } else if (Array.isArray(entry.choices) && entry.choices.length <= shape.puzzle.numSlots) {
+    for (const row of entry.choices) {
+      if (!Array.isArray(row) || row.length !== 3 || !row.every(Number.isInteger)) return null;
+      const [slot, id, ori] = row;
+      if (draft.matched.has(slot) || !setPlacement(draft, slot, { id, ori })) return null;
+    }
+  } else return null;
+  return { ...draft, selected: spot, showPlaced: false };
 }
 
 /** A solve from debug info, being given back a step at a time as plans reach each step's start (`restoreSolve`). */
@@ -4240,6 +4292,34 @@ function bindUI() {
   $("edit-start").addEventListener("click", () => endingSolve(() => startEdit()));
   $("edit-done").addEventListener("click", () => endEdit(true));
   $("edit-cancel").addEventListener("click", () => endEdit(false));
+  $("placement-close").addEventListener("click", () => selectPlacementSlot(null));
+  $("placement-used").addEventListener("click", () => {
+    if (!edit?.placement) return;
+    edit.placement.showPlaced = !edit.placement.showPlaced;
+    renderPlacementPicker();
+    if (edit.placement.showPlaced) {
+      const first = $("placement-list").querySelector<HTMLElement>(".placement-card.used");
+      if (first) $("placement-list").scrollTop = first.offsetTop;
+    }
+  });
+  $("placement-next").addEventListener("click", () => {
+    const draft = edit?.placement;
+    if (!draft) return;
+    const slot = P.slotPos.findIndex((_, s) => !draft.matched.has(s));
+    if (slot < 0) return;
+    selectPlacementSlot(slot);
+    showPlacementSpots([slot]);
+  });
+  $("placement-list").addEventListener("click", (e) => {
+    const card = (e.target as HTMLElement).closest<HTMLButtonElement>(".placement-card");
+    const draft = edit?.placement;
+    if (!card || !draft || draft.selected === null) return;
+    if (setPlacement(draft, draft.selected, { id: Number(card.dataset.piece), ori: Number(card.dataset.orientation) })) {
+      draft.selected = null;
+      refitEdit();
+      renderEdit();
+    }
+  });
   // The halo's own Hide, in the 3D view: the same as Hide in the status line.
   $("halo-hide").addEventListener("click", () => {
     if (!edit) return;
@@ -4516,13 +4596,19 @@ function bindUI() {
 // top. Done, once every sticker is painted and the whole is valid, makes the fitted state
 // the new start; the rest of the controls are inert while editing.
 
-/** Sticker and flat-tile meshes by piece id * 6 + face (in the piece's own frame). */
-const stickerMesh3d: any[] = [];
+/** Stickers by piece and sticker index. Flat tiles use grid directions. */
+const stickerMesh3d: any[][] = [];
 const tileMesh: any[] = [];
 let paintMaterial: { sticker: (c: Color) => any; tile: (c: Color) => any; darkTile: any; glow: (c: Color) => any[] } | null = null;
 let grayMaterial: ((c: Color, level: 1 | 2) => { sticker: any; tile: any; glow: any[] }) | null = null;
 
+interface PlacementEdit extends PlacementDraft {
+  selected: number | null;
+  showPlaced: boolean;
+}
+
 interface Edit {
+  placement?: PlacementEdit;
   shape: State; // a position with the edited shape: the one editing started from, as the Shape tool has moved its pieces
   colors: (Color | undefined)[]; // the stickers painted, by slot * 6 + direction; paint stays on its spot
   view: FaceColors; // what the shape shows with that paint: a sticker without paint is UNPAINTED
@@ -4542,6 +4628,228 @@ interface Edit {
 }
 let edit: Edit | null = null;
 
+function selectPlacementSlot(slot: number | null) {
+  if (!edit?.placement) return;
+  edit.placement.selected = slot;
+  edit.placement.showPlaced = false;
+  renderEdit();
+}
+
+let thumbnailView = "";
+function renderPlacementPicker() {
+  const draft = edit?.placement;
+  const slot = draft?.selected ?? null;
+  $("placement-next").hidden = !draft || draft.matched.size === P.numSlots || slot !== null;
+  $("placement-picker").hidden = slot === null;
+  if (!draft || slot === null) return;
+  const { available, placed } = placementChoices(draft, slot);
+  setText($("placement-count"), available.length === 1 ? "1 available placement" : `${available.length} available placements`);
+  $("placement-used").hidden = !placed.length;
+  setText($("placement-used"), draft.showPlaced ? "Hide placed" : "Show placed");
+  $("placement-used").setAttribute("aria-expanded", String(draft.showPlaced));
+  const cards = (choices: typeof available, used: boolean) => {
+    const counts = new Map<number, number>();
+    return choices.map(({ id, ori }) => {
+      const orientation = (counts.get(id) ?? 0) + 1;
+      counts.set(id, orientation);
+      const name = placementName(P, id);
+      const active = draft.matched.has(slot) && draft.position.occ[slot] === id && draft.position.ori[slot] === ori;
+      const dots = pieceStickerColors(P.pieces[id]).map((color) => `<i style="--sticker:#${STICKER[color].toString(16).padStart(6, "0")}"></i>`).join("");
+      return `<button class="placement-card${used ? " used" : ""}" type="button" data-piece="${id}" data-orientation="${ori}"
+        aria-label="${name}, orientation ${orientation}${used ? ", already placed" : ""}" aria-pressed="${active}">
+        <canvas width="160" height="120" aria-hidden="true"></canvas><span class="placement-dots" aria-hidden="true">${dots}</span></button>`;
+    }).join("");
+  };
+  const list = $("placement-list");
+  const key = `${slot}/${draft.showPlaced}/${draft.matched.size}`;
+  if (list.dataset.key !== key) list.scrollTop = 0;
+  list.dataset.key = key;
+  list.style.setProperty("--placements", String(available.filter(({ id }) => id === available[0]?.id).length ||
+    placed.filter(({ id }) => id === placed[0]?.id).length || 3));
+  setHtml(list, cards(available, false) + (draft.showPlaced ? cards(placed, true) : ""));
+  thumbnailView = "";
+}
+
+function drawPlacementCards() {
+  const slot = edit?.placement?.selected;
+  if (slot === undefined || slot === null) return;
+  const axis = pivot.quaternion;
+  const q = [axis.x, axis.y, axis.z, axis.w].map((v) => v.toFixed(3)).join(",");
+  if (thumbnailView === q) return;
+  thumbnailView = q;
+  for (const card of $("placement-list").querySelectorAll<HTMLButtonElement>(".placement-card")) {
+    const faces = P.pieces[Number(card.dataset.piece)].faces;
+    const ori = ROTATIONS[Number(card.dataset.orientation)];
+    const rotate = (p: Vec3) => new THREE.Vector3(...matVec(ori, p)).applyQuaternion(axis);
+    const image = card.querySelector("canvas")!;
+    const ctx = image.getContext("2d")!;
+    const points = faces.map((f) => f.vertices.map(rotate));
+    const all = points.flat();
+    const minX = Math.min(...all.map((p) => p.x)), maxX = Math.max(...all.map((p) => p.x));
+    const minY = Math.min(...all.map((p) => p.y)), maxY = Math.max(...all.map((p) => p.y));
+    const scale = Math.min(56, (image.width - 12) / (maxX - minX), (image.height - 12) / (maxY - minY));
+    const x = image.width / 2 - scale * (minX + maxX) / 2;
+    const y = image.height / 2 + scale * (minY + maxY) / 2;
+    const fill = (poly: any[], color: string, inset = 0) => {
+      const center = poly.reduce((sum, p) => sum.add(p), new THREE.Vector3()).multiplyScalar(1 / poly.length);
+      ctx.beginPath();
+      poly.forEach((p, i) => {
+        const v = p.clone().lerp(center, inset);
+        if (i) ctx.lineTo(x + v.x * scale, y - v.y * scale);
+        else ctx.moveTo(x + v.x * scale, y - v.y * scale);
+      });
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    ctx.clearRect(0, 0, image.width, image.height);
+    faces.forEach((face, i) => {
+      const n = rotate(face.normal);
+      if (n.z <= 0) return;
+      fill(points[i], n.y > 0.15 ? "#465054" : "#22292c");
+      if (face.sticker) {
+        const color = new THREE.Color(STICKER[face.sticker.color]);
+        color.multiplyScalar(0.72 + 0.28 * Math.max(0, 0.65 * n.y + 0.75 * n.z));
+        fill(points[i], `#${color.getHexString()}`, 0.11);
+      }
+    });
+  }
+}
+
+// The unconfirmed shape stays in place as a reference. A draft can use a piece in
+// several spots at once, so those spots share geometry but each needs its own mesh pose.
+const placementRoots: any[] = [];
+const placementCopies: { id: number; mesh: any }[] = [];
+let placementProbeStart = 0;
+const isPieceMesh = (mesh: any) => meshes.includes(mesh) || placementRoots.includes(mesh);
+
+function clearPlacementCopies() {
+  if (placementCopies.length) {
+    for (const { mesh } of placementCopies) {
+      pivot.remove(mesh);
+      for (const child of mesh.children) probeInfo.delete(child);
+    }
+    probeSurfaces.length = placementProbeStart;
+    placementCopies.length = 0;
+    volumeOcclusion.clearPieces();
+    volumePiecesReady = false;
+  }
+  placementRoots.length = 0;
+}
+
+interface PlacedFace extends Plane {
+  center: Vec3;
+  radius: number;
+  sticker: ShapeFace["sticker"];
+}
+let placedFaces: PlacedFace[][] = [];
+
+function drawPlacements(draft: PlacementDraft) {
+  clearPlacementCopies();
+  placementProbeStart = probeSurfaces.length;
+  for (const mesh of meshes) mesh.visible = false;
+  // Keep the usual mesh in the confirmed spot when it also serves as a gray reference.
+  const unmatched = [...P.slotPos.keys()].filter((s) => !draft.matched.has(s));
+  const slots = [...draft.matched, ...unmatched];
+  for (const s of slots) {
+    const id = draft.position.occ[s], ori = draft.position.ori[s];
+    let root = meshes[id];
+    if (root.visible) {
+      const copy = new THREE.Group();
+      for (const child of root.children) if (child.isMesh && child.layers.isEnabled(0)) {
+        const mesh = child.clone(false);
+        const surface = probeSurfaces[probeInfo.get(child)! - 1];
+        registerProbeMesh(mesh, id, surface?.face, copy);
+        copy.add(mesh);
+      }
+      placementCopies.push({ id, mesh: copy });
+      pivot.add(copy);
+      root = copy;
+    }
+    root.visible = true;
+    placementRoots[s] = root;
+    placeMesh(root, s, ori);
+    const matched = draft.matched.has(s);
+    for (const child of root.children) {
+      const code = probeInfo.get(child);
+      const sticker = code ? probeSurfaces[code - 1]?.face?.sticker : null;
+      if (!sticker || matched) continue;
+      child.userData.ownMaterial ??= child.material;
+      child.material = grayMaterial!(sticker.color, 2).sticker;
+      edit!.painted.push(child);
+    }
+  }
+  // Color and exact geometry distinguish the placements. Keep the edge glow out
+  // while a gray reference and a confirmed piece can show the same stickers.
+  for (const list of glows) for (const gl of list ?? []) gl.mesh.visible = gl.corner.visible = false;
+  if (placementCopies.length) {
+    volumeOcclusion.clearPieces();
+    volumePiecesReady = false;
+  }
+  placedFaces = P.slotPos.map((p, s) => {
+    const rotation = ROTATIONS[draft.position.ori[s]];
+    return P.pieces[draft.position.occ[s]].faces.map(({ normal, vertices, sticker }) => {
+      const n = matVec(rotation, normal);
+      const local = centroid(vertices);
+      const middle = matVec(rotation, local);
+      const center: Vec3 = [p[0] + middle[0], p[1] + middle[1], p[2] + middle[2]];
+      const radius = Math.min(...vertices.map((a, i) => {
+        const b = vertices[(i + 1) % vertices.length];
+        const edge = new THREE.Vector3(...subtract(b, a));
+        return edge.clone().cross(new THREE.Vector3(...subtract(local, a))).length() / edge.length();
+      }));
+      return { center, normal: n, offset: dot(n, center), radius: radius * 0.67, sticker };
+    });
+  });
+}
+
+/** Tests whether the segment to the face center enters another piece's solid. */
+function placedFaceView(slot: number, face: PlacedFace, eye: Vec3, minCos: number): number {
+  const ray = subtract(face.center, eye);
+  const cosine = -dot(ray, face.normal) / Math.hypot(...ray);
+  if (cosine < minCos) return -1;
+  for (const [s, solid] of placedFaces.entries()) {
+    if (s === slot) continue;
+    let low = 0, high = 1 - 1e-5;
+    for (const { normal, offset } of solid) {
+      const side = dot(normal, ray), distance = offset - dot(normal, eye);
+      if (Math.abs(side) < 1e-8) {
+        if (distance < 0) high = -1;
+      } else if (side < 0) low = Math.max(low, distance / side);
+      else high = Math.min(high, distance / side);
+      if (low > high) break;
+    }
+    if (low <= high) return -1;
+  }
+  return cosine;
+}
+
+function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = []): any {
+  const faces = slots.flatMap((s) => placedFaces[s].filter((f, i) => f.sticker &&
+    (!marks.length || marks.some((m) => m.slot === s && m.face === i))).map((f) => [s, f] as const));
+  const views = [pivot.quaternion.clone(), ...Object.values(VIEWS).map((q) => new THREE.Quaternion(...q))];
+  for (const s of slots) views.push(lookFrom(new THREE.Vector3(...P.slotPos[s])));
+  for (const [, f] of faces) views.push(lookFrom(new THREE.Vector3(...f.normal)));
+  let best = views[0], highest = -1;
+  for (const q of views) {
+    const eye = eyeFrom(q);
+    const score = faces.reduce((sum, [s, face]) => {
+      const cos = placedFaceView(s, face, eye, 0.2);
+      return cos > 0 ? sum + 10 + cos : sum;
+    }, 0);
+    if (score > highest) (best = q), (highest = score);
+  }
+  return best;
+}
+
+function showPlacementSpots(slots: number[]) {
+  if (!slots.length) return;
+  resetViewZoom();
+  const q = bestPlacementView(slots);
+  goToView([q.x, q.y, q.z, q.w]);
+}
+
+
 function startEdit() {
   if (edit || !EDITOR_RULES.has(P)) return;
   // Lost?'s gray puzzle and its locks belong to the interview, not to the editor.
@@ -4549,9 +4857,12 @@ function startEdit() {
   flushAnimations();
   clearGuide();
   const st = app.current.clone();
-  const view = visibleColors(st);
+  const placement = EDITOR_RULES.get(P)?.tool === "placements"
+    ? { ...placementDraft(st), selected: null, showPlaced: false }
+    : undefined;
+  const view = placement ? [] : visibleColors(st);
   const colors = view.map((c) => (c && c !== UNPAINTED ? c : undefined));
-  edit = { shape: st, colors, view, fit: fitColors(st, view), shown: st.clone(), paint: "W", removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
+  edit = { placement, shape: st, colors, view, fit: placement ? fitPlacements(placement) : fitColors(st, view), shown: st.clone(), paint: "W", removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
   document.body.classList.add("editing");
   for (const id of ["stack-col", "dock", "tabs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = true;
   renderEdit();
@@ -4559,7 +4870,7 @@ function startEdit() {
 
 /** Paints the sticker on the face of `slot` facing world direction `dir`, if one is visible there. */
 function paintSticker(slot: number, dir: number) {
-  if (!edit || edit.paint === "shape") return;
+  if (!edit || edit.placement || edit.paint === "shape") return;
   const i = slot * 6 + dir;
   // Plastic on a core piece with more bare faces than its one sticker: the tap puts the
   // sticker on this face (the other goes back to plastic), then colors it.
@@ -4583,6 +4894,11 @@ function paintSticker(slot: number, dir: number) {
  */
 function refitEdit() {
   if (!edit) return;
+  if (edit.placement) {
+    edit.fit = fitPlacements(edit.placement);
+    edit.shown = edit.placement.position;
+    return;
+  }
   edit.view = draftColors(edit, edit.colors);
   if (edit.removed.size || edit.added.size) {
     edit.fit = { level: null, state: null, problems: draftProblems(edit) };
@@ -4860,6 +5176,11 @@ function drawEdit() {
   for (const m of edit.painted) (m.material = m.userData.ownMaterial), (m.visible = true);
   edit.painted = [];
   clearGlowPaint();
+  if (edit.placement) {
+    drawPlacements(edit.placement);
+    placeHalos();
+    return;
+  }
   // A piece taken away is not drawn, and what it covered is drawn as open.
   const drawn = edit.shown.clone();
   for (const m of meshes) if (m) m.visible = true;
@@ -4880,8 +5201,8 @@ function drawEdit() {
     // Plastic where the piece drawn has a sticker (a core piece's sticker moved to another
     // bare face): its sticker, tile and glow are hidden.
     if (want === null) {
-      if (id < 0 || !stickerMesh3d[id * 6 + local]) continue;
-      for (const mesh of [stickerMesh3d[id * 6 + local], tileMesh[id * 6 + local]]) {
+      if (id < 0 || !stickerMesh3d[id]?.[local]) continue;
+      for (const mesh of [stickerMesh3d[id]?.[local], tileMesh[id * 6 + local]]) {
         if (!mesh) continue;
         mesh.userData.ownMaterial ??= mesh.material;
         mesh.visible = false;
@@ -4891,13 +5212,13 @@ function drawEdit() {
       continue;
     }
     const look = want === UNPAINTED ? blank : { sticker: paintMaterial.sticker(want), tile: paintMaterial.tile(want), glow: paintMaterial.glow(want) };
-    if (id < 0 || !stickerMesh3d[id * 6 + local]) {
+    if (id < 0 || !stickerMesh3d[id]?.[local]) {
       over.push([s, dir, want]);
       continue;
     }
     if (want === UNPAINTED) over.push([s, dir, want]);
     if (drawn.colorAt(s, dir) === want) continue;
-    for (const [mesh, mat] of [[stickerMesh3d[id * 6 + local], look.sticker], [tileMesh[id * 6 + local], look.tile]]) {
+    for (const [mesh, mat] of [[stickerMesh3d[id]?.[local], look.sticker], [tileMesh[id * 6 + local], look.tile]]) {
       if (!mesh) continue;
       mesh.userData.ownMaterial ??= mesh.material;
       mesh.material = mat;
@@ -6114,7 +6435,7 @@ function drawGuide() {
         const told = known.get(c.id * 6 + d);
         if (told && paintMaterial) {
           const look = { sticker: paintMaterial.sticker(told), tile: paintMaterial.tile(told) };
-          for (const [mesh, mat] of [[stickerMesh3d[c.id * 6 + d], look.sticker], [tileMesh[c.id * 6 + d], look.tile]]) {
+          for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], look.sticker], [tileMesh[c.id * 6 + d], look.tile]]) {
             if (!mesh) continue;
             mesh.userData.ownMaterial ??= mesh.material;
             mesh.material = mat;
@@ -6124,7 +6445,7 @@ function drawGuide() {
           return;
         }
         const gray = grayMaterial!(color, level);
-        for (const [mesh, mat] of [[stickerMesh3d[c.id * 6 + d], gray.sticker], [tileMesh[c.id * 6 + d], gray.tile]]) {
+        for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], gray.sticker], [tileMesh[c.id * 6 + d], gray.tile]]) {
           if (!mesh) continue;
           mesh.userData.ownMaterial ??= mesh.material;
           mesh.material = mat;
@@ -7101,12 +7422,12 @@ function outlinePass() {
  * w by h pixels, `scale` of them to a CSS pixel. The mask is half that size, read with
  * smoothing, which keeps the band's work small on a phone.
  */
-function drawOutline(cam: any, target: any, w: number, h: number, scale: number) {
-  const drawn = outlined();
+function drawOutline(cam: any, target: any, w: number, h: number, scale: number, selection?: any) {
+  const drawn = selection ? [selection] : outlined();
   if (!drawn.length) return;
   // A sticker drawn over a piece (a color it doesn't have, or a dashed outline for none)
   // is part of it: else the mask has a hole there, and the band rings the sticker too.
-  const lit = new Set(haloSlots());
+  const lit = new Set(selection ? [] : haloSlots());
   const roots = [...drawn, ...overlays.filter((g) => g.parent && lit.has(g.userData.slot))];
   const q = outlinePass();
   const mw = Math.max(1, Math.round(w / 2)), mh = Math.max(1, Math.round(h / 2));
@@ -7114,6 +7435,7 @@ function drawOutline(cam: any, target: any, w: number, h: number, scale: number)
   drawOutlineMask(q.mask, cam, roots);
   const u = q.mat.uniforms;
   u.mask.value = q.mask.texture;
+  u.color.value.setHex(selection ? 0x2472e8 : HALO.color);
   u.texel.value.set(1 / mw, 1 / mh);
   // In mask pixels: half the screen's.
   u.width.value = Math.min(OUTLINE_REACH, Math.max(1.5, (HALO.outline.width * scale) / 2));
@@ -7134,7 +7456,7 @@ function drawOutline(cam: any, target: any, w: number, h: number, scale: number)
 function drawnAt(st: State, s: number): any {
   const ghost = markedGhost(s);
   if (ghost) return ghost;
-  if (st.occ[s] >= 0) return meshes[st.occ[s]];
+  if (st.occ[s] >= 0) return st === edit?.placement?.position ? placementRoots[s] : meshes[st.occ[s]];
   return (edit && blanks.find((b) => b.parent && b.userData.slot === s)) ?? null;
 }
 
@@ -7157,6 +7479,10 @@ const hintGhostAt = (s: number) => !!markedGhost(s);
 /** Whether the 3D view shows any face of the piece in slot s now: one turned at all toward the viewer, its middle unblocked. */
 function slotSeen(st: State, s: number): boolean {
   // Turned well toward the viewer, not just glimpsed at the edge.
+  if (edit?.placement) {
+    const eye = eyeFrom(pivot.quaternion);
+    return (placedFaces[s] ?? []).some((face) => face.sticker && placedFaceView(s, face, eye, 0.4) > 0);
+  }
   for (let d = 0; d < 6; d++) if (faceView(st, s, d, 0.4) > 0) return true;
   return false;
 }
@@ -7168,6 +7494,7 @@ function slotSeen(st: State, s: number): boolean {
  */
 function haloSlots(): number[] {
   if (!edit?.highlight) return [];
+  if (edit.placement) return edit.highlight;
   const e = edit;
   const out = new Set<number>();
   for (const s of e.highlight!) {
@@ -7407,6 +7734,7 @@ function showHiddenHalos() {
     if (!left.length) return goToView([shown.x, shown.y, shown.z, shown.w]);
   }
   const st = edit.shown, hidden = hiddenHalos();
+  if (edit.placement) return showPlacementSpots(hidden);
   const faces: [number, number][] = [];
   for (const s of hidden) for (let d = 0; d < 6; d++) if (bareFace(st, s, d) && edit.view[s * 6 + d]) faces.push([s, d]);
   if (!faces.length) for (const s of hidden) for (let d = 0; d < 6; d++) if (bareFace(st, s, d)) faces.push([s, d]);
@@ -7528,6 +7856,11 @@ function showMarks() {
   edit.marks.forEach((m, i) => {
     const r = markRings[i];
     if (!r?.view.parent) return;
+    if (edit?.placement) {
+      const face = placedFaces[m.slot]?.[m.face];
+      r.view.visible = !!face && placedFaceView(m.slot, face, eyeFrom(pivot.quaternion), 0.2) > 0;
+      return;
+    }
     if (m.face >= 0) {
       r.view.visible = faceView(edit!.shown, m.slot, m.face, 0.2) > 0;
       return;
@@ -7555,6 +7888,16 @@ function placeHalos() {
   });
   edit.marks.forEach((m, i) => {
     const r = (markRings[i] ??= { view: markRing(), flats: [] });
+    if (edit?.placement) {
+      const face = placedFaces[m.slot][m.face];
+      const n = new THREE.Vector3(...face.normal);
+      r.view.position.set(...face.center).addScaledVector(n, 0.018);
+      r.view.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      r.view.scale.setScalar(face.radius / (MARK_RADIUS + MARK_TUBE));
+      r.view.traverse((o: any) => o.layers.set(HALO_LAYER));
+      pivot.add(r.view);
+      return;
+    }
     // A sticker's face, or each face a whole piece shows.
     const faces = m.face >= 0 ? [m.face] : [0, 1, 2, 3, 4, 5].filter((d) => bareFace(edit!.shown, m.slot, d));
     while (r.flats.length < faces.length) r.flats.push(markRing());
@@ -7575,6 +7918,7 @@ function placeHalos() {
     }
   });
   showMarks();
+  if (edit.placement) return;
   if (!haloClearer) {
     haloClearer = new THREE.Mesh(new THREE.PlaneGeometry(1e-3, 1e-3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true }));
     haloClearer.frustumCulled = false;
@@ -7675,6 +8019,7 @@ function showHighlighted() {
 function highlightView(): any {
   if (!edit?.highlight) return null;
   if (tween) (pivot.quaternion.copy(tween.to), (tween = null));
+  if (edit.placement) return bestPlacementView(haloSlots(), edit.marks);
   const st = edit.shown;
   const faces: [number, number][] = [];
   const slots = haloSlots();
@@ -7724,7 +8069,7 @@ function haloShare(st: State, slots: number[], v: any): number {
 }
 
 /** Where the camera is, in the puzzle's frame, when the view looks from direction v. */
-function eyeFrom(v: any): number[] {
+function eyeFrom(v: any): [number, number, number] {
   const own = pivot.quaternion.clone();
   pivot.quaternion.copy(v.isQuaternion ? v : lookFrom(v));
   pivot.updateMatrixWorld(true);
@@ -7920,6 +8265,8 @@ function renderEdit() {
   $("edit-start").hidden = !!edit;
   if (!edit) $("halo-hide").hidden = true;
   if (!edit) return;
+  $("edit-palette").hidden = !!edit.placement;
+  renderPlacementPicker();
   updateHighlight();
   drawEdit();
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-paint]")) b.setAttribute("aria-checked", String(b.dataset.paint === edit.paint));
@@ -7927,12 +8274,20 @@ function renderEdit() {
   const { level, problems } = edit.fit;
   const { i } = shownProblem();
   $("edit-hint").textContent =
-    edit.paint === "shape"
+    edit.placement
+      ? edit.placement.selected === null && edit.placement.matched.size < P.numSlots
+        ? "Follow the cuts on your puzzle, then tap the matching spot. Gray pieces still need matching."
+        : ""
+      : edit.paint === "shape"
       ? "Tap an extension piece to remove it, or a gray box to add one. Drag to tumble the view."
       : "Pick a color, then tap stickers to color them; tap one again to clear it. Drag to tumble the view.";
+  $("edit-hint").hidden = !($("edit-hint").textContent);
   if (level === "reachable") {
     st.className = "edit-status good";
     st.textContent = "Valid";
+  } else if (edit.placement && !problems.length) {
+    st.className = "edit-status";
+    st.textContent = `${edit.placement.matched.size} of ${P.numSlots} spots matched.`;
   } else {
     st.className = "edit-status bad";
     st.textContent = `Not valid: ${problems[i].text}.`;
@@ -7954,7 +8309,7 @@ function renderEdit() {
     nav.append(step("prev", "‹", "Previous problem"), `${i + 1}/${problems.length}`, step("next", "›", "Next problem"));
     st.append(" ", nav);
   }
-  const tappable = level !== "reachable" && problems[i].slots.length > 0;
+  const tappable = level !== "reachable" && (problems[i]?.slots.length ?? 0) > 0;
   st.classList.toggle("tappable", tappable || (level !== "reachable" && problems.length > 1));
   if (tappable) {
     const actions: [string, string][] = edit.highlight ? [["show", "Show"], ["hide", "Hide"]] : [["show", "Show"]];
@@ -7976,6 +8331,7 @@ function endEdit(apply: boolean) {
   if (!edit) return;
   const e = edit;
   shapeAnim = null;
+  clearPlacementCopies();
   for (const m of meshes) if (m) m.visible = true;
   for (const m of e.painted) (m.material = m.userData.ownMaterial), (m.visible = true);
   clearGlowPaint();
@@ -7993,8 +8349,8 @@ function endEdit(apply: boolean) {
     else lostEditCancel(fromLost);
   } else if (apply && e.fit.level === "reachable" && e.fit.state) {
     const changed = !e.fit.state.equals(app.current);
-    if (changed) setBase(e.fit.state, "Edited");
-    setMessage(changed ? "The edited position is now the start" : "Nothing changed", "ok");
+    if (changed || e.placement) setBase(e.fit.state, "Edited");
+    setMessage(changed || e.placement ? "The edited position is now the start" : "Nothing changed", "ok");
   } else syncMeshes(app.current);
   renderEdit();
   render();
@@ -8018,11 +8374,11 @@ function endEdit(apply: boolean) {
 // Drawing comparisons against the model are meaningful while nothing is moving (idle()).
 
 const probeInfo = new Map<any, number>();
-const probeSurfaces: { piece: number; face: ShapeFace | null }[] = [];
+const probeSurfaces: { piece: number; face: ShapeFace | null; root?: any }[] = [];
 
-function registerProbeMesh(mesh: any, piece: number, face: ShapeFace | null = null) {
+function registerProbeMesh(mesh: any, piece: number, face: ShapeFace | null = null, root?: any) {
   // Code zero is reserved for the editor's meshes, which belong to no piece.
-  probeInfo.set(mesh, probeSurfaces.push({ piece, face }));
+  probeInfo.set(mesh, probeSurfaces.push({ piece, face, root }));
 }
 const PROBE_PLASTIC = 0x404040;
 let probeUnstickered = 0x808080; // set to the flat view's unstickered tile color
@@ -8107,10 +8463,10 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
   const code = ids[i] + ids[i + 1] * 256 + ids[i + 2] * 65536;
   // The editor's own meshes (a blank piece, a sticker drawn over the puzzle) belong to no piece.
   if (code === 0) return { plastic: true, slot: "editor", piece: -1 };
-  const { piece, face: surface } = probeSurfaces[code - 1];
+  const { piece, face: surface, root } = probeSurfaces[code - 1];
   // Where it was drawn: from the mesh's own transform in the puzzle frame, not from the
   // model, so a piece drawn in the wrong place or turned the wrong way shows up.
-  const g = meshes[piece];
+  const g = root ?? meshes[piece];
   const slot = P.slotAtXYZ(Math.round(g.position.x), Math.round(g.position.y), Math.round(g.position.z));
   if (!surface) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
   let face: string | number = surface.sticker?.index ?? "?";
@@ -8125,7 +8481,7 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
     if (dist < best) [best, color] = [dist, name];
   }
   if (best > 12) color = "?";
-  return { slot: slot < 0 ? "?" : P.slotName(slot), face, color, piece, modelPiece: slot < 0 ? -1 : app.current.occ[slot] };
+  return { slot: slot < 0 ? "?" : P.slotName(slot), face, color, piece, modelPiece: slot < 0 ? -1 : (edit?.placement?.position ?? app.current).occ[slot] };
 }
 
 /** Both passes of the 3D view, with a lookup by client coordinates. */
@@ -8329,7 +8685,7 @@ function installProbe() {
     geometries: () => renderer.info.memory.geometries,
     guide: () => {
       if (!guide) return null;
-      const grays = [1, 2].map((level) => guideDimmed.filter((m) => stickerMesh3d.includes(m) && P.pieces.some((c) => c.faces.some(({ sticker }) => sticker && grayMaterial!(sticker.color, level as 1 | 2).sticker === m.material))).length);
+      const grays = [1, 2].map((level) => guideDimmed.filter((m) => stickerMesh3d.some((faces) => faces.includes(m)) && P.pieces.some((c) => c.faces.some(({ sticker }) => sticker && grayMaterial!(sticker.color, level as 1 | 2).sticker === m.material))).length);
       return {
         stage: guide.step.stage,
         alg: guide.step.alg,
@@ -8515,7 +8871,21 @@ function installProbe() {
     ghostBoxes: () => ghosts.filter((g) => g.parent).map((g) => ({ slot: P.slotName(g.userData.slot), dim: g.material === ghostDimMaterial })),
     /** The slots whose drawn piece (or blank) the 3D view outlines now. */
     outlined: () => (edit?.highlight ? haloSlots().filter((s) => drawnAt(edit!.shown, s)).map(P.slotName).sort() : []),
-    facesSeen: (slot: string) => facesSeen(edit?.shown ?? app.current, slotByName(slot)),
+    facesSeen: (slot: string) => edit?.placement ? Number(slotSeen(edit.shown, slotByName(slot))) : facesSeen(edit?.shown ?? app.current, slotByName(slot)),
+    /** Tap coordinates for each visible face of a piece, including plastic faces. */
+    placementSpot(slot: string) {
+      const s = slotByName(slot);
+      if (!edit?.placement) return null;
+      const el = canvas();
+      for (const face of placedFaces[s] ?? []) {
+        const rect = el.getBoundingClientRect();
+        const { x, y } = probeScreen(pivot.localToWorld(new THREE.Vector3(...face.center)), rect);
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+        const hit = pickCube(el, x, y);
+        if (hit && P.slotAt(hit.cell) === s) return { x, y };
+      }
+      return null;
+    },
     // `hiding` false draws them as if no haloed piece hid the halos behind it, to compare.
     haloPixels: (view: string, hiding = true) => {
       const nc = netCams.find((c) => c.face === view);
@@ -8552,7 +8922,7 @@ function installProbe() {
      * offered, whether the spot is marked, and how many stickers are drawn gray.
      */
     /** How many stickers are drawn gray (a step's or Lost?'s). */
-    grayStickers: () => guideDimmed.filter((m) => stickerMesh3d.includes(m)).length,
+    grayStickers: () => guideDimmed.filter((m) => stickerMesh3d.some((faces) => faces.includes(m))).length,
     lostEdit: () => !!lostEdit,
     /** Makes the person's puzzle the turns followed with turn i made the other way and turn j left out (indices into the step asked from). */
     lostTruthTwo: (i: number, j: number) => {
@@ -8576,7 +8946,7 @@ function installProbe() {
         outlined: !!lostOutlined(),
         known: lostKnown().size,
         text: $("lost-q").textContent,
-        gray: guideDimmed.filter((m) => stickerMesh3d.includes(m)).length,
+        gray: guideDimmed.filter((m) => stickerMesh3d.some((faces) => faces.includes(m))).length,
       },
     /** Picks candidate i of those left as the person's puzzle (by the turns made), for lostAnswer to answer as. */
     lostPick: (i: number) => {
@@ -8726,7 +9096,7 @@ function installProbe() {
       if (!surface || (!surface.sticker && !anyFace)) return null;
       const center = new THREE.Vector3(...centroid(surface.vertices));
       // The mesh follows the finger before the state records a turn.
-      const point = meshes[st.occ[s]].localToWorld(center);
+      const point = drawnAt(st, s).localToWorld(center);
       return probeScreen(point, canvas().getBoundingClientRect());
     },
     at3d: (x: number, y: number) => probe3d().at(x, y),

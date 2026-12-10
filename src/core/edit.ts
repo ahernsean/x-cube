@@ -38,7 +38,7 @@ import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from
 import { gridStickerColor, hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
 import { fixedOrbitReachability } from "./edit-reachability.ts";
-import { COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
 import { rotsTo, unreachableReason } from "./serialize.ts";
 
 /** A sticker that hasn't been painted: it may be any color. */
@@ -80,7 +80,7 @@ export interface Problem {
   /** The slots it is about. */
   slots: number[];
   /**
-   * What its hint calls "circled": stickers (slot, face direction) its colors can't tell
+   * What its hint calls "circled": stickers (slot, grid direction or index into the piece's faces) its colors can't tell
    * apart, or whole pieces (face -1) its halo can't tell apart.
    */
   marks?: { slot: number; face: number }[];
@@ -122,7 +122,7 @@ const kindOf = (shape: State, s: number) => shape.puzzle.pieces[shape.occ[s]].ki
 const piecesOf = (puzzle: PuzzleDef, kind: string) => puzzle.pieces.filter((c) => c.kind === kind);
 const oneSticker = (puzzle: PuzzleDef, kind: string) => piecesOf(puzzle, kind).every((c) => pieceStickerColors(c).length <= 1);
 
-function noPiece(shape: State, rules: EditorRules, s: number, cs: Color[]): string {
+function noPiece(shape: State, rules: ColorRules, s: number, cs: Color[]): string {
   const { puzzle } = shape;
   const kind = kindOf(shape, s);
   const sameKind = piecesOf(puzzle, kind);
@@ -159,9 +159,18 @@ const hinted = (text: string, slots: number[], hint: Hint | null, fallback?: str
 type PoseRule = (puzzle: PuzzleDef, s: number, id: number, ori: number) => boolean;
 type ReachableFit = { state: State; problem?: undefined } | { state: null; problem: Problem };
 
-interface EditorRules {
+interface EditPoses {
   kindNames: Readonly<Record<string, readonly [string, string]>>;
   pose: PoseRule;
+}
+
+interface PlacementRules extends EditPoses {
+  tool: "placements";
+  reachable: (state: State) => Problem | null;
+}
+
+interface ColorRules extends EditPoses {
+  tool: "colors";
   /** With a loose fit, report color-rule violations separately from impossible pieces. */
   colorRuleFace?: (s: number) => number;
   /** The kinds counted as centers and eligible for opposite-center hints. */
@@ -852,7 +861,7 @@ export function fitColors(shape: State, colors: FaceColors): Fit {
 }
 
 function colorProblems(
-  shape: State, colors: FaceColors, rules: EditorRules, failed: ReturnType<typeof attempt>,
+  shape: State, colors: FaceColors, rules: ColorRules, failed: ReturnType<typeof attempt>,
   pose: PoseRule, looseFit: boolean, incomplete: boolean,
 ): Problem[] {
   const problems: Problem[] = [];
@@ -896,8 +905,13 @@ function colorProblems(
 
 const shownSticker = (c: FaceColors[number]): c is Color => !!c && c !== UNPAINTED;
 
-export const EDITOR_RULES = new Map<PuzzleDef, EditorRules>([
+const CUBE_KINDS: EditPoses["kindNames"] = {
+  center: ["center", "centers"], edge: ["edge", "edges"], corner: ["corner", "corners"],
+};
+
+export const EDITOR_RULES = new Map<PuzzleDef, ColorRules | PlacementRules>([
   [XCUBE, {
+    tool: "colors",
     kindNames: {
       center: ["core center", "centers"],
       extCenter: ["extension center", "centers"],
@@ -914,16 +928,23 @@ export const EDITOR_RULES = new Map<PuzzleDef, EditorRules>([
     reachable: reachableXCube,
   }],
   [CUBE3, {
-    kindNames: { center: ["center", "centers"], edge: ["edge", "edges"], corner: ["corner", "corners"] },
+    tool: "colors",
+    kindNames: CUBE_KINDS,
     pose: turnedPose,
     centerKinds: ["center"],
     reachable: reachableCube3,
     needsEveryColor: true,
   }],
+  [AXIS_CUBE, {
+    tool: "placements",
+    kindNames: CUBE_KINDS,
+    pose: turnedPose,
+    reachable: reachablePlacements,
+  }],
 ]);
 
 const cube3Centers = DIRS.map((d) => CUBE3.slotAt(d));
-const cube3Reachability = fixedOrbitReachability(CUBE3, [
+const cubeChecks: Parameters<typeof fixedOrbitReachability>[1] = [
   { components: [{ kind: "corner", value: "total" }], message: "The corners can't all be oriented as they are now. One of them needs to be rotated" },
   { components: [{ kind: "edge", value: "total" }], message: "An edge is flipped" },
   {
@@ -931,7 +952,27 @@ const cube3Reachability = fixedOrbitReachability(CUBE3, [
     message: "Two pieces are swapped",
   },
   { components: [{ kind: "center", value: "total" }], message: "A center needs to be rotated" },
-]);
+];
+
+const cube3Reachability = fixedOrbitReachability(CUBE3, cubeChecks);
+const axisReachability = fixedOrbitReachability(AXIS_CUBE, cubeChecks);
+
+function reachablePlacements(st: State): Problem | null {
+  const home = cube3Centers.map((s) => cube3Centers.indexOf(st.puzzle.pieces[st.occ[s]].home));
+  // The centers move together as a frame. Their orientation in their spots is checked below.
+  if (!ALL_ROTS.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) {
+    const apart = [0, 2, 4].find((d) => (home[d] ^ 1) !== home[d + 1]);
+    if (apart !== undefined) {
+      const opposite = home.indexOf(home[apart] ^ 1);
+      const slots = [cube3Centers[apart], cube3Centers[opposite]];
+      const [first, second] = slots.map((s) => placementName(st.puzzle, st.occ[s]));
+      return problem(`The ${first} must be opposite the ${second}`, slots);
+    }
+    return problem("Wrong center color order", cube3Centers);
+  }
+  const reason = axisReachability(st);
+  return reason ? problem(reason, []) : null;
+}
 
 function reachableCube3(_shape: State, _colors: FaceColors, fit: MatchedFit): ReachableFit {
   const st = fit.state;
@@ -953,12 +994,94 @@ function reachableCube3(_shape: State, _colors: FaceColors, fit: MatchedFit): Re
   return { state: null, problem: problem(reason, []) };
 }
 
-function editorRules(puzzle: PuzzleDef): EditorRules {
+function editorRules(puzzle: PuzzleDef): ColorRules {
   const rules = EDITOR_RULES.get(puzzle);
-  if (!rules) throw new Error(`No editor rules for ${puzzle.name}`);
+  if (rules?.tool !== "colors") throw new Error(`No editor rules for coloring ${puzzle.name}`);
   return rules;
 }
 
+
+/** The position drawn during placement, with the untouched spots still to match. */
+export interface PlacementDraft {
+  position: State;
+  matched: Set<number>;
+}
+
+export type Placement = { id: number; ori: number };
+
+export function placementDraft(start: State): PlacementDraft {
+  return { position: start.clone(), matched: new Set() };
+}
+
+export function placementName(puzzle: PuzzleDef, id: number): string {
+  const piece = puzzle.pieces[id];
+  const kind = EDITOR_RULES.get(puzzle)!.kindNames[piece.kind][0];
+  return `${listColors(pieceStickerColors(piece))} ${kind}`;
+}
+
+/** The allowed placements, grouped by piece. Placed pieces stay available for corrections. */
+export function placementChoices(draft: PlacementDraft, slot: number) {
+  const { position, matched } = draft;
+  const { puzzle } = position;
+  const rules = EDITOR_RULES.get(puzzle);
+  const choices = { available: [] as Placement[], placed: [] as Placement[] };
+  if (rules?.tool !== "placements" || !puzzle.slotPos[slot]) return choices;
+  const taken = new Set([...matched].filter((s) => s !== slot).map((s) => position.occ[s]));
+  const ids = [...puzzle.pieces].sort((a, b) => pieceStickerColors(b).length - pieceStickerColors(a).length);
+  for (const { id } of ids) {
+    const group = taken.has(id) ? choices.placed : choices.available;
+    for (const ori of ALL_ROTS) if (rules.pose(puzzle, slot, id, ori)) group.push({ id, ori });
+  }
+  return choices;
+}
+
+export function setPlacement(draft: PlacementDraft, slot: number, { id, ori }: Placement): boolean {
+  const { position } = draft;
+  const { puzzle } = position;
+  const rules = EDITOR_RULES.get(puzzle);
+  if (rules?.tool !== "placements" || !puzzle.slotPos[slot] || !puzzle.pieces[id] || !ROTATIONS[ori] ||
+      !rules.pose(puzzle, slot, id, ori)) return false;
+  position.occ[slot] = id;
+  position.ori[slot] = ori;
+  draft.matched.add(slot);
+  return true;
+}
+
+/** Duplicate pieces are certain as soon as both spots are matched. Missing pieces are
+ * certain only after all spots are matched, and turn constraints require a whole set. */
+export function fitPlacements(draft: PlacementDraft): Fit {
+  const { position, matched } = draft;
+  const { puzzle } = position;
+  const rules = EDITOR_RULES.get(puzzle);
+  if (rules?.tool !== "placements") throw new Error(`No placement editor rules for ${puzzle.name}`);
+  const spots = puzzle.pieces.map((): number[] => []);
+  for (const slot of matched) spots[position.occ[slot]].push(slot);
+  const problems: Problem[] = [];
+  for (const [id, slots] of spots.entries()) {
+    if (slots.length < 2) continue;
+    const name = placementName(puzzle, id);
+    const colors = pieceStickerColors(puzzle.pieces[id]);
+    const p = problem(`${cap(numberWord(slots.length))} spots show the ${name}. Check the marked pieces`, slots);
+    // A one-sticker piece can be hard to recognize where only its plastic is showing.
+    if (colors.length === 1) {
+      const face = puzzle.pieces[id].faces.findIndex((f) => f.sticker);
+      p.marks = slots.map((slot) => ({ slot, face }));
+    }
+    problems.push(p);
+  }
+  if (matched.size < puzzle.numSlots) return { level: null, state: null, problems };
+  if (problems.length) {
+    for (const [id, seats] of spots.entries()) {
+      if (seats.length) continue;
+      const kind = puzzle.pieces[id].kind;
+      const slots = problems.flatMap((p) => p.slots).filter((s) => puzzle.pieces[position.occ[s]].kind === kind);
+      problems.push(problem(`The ${placementName(puzzle, id)} isn't anywhere. Check the marked pieces`, [...new Set(slots)]));
+    }
+    return { level: null, state: null, problems };
+  }
+  const issue = rules.reachable(position);
+  return { level: issue ? "possible" : "reachable", state: position, problems: issue ? [issue] : [] };
+}
 
 /** The colors shown by a draft, including an unfinished X-Cube shape. */
 export function draftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {

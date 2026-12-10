@@ -3,10 +3,11 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // editing the shape.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { UNPAINTED, draftColors, draftFilled, fitColors, visibleColors, type Draft } from "../src/core/edit.ts";
+import { UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
+import { NUM_ROT, ROT_INV } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
-import { decodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
+import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
+import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
 
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
 const after = (alg: string) => {
@@ -38,6 +39,106 @@ test("edit: only grid puzzles expose visible colors by direction", () => {
       assert.throws(() => fitColors(st, colors), /No editor rules/);
     }
   }
+});
+
+test("edit: Axis Cube piece and orientation choices reproduce a scramble from either starting shape", () => {
+  const puzzle = AXIS_CUBE;
+  const solved = State.solved(puzzle);
+  let seed = 26381;
+  const next = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
+  const scrambles = Array.from({ length: 24 }, () => {
+    const st = solved.clone();
+    for (let i = 0; i < 22; i++) {
+      assert.ok(applyTurn(st, { def: next(puzzle.moves.length), amount: (1 + next(3)) as 1 | 2 | 3 }));
+    }
+    assert.notEqual(st.appearanceKey(), solved.appearanceKey());
+    return st;
+  });
+  assert.equal(new Set(scrambles.map(encodeState)).size, 24);
+  for (const [i, target] of scrambles.entries()) {
+    for (const start of [solved, scrambles[(i + 1) % scrambles.length]]) {
+      const draft = placementDraft(start);
+      assert.equal(fitPlacements(draft).state, null);
+      for (const slot of puzzle.slotPos.keys()) {
+        const { available, placed } = placementChoices(draft, slot);
+        assert.equal(available.length + placed.length, 24);
+        // Select by what the oriented piece looks like, as in the thumbnail picker.
+        const key = (id: number, ori: number) => puzzle.orientedAppearance[id * NUM_ROT + ori];
+        const looks = available.filter(({ id, ori }) => key(id, ori) === key(target.occ[slot], target.ori[slot]));
+        assert.equal(looks.length, 1);
+        assert.ok(setPlacement(draft, slot, looks[0]));
+      }
+      const fit = fitPlacements(draft);
+      assert.equal(fit.level, "reachable");
+      assert.ok(fit.state?.equals(target));
+      const code = encodeState(fit.state!);
+      assert.match(code, /^A2:/);
+      assert.ok(decodeState(code).equals(target));
+    }
+  }
+});
+
+test("edit: Axis Cube reports duplicate and missing pieces by name", () => {
+  const puzzle = AXIS_CUBE;
+  const draft = placementDraft(State.solved(puzzle));
+  const a = puzzle.slotAt([-1, -1, 1]), b = puzzle.slotAt([-1, 1, -1]);
+  const id = draft.position.occ[a];
+  const choice = placementChoices(draft, b).available.find((p) => p.id === id)!;
+  assert.ok(setPlacement(draft, b, choice));
+  assert.deepEqual(fitPlacements(draft).problems, [], "the gray reference doesn't count");
+  assert.ok(setPlacement(draft, a, { id, ori: 0 }));
+  assert.deepEqual(placementChoices(draft, b).placed.filter((p) => p.id === id).length, 3);
+  const duplicate = fitPlacements(draft).problems;
+  assert.equal(duplicate.length, 1);
+  assert.match(duplicate[0].text, /Two spots show the red corner/);
+  assert.deepEqual(new Set(duplicate[0].slots), new Set([a, b]));
+  assert.deepEqual(duplicate[0].marks?.map((m) => m.slot), [b, a]);
+  draft.matched = new Set(puzzle.slotPos.keys());
+  assert.match(fitPlacements(draft).problems[1].text, /The blue corner isn't anywhere/);
+});
+
+test("edit: Axis Cube reports each turn constraint and keeps the bad position in A1", () => {
+  const puzzle = AXIS_CUBE;
+  const solved = State.solved(puzzle);
+  const corner = puzzle.slotAt([1, 1, 1]);
+  const edge = puzzle.slotAt([0, 1, 1]);
+  const center = puzzle.slotAt([0, 1, 0]);
+  const turned = (slot: number, message: RegExp) => {
+    const draft = placementDraft(solved);
+    draft.matched = new Set(puzzle.slotPos.keys());
+    const moved = placementChoices(draft, slot).available.find(({ id, ori }) => id === solved.occ[slot] && ori !== 0)!;
+    assert.ok(setPlacement(draft, slot, moved));
+    check(draft, message);
+  };
+  function check(draft: ReturnType<typeof placementDraft>, message: RegExp) {
+    const fit = fitPlacements(draft);
+    assert.equal(fit.level, "possible");
+    assert.equal(fit.problems.length, 1);
+    assert.match(fit.problems[0].text, message);
+    const code = encodeState(fit.state!);
+    assert.match(code, /^A1:/);
+    assert.ok(decodeState(code).equals(draft.position));
+  }
+  turned(corner, /corner.*needs to be rotated/);
+  turned(edge, /An edge is flipped/);
+  turned(center, /A center needs to be rotated/);
+
+  const other = puzzle.slotAt([1, 1, -1]);
+  const draft = placementDraft(solved);
+  const trade = placementChoices(draft, corner).available.find(({ id }) => id === solved.occ[other])!;
+  assert.ok(setPlacement(draft, corner, trade));
+  assert.ok(setPlacement(draft, other, { id: solved.occ[corner], ori: ROT_INV[trade.ori] }));
+  draft.matched = new Set(puzzle.slotPos.keys());
+  check(draft, /Two pieces are swapped/);
+
+  const front = puzzle.slotAt([0, 0, 1]);
+  const centers = placementDraft(solved);
+  for (const [slot, from] of [[center, front], [front, center]]) {
+    const placement = placementChoices(centers, slot).available.find(({ id }) => id === solved.occ[from])!;
+    assert.ok(setPlacement(centers, slot, placement));
+  }
+  centers.matched = new Set(puzzle.slotPos.keys());
+  check(centers, /center must be opposite the .* center/);
 });
 
 test("edit: duplicate 3x3x3 edges get a correction from the whole edge orbit", () => {
