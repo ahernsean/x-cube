@@ -122,14 +122,17 @@ vec3 turnTangent(vec3 v, vec3 axis, float cosine) {
   return v + crossAxis + cross(axis, crossAxis) / (1.0 + cosine);
 }
 
-vec4 localMirror(vec3 p, vec3 direction, int ownerId) {
+vec4 localMirror(vec3 p, vec3 direction, vec2 candidates) {
   float closest = ${MIRROR_RANGE.toFixed(1)}, thickness = 0.0;
   int hit = -1;
   vec3 body = vec3(0.0);
-  for (int id = 0; id < localPieceCount; ++id) {
-    if (id == ownerId) continue;
-    vec4 sphere = localRecord(id * 3);
-    if (sphere.w > 0.0) localHit(id, sphere, p, direction, closest, hit, body, thickness);
+  for (int i = int(candidates.x); i < int(candidates.y); ++i) {
+    vec4 ids = localRecord(i);
+    for (int k = 0; k < 4; ++k) {
+      int id = int(ids[k]);
+      if (id < 0) break;
+      localHit(id, localRecord(id * 3), p, direction, closest, hit, body, thickness);
+    }
   }
   return hit < 0 ? vec4(0.0) : vec4(localHitColor(hit, p + direction * closest, body, 0.0), 1.0);
 }
@@ -137,6 +140,8 @@ vec4 localMirror(vec3 p, vec3 direction, int ownerId) {
 vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, bool mirror) {
   int surface = int(vLocalReceiver);
   vec4 receiver = plastic ? vec4(0.0) : localRecord(localPieceCount * 3 + surface - 1);
+  // A sticker with every other piece behind its plane only sees the studio.
+  if (!plastic && receiver.y == receiver.w) return vec4(0.0);
   int ownerId = plastic ? -surface - 1 : int(receiver.x);
   vec3 geometric = normalize(vLocalNormal);
   vec3 p = vLocalPosition + geometric * 0.003;
@@ -144,7 +149,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
   float horizon = dot(r, geometric);
   if (mirror) {
     if (horizon <= 0.0) return vec4(0.0);
-    return localMirror(p, r, ownerId);
+    return localMirror(p, r, receiver.yw);
   }
 
   // Keep the sampling frame fixed to the sticker as the reflected ray turns.
@@ -440,13 +445,13 @@ if (localReflectionMode == 2) {
     for (const [id, piece] of this.pieces.entries()) {
       if (!piece.visible) continue;
       const at = id * 12;
-      const nearby = this.pieces.filter((candidate, other) => {
+      const nearby = new Set(this.pieces.filter((candidate, other) => {
         if (other === id || !candidate.visible) return false;
         const b = other * 12;
         const x = entries[at] - entries[b], y = entries[at + 1] - entries[b + 1], z = entries[at + 2] - entries[b + 2];
         const limit = entries[at + 3] + entries[b + 3] + NEAR;
         return x * x + y * y + z * z <= limit * limit;
-      });
+      }));
       entries[at + 6] = entries.length / 4;
       for (const candidate of nearby) entries.push(candidate.id);
       while (entries.length % 4 !== 0) entries.push(-1);
@@ -458,13 +463,22 @@ if (localReflectionMode == 2) {
         const header = receiverStart + face.receiver * 4;
         entries[header] = id;
         entries[header + 1] = entries.length / 4;
-        for (const candidate of nearby) {
-          if (candidate.posedPoints.some((p) => x * p.x + y * p.y + z * p.z > offset + 0.001)) {
-            entries.push(candidate.id);
-          }
+        // Keep near pieces first for the blurred trace. The mirror can see the
+        // rest of the pieces in front of the plane, out to the back of the puzzle.
+        const distant: number[] = [];
+        for (const candidate of this.pieces) {
+          if (candidate === piece || !candidate.visible) continue;
+          const b = candidate.id * 12;
+          if (x * entries[b] + y * entries[b + 1] + z * entries[b + 2] + entries[b + 3] <= offset) continue;
+          if (!candidate.posedPoints.some((p) => x * p.x + y * p.y + z * p.z > offset + 0.001)) continue;
+          if (nearby.has(candidate)) entries.push(candidate.id);
+          else distant.push(candidate.id);
         }
         while (entries.length % 4 !== 0) entries.push(-1);
         entries[header + 2] = entries.length / 4;
+        for (const candidate of distant) entries.push(candidate);
+        while (entries.length % 4 !== 0) entries.push(-1);
+        entries[header + 3] = entries.length / 4;
       }
     }
     const height = Math.max(1, Math.ceil(entries.length / (WIDTH * 4)));
