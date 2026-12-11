@@ -613,9 +613,9 @@ function initScene(canvas: HTMLCanvasElement) {
       }
       // Glow as light (the Display panel's test switch): a shaft over each sticker, in the
       // color its edge bands show now, so the step guide's grays and the editor's paint carry over.
-      for (const face of c.faces) {
+      for (const face of faces) {
         if (!face.sticker) continue;
-        const shaft = makeShaft(THREE, face);
+        const shaft = makeShaft(THREE, face, look.radius, look.stickerInset);
         const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms());
         shaftMaterials.push(material);
         const m = new THREE.Mesh(shaft.geometry, material);

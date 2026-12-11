@@ -667,10 +667,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Flat uses the same bands with their ends faded.
 - **Glow as light (test):** a Display switch, off by default and kept on the device
   (`xcube-lab-glow-light`), that replaces the 3D view's edge bands with light from each
-  hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker, flaring as
-  it rises, whose shader steps along the line of sight adding up a haze's glow, stopped
-  and shaded by pieces read from the shading's occupied volume (which is then kept up to
-  date even with Shading off). It takes each sticker's color from its edge bands'
+  hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker's outline with
+  sides straight out from it (no widening: the owner wants the gaps between stickers to
+  show in the haze), whose shader steps along the line of sight adding up a haze's glow,
+  stopped and shaded by pieces read from the shading's occupied volume (which is then kept
+  up to date even with Shading off), eased across the volume's cell edges so they don't
+  show as stair steps. It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
   keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
   Cube's sharp corners.

@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { AXIS_CUBE, CUBE3, XCUBE } from "../src/core/puzzle.ts";
-import { SHAFT_DEPTH, SHAFT_FLARE, makeShaft } from "../src/web/glow-shaft.ts";
+import { insetPieceFaces } from "../src/web/polyhedron-mesh.ts";
+import { SHAFT_DEPTH, makeShaft } from "../src/web/glow-shaft.ts";
 
-const stickers = [XCUBE, CUBE3, AXIS_CUBE].flatMap((puzzle) => puzzle.pieces.flatMap((piece) => piece.faces.filter((f) => f.sticker).map((face) => ({ puzzle: puzzle.name, face }))));
+// Each sticker's face as the Lab draws it, set in by the piece's rounding.
+const stickers = [XCUBE, CUBE3, AXIS_CUBE].flatMap((puzzle) => puzzle.pieces.flatMap((piece) =>
+  insetPieceFaces(piece.faces, puzzle.pieceLook).filter((f) => f.sticker).map((face) => ({ puzzle: puzzle.name, look: puzzle.pieceLook, face }))));
 
 test("glow light: every sticker's shaft is a closed prism standing on its face, facing out", () => {
-  for (const { puzzle, face } of stickers) {
-    const shaft = makeShaft(THREE, face);
+  for (const { puzzle, look, face } of stickers) {
+    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset);
     const pos = shaft.geometry.getAttribute("position");
     const points = Array.from({ length: pos.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i));
     for (const p of points) for (const plane of shaft.planes)
@@ -20,11 +23,11 @@ test("glow light: every sticker's shaft is a closed prism standing on its face, 
   }
 });
 
-test("glow light: a shaft reaches no farther from its sticker than its height and flare allow, on every puzzle", () => {
-  // The edge bands' corner joints reached far past the Axis Cube's sharp corners; a shaft
-  // depends only on its own face, so its reach is the same bound on every puzzle.
-  for (const { puzzle, face } of stickers) {
-    const shaft = makeShaft(THREE, face);
+test("glow light: a shaft stands straight out of its sticker, no wider than the sticker, on every puzzle", () => {
+  // Straight sides keep the gaps between neighboring stickers dark: every corner of the
+  // shaft is over the sticker, the face's edges set in by the sticker's inset.
+  for (const { puzzle, look, face } of stickers) {
+    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset);
     const pos = shaft.geometry.getAttribute("position");
     const corners = face.vertices.map((v) => new THREE.Vector3(...v));
     const center = corners.reduce((s, v) => s.clone().add(v), new THREE.Vector3()).multiplyScalar(1 / corners.length);
@@ -36,9 +39,10 @@ test("glow light: a shaft reaches no farther from its sticker than its height an
     for (let i = 0; i < pos.count; i++) {
       const p = new THREE.Vector3().fromBufferAttribute(pos, i);
       const height = shaft.normal.dot(p) - shaft.base;
+      const onFace = p.clone().addScaledVector(shaft.normal, -(height + look.radius));
       assert.ok(height > -1e-6 && height < SHAFT_DEPTH + 1e-6, `${puzzle}: a corner is ${height} above its face`);
-      const beyond = Math.max(...outs.map((out, j) => out.dot(p.clone().sub(corners[j]))));
-      assert.ok(beyond <= height * Math.tan(SHAFT_FLARE) + 1e-6, `${puzzle}: a corner ${beyond} past its face's edge at height ${height}`);
+      const beyond = Math.max(...outs.map((out, j) => out.dot(onFace.clone().sub(corners[j]))));
+      assert.ok(Math.abs(beyond + look.stickerInset) < 1e-5, `${puzzle}: a corner is ${beyond} from its face's edge, not ${-look.stickerInset}`);
     }
   }
 });
