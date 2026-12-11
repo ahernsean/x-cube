@@ -1579,6 +1579,10 @@ const frameRate = document.getElementById("frame-rate");
 let lastFrameRateDraw = 0;
 let frameRateStart = 0;
 let frameRateCount = 0;
+// Opt-in on the test site. Return to the full display resolution after a zoomed-in move.
+const testMotionResolution = frameRate?.hasAttribute("data-motion-resolution");
+let lastViewMotion = -Infinity;
+let viewWasMoving = false;
 
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
@@ -1634,7 +1638,19 @@ function frame(now?: number) {
   const q = pivot.quaternion;
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
-  if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
+  const viewChanged = viewKey !== drawnViewKey;
+  if (testMotionResolution && now !== undefined) {
+    const viewMoving = moving || (drawingPointers.size > 0 && viewChanged);
+    if (viewMoving || viewWasMoving) lastViewMotion = now;
+    viewWasMoving = viewMoving;
+    const full = Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = camera.zoom > 1.25 && now - lastViewMotion < 120 ? Math.min(full, 1.25) : full;
+    if (renderer.getPixelRatio() !== ratio) {
+      renderer.setPixelRatio(ratio);
+      drawRequested = true;
+    }
+  }
+  if (moving || arrowMoving || drawRequested || folding || viewChanged) {
     drawRequested = false;
     drawnViewKey = viewKey;
     placeHidePill();
