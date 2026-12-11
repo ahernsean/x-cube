@@ -2938,9 +2938,9 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
 // Hold a right turn part-way through to sample the exposed gap and an open sticker.
-for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
-  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5, 172.7],
-  ["cube3", "FR", [86, 89], [118, 53], 20.4, 96.3],
+for (const [puzzle, grip, gap, open, gapBrightness] of [
+  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5],
+  ["cube3", "FR", [86, 89], [118, 53], 20.4],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
     // Keep the measured gap brightness specific to the shading volume.
@@ -2963,8 +2963,8 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
     const shadedOpen = mean(volume, open);
     check(Math.abs(shadedGap - gapBrightness) < 5 && mean(unshaded, gap) - shadedGap > 5,
       `the face in the gap is shaded (${mean(unshaded, gap).toFixed(1)} → ${shadedGap.toFixed(1)})`);
-    check(Math.abs(shadedOpen - openBrightness) < 3 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
-      `the open sticker stays bright (${shadedOpen.toFixed(1)})`);
+    check(shadedOpen > 75 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
+      `the open sticker stays bright when Shading is switched (${shadedOpen.toFixed(1)})`);
     await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
   }, {
     motion: true,

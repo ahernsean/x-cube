@@ -138,7 +138,7 @@ function reduceMotionView() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 /** Light levels (tuned by comparing renders; yellow must stay distinct from white). */
-const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coat: 0.5, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, filmNormal: 0.30, exposure: 1.15, shadowSoft: 12 };
+const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coat: 0.5, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, filmNormal: 0.15, exposure: 1.15, shadowSoft: 12 };
 let keyLight: any = null;
 let prepareEnvironment: (() => void) | undefined;
 /** What the step guide's flying copies are made of: the puzzle's own body and sticker shapes and materials. */
@@ -248,6 +248,8 @@ function makeFilmTexture() {
     px[i * 4 + 2] = Math.round((1 / len * 0.5 + 0.5) * 255);
     px[i * 4 + 3] = 255;
   });
+  // Repeat the surface detail more tightly without rescaling the patches of gloss.
+  normal.repeat.set(3, 3);
   const rough = toTexture((i, _x, _y, px) => {
     const r = Math.min(1, 0.08 + 0.22 * patches[i] + 0.3 * nick[i]);
     px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = Math.round(r * 255);
