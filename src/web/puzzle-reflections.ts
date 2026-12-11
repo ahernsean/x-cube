@@ -6,6 +6,7 @@ const WIDTH = 256;
 const VOLUME_SIZE = 40;
 const VOLUME_WIDTH = 7.2;
 const NEAR = 1.15;
+const MIRROR_RANGE = 12;
 const RECORD = 5;
 
 type PhysicalMesh = Three.Mesh<Three.BufferGeometry, Three.MeshPhysicalMaterial>;
@@ -52,10 +53,10 @@ bool localSphere(vec3 p, vec3 d, vec4 sphere, float limit) {
   return dot(gap, gap) < sphere.w * sphere.w;
 }
 
-void localHit(int piece, vec4 sphere, vec3 p, vec3 d, inout float closest, inout int hit, inout vec3 body) {
+void localHit(int piece, vec4 sphere, vec3 p, vec3 d, inout float closest, inout int hit, inout vec3 body, inout float thickness) {
   if (!localSphere(p, d, sphere, closest)) return;
   vec4 range = localRecord(piece * 3 + 1);
-  float enter = 0.0, leave = closest;
+  float enter = 0.0, leave = 100.0;
   int face = -1;
   for (int i = int(range.x); i < int(range.y); i += ${RECORD}) {
     vec4 plane = localRecord(i);
@@ -70,26 +71,31 @@ void localHit(int piece, vec4 sphere, vec3 p, vec3 d, inout float closest, inout
         face = i;
       }
       if (approach > 0.0) leave = min(leave, t);
-      if (leave < enter) return;
+      if (leave < enter || enter >= closest) return;
     }
   }
   if (face < 0 || enter >= closest) return;
   closest = enter;
   hit = face;
   body = localRecord(piece * 3 + 2).rgb;
+  thickness = leave - enter;
 }
 
-vec3 localHitColor(int hit, vec3 point, vec3 body) {
+vec3 localHitColor(int hit, vec3 point, vec3 body, float feather) {
   vec4 color = localRecord(hit + 1);
   if (color.w == 0.0) return body;
   vec4 center = localRecord(hit + 2);
   vec3 delta = point - center.xyz;
   vec2 xy = vec2(dot(delta, localRecord(hit + 3).xyz), dot(delta, localRecord(hit + 4).xyz));
+  float edgeDistance = -1.0;
   for (int i = int(color.w); i < int(center.w); ++i) {
     vec3 edge = localRecord(i).xyz;
-    if (dot(edge.xy, xy) > edge.z) return body;
+    float distance = dot(edge.xy, xy) - edge.z;
+    if (distance > feather) return body;
+    edgeDistance = max(edgeDistance, distance);
   }
-  return color.rgb;
+  float coverage = feather > 0.0 ? 1.0 - smoothstep(-feather, feather, edgeDistance) : 1.0;
+  return mix(body, color.rgb, coverage);
 }
 
 // Coarse, premultiplied color samples. Leave room in the cone for the studio wherever
@@ -111,26 +117,52 @@ vec4 localWash(vec3 p, vec3 d, vec4 owner, float start) {
   return sum;
 }
 
-vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic) {
+vec3 turnTangent(vec3 v, vec3 axis, float cosine) {
+  vec3 crossAxis = cross(axis, v);
+  return v + crossAxis + cross(axis, crossAxis) / (1.0 + cosine);
+}
+
+vec4 localMirror(vec3 p, vec3 direction, int ownerId) {
+  float closest = ${MIRROR_RANGE.toFixed(1)}, thickness = 0.0;
+  int hit = -1;
+  vec3 body = vec3(0.0);
+  for (int id = 0; id < localPieceCount; ++id) {
+    if (id == ownerId) continue;
+    vec4 sphere = localRecord(id * 3);
+    if (sphere.w > 0.0) localHit(id, sphere, p, direction, closest, hit, body, thickness);
+  }
+  return hit < 0 ? vec4(0.0) : vec4(localHitColor(hit, p + direction * closest, body, 0.0), 1.0);
+}
+
+vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, bool mirror) {
   int surface = int(vLocalReceiver);
   vec4 receiver = plastic ? vec4(0.0) : localRecord(localPieceCount * 3 + surface - 1);
   int ownerId = plastic ? -surface - 1 : int(receiver.x);
-  vec2 candidates = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
-  vec4 owner = localRecord(ownerId * 3);
   vec3 geometric = normalize(vLocalNormal);
   vec3 p = vLocalPosition + geometric * 0.003;
   vec3 r = normalize(reflect(incident, normal));
-  if (dot(r, geometric) <= 0.0) return vec4(0.0);
-  // A fixed angular spread covers more of the hit surface as the ray gets longer.
-  vec3 tangent = normalize(cross(abs(r.z) < 0.85 ? vec3(0, 0, 1) : vec3(0, 1, 0), r));
+  float horizon = dot(r, geometric);
+  if (mirror) {
+    if (horizon <= 0.0) return vec4(0.0);
+    return localMirror(p, r, ownerId);
+  }
+
+  // Keep the sampling frame fixed to the sticker as the reflected ray turns.
+  // A cone of directions covers a larger patch on more distant surfaces.
+  float spread = plastic ? 0.0 : 0.04 + 0.22 * roughness;
+  if (horizon <= -2.0 * spread) return vec4(0.0);
+  vec3 faceTangent = normalize(cross(abs(geometric.z) < 0.85 ? vec3(0, 0, 1) : vec3(0, 1, 0), geometric));
+  vec3 tangent = turnTangent(faceTangent, cross(geometric, r), horizon);
   vec3 across = cross(r, tangent);
-  // The plastic's clear coat is much smoother, so a single near ray resolves its glints.
-  int rayCount = plastic ? 1 : 3;
-  float spread = plastic ? 0.0 : 0.24 * roughness * roughness;
-  vec3 rays[3] = vec3[3](r, normalize(r + spread * (tangent + across)), normalize(r - spread * (tangent + across)));
-  float depths[3] = float[3](${NEAR}, ${NEAR}, ${NEAR});
-  int hits[3] = int[3](-1, -1, -1);
-  vec3 bodies[3];
+  int rayCount = plastic ? 1 : 5;
+  vec3 rays[5] = vec3[5](
+    r, normalize(r + spread * tangent), normalize(r - spread * tangent),
+    normalize(r + spread * across), normalize(r - spread * across));
+  float depths[5] = float[5](${NEAR}, ${NEAR}, ${NEAR}, ${NEAR}, ${NEAR});
+  int hits[5] = int[5](-1, -1, -1, -1, -1);
+  float thicknesses[5];
+  vec3 bodies[5];
+  vec2 candidates = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
   for (int i = int(candidates.x); i < int(candidates.y); ++i) {
     vec4 ids = localRecord(i);
     for (int k = 0; k < 4; ++k) {
@@ -138,10 +170,10 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic) 
       if (id < 0) break;
       vec4 sphere = localRecord(id * 3);
       if (dot(sphere.xyz - p, geometric) + sphere.w <= 0.0) continue;
-      vec4 cone = vec4(sphere.xyz, sphere.w + 2.0 * spread * ${NEAR});
-      if (!plastic && !localSphere(p, r, cone, max(depths[0], max(depths[1], depths[2])))) continue;
+      vec4 cone = vec4(sphere.xyz, sphere.w + spread * ${NEAR});
+      if (!plastic && !localSphere(p, r, cone, ${NEAR})) continue;
       for (int j = 0; j < rayCount; ++j) {
-        if (dot(rays[j], geometric) > 0.0) localHit(id, sphere, p, rays[j], depths[j], hits[j], bodies[j]);
+        if (dot(rays[j], geometric) > 0.0) localHit(id, sphere, p, rays[j], depths[j], hits[j], bodies[j], thicknesses[j]);
       }
     }
   }
@@ -149,11 +181,17 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic) 
   for (int j = 0; j < rayCount; ++j) {
     if (hits[j] < 0) continue;
     float weight = 1.0 - smoothstep(0.65, ${NEAR}, depths[j]);
-    weight *= plastic ? 1.0 : (j == 0 ? 0.5 : 0.25);
-    near += weight * vec4(localHitColor(hits[j], p + rays[j] * depths[j], bodies[j]), 1.0);
+    float feather = plastic ? 0.0 : 0.0015 + spread * depths[j] * 0.40;
+    if (!plastic) {
+      weight *= 0.20 * smoothstep(0.0, 0.035, dot(rays[j], geometric));
+      weight *= smoothstep(0.0, 2.0 * feather, thicknesses[j]);
+    }
+    near += weight * vec4(localHitColor(hits[j], p + rays[j] * depths[j], bodies[j], feather), 1.0);
   }
   if (localReflectionMode == 2 || near.a >= 0.999) return near;
-  return near + (1.0 - near.a) * localWash(p, r, owner, 0.75);
+  vec4 owner = localRecord(ownerId * 3);
+  float fade = plastic ? 1.0 : smoothstep(0.0, 0.035, horizon);
+  return near + fade * (1.0 - near.a) * localWash(p, r, owner, 0.75);
 }
 `;
 
@@ -282,7 +320,12 @@ if (localReflectionMode != 0 && ${plastic
   mat3 toLocal = mat3(localFromWorld);
   vec3 incident = -toLocal * inverseTransformDirection(geometryViewDir, viewMatrix);
   vec3 coatNormal = toLocal * inverseTransformDirection(geometryClearcoatNormal, viewMatrix);
-  local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness, ${plastic});
+#ifdef USE_CLEARCOAT_NORMALMAP
+  const bool mirror = false;
+#else
+  const bool mirror = ${!plastic};
+#endif
+  local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness, ${plastic}, mirror);
   // Blend into the same indirect clear-coat lobe that already carries the studio.
   clearcoatRadiance = mix(clearcoatRadiance, local.rgb * 3.3 / max(local.a, 0.001), local.a * ${plastic ? "0.80" : "0.85"});
 }

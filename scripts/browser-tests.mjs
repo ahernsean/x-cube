@@ -3044,6 +3044,43 @@ labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is o
     `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
+labTest("reflections: the orange seam softens during a tilt and is sharp with the bump map off", async ({ page, probe, check, settle, flip }) => {
+  const debug = {
+    lab: "x-cube debug 1",
+    base: "DXRT TXDP WSAD DXUT EXPR HHZC GOES JKKN MEKN ODWI GRYS",
+    view: [0.19083, 0.29747, -0.02837, 0.93503],
+    zoom: 1.9959939696212057,
+  };
+  const sample = async () => page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const rect = document.querySelector("#scene").getBoundingClientRect();
+    const center = p.sticker("Lx.UF", "U");
+    const width = 260, height = 240;
+    const x = Math.floor(width * (center.x - rect.left) / rect.width) + 10;
+    const y = Math.floor(height * (center.y - rect.top) / rect.height) - 4;
+    const pixels = p.reflectionFrame(2, width, height);
+    const i = 4 * ((height - 1 - y) * width + x);
+    return pixels[i] - pixels[i + 1];
+  });
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+  const atEdge = await sample();
+  // A 0.02-radian turn of the view moves the orange sticker across the reflected sample.
+  const [x, y, z, w] = debug.view, sin = Math.sin(0.01), cos = Math.cos(0.01);
+  const tilted = [cos * x + sin * z, cos * y + sin * w, cos * z - sin * x, cos * w - sin * y];
+  await probe("restoreDebug", JSON.stringify({ ...debug, view: tilted }));
+  await settle();
+  const pastEdge = await sample();
+  check(atEdge > 25 && atEdge < 95 && pastEdge < atEdge && atEdge - pastEdge < 65,
+    `the orange blends into the adjoining reflection over the tilt (${atEdge} → ${pastEdge})`);
+
+  await probe("restoreDebug", JSON.stringify(debug));
+  await flip("bump-map", false);
+  await settle();
+  const mirror = await sample();
+  check(mirror > 105 && mirror > atEdge + 25, `the same point shows the sharp orange reflection with Bump map off (${mirror})`);
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
+
 labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
   // The Gloss switch turns the sticker film off and on without errors.
   await flip("gloss", false);

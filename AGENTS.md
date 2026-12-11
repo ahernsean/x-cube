@@ -692,7 +692,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   comes from a small texture generated in code (broad soft crinkles, tiny nicks and
   dents, patches of more and less shine), turned and offset differently on each sticker. Only the
   coat carries the crinkles, so they show in reflections while the color stays smooth.
-  Turning off Gloss removes the film. Turning off Bump map smooths its surface while keeping its reflections.
+  Turning off Gloss removes the film. Turning off Bump map gives the sticker a smooth
+  surface with sharp local reflections. With Bump map on, distant reflections soften.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel has a six-color palette for
   both puzzles. One editor engine matches colors to pieces by kind, reports problems, and
   offers correction hints. The Lab uses the same halos, rings for circled stickers, and Show control on both
