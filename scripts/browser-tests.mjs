@@ -2974,6 +2974,33 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
 
 // ---- The effect switches, edge glow and shading.
 
+labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "A2:NKID DJIB PENZ YRJU IMTM WLXR",
+    turns: "R U F",
+    view: [-0.1148330338588425, -0.38637997081495534, 0.04855062800264834, 0.9138745696255896],
+    zoom: 1.75,
+  }));
+  await settle();
+  const size = 160, x = 85, y = 151;
+  const receiver = await page.locator("#scene").evaluate((canvas, { size, x, y }) => {
+    const r = canvas.getBoundingClientRect();
+    return window.xcubeProbe.at3d(r.left + (x + 0.5) * r.width / size, r.top + (y + 0.5) * r.height / size);
+  }, { size, x, y });
+  check(receiver?.slot === "DFR" && receiver?.color === "W", "the seam sample is on the tilted white sticker");
+  const i = ((size - 1 - y) * size + x) * 4;
+  const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
+  const yellow = await sample(2);
+  const gray = await sample(2, ["DR", 3]);
+  check(yellow[3] > 150 && yellow[0] - yellow[2] > 100 && yellow[1] - yellow[2] > 70,
+    `the nearby yellow sticker supplies the reflection (${yellow.join("/")})`);
+  check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
+    `the same reflected sticker contributes neutral gray when shown gray (${gray.join("/")})`);
+  const studio = await sample(0), coat = await sample(1);
+  check(coat[0] - coat[2] > studio[0] - studio[2] + 8, "the reflected tint reaches the rendered clear coat");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
 labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
   // The Gloss switch turns the sticker film off and on without errors.
   await flip("gloss", false);

@@ -17,6 +17,7 @@ import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
 import { exposedRanges, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
+import { StickerReflections } from "./sticker-reflections.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
@@ -65,6 +66,9 @@ const drawingPointers = new Set<number>();
 const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let volumeOcclusion: VolumeOcclusion;
+let stickerReflections: StickerReflections;
+let reflectionBlankFaces: ShapeFace[] = [];
+let reflectionBlankRadius = 0;
 let volumePiecesReady = false;
 
 function prepareVolumePieces() {
@@ -361,6 +365,7 @@ function initScene(canvas: HTMLCanvasElement) {
   // room's bright panels otherwise mirror off whole faces. The key-light glints are unaffected.
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
   const volume = volumeOcclusion = new VolumeOcclusion(THREE);
+  const reflections = stickerReflections = new StickerReflections(THREE);
   const gridBodyMat = volume.material(bodyMat.clone());
   const polygonBodyMat = volume.material(bodyMat.clone());
   polygonBodyMat.color.setHex(0x35363a);
@@ -403,6 +408,7 @@ function initScene(canvas: HTMLCanvasElement) {
     if (!materials.has(c)) {
       const m = new THREE.MeshPhysicalMaterial({ color: STICKER[c], roughness: LIGHT.stickerRough, metalness: 0, specularIntensity: LIGHT.stickerSpec });
       if (shading) volume.material(m);
+      reflections.material(m);
       materials.set(c, m);
       setStickerGloss(m);
       stickerMats.push(m);
@@ -501,6 +507,8 @@ function initScene(canvas: HTMLCanvasElement) {
   buildPieceMeshes = () => {
     volumePiecesReady = false;
     volume.clearPieces();
+    reflections.clear();
+    for (const g of blanks) delete g.userData.reflectionOwner;
     const discarded = new Set<any>();
     for (const group of meshes) {
       for (const mesh of group.children) {
@@ -534,18 +542,23 @@ function initScene(canvas: HTMLCanvasElement) {
         body = geometry;
         const front = faces.find((f) => f.normal[2] === 1)!;
         plane = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve).geometry;
+        reflectionBlankFaces = faces;
+        reflectionBlankRadius = look.radius;
         copyLook!.body = body;
         copyLook!.plane = plane;
       }
       const bodyMesh = pieceBody(geometry, grid);
       g.add(bodyMesh);
       registerProbeMesh(bodyMesh, c.id);
-      for (const face of faces) {
+      const owner = reflections.add(g, bodyMesh, faces, look.radius);
+      g.userData.reflectionOwner = owner;
+      for (const [faceIndex, face] of faces.entries()) {
         if (!face.sticker) continue;
         const { index } = face.sticker;
         const sticker = pieceSticker(look, face, c.id);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
+        reflections.sticker(owner, faceIndex, sticker);
         stickerMesh3d[c.id * 6 + index] = sticker;
       }
       if (grid) {
@@ -1540,6 +1553,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", r
 function drawPuzzleView(cam: any) {
   if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
   else volumeOcclusion.update(pivot, false);
+  if (glossOn) stickerReflections.update(pivot, renderer);
   renderer.render(scene, cam);
 }
 
@@ -4708,6 +4722,7 @@ let outlineMaterial: any = null;
 let flatOutlineMaterial: any = null;
 function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
   for (const g of overlays) g.parent?.remove(g);
+  stickerReflections.clearOverlays();
   outlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.1), transparent: true, depthWrite: false });
   flatOutlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.06), transparent: true, depthWrite: false });
   list.forEach(([t, d, color], n) => {
@@ -4909,6 +4924,22 @@ function drawEdit() {
   placeOverlays(over);
   syncMeshes(drawn);
   placeGhosts();
+  const blankAt = new Map<number, any>();
+  for (const g of blanks) {
+    if (!g.parent) continue;
+    g.userData.reflectionOwner ??= stickerReflections.add(g, g.children[0], reflectionBlankFaces, reflectionBlankRadius);
+    blankAt.set(g.userData.slot, g);
+  }
+  over.forEach(([slot, dir, color], i) => {
+    if (color === UNPAINTED) return;
+    const id = drawn.occ[slot];
+    const group = id < 0 ? blankAt.get(slot) : meshes[id];
+    if (!group) return;
+    const local = id < 0 ? dir : ROT_DIR[ROT_INV[drawn.ori[slot]] * 6 + dir];
+    const overlay = overlays[i];
+    overlay.updateMatrix();
+    stickerReflections.overlay(group.userData.reflectionOwner, new THREE.Vector3(...DIRS[local]), overlay.children[0]);
+  });
   placeHalos();
 }
 
@@ -8228,6 +8259,26 @@ function installProbe() {
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
     axisDrawnFrame: probeDrawnLight,
+    reflectionTiming: () => ({ ...stickerReflections.timing }),
+    reflectionEnabled(enabled: boolean) {
+      stickerReflections.mode.value = enabled ? 1 : 0;
+      requestDraw();
+    },
+    /** Sample the clear coat at one pose, with an optional source sticker shown in guide gray. */
+    reflectionFrame(mode: 0 | 1 | 2, w: number, h: number, gray?: [string, number]) {
+      const source = gray && stickerMesh3d[app.current.occ[slotByName(gray[0])] * 6 + gray[1]];
+      const original = source?.material;
+      const previous = stickerReflections.mode.value;
+      if (source) source.material = grayMaterial!("W", 1).sticker;
+      stickerReflections.mode.value = mode;
+      try {
+        return Array.from(probeImage(camera, 0, w, h, "drawn"));
+      } finally {
+        if (source) source.material = original;
+        stickerReflections.mode.value = previous;
+        requestDraw();
+      }
+    },
     glowStats: () => {
       const bands = glows.flatMap((list) => list ?? []);
       return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };
@@ -8790,7 +8841,7 @@ function installProbe() {
   // Tests can change the view through the probe without input. Polling drawing and
   // warm-up progress must leave the frame and idle scheduler alone.
   const probe = (window as any).xcubeProbe;
-  const readOnly = new Set(["idle", "drawCount", "shaderTimings", "shaderPrograms"]);
+  const readOnly = new Set(["idle", "drawCount", "shaderTimings", "shaderPrograms", "reflectionTiming"]);
   for (const [k, f] of Object.entries(probe))
     if (typeof f === "function" && !readOnly.has(k))
       probe[k] = function (this: any, ...a: any[]) {

@@ -1,0 +1,485 @@
+import type * as Three from "three";
+import type { ShapeFace } from "../core/piece-faces.ts";
+import { convexFaces } from "../core/polyhedron.ts";
+
+const WIDTH = 256;
+const VOLUME_SIZE = 40;
+const VOLUME_WIDTH = 7.2;
+const NEAR = 1.15;
+const RECORD = 5;
+
+type Sticker = Three.Mesh<Three.BufferGeometry, Three.MeshPhysicalMaterial>;
+type Face = {
+  normal: Three.Vector3;
+  offset: number;
+  receiver: number;
+  sticker?: Sticker;
+  overlay?: Sticker;
+  color: number;
+};
+type Piece = {
+  group: Three.Group;
+  body: Sticker;
+  id: number;
+  bounds: Three.Sphere;
+  points: Three.Vector3[];
+  posedPoints: Three.Vector3[];
+  faces: Face[];
+  matrix: Three.Matrix4;
+  visible: boolean;
+};
+type Outline = { edges: number[][]; samples: Three.Vector3[] };
+
+const shader = `
+uniform highp sampler2D localPlanes;
+uniform highp sampler3D localColor;
+uniform mat4 localFromWorld;
+uniform int localPieceCount;
+uniform int localReceiverCount;
+uniform int localReflectionMode;
+varying vec3 vLocalPosition;
+varying vec3 vLocalNormal;
+flat varying float vLocalReceiver;
+
+vec4 localRecord(int i) {
+  return texelFetch(localPlanes, ivec2(i % ${WIDTH}, i / ${WIDTH}), 0);
+}
+
+bool localSphere(vec3 p, vec3 d, vec4 sphere, float limit) {
+  vec3 delta = sphere.xyz - p;
+  float t = clamp(dot(delta, d), 0.0, limit);
+  vec3 gap = delta - t * d;
+  return dot(gap, gap) < sphere.w * sphere.w;
+}
+
+void localHit(int piece, vec4 sphere, vec3 p, vec3 d, inout float closest, inout int hit, inout vec3 body) {
+  if (!localSphere(p, d, sphere, closest)) return;
+  vec4 range = localRecord(piece * 3 + 1);
+  float enter = 0.0, leave = closest;
+  int face = -1;
+  for (int i = int(range.x); i < int(range.y); i += ${RECORD}) {
+    vec4 plane = localRecord(i);
+    float gap = plane.w - dot(plane.xyz, p);
+    float approach = dot(plane.xyz, d);
+    if (abs(approach) < 0.00001) {
+      if (gap < 0.0) return;
+    } else {
+      float t = gap / approach;
+      if (approach < 0.0 && t > enter) {
+        enter = t;
+        face = i;
+      }
+      if (approach > 0.0) leave = min(leave, t);
+      if (leave < enter) return;
+    }
+  }
+  if (face < 0 || enter >= closest) return;
+  closest = enter;
+  hit = face;
+  body = localRecord(piece * 3 + 2).rgb;
+}
+
+vec3 localHitColor(int hit, vec3 point, vec3 body) {
+  vec4 color = localRecord(hit + 1);
+  if (color.w == 0.0) return body;
+  vec4 center = localRecord(hit + 2);
+  vec3 delta = point - center.xyz;
+  vec2 xy = vec2(dot(delta, localRecord(hit + 3).xyz), dot(delta, localRecord(hit + 4).xyz));
+  for (int i = int(color.w); i < int(center.w); ++i) {
+    vec3 edge = localRecord(i).xyz;
+    if (dot(edge.xy, xy) > edge.z) return body;
+  }
+  return color.rgb;
+}
+
+// Coarse, premultiplied color samples. Leave room in the cone for the studio wherever
+// it sees empty space. Keep its filter footprint clear of the sticker's own piece.
+vec4 localWash(vec3 p, vec3 d, vec4 owner, float start) {
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < 3; ++i) {
+    float level = 1.0 + float(i) * 0.5;
+    float radius = exp2(ceil(level)) * ${VOLUME_WIDTH / VOLUME_SIZE} * 1.5;
+    float distance = start + float(i) * 0.58;
+    vec3 q = p + d * distance;
+    vec3 filterGap = max(abs(q - owner.xyz) - vec3(radius), vec3(0.0));
+    if (dot(filterGap, filterGap) < owner.w * owner.w) continue;
+    vec3 uv = q / ${VOLUME_WIDTH.toFixed(1)} + 0.5;
+    if (any(greaterThan(abs(uv - 0.5), vec3(0.5)))) continue;
+    vec4 tap = textureLod(localColor, uv, level) * exp(-0.5 * distance);
+    sum += (1.0 - sum.a) * tap;
+  }
+  return sum;
+}
+
+vec4 localReflection(vec3 incident, vec3 normal, float roughness) {
+  vec4 receiver = localRecord(localPieceCount * 3 + int(vLocalReceiver) - 1);
+  int ownerId = int(receiver.x);
+  vec4 owner = localRecord(ownerId * 3);
+  vec3 geometric = normalize(vLocalNormal);
+  vec3 p = vLocalPosition + geometric * 0.003;
+  vec3 r = normalize(reflect(incident, normal));
+  if (dot(r, geometric) <= 0.0) return vec4(0.0);
+  // A fixed angular spread covers more of the hit surface as the ray gets longer.
+  vec3 tangent = normalize(cross(abs(r.z) < 0.85 ? vec3(0, 0, 1) : vec3(0, 1, 0), r));
+  vec3 across = cross(r, tangent);
+  float spread = 0.24 * roughness * roughness;
+  vec3 rays[3] = vec3[3](r, normalize(r + spread * (tangent + across)), normalize(r - spread * (tangent + across)));
+  float depths[3] = float[3](${NEAR}, ${NEAR}, ${NEAR});
+  int hits[3] = int[3](-1, -1, -1);
+  vec3 bodies[3];
+  for (int i = int(receiver.y); i < int(receiver.z); ++i) {
+    vec4 ids = localRecord(i);
+    for (int k = 0; k < 4; ++k) {
+      int id = int(ids[k]);
+      if (id < 0) break;
+      vec4 sphere = localRecord(id * 3);
+      if (dot(sphere.xyz - p, geometric) + sphere.w <= 0.0) continue;
+      vec4 cone = vec4(sphere.xyz, sphere.w + 2.0 * spread * ${NEAR});
+      if (!localSphere(p, r, cone, max(depths[0], max(depths[1], depths[2])))) continue;
+      for (int j = 0; j < 3; ++j) {
+        if (dot(rays[j], geometric) > 0.0) localHit(id, sphere, p, rays[j], depths[j], hits[j], bodies[j]);
+      }
+    }
+  }
+  vec4 near = vec4(0.0);
+  for (int j = 0; j < 3; ++j) {
+    if (hits[j] < 0) continue;
+    float weight = 1.0 - smoothstep(0.65, ${NEAR}, depths[j]);
+    weight *= j == 0 ? 0.5 : 0.25;
+    near += weight * vec4(localHitColor(hits[j], p + rays[j] * depths[j], bodies[j]), 1.0);
+  }
+  if (localReflectionMode == 2 || near.a >= 0.999) return near;
+  return near + (1.0 - near.a) * localWash(p, r, owner, 0.75);
+}
+`;
+
+/** One-bounce clear-coat reflections in the moving puzzle's coordinate system. */
+export class StickerReflections {
+  private pieces: Piece[] = [];
+  private outlines = new WeakMap<Three.BufferGeometry, Outline>();
+  private texture: Three.DataTexture;
+  private planeData = new Float32Array(WIDTH * 4);
+  private three: typeof Three;
+  private colorData = new Uint8Array(VOLUME_SIZE ** 3 * 4);
+  private colorVolume: Three.Data3DTexture;
+  private fromWorld: { value: Three.Matrix4 };
+  private count = { value: 0 };
+  private receivers = { value: 0 };
+  readonly mode = { value: 1 }; // 0: room only, 1: clear coat, 2: near reflection probe
+  private dirty = true;
+  private matrix: Three.Matrix4;
+  private stickerMatrix: Three.Matrix4;
+  private vector: Three.Vector3;
+  private color: Three.Color;
+  readonly timing = { planes: 0, planeUpload: 0, volume: 0, volumeUpload: 0, updated: false };
+
+  constructor(three: typeof Three) {
+    this.three = three;
+    this.texture = new three.DataTexture(this.planeData, WIDTH, 1, three.RGBAFormat, three.FloatType);
+    this.colorVolume = new three.Data3DTexture(this.colorData, VOLUME_SIZE, VOLUME_SIZE, VOLUME_SIZE);
+    this.colorVolume.format = three.RGBAFormat;
+    this.colorVolume.minFilter = three.LinearMipmapLinearFilter;
+    this.colorVolume.magFilter = three.LinearFilter;
+    this.colorVolume.generateMipmaps = true;
+    this.fromWorld = { value: new three.Matrix4() };
+    this.matrix = new three.Matrix4();
+    this.stickerMatrix = new three.Matrix4();
+    this.vector = new three.Vector3();
+    this.color = new three.Color();
+  }
+
+  clear() {
+    this.pieces = [];
+    this.receivers.value = 0;
+    this.dirty = true;
+  }
+
+  add(group: Three.Group, body: Sticker, faces: ShapeFace[], radius: number) {
+    const owner = this.pieces.length;
+    const planes = faces.map(({ normal, vertices }) => ({
+      normal,
+      offset: new this.three.Vector3(...normal).dot(this.vector.set(...vertices[0])) + radius,
+    }));
+    const points = [...new Set(convexFaces(planes).flatMap((face) => face.vertices))]
+      .map((p) => new this.three.Vector3(...p));
+    this.pieces.push({
+      id: owner, group, body, bounds: new this.three.Sphere().setFromPoints(points),
+      points, posedPoints: points.map((p) => p.clone()),
+      matrix: new this.three.Matrix4(), visible: false,
+      faces: planes.map(({ normal, offset }) => ({
+        normal: new this.three.Vector3(...normal), offset, receiver: this.receivers.value++, color: -1,
+      })),
+    });
+    this.dirty = true;
+    return owner;
+  }
+
+  sticker(owner: number, face: number, mesh: Sticker, overlay = false) {
+    const entry = this.pieces[owner].faces[face];
+    if (overlay) entry.overlay = mesh;
+    else entry.sticker = mesh;
+    const geometry = mesh.geometry;
+    const ids = new Float32Array(geometry.attributes.position.count).fill(entry.receiver + 1);
+    geometry.setAttribute("localReflectionReceiver", new this.three.BufferAttribute(ids, 1));
+    this.dirty = true;
+  }
+
+  clearOverlays() {
+    for (const piece of this.pieces) {
+      for (const face of piece.faces) {
+        if (!face.overlay) continue;
+        face.overlay = undefined;
+        this.dirty = true;
+      }
+    }
+  }
+
+  overlay(owner: number, normal: Three.Vector3, mesh: Sticker) {
+    const face = this.pieces[owner]?.faces.findIndex((f) => f.normal.dot(normal) > 0.999);
+    if (face !== undefined && face >= 0) this.sticker(owner, face, mesh, true);
+  }
+
+  material(mat: Three.MeshPhysicalMaterial) {
+    const previous = mat.onBeforeCompile;
+    const key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + "/local-clearcoat";
+    mat.onBeforeCompile = (program, renderer) => {
+      previous.call(mat, program, renderer);
+      Object.assign(program.uniforms, {
+        localPlanes: { value: this.texture }, localColor: { value: this.colorVolume },
+        localFromWorld: this.fromWorld, localPieceCount: this.count, localReceiverCount: this.receivers, localReflectionMode: this.mode,
+      });
+      program.vertexShader = `
+uniform mat4 localFromWorld;
+attribute float localReflectionReceiver;
+varying vec3 vLocalPosition;
+varying vec3 vLocalNormal;
+flat varying float vLocalReceiver;
+` + program.vertexShader.replace("#include <worldpos_vertex>", `#include <worldpos_vertex>
+mat4 localFromModel = localFromWorld * modelMatrix;
+vLocalPosition = (localFromModel * vec4(transformed, 1.0)).xyz;
+vLocalNormal = mat3(localFromModel) * normal;
+vLocalReceiver = localReflectionReceiver;
+`);
+      program.fragmentShader = program.fragmentShader
+        .replace("void main() {", shader + "\nvoid main() {")
+        .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
+#ifdef USE_CLEARCOAT
+vec4 local = vec4(0.0);
+if (localReflectionMode != 0 && vLocalReceiver > 0.0 && int(vLocalReceiver) <= localReceiverCount) {
+  mat3 toLocal = mat3(localFromWorld);
+  vec3 incident = -toLocal * inverseTransformDirection(geometryViewDir, viewMatrix);
+  vec3 coatNormal = toLocal * inverseTransformDirection(geometryClearcoatNormal, viewMatrix);
+  local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness);
+  // Blend into the same indirect clear-coat lobe that already carries the studio.
+  clearcoatRadiance = mix(clearcoatRadiance, local.rgb * 2.0 / max(local.a, 0.001), local.a * 0.45);
+}
+#endif
+`)
+        .replace("#include <opaque_fragment>", `#include <opaque_fragment>
+#ifdef USE_CLEARCOAT
+if (localReflectionMode == 2) {
+  gl_FragColor = vec4(local.rgb, local.a);
+  return;
+}
+#endif
+`);
+    };
+    return mat;
+  }
+
+  update(pivot: Three.Group, renderer: Three.WebGLRenderer) {
+    const start = performance.now();
+    this.timing.updated = false;
+    this.timing.volume = this.timing.planeUpload = this.timing.volumeUpload = 0;
+    if (!this.mode.value) {
+      this.timing.planes = 0;
+      return;
+    }
+    pivot.updateMatrix();
+    this.fromWorld.value.copy(pivot.matrix).invert();
+    this.count.value = this.pieces.length;
+    for (const piece of this.pieces) {
+      const { group } = piece;
+      const visible = group.parent !== null && group.visible && piece.body.visible;
+      if (visible !== piece.visible) {
+        piece.visible = visible;
+        this.dirty = true;
+      }
+      if (!visible) continue;
+      group.updateMatrix();
+      this.matrix.copy(group.matrix);
+      if (group.parent !== pivot) {
+        group.parent!.updateMatrix();
+        this.matrix.premultiply(group.parent!.matrix);
+      }
+      if (!piece.matrix.equals(this.matrix)) {
+        piece.matrix.copy(this.matrix);
+        this.dirty = true;
+      }
+      for (const face of piece.faces) {
+        const mesh = face.overlay ?? face.sticker;
+        const color = mesh?.visible && mesh.material.visible ? mesh.material.color.getHex(this.three.LinearSRGBColorSpace) : -1;
+        if (color !== face.color) {
+          face.color = color;
+          this.dirty = true;
+        }
+      }
+    }
+    if (!this.dirty) {
+      this.timing.planes = performance.now() - start;
+      return;
+    }
+
+    // Each piece starts with a sphere, its face range, and its plastic color.
+    // One record per sticker points at its candidate list. The remaining records
+    // hold face planes, sticker colors and frames, and the sticker outline edges.
+    const entries: number[] = new Array(this.pieces.length * 12 + this.receivers.value * 4).fill(0);
+    const patches: { outline: Outline; matrix: Three.Matrix4; color: number }[] = [];
+    for (const [id, piece] of this.pieces.entries()) {
+      const { bounds, matrix, visible } = piece;
+      if (!visible) continue;
+      const index = id * 12;
+      const c = this.vector.copy(bounds.center).applyMatrix4(matrix);
+      entries[index] = c.x;
+      entries[index + 1] = c.y;
+      entries[index + 2] = c.z;
+      entries[index + 3] = bounds.radius + 0.004;
+      piece.points.forEach((p, i) => piece.posedPoints[i].copy(p).applyMatrix4(matrix));
+      entries[index + 4] = entries.length / 4;
+      const bodyColor = piece.body.material.color;
+      entries[index + 8] = bodyColor.r;
+      entries[index + 9] = bodyColor.g;
+      entries[index + 10] = bodyColor.b;
+      const faceStart = entries.length;
+      for (const face of piece.faces) {
+        const n = this.vector.copy(face.normal).transformDirection(matrix);
+        const e = matrix.elements;
+        entries.push(n.x, n.y, n.z, face.offset + n.x * e[12] + n.y * e[13] + n.z * e[14]);
+        for (let j = 1; j < RECORD; ++j) entries.push(0, 0, 0, 0);
+      }
+      entries[index + 5] = entries.length / 4;
+      for (const [i, face] of piece.faces.entries()) {
+        if (face.color < 0) continue;
+        const mesh = (face.overlay ?? face.sticker)!;
+        const outline = this.outline(mesh.geometry);
+        if (!outline.edges.length) continue;
+        mesh.updateMatrix();
+        this.stickerMatrix.multiplyMatrices(face.overlay ? mesh.parent!.matrix : matrix, mesh.matrix);
+        const e = this.stickerMatrix.elements;
+        const at = faceStart + i * RECORD * 4 + 4;
+        const color = mesh.material.color;
+        const data = [
+          color.r, color.g, color.b, entries.length / 4,
+          e[12], e[13], e[14], entries.length / 4 + outline.edges.length,
+          e[0], e[1], e[2], 0,
+          e[4], e[5], e[6], 0];
+        for (let j = 0; j < data.length; ++j) entries[at + j] = data[j];
+        for (const edge of outline.edges) entries.push(edge[0], edge[1], edge[2], 0);
+        patches.push({ outline, matrix: this.stickerMatrix.clone(), color: face.color });
+      }
+    }
+    // A piece entirely behind the sticker plane, or beyond its trace radius,
+    // cannot be a near hit. Put the shortlist for each sticker in the texture.
+    const receiverStart = this.pieces.length * 12;
+    for (const [id, piece] of this.pieces.entries()) {
+      if (!piece.visible) continue;
+      const at = id * 12;
+      const nearby = this.pieces.filter((candidate, other) => {
+        if (other === id || !candidate.visible) return false;
+        const b = other * 12;
+        const x = entries[at] - entries[b], y = entries[at + 1] - entries[b + 1], z = entries[at + 2] - entries[b + 2];
+        const limit = entries[at + 3] + entries[b + 3] + NEAR;
+        return x * x + y * y + z * z <= limit * limit;
+      });
+      for (const [i, face] of piece.faces.entries()) {
+        if (face.color < 0) continue;
+        const plane = (entries[at + 4] + i * RECORD) * 4;
+        const [x, y, z, offset] = entries.slice(plane, plane + 4);
+        const header = receiverStart + face.receiver * 4;
+        entries[header] = id;
+        entries[header + 1] = entries.length / 4;
+        for (const candidate of nearby) {
+          if (candidate.posedPoints.some((p) => x * p.x + y * p.y + z * p.z > offset + 0.001)) {
+            entries.push(candidate.id);
+          }
+        }
+        while (entries.length % 4 !== 0) entries.push(-1);
+        entries[header + 2] = entries.length / 4;
+      }
+    }
+    const height = Math.max(1, Math.ceil(entries.length / (WIDTH * 4)));
+    if (this.texture.image.height < height) {
+      this.texture.dispose();
+      this.planeData = new Float32Array(WIDTH * height * 4);
+      this.texture.source.data = { data: this.planeData, width: WIDTH, height };
+    }
+    this.planeData.set(entries);
+    this.texture.needsUpdate = true;
+    const packed = performance.now();
+    this.timing.planes = packed - start;
+
+    this.colorData.fill(0);
+    const scale = VOLUME_SIZE / VOLUME_WIDTH;
+    for (const { outline, matrix, color } of patches) {
+      for (const point of outline.samples) {
+        const p = this.vector.copy(point).applyMatrix4(matrix);
+        const x = Math.floor(p.x * scale + VOLUME_SIZE / 2);
+        const y = Math.floor(p.y * scale + VOLUME_SIZE / 2);
+        const z = Math.floor(p.z * scale + VOLUME_SIZE / 2);
+        if (Math.min(x, y, z) < 0 || Math.max(x, y, z) >= VOLUME_SIZE) continue;
+        const at = 4 * (x + VOLUME_SIZE * (y + VOLUME_SIZE * z));
+        this.colorData[at] = color >> 16;
+        this.colorData[at + 1] = (color >> 8) & 255;
+        this.colorData[at + 2] = color & 255;
+        this.colorData[at + 3] = 255;
+      }
+    }
+    this.colorVolume.needsUpdate = true;
+    const voxelized = performance.now();
+    this.timing.volume = voxelized - packed;
+    renderer.initTexture(this.texture);
+    const uploaded = performance.now();
+    renderer.initTexture(this.colorVolume);
+    this.timing.planeUpload = uploaded - voxelized;
+    this.timing.volumeUpload = performance.now() - uploaded;
+    this.timing.updated = true;
+    this.dirty = false;
+  }
+
+  private outline(geometry: Three.BufferGeometry): Outline {
+    const cached = this.outlines.get(geometry);
+    if (cached) return cached;
+    const p = geometry.getAttribute("position");
+    // ShapeGeometry stores the perimeter in order. Use the same rounded polygon
+    // the rasterizer draws. Its plane geometry counterpart is the editor overlay.
+    const indices = geometry.type === "PlaneGeometry" ? [0, 1, 3, 2] : Array.from({ length: p.count }, (_, i) => i);
+    const centerX = indices.reduce((sum, i) => sum + p.getX(i), 0) / indices.length;
+    const centerY = indices.reduce((sum, i) => sum + p.getY(i), 0) / indices.length;
+    const edges: number[][] = [];
+    for (const [j, a] of indices.entries()) {
+      const b = indices[(j + 1) % indices.length];
+      let x = p.getY(b) - p.getY(a), y = p.getX(a) - p.getX(b);
+      const length = Math.hypot(x, y);
+      if (length < 1e-6) continue;
+      if (x * (centerX - p.getX(a)) + y * (centerY - p.getY(a)) > 0) {
+        x = -x;
+        y = -y;
+      }
+      edges.push([x / length, y / length, (x * p.getX(a) + y * p.getY(a)) / length]);
+    }
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox!;
+    const samples: Three.Vector3[] = [];
+    const step = 0.115;
+    for (let x = min.x + step / 2; x <= max.x; x += step) {
+      for (let y = min.y + step / 2; y <= max.y; y += step) {
+        if (edges.every(([a, b, c]) => a * x + b * y <= c)) samples.push(new this.three.Vector3(x, y, 0));
+      }
+    }
+    if (!samples.length) samples.push(new this.three.Vector3(centerX, centerY, 0));
+    const result = { edges, samples };
+    this.outlines.set(geometry, result);
+    return result;
+  }
+}
