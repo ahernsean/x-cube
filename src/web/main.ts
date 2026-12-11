@@ -1692,10 +1692,16 @@ const WIDE = window.matchMedia("(min-width: 900px)");
  * rest nothing is drawn, which spares a phone's battery.
  */
 let drawRequested = true;
-function requestDraw() {
+/** What asked for the next frame first (a caller from the stack), for the probe's drawLog. */
+let drawRequestedBy = "start";
+function requestDraw(event?: unknown) {
+  if (!drawRequested)
+    drawRequestedBy = event instanceof Event ? `${event.type} event` : (new Error().stack?.split("\n").slice(2, 4).map((l) => l.trim()).join(" < ") || "?");
   drawRequested = true;
   shaderWarmup?.defer();
 }
+/** Why each of the last frames of the 3D view was drawn, for the drawing test's messages. */
+const drawLog: string[] = [];
 let drawnViewKey = "";
 let arrowWasShown = false;
 for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "keydown", "input", "change", "wheel", "touchstart", "touchend"]) {
@@ -1814,6 +1820,9 @@ function frame(now?: number) {
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
+    const why = [moving && "moving", arrowMoving && "arrow", drawRequested && `asked by ${drawRequestedBy}`, folding && "labels folding", viewKey !== drawnViewKey && `view ${drawnViewKey} -> ${viewKey}`].filter(Boolean).join("; ");
+    drawLog.push(`${Math.round(performance.now())} ms: ${why}`);
+    if (drawLog.length > 12) drawLog.shift();
     drawRequested = false;
     drawnViewKey = viewKey;
     placeHidePill();
@@ -8436,6 +8445,7 @@ function installProbe() {
     bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
+    drawLog: () => drawLog.slice(),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).

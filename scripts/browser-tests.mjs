@@ -824,7 +824,7 @@ labTest("drawing: the views are drawn only when something in them changes", asyn
     return { view: b.view - a.view, flat: b.flat - a.flat };
   };
   const rest = await frames(600);
-  check(rest.view === 0 && rest.flat === 0, `at rest nothing is drawn (${JSON.stringify(rest)} frames in 0.6 s)`);
+  check(rest.view === 0 && rest.flat === 0, `at rest nothing is drawn (${JSON.stringify(rest)} frames in 0.6 s${rest.view ? `; why: ${(await probe("drawLog")).slice(-rest.view).join(" | ")}` : ""})`);
   await page.click(`[data-tab="turn"]`);
   await page.waitForTimeout(500);
   const before = (await probe("drawCount")).view;
