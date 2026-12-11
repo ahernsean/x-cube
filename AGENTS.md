@@ -678,7 +678,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
   owner saw). While it is on, a temporary **Light settings** panel (`setupShaftTuning`,
   `placeShaftTuning`) sits just under the 3D view, as wide as it, so both show at once on a
-  phone (pinned to the bottom of the screen it was out of sight of the view): the light's
+  phone (pinned to the bottom of the screen it was out of sight of the view), moving up
+  over the view only where the view reaches the bottom of the screen (on an iPad, Grid
+  shading fell off it), with two settings to a row where it is 520 pixels wide or more: the light's
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
   its density at the sticker, its overall strength, whether the grid shades it, and the
   range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the

@@ -3065,6 +3065,16 @@ labTest("glow light: a sticker's light fades as a whole, by how its middle faces
   check(await value("tune-fade-end") === 0.1, "moving Fade from past Gone at pushes Gone at along");
 });
 
+labTest("glow light: the Light settings panel stays on screen when the 3D view reaches the bottom", async ({ page, check, flip, settle }) => {
+  await flip("glow-light", true);
+  await settle();
+  const box = () => page.evaluate(() => { const r = document.getElementById("shaft-tune").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: innerHeight }; });
+  const b = await box();
+  check(b.top >= 0 && b.bottom <= b.height, `the panel is on screen (${JSON.stringify(b)})`);
+  const rows = await page.$eval("#shaft-tune-rows", (e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  check(rows === 6, `a wide panel puts two settings on a row (${rows} columns)`);
+}, { context: { viewport: { width: 1180, height: 700 } } });
+
 labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {
   // Solved, from the Home view, Rx.UB shows its U and R faces and hides its blue B sticker.
   // Along the rounded corner the glow is about as strong as along either edge (no gap, and

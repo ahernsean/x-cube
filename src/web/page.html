@@ -530,12 +530,15 @@ details[open] summary { margin-bottom: 8px; }
 }
 .shaft-tune { position: fixed; box-sizing: border-box; z-index: 30; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); font-size: 13px; box-shadow: 0 2px 10px rgb(0 0 0 / 18%); }
 .shaft-tune[hidden] { display: none; }
+.shaft-tune { container-type: inline-size; }
 .shaft-tune-head { display: flex; justify-content: space-between; align-items: center; min-height: 28px; font-weight: 600; }
 .shaft-tune-rows { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: 2px 10px; }
 .shaft-tune-rows[hidden] { display: none; }
 .shaft-tune-rows input[type=range] { width: 100%; margin: 0; height: 28px; }
 .shaft-tune-rows input[type=checkbox] { justify-self: start; width: 20px; height: 20px; margin: 4px 0; }
 .shaft-tune-rows output { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+/* Two settings to a row where the panel is wide, so it stays short. */
+@container (min-width: 520px) { .shaft-tune-rows { grid-template-columns: auto 1fr 3.2em auto 1fr 3.2em; } }
 </style>
 
 <header>

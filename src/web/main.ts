@@ -1314,6 +1314,7 @@ function setupShaftTuning() {
     const open = fold.getAttribute("aria-expanded") !== "true";
     fold.setAttribute("aria-expanded", String(open));
     $("shaft-tune-rows").hidden = !open;
+    placeShaftTuning();
   });
   show();
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeShaftTuning).observe($("scene"));
@@ -1329,7 +1330,9 @@ function placeShaftTuning() {
   const view = $("scene").getBoundingClientRect();
   tune.style.left = `${view.left}px`;
   tune.style.width = `${view.width}px`;
-  tune.style.top = `${view.bottom + 4}px`;
+  // Kept on screen: where the view reaches the bottom, the panel moves up over it.
+  const bottom = visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight;
+  tune.style.top = `${Math.max(4, Math.min(view.bottom + 4, bottom - tune.offsetHeight - 4))}px`;
 }
 
 function applyGlowSettings() {
