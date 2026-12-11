@@ -669,10 +669,14 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   (`xcube-lab-glow-light`), that replaces the 3D view's edge bands with light from each
   hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker's outline with
   sides straight out from it (no widening: the owner wants the gaps between stickers to
-  show in the haze), whose shader steps along the line of sight adding up a haze's glow,
-  stopped and shaded by pieces read from the shading's occupied volume (which is then kept
-  up to date even with Shading off), eased across the volume's cell edges so they don't
-  show as stair steps. It takes each sticker's color from its edge bands'
+  show in the haze), whose shader steps along the line of sight adding up a haze's glow.
+  The line of sight ends at the nearest piece, read from a depth image of the pieces drawn
+  just before (`drawShaftDepth`, at the size of the image being drawn): the occupied
+  volume, a tenth of a piece to a cell, cut the haze into blocks along the Axis Cube's
+  thin pieces. Light blocked on its way from the sticker is still read from the shading's
+  occupied volume (kept up to date even with Shading off). Haze in front of a piece is as
+  bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
+  owner saw). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
   keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
   Cube's sharp corners.

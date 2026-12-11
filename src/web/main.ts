@@ -616,7 +616,7 @@ function initScene(canvas: HTMLCanvasElement) {
       for (const face of faces) {
         if (!face.sticker) continue;
         const shaft = makeShaft(THREE, face, look.radius, look.stickerInset);
-        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms());
+        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene);
         shaftMaterials.push(material);
         const m = new THREE.Mesh(shaft.geometry, material);
         m.layers.set(SHAFT_LAYER);
@@ -1107,6 +1107,10 @@ const GLOW3D_LAYER = 3;
 const GLOWNET_LAYER = 4;
 const SHAFT_LAYER = 13; // glow as light, 3D view only
 const shaftMaterials: any[] = [];
+// The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
+let shaftDepth: any = null;
+let shaftDepthOnly: any = null;
+const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
 const GLOW_LIGHT_KEY = "xcube-lab-glow-light";
 let glowLight = (() => {
   try {
@@ -1573,7 +1577,40 @@ function drawPuzzleView(cam: any) {
   const shafts = glowOn["3d"] && glowLight;
   if (aoOn["3d"] || shafts) prepareVolumePieces().update(pivot, aoOn["3d"], true);
   else volumeOcclusion.update(pivot, false);
+  if (shafts && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
   renderer.render(scene, cam);
+}
+
+/**
+ * Draws the pieces' depth, as `cam` sees them, at the size of the image being drawn, for
+ * the shafts to end each line of sight at the nearest piece. Glass boxes and rings over
+ * the puzzle are left out: the light shows through them.
+ */
+function drawShaftDepth(cam: any) {
+  const target = renderer.getRenderTarget();
+  const size = target ? new THREE.Vector2(target.width, target.height) : renderer.getDrawingBufferSize(new THREE.Vector2());
+  shaftDepth ??= new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1) });
+  if (shaftDepth.width !== size.x || shaftDepth.height !== size.y) shaftDepth.setSize(size.x, size.y);
+  shaftDepthOnly ??= new THREE.MeshBasicMaterial({ colorWrite: false });
+  const mask = cam.layers.mask, shadows = renderer.shadowMap.autoUpdate;
+  const shown: [any, boolean][] = [];
+  for (const g of [...ghosts, ...hintGhosts, ...markRings.map((r) => r.view)]) if (g) (shown.push([g, g.visible]), (g.visible = false));
+  try {
+    renderer.shadowMap.autoUpdate = false;
+    cam.layers.set(0);
+    renderer.setRenderTarget(shaftDepth);
+    renderer.clear();
+    scene.overrideMaterial = shaftDepthOnly;
+    renderer.render(scene, cam);
+  } finally {
+    scene.overrideMaterial = null;
+    renderer.shadowMap.autoUpdate = shadows;
+    renderer.setRenderTarget(target);
+    cam.layers.mask = mask;
+    for (const [o, v] of shown.reverse()) o.visible = v;
+  }
+  shaftScene.sceneDepth.value = shaftDepth.depthTexture;
+  shaftScene.sceneSize.value = size;
 }
 
 function frame(now?: number) {
@@ -8276,6 +8313,7 @@ function installProbe() {
     /** Pixels of the 3D view the light shafts change, and how many of those take a sticker's hue (not a gray). */
     glowLightPixels: () => {
       const n = 160, plain = probeImage(camera, 0, n, n, "drawn"), lit = probeImage(camera, 0, n, n, "drawn", SHAFT_LAYER);
+      const depth = shaftDepth ? [shaftDepth.width, shaftDepth.height] : null;
       let changed = 0, colored = 0;
       for (let i = 0; i < plain.length; i += 4) {
         const d = Math.abs(lit[i] - plain[i]) + Math.abs(lit[i + 1] - plain[i + 1]) + Math.abs(lit[i + 2] - plain[i + 2]);
@@ -8283,8 +8321,10 @@ function installProbe() {
         changed++;
         if (Math.max(lit[i], lit[i + 1], lit[i + 2]) - Math.min(lit[i], lit[i + 1], lit[i + 2]) > 60) colored++;
       }
-      return { changed, colored };
+      return { changed, colored, depth };
     },
+    /** The size of the pieces' depth image the glow's light last read, and of the 3D view's drawing buffer. */
+    shaftDepthSize: () => ({ depth: shaftDepth ? [shaftDepth.width, shaftDepth.height] : null, view: [renderer.domElement.width, renderer.domElement.height] }),
     glowStats: () => {
       const bands = glows.flatMap((list) => list ?? []);
       return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };

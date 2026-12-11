@@ -3000,8 +3000,15 @@ labTest("glow light: the test switch draws each hidden sticker's light in place 
   await settle();
   const on = await probe("effects");
   check(on.glowLight && !on.glow3d && on.glowFlat, `the light replaces the bands in the 3D view only (${JSON.stringify(on)})`);
-  const { changed, colored } = await probe("glowLightPixels");
+  const { changed, colored, depth } = await probe("glowLightPixels");
   check(changed > 200 && colored > 0.5 * changed, `the light colors the view around the puzzle (${colored} of ${changed} pixels changed take a sticker's hue)`);
+  // The light ends each line of sight at the nearest piece, read from a depth image of the
+  // pieces drawn at the size of the image being drawn: the probe's, then the view's own.
+  check(depth?.join() === "160,160", `the pieces' depth is drawn at the size of the probe's image (${JSON.stringify(depth)})`);
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const drawn = await probe("shaftDepthSize");
+  check(drawn.depth?.join() === drawn.view.join(), `the pieces' depth is drawn at the size of the 3D view (${JSON.stringify(drawn)})`);
   await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
   check(await page.$eval("#glow-light", (b) => b.checked) && (await probe("effects")).glowLight, "the switch is kept on the device");

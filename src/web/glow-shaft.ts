@@ -9,12 +9,13 @@ import type { ShapeFace } from "../core/piece-faces.ts";
  * sight through the shaft, adding up the haze's glow. The glow is strongest at the
  * sticker and fades with height; its sides are sharp.
  *
- * Light stops at pieces: a step inside a piece ends the line of sight, and a step whose
- * light would have crossed a piece on its way from the sticker adds nothing. Both are
- * read from the puzzle's occupied volume (`VolumeOcclusion`), which follows the pieces
- * during turns. Haze whose line of sight goes on to meet a piece, inside the shaft or
- * just past it, is dimmed, so it tints a piece without hiding a sticker that can be seen.
- * Only stickers that can't be seen directly glow: the glow fades as the sticker turns
+ * Light stops at pieces. The line of sight ends at the nearest piece drawn, read from a
+ * depth image of the pieces drawn just before (`ShaftScene`), which is exact however thin
+ * or slanted a piece is. A step whose light would have crossed a piece on its way from
+ * the sticker adds nothing; that is read from the puzzle's occupied volume
+ * (`VolumeOcclusion`), which follows the pieces during turns but only to about a tenth
+ * of a piece. Haze in front of a piece is as bright as haze in front of empty space, as
+ * light in a haze is. Only stickers that can't be seen directly glow: the glow fades as the sticker turns
  * toward the viewer.
  */
 
@@ -22,8 +23,8 @@ import type { ShapeFace } from "../core/piece-faces.ts";
 export const SHAFT_DEPTH = 0.62;
 /** The volume is blurred by about a cell next to every piece, its own included; it is read only above this height. */
 const SHAFT_CLEAR = 0.1;
-/** Share of the glow kept where the line of sight goes on to meet a piece. */
-export const SHAFT_IN_FRONT = 0.35;
+/** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */
+const SHAFT_DEPTH_SOFT = 0.02;
 const MAX_SIDES = 8;
 const STEPS = 14;
 
@@ -100,12 +101,19 @@ export interface ShaftVolume {
   volumeWidth: { value: number };
 }
 
+/** The depth of the pieces as the view draws them, drawn just before the shafts, and its size in pixels. */
+export interface ShaftScene {
+  sceneDepth: { value: Three.Texture | null };
+  sceneSize: { value: Three.Vector2 };
+}
+
 /** A material for one shaft: its planes and color are its own. */
-export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: ShaftVolume) {
+export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: ShaftVolume, view: ShaftScene) {
   const planes = Array.from({ length: MAX_SIDES + 2 }, (_, i) => shaft.planes[i]?.clone() ?? new THREE.Vector4(0, 0, 0, 1e3));
   return new THREE.ShaderMaterial({
     uniforms: {
       ...volume,
+      ...view,
       planes: { value: planes },
       planeCount: { value: shaft.planes.length },
       shaftNormal: { value: shaft.normal.clone() },
@@ -128,6 +136,9 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform highp sampler3D pieceVolume;
       uniform mat4 toPuzzleFrame;
       uniform mat4 modelMatrix;
+      uniform mat4 projectionMatrix;
+      uniform sampler2D sceneDepth;
+      uniform vec2 sceneSize;
       uniform float volumeWidth;
       uniform vec4 planes[${MAX_SIDES + 2}];
       uniform int planeCount;
@@ -141,6 +152,15 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
         vec3 q = (toPuzzleFrame * modelMatrix * vec4(p, 1.0)).xyz;
         return textureLod(pieceVolume, q / volumeWidth + 0.5, 0.0).r;
       }
+      // Distance from the camera along its axis, of a point in the shaft's frame and of the
+      // nearest piece drawn at this pixel.
+      float viewDistance(vec3 p) {
+        return -(viewMatrix * modelMatrix * vec4(p, 1.0)).z;
+      }
+      float pieceDistance() {
+        float ndc = texture2D(sceneDepth, gl_FragCoord.xy / sceneSize).r * 2.0 - 1.0;
+        return projectionMatrix[3][2] / (ndc + projectionMatrix[2][2]);
+      }
       void main() {
         vec3 toward = normalize(vCamera - vLocal);
         // Only stickers that can't be seen directly glow.
@@ -153,18 +173,18 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
           float along = dot(planes[i].xyz, ray);
           if (along > 1e-5) leave = min(leave, (planes[i].w - dot(planes[i].xyz, vLocal)) / along);
         }
-        float step = max(leave, 0.0) / float(${STEPS});
-        // seen: how much of the line of sight so far is clear of pieces. The volume holds each
-        // piece as filled cells, so a hard threshold on it shows the cells as stair steps;
-        // easing across the cells' blurred edge keeps the haze's edges smooth.
-        float glow = 0.0, seen = 1.0;
+        // The line of sight ends at the nearest piece drawn: march only that far.
+        float near = viewDistance(vLocal), far = viewDistance(vLocal + ray);
+        float until = (pieceDistance() - near) / max(far - near, 1e-5);
+        leave = min(leave, until + ${SHAFT_DEPTH_SOFT.toFixed(3)});
+        if (leave <= 0.0) discard;
+        float step = leave / float(${STEPS});
+        float glow = 0.0;
         for (int i = 0; i < ${STEPS}; i++) {
-          vec3 p = vLocal + ray * (float(i) + 0.5) * step;
+          float t = (float(i) + 0.5) * step;
+          vec3 p = vLocal + ray * t;
           float h = dot(shaftNormal, p) - shaftBase;
-          if (h > ${SHAFT_CLEAR.toFixed(3)}) {
-            seen *= 1.0 - smoothstep(0.2, 0.8, solid(p)); // a piece hides the rest of the line of sight
-            if (seen < 0.01) break;
-          }
+          float seen = 1.0 - smoothstep(until - ${SHAFT_DEPTH_SOFT.toFixed(3)}, until + ${SHAFT_DEPTH_SOFT.toFixed(3)}, t);
           float back = h * 0.5;
           float lit = back > ${SHAFT_CLEAR.toFixed(3)} ? 1.0 - smoothstep(0.2, 0.8, solid(p - shaftNormal * back)) : 1.0; // a piece shades this point from the sticker
           float inside = 1e3;
@@ -177,12 +197,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
           float falloff = (1.0 - height) * (1.0 - height) * smoothstep(0.0, 0.03, h);
           glow += falloff * side * lit * seen * step;
         }
-        // Haze in front of a piece, in the shaft or past it, is dimmed, so it tints the piece
-        // without hiding a sticker that can be seen.
-        vec3 beyond = vLocal + ray * max(leave, 0.0);
-        for (int i = 0; i < 4; i++) seen *= 1.0 - smoothstep(0.2, 0.8, solid(beyond + ray * (0.12 + 0.3 * float(i * i))));
-        float keep = mix(${SHAFT_IN_FRONT.toFixed(2)}, 1.0, seen);
-        float a = (1.0 - exp(-7.0 * glow)) * fade * keep;
+        float a = (1.0 - exp(-7.0 * glow)) * fade;
         if (a < 0.003) discard;
         gl_FragColor = vec4(color, a);
       }`,
