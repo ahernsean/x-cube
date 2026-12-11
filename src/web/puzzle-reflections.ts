@@ -8,18 +8,18 @@ const VOLUME_WIDTH = 7.2;
 const NEAR = 1.15;
 const RECORD = 5;
 
-type Sticker = Three.Mesh<Three.BufferGeometry, Three.MeshPhysicalMaterial>;
+type PhysicalMesh = Three.Mesh<Three.BufferGeometry, Three.MeshPhysicalMaterial>;
 type Face = {
   normal: Three.Vector3;
   offset: number;
   receiver: number;
-  sticker?: Sticker;
-  overlay?: Sticker;
+  sticker?: PhysicalMesh;
+  overlay?: PhysicalMesh;
   color: number;
 };
 type Piece = {
   group: Three.Group;
-  body: Sticker;
+  body: PhysicalMesh;
   id: number;
   bounds: Three.Sphere;
   points: Three.Vector3[];
@@ -93,7 +93,7 @@ vec3 localHitColor(int hit, vec3 point, vec3 body) {
 }
 
 // Coarse, premultiplied color samples. Leave room in the cone for the studio wherever
-// it sees empty space. Keep its filter footprint clear of the sticker's own piece.
+// it sees empty space. Keep its filter footprint clear of the receiving piece.
 vec4 localWash(vec3 p, vec3 d, vec4 owner, float start) {
   vec4 sum = vec4(0.0);
   for (int i = 0; i < 3; ++i) {
@@ -111,9 +111,11 @@ vec4 localWash(vec3 p, vec3 d, vec4 owner, float start) {
   return sum;
 }
 
-vec4 localReflection(vec3 incident, vec3 normal, float roughness) {
-  vec4 receiver = localRecord(localPieceCount * 3 + int(vLocalReceiver) - 1);
-  int ownerId = int(receiver.x);
+vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic) {
+  int surface = int(vLocalReceiver);
+  vec4 receiver = plastic ? vec4(0.0) : localRecord(localPieceCount * 3 + surface - 1);
+  int ownerId = plastic ? -surface - 1 : int(receiver.x);
+  vec2 candidates = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
   vec4 owner = localRecord(ownerId * 3);
   vec3 geometric = normalize(vLocalNormal);
   vec3 p = vLocalPosition + geometric * 0.003;
@@ -122,12 +124,14 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness) {
   // A fixed angular spread covers more of the hit surface as the ray gets longer.
   vec3 tangent = normalize(cross(abs(r.z) < 0.85 ? vec3(0, 0, 1) : vec3(0, 1, 0), r));
   vec3 across = cross(r, tangent);
-  float spread = 0.24 * roughness * roughness;
+  // The plastic's clear coat is much smoother, so a single near ray resolves its glints.
+  int rayCount = plastic ? 1 : 3;
+  float spread = plastic ? 0.0 : 0.24 * roughness * roughness;
   vec3 rays[3] = vec3[3](r, normalize(r + spread * (tangent + across)), normalize(r - spread * (tangent + across)));
   float depths[3] = float[3](${NEAR}, ${NEAR}, ${NEAR});
   int hits[3] = int[3](-1, -1, -1);
   vec3 bodies[3];
-  for (int i = int(receiver.y); i < int(receiver.z); ++i) {
+  for (int i = int(candidates.x); i < int(candidates.y); ++i) {
     vec4 ids = localRecord(i);
     for (int k = 0; k < 4; ++k) {
       int id = int(ids[k]);
@@ -135,17 +139,17 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness) {
       vec4 sphere = localRecord(id * 3);
       if (dot(sphere.xyz - p, geometric) + sphere.w <= 0.0) continue;
       vec4 cone = vec4(sphere.xyz, sphere.w + 2.0 * spread * ${NEAR});
-      if (!localSphere(p, r, cone, max(depths[0], max(depths[1], depths[2])))) continue;
-      for (int j = 0; j < 3; ++j) {
+      if (!plastic && !localSphere(p, r, cone, max(depths[0], max(depths[1], depths[2])))) continue;
+      for (int j = 0; j < rayCount; ++j) {
         if (dot(rays[j], geometric) > 0.0) localHit(id, sphere, p, rays[j], depths[j], hits[j], bodies[j]);
       }
     }
   }
   vec4 near = vec4(0.0);
-  for (int j = 0; j < 3; ++j) {
+  for (int j = 0; j < rayCount; ++j) {
     if (hits[j] < 0) continue;
     float weight = 1.0 - smoothstep(0.65, ${NEAR}, depths[j]);
-    weight *= j == 0 ? 0.5 : 0.25;
+    weight *= plastic ? 1.0 : (j == 0 ? 0.5 : 0.25);
     near += weight * vec4(localHitColor(hits[j], p + rays[j] * depths[j], bodies[j]), 1.0);
   }
   if (localReflectionMode == 2 || near.a >= 0.999) return near;
@@ -154,7 +158,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness) {
 `;
 
 /** One-bounce clear-coat reflections in the moving puzzle's coordinate system. */
-export class StickerReflections {
+export class PuzzleReflections {
   private pieces: Piece[] = [];
   private outlines = new WeakMap<Three.BufferGeometry, Outline>();
   private texture: Three.DataTexture;
@@ -194,7 +198,7 @@ export class StickerReflections {
     this.dirty = true;
   }
 
-  add(group: Three.Group, body: Sticker, faces: ShapeFace[], radius: number) {
+  add(group: Three.Group, body: PhysicalMesh, faces: ShapeFace[], radius: number) {
     const owner = this.pieces.length;
     const planes = faces.map(({ normal, vertices }) => ({
       normal,
@@ -210,18 +214,23 @@ export class StickerReflections {
         normal: new this.three.Vector3(...normal), offset, receiver: this.receivers.value++, color: -1,
       })),
     });
+    this.setReceiver(body, -(owner + 1));
     this.dirty = true;
     return owner;
   }
 
-  sticker(owner: number, face: number, mesh: Sticker, overlay = false) {
+  sticker(owner: number, face: number, mesh: PhysicalMesh, overlay = false) {
     const entry = this.pieces[owner].faces[face];
     if (overlay) entry.overlay = mesh;
     else entry.sticker = mesh;
-    const geometry = mesh.geometry;
-    const ids = new Float32Array(geometry.attributes.position.count).fill(entry.receiver + 1);
-    geometry.setAttribute("localReflectionReceiver", new this.three.BufferAttribute(ids, 1));
+    this.setReceiver(mesh, entry.receiver + 1);
     this.dirty = true;
+  }
+
+  private setReceiver(mesh: PhysicalMesh, receiver: number) {
+    const geometry = mesh.geometry;
+    const ids = new Float32Array(geometry.attributes.position.count).fill(receiver);
+    geometry.setAttribute("localReflectionReceiver", new this.three.BufferAttribute(ids, 1));
   }
 
   clearOverlays() {
@@ -234,15 +243,16 @@ export class StickerReflections {
     }
   }
 
-  overlay(owner: number, normal: Three.Vector3, mesh: Sticker) {
+  overlay(owner: number, normal: Three.Vector3, mesh: PhysicalMesh) {
     const face = this.pieces[owner]?.faces.findIndex((f) => f.normal.dot(normal) > 0.999);
     if (face !== undefined && face >= 0) this.sticker(owner, face, mesh, true);
   }
 
-  material(mat: Three.MeshPhysicalMaterial) {
+  material(mat: Three.MeshPhysicalMaterial, surface: "sticker" | "plastic" = "sticker") {
+    const plastic = surface === "plastic";
     const previous = mat.onBeforeCompile;
     const key = mat.customProgramCacheKey();
-    mat.customProgramCacheKey = () => key + "/local-clearcoat";
+    mat.customProgramCacheKey = () => key + "/local-clearcoat/" + surface;
     mat.onBeforeCompile = (program, renderer) => {
       previous.call(mat, program, renderer);
       Object.assign(program.uniforms, {
@@ -266,13 +276,15 @@ vLocalReceiver = localReflectionReceiver;
         .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
 #ifdef USE_CLEARCOAT
 vec4 local = vec4(0.0);
-if (localReflectionMode != 0 && vLocalReceiver > 0.0 && int(vLocalReceiver) <= localReceiverCount) {
+if (localReflectionMode != 0 && ${plastic
+  ? "vLocalReceiver < 0.0 && int(-vLocalReceiver) <= localPieceCount"
+  : "vLocalReceiver > 0.0 && int(vLocalReceiver) <= localReceiverCount"}) {
   mat3 toLocal = mat3(localFromWorld);
   vec3 incident = -toLocal * inverseTransformDirection(geometryViewDir, viewMatrix);
   vec3 coatNormal = toLocal * inverseTransformDirection(geometryClearcoatNormal, viewMatrix);
-  local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness);
+  local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness, ${plastic});
   // Blend into the same indirect clear-coat lobe that already carries the studio.
-  clearcoatRadiance = mix(clearcoatRadiance, local.rgb * 2.0 / max(local.a, 0.001), local.a * 0.50);
+  clearcoatRadiance = mix(clearcoatRadiance, local.rgb * 3.3 / max(local.a, 0.001), local.a * ${plastic ? "0.80" : "0.85"});
 }
 #endif
 `)
@@ -379,8 +391,8 @@ if (localReflectionMode == 2) {
         patches.push({ outline, matrix: this.stickerMatrix.clone(), color: face.color });
       }
     }
-    // A piece entirely behind the sticker plane, or beyond its trace radius,
-    // cannot be a near hit. Put the shortlist for each sticker in the texture.
+    // Both surfaces share the same nearby pieces. The sticker's flat plane
+    // further narrows its list. The rounded plastic culls by normal per fragment.
     const receiverStart = this.pieces.length * 12;
     for (const [id, piece] of this.pieces.entries()) {
       if (!piece.visible) continue;
@@ -392,6 +404,10 @@ if (localReflectionMode == 2) {
         const limit = entries[at + 3] + entries[b + 3] + NEAR;
         return x * x + y * y + z * z <= limit * limit;
       });
+      entries[at + 6] = entries.length / 4;
+      for (const candidate of nearby) entries.push(candidate.id);
+      while (entries.length % 4 !== 0) entries.push(-1);
+      entries[at + 7] = entries.length / 4;
       for (const [i, face] of piece.faces.entries()) {
         if (face.color < 0) continue;
         const plane = (entries[at + 4] + i * RECORD) * 4;

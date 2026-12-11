@@ -684,7 +684,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,
-  and its own dimmer copy of the environment so faces don't mirror the room. Neutral tone
+  and its own dimmer copy of the environment so faces don't mirror the room. The clear
+  coat also reflects nearby pieces in the plastic and stickers. Neutral tone
   mapping (exposure 1.15) compresses bright values instead of clipping them, which keeps
   well-lit yellow distinct from white; stickers have a reduced sheen for the same reason.
 - **Gloss:** the stickers' laminated film, as a clear coat over the color. Its surface

@@ -2943,6 +2943,8 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
   ["cube3", "FR", [86, 89], [118, 53], 20.4, 96.3],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
+    // Keep the measured gap brightness specific to the shading volume.
+    await probe("reflectionEnabled", false);
     const at = await probe("sticker", grip, "F");
     await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
     check(!(await probe("idle")), "the layer is held part-way through the turn");
@@ -2974,14 +2976,16 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
 
 // ---- The effect switches, edge glow and shading.
 
+const axisReflectionSeam = {
+  lab: "x-cube debug 1",
+  base: "A2:NKID DJIB PENZ YRJU IMTM WLXR",
+  turns: "R U F",
+  view: [-0.1148330338588425, -0.38637997081495534, 0.04855062800264834, 0.9138745696255896],
+  zoom: 1.75,
+};
+
 labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
-  await probe("restoreDebug", JSON.stringify({
-    lab: "x-cube debug 1",
-    base: "A2:NKID DJIB PENZ YRJU IMTM WLXR",
-    turns: "R U F",
-    view: [-0.1148330338588425, -0.38637997081495534, 0.04855062800264834, 0.9138745696255896],
-    zoom: 1.75,
-  }));
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
   await settle();
   const size = 160, x = 85, y = 151;
   const receiver = await page.locator("#scene").evaluate((canvas, { size, x, y }) => {
@@ -3019,6 +3023,25 @@ labTest("reflections: a tilted sticker reflects its yellow neighbor and loses th
   check(!(await toggle.isChecked()), "the bump map setting is kept on this device");
   await toggle.check();
   check((await probe("effects")).bumpMap, "turning the bump map back on restores the film's crinkles");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is off", async ({ page, probe, check, settle, flip }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await flip("gloss", false);
+  await settle();
+  const size = 240, x = 134, y = 213;
+  const receiver = await page.locator("#scene").evaluate((canvas, { size, x, y }) => {
+    const r = canvas.getBoundingClientRect();
+    return window.xcubeProbe.at3d(r.left + (x + 0.5) * r.width / size, r.top + (y + 0.5) * r.height / size);
+  }, { size, x, y });
+  check(receiver?.plastic && receiver.slot === "DFR", "the seam sample is on the plastic next to the white sticker");
+  const i = ((size - 1 - y) * size + x) * 4;
+  const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
+  const studio = await sample(0), coat = await sample(1), gray = await sample(2, ["DR", 3]);
+  check(coat[0] - coat[2] > studio[0] - studio[2] + 40,
+    `the rounded plastic picks up a yellow reflection (${studio.join("/")} → ${coat.join("/")})`);
+  check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
+    `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
 labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
