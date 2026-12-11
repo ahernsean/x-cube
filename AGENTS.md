@@ -676,7 +676,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   thin pieces. Light blocked on its way from the sticker is still read from the shading's
   occupied volume (kept up to date even with Shading off). Haze in front of a piece is as
   bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
-  owner saw). It takes each sticker's color from its edge bands'
+  owner saw). While it is on, a temporary **Light settings** panel (`setupShaftTuning`,
+  `placeShaftTuning`) sits just under the 3D view, as wide as it, so both show at once on a
+  phone (pinned to the bottom of the screen it was out of sight of the view): the light's
+  height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
+  its density at the sticker, its overall strength, and whether the grid shades it. Not
+  kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
   keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
   Cube's sharp corners.

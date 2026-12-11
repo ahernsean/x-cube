@@ -16,7 +16,7 @@ import { centroid } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
-import { makeShaft, makeShaftMaterial } from "./glow-shaft.ts";
+import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial } from "./glow-shaft.ts";
 import { exposedRanges, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
@@ -616,7 +616,7 @@ function initScene(canvas: HTMLCanvasElement) {
       for (const face of faces) {
         if (!face.sticker) continue;
         const shaft = makeShaft(THREE, face, look.radius, look.stickerInset);
-        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene);
+        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning);
         shaftMaterials.push(material);
         const m = new THREE.Mesh(shaft.geometry, material);
         m.layers.set(SHAFT_LAYER);
@@ -1110,6 +1110,8 @@ const shaftMaterials: any[] = [];
 // The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
 let shaftDepth: any = null;
 let shaftDepthOnly: any = null;
+// The temporary tuning panel's settings, shared by every shaft's material.
+const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([k, v]) => [k, { value: v }])) as { [K in keyof typeof SHAFT_TUNING_DEFAULTS]: { value: number } };
 const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
 const GLOW_LIGHT_KEY = "xcube-lab-glow-light";
 let glowLight = (() => {
@@ -1268,7 +1270,67 @@ function makeGlowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+/**
+ * Temporary: the Light settings panel, under the 3D view while Glow as light is on, for
+ * trying the light's height, its strength at the sticker, its overall strength, and the
+ * grid's shading live. Not kept on the device; Copy debug info reports them.
+ */
+function setupShaftTuning() {
+  const rows: [keyof typeof shaftTuning, string, (v: number) => string][] = [
+    ["shaftHeight", "tune-height", (v) => v.toFixed(2)],
+    ["baseDensity", "tune-base", (v) => v.toFixed(1)],
+    ["lightStrength", "tune-strength", (v) => v.toFixed(2)],
+  ];
+  const grid = $("tune-grid") as HTMLInputElement;
+  const show = () => {
+    for (const [key, id, text] of rows) {
+      ($(id) as HTMLInputElement).value = String(shaftTuning[key].value);
+      $(`${id}-out`).textContent = text(shaftTuning[key].value);
+    }
+    grid.checked = shaftTuning.gridShade.value > 0.5;
+    $("tune-grid-out").textContent = grid.checked ? "on" : "off";
+    requestDraw();
+  };
+  for (const [key, id] of rows)
+    $(id).addEventListener("input", () => {
+      shaftTuning[key].value = Math.min(key === "shaftHeight" ? SHAFT_DEPTH : Infinity, Number(($(id) as HTMLInputElement).value));
+      show();
+    });
+  grid.addEventListener("change", () => {
+    shaftTuning.gridShade.value = grid.checked ? 1 : 0;
+    show();
+  });
+  $("shaft-tune-reset").addEventListener("click", () => {
+    for (const [key, v] of Object.entries(SHAFT_TUNING_DEFAULTS)) shaftTuning[key as keyof typeof shaftTuning].value = v;
+    show();
+  });
+  const fold = $("shaft-tune-fold");
+  fold.addEventListener("click", () => {
+    const open = fold.getAttribute("aria-expanded") !== "true";
+    fold.setAttribute("aria-expanded", String(open));
+    $("shaft-tune-rows").hidden = !open;
+  });
+  show();
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeShaftTuning).observe($("scene"));
+  addEventListener("resize", placeShaftTuning);
+  visualViewport?.addEventListener("resize", placeShaftTuning);
+  visualViewport?.addEventListener("scroll", placeShaftTuning);
+}
+
+/** Puts the Light settings just under the 3D view, as wide as it, so both show at once on a phone. */
+function placeShaftTuning() {
+  const tune = document.getElementById("shaft-tune");
+  if (!tune || tune.hidden) return;
+  const view = $("scene").getBoundingClientRect();
+  tune.style.left = `${view.left}px`;
+  tune.style.width = `${view.width}px`;
+  tune.style.top = `${view.bottom + 4}px`;
+}
+
 function applyGlowSettings() {
+  const tune = document.getElementById("shaft-tune");
+  if (tune) tune.hidden = !(glowLight && glowOn["3d"]);
+  placeShaftTuning();
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
@@ -3655,6 +3717,7 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       zoom: camera.zoom,
+      ...(glowLight ? { lightSettings: Object.fromEntries(Object.entries(shaftTuning).map(([k, u]) => [k, u.value])) } : {}),
       solving,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
@@ -4510,6 +4573,7 @@ function bindUI() {
     }
     applyGlowSettings();
   });
+  setupShaftTuning();
   $("save").addEventListener("click", () => {
     const n = $("save-name") as HTMLInputElement;
     saveCurrent(n.value.trim(), "");

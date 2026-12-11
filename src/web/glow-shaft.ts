@@ -19,8 +19,22 @@ import type { ShapeFace } from "../core/piece-faces.ts";
  * toward the viewer.
  */
 
-/** Height of the shaft above the sticker, in piece widths. */
-export const SHAFT_DEPTH = 0.62;
+/** Height of the shaft's mesh above the sticker, in piece widths: the tallest the light can be set to. */
+export const SHAFT_DEPTH = 1.5;
+
+/**
+ * Settings shared by every shaft, set by the Lab's temporary tuning panel: how far the
+ * light reaches (piece widths, at most SHAFT_DEPTH), how dense the haze is at the sticker,
+ * the most the light can cover what is behind it (0 to 1), and whether a piece between a
+ * point and its sticker shades it (1) or not (0).
+ */
+export interface ShaftTuning {
+  shaftHeight: { value: number };
+  baseDensity: { value: number };
+  lightStrength: { value: number };
+  gridShade: { value: number };
+}
+export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.62, baseDensity: 7, lightStrength: 1, gridShade: 1 };
 /** The volume is blurred by about a cell next to every piece, its own included; it is read only above this height. */
 const SHAFT_CLEAR = 0.1;
 /** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */
@@ -108,12 +122,13 @@ export interface ShaftScene {
 }
 
 /** A material for one shaft: its planes and color are its own. */
-export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: ShaftVolume, view: ShaftScene) {
+export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: ShaftVolume, view: ShaftScene, tuning: ShaftTuning) {
   const planes = Array.from({ length: MAX_SIDES + 2 }, (_, i) => shaft.planes[i]?.clone() ?? new THREE.Vector4(0, 0, 0, 1e3));
   return new THREE.ShaderMaterial({
     uniforms: {
       ...volume,
       ...view,
+      ...tuning,
       planes: { value: planes },
       planeCount: { value: shaft.planes.length },
       shaftNormal: { value: shaft.normal.clone() },
@@ -140,6 +155,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform sampler2D sceneDepth;
       uniform vec2 sceneSize;
       uniform float volumeWidth;
+      uniform float shaftHeight, baseDensity, lightStrength, gridShade;
       uniform vec4 planes[${MAX_SIDES + 2}];
       uniform int planeCount;
       uniform vec3 shaftNormal;
@@ -167,9 +183,19 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
         float fade = (1.0 - smoothstep(-0.05, 0.25, dot(shaftNormal, toward))) * strength;
         if (fade < 0.003) discard;
         vec3 ray = -toward;
+        // The mesh is SHAFT_DEPTH tall; the light reaches shaftHeight. A line of sight that
+        // starts above that enters the light where it crosses that height, if it does.
+        float h0 = dot(shaftNormal, vLocal) - shaftBase, rise = dot(shaftNormal, ray);
+        float enter = 0.0;
+        if (h0 > shaftHeight) {
+          if (rise >= -1e-5) discard;
+          enter = (h0 - shaftHeight) / -rise;
+        }
         float leave = 4.0;
+        if (rise > 1e-5) leave = (shaftHeight - h0) / rise;
         for (int i = 0; i < ${MAX_SIDES + 2}; i++) {
           if (i >= planeCount) break;
+          if (i == 1) continue; // the mesh's top, replaced by shaftHeight
           float along = dot(planes[i].xyz, ray);
           if (along > 1e-5) leave = min(leave, (planes[i].w - dot(planes[i].xyz, vLocal)) / along);
         }
@@ -177,27 +203,27 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
         float near = viewDistance(vLocal), far = viewDistance(vLocal + ray);
         float until = (pieceDistance() - near) / max(far - near, 1e-5);
         leave = min(leave, until + ${SHAFT_DEPTH_SOFT.toFixed(3)});
-        if (leave <= 0.0) discard;
-        float step = leave / float(${STEPS});
+        if (leave <= enter) discard;
+        float step = (leave - enter) / float(${STEPS});
         float glow = 0.0;
         for (int i = 0; i < ${STEPS}; i++) {
-          float t = (float(i) + 0.5) * step;
+          float t = enter + (float(i) + 0.5) * step;
           vec3 p = vLocal + ray * t;
           float h = dot(shaftNormal, p) - shaftBase;
           float seen = 1.0 - smoothstep(until - ${SHAFT_DEPTH_SOFT.toFixed(3)}, until + ${SHAFT_DEPTH_SOFT.toFixed(3)}, t);
           float back = h * 0.5;
-          float lit = back > ${SHAFT_CLEAR.toFixed(3)} ? 1.0 - smoothstep(0.2, 0.8, solid(p - shaftNormal * back)) : 1.0; // a piece shades this point from the sticker
+          float lit = gridShade > 0.5 && back > ${SHAFT_CLEAR.toFixed(3)} ? 1.0 - smoothstep(0.2, 0.8, solid(p - shaftNormal * back)) : 1.0; // a piece shades this point from the sticker
           float inside = 1e3;
           for (int j = 2; j < ${MAX_SIDES + 2}; j++) {
             if (j >= planeCount) break;
             inside = min(inside, planes[j].w - dot(planes[j].xyz, p));
           }
-          float height = clamp(h / ${SHAFT_DEPTH.toFixed(3)}, 0.0, 1.0);
+          float height = clamp(h / shaftHeight, 0.0, 1.0);
           float side = smoothstep(0.0, 0.012, inside);
           float falloff = (1.0 - height) * (1.0 - height) * smoothstep(0.0, 0.03, h);
           glow += falloff * side * lit * seen * step;
         }
-        float a = (1.0 - exp(-7.0 * glow)) * fade;
+        float a = lightStrength * (1.0 - exp(-baseDensity * glow)) * fade;
         if (a < 0.003) discard;
         gl_FragColor = vec4(color, a);
       }`,

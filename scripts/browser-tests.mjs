@@ -3018,6 +3018,30 @@ labTest("glow light: the test switch draws each hidden sticker's light in place 
   check(off.glow3d && !off.glowLight, "switched off, the edge bands come back");
 });
 
+labTest("glow light: the temporary Light settings panel shows just under the 3D view while the light is on, and its sliders change it", async ({ page, check, probe, flip, settle }) => {
+  check(await page.$eval("#shaft-tune", (e) => e.hidden), "no Light settings with the edge bands");
+  await flip("glow-light", true);
+  await settle();
+  const boxes = await page.evaluate(() => [document.getElementById("scene"), document.getElementById("shaft-tune")].map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }));
+  const [view, panel] = boxes;
+  const under = panel.top >= view.bottom && panel.top - view.bottom < 12 && Math.abs(panel.left - view.left) < 1 && Math.abs(panel.right - view.right) < 1;
+  const height = await page.evaluate(() => innerHeight);
+  check(!(await page.$eval("#shaft-tune", (e) => e.hidden)) && under && panel.bottom <= height, `the panel shows just under the 3D view, as wide as it, on screen (${JSON.stringify({ boxes, height })})`);
+  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
+  await set("tune-height", 0.2);
+  const low = (await probe("glowLightPixels")).changed;
+  await set("tune-height", 1.4);
+  const high = (await probe("glowLightPixels")).changed;
+  check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
+  await set("tune-strength", 0);
+  check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
+  const settings = JSON.parse(await probe("debugInfo")).lightSettings;
+  check(settings?.shaftHeight === 1.4 && settings.lightStrength === 0, `debug info reports the settings (${JSON.stringify(settings)})`);
+  await flip("glow-light", false);
+  await settle();
+  check(await page.$eval("#shaft-tune", (e) => e.hidden), "the panel goes with the light");
+});
+
 labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {
   // Solved, from the Home view, Rx.UB shows its U and R faces and hides its blue B sticker.
   // Along the rounded corner the glow is about as strong as along either edge (no gap, and
