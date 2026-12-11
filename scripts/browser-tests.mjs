@@ -2867,8 +2867,8 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
-      "all four switches are reachable and stacked in one column");
+    check(layout.switches === "glow glow-light shade shadows gloss" && layout.oneColumn && layout.reachable,
+      `all five switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
 
