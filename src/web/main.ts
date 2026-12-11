@@ -110,7 +110,7 @@ let tween: { from: any; to: any; start: number; ms: number } | null = null;
 
 // Zoom changes the projection only; the fit distance stays fixed.
 const MIN_VIEW_ZOOM = 0.5;
-const MAX_VIEW_ZOOM = 2;
+const MAX_VIEW_ZOOM = 6;
 let zoomTween: { from: number; start: number; ms: number } | null = null;
 function setViewZoom(value: number) {
   camera.zoom = Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, value));

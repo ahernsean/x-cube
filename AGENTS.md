@@ -403,7 +403,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Home aligns with the turn axes, so the purple and white center is up when solved.
   Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
   pixels for edge glow. Labels and corner controls can overlap the puzzle. Pinch changes
-  `camera.zoom` from 0.5 to 2 without moving the camera; Home and edge labels keep it.
+  `camera.zoom` from 0.5 to 6 without moving the camera (6 so the owner can look closely at the drawing); Home and edge labels keep it.
   Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
   screen, meets the edge of the 3D view; tapping one turns the view to that face, and

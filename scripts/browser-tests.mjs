@@ -1838,7 +1838,7 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
     } else { await probe("restoreDebug", saved); await settle(); }
     check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: debug info restores zoom`);
     await zoomGesture(page, [[-10, 0], [10, 0]], [[-100, 0], [100, 0]]); await settle();
-    check(await probe("viewZoom") === 2, `${id}: zoom in is capped at twice the fit`);
+    check(await probe("viewZoom") === 6, `${id}: zoom in is capped at six times the fit`);
     const headOn = JSON.parse(await probe("debugInfo"));
     headOn.view = [0, 0, 0, 1];
     await probe("restoreDebug", JSON.stringify(headOn)); await settle();
@@ -1905,7 +1905,7 @@ labTest("zoom: guide paths remain attached and clip at the viewport", async ({ p
   const paths = (await probe("guide")).paths;
   await zoomGesture(page, [[-20, 0], [20, 0]], [[-60, 0], [60, 0]]); await settle();
   const viewport = await probe("guidePathViewport");
-  check(await probe("viewZoom") === 2 && JSON.stringify((await probe("guide")).paths) === JSON.stringify(paths), "zoom keeps the guide paths attached to the same pieces");
+  check(Math.abs(await probe("viewZoom") - 3) < 0.02 && JSON.stringify((await probe("guide")).paths) === JSON.stringify(paths), "zoom keeps the guide paths attached to the same pieces");
   check(viewport.inside > 0 && viewport.outside > 0, `paths extending beyond the 3D canvas are clipped by its viewport (${JSON.stringify(viewport)})`);
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
