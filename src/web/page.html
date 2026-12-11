@@ -532,7 +532,7 @@ details[open] summary { margin-bottom: 8px; }
 .shaft-tune[hidden] { display: none; }
 /* The grip on the 3D view's bottom edge, for dragging its height. */
 .scene-size { position: absolute; left: 50%; bottom: -9px; width: 64px; height: 18px; transform: translateX(-50%); z-index: 6; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
-.scene-size::after { content: ""; position: absolute; left: 14px; right: 14px; top: 6px; height: 6px; border-radius: 3px; background: var(--muted); opacity: 0.55; border: 1px solid var(--panel); }
+.scene-size::after { content: ""; position: absolute; left: 14px; right: 14px; top: 6px; height: 6px; border-radius: 3px; background: #fff; opacity: 0.9; border: 1px solid rgb(0 0 0 / 18%); box-shadow: 0 1px 2px rgb(0 0 0 / 15%); }
 .scene-size.dragging::after { background: var(--accent); opacity: 1; }
 .shaft-tune { container-type: inline-size; }
 .shaft-tune-head { display: flex; justify-content: space-between; align-items: center; min-height: 28px; font-weight: 600; }

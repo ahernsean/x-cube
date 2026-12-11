@@ -3087,9 +3087,31 @@ labTest("view: dragging the grip under the 3D view changes its height, kept on t
   check(Math.abs(dragged - (before - 60)) < 2, `the view is 60 pixels shorter (${before} to ${dragged})`);
   const canvas = await page.$eval("#scene", (e) => e.height / devicePixelRatio);
   check(Math.abs(canvas - dragged) < 2, `the drawing follows the new height (${canvas})`);
+  // Setting a canvas's size clears its drawing, so it is set once per move, at once (the
+  // next frame then draws at the new size), and never again after that frame has drawn,
+  // which showed the view empty: it flashed while dragged quickly.
+  const sizes = await page.evaluate(async () => {
+    const grip = document.getElementById("scene-size"), canvas = document.getElementById("scene");
+    const r = grip.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    let sets = 0;
+    new MutationObserver((m) => (sets += m.length)).observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
+    const fire = (type, dy) => grip.dispatchEvent(new PointerEvent(type, { pointerId: 7, clientX: x, clientY: y + dy, bubbles: true, isPrimary: true, buttons: type === "pointerup" ? 0 : 1 }));
+    fire("pointerdown", 0);
+    const now = [];
+    for (const dy of [10, 25, 45]) {
+      fire("pointermove", dy);
+      now.push(canvas.height === Math.floor(canvas.clientHeight * devicePixelRatio));
+    }
+    fire("pointerup", 45);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
+    return { now, sets };
+  });
+  check(sizes.now.every(Boolean), `the drawing takes the new size during the move itself (${sizes.now})`);
+  check(sizes.sets <= 6, `the canvas size is set only by the moves, not again after a frame has drawn (${sizes.sets} sets for 3 moves)`);
+  const dragged2 = await height();
   await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle());
-  check(Math.abs(await height() - dragged) < 2, "the height is kept after a reload");
+  check(Math.abs(await height() - dragged2) < 2, "the height is kept after a reload");
   const g = await page.locator("#scene-size").boundingBox();
   await page.mouse.dblclick(g.x + g.width / 2, g.y + g.height / 2);
   await settle();

@@ -1331,6 +1331,9 @@ function setSceneHeight(px: number | null) {
   const scene = $("scene");
   if (px == null) scene.style.removeProperty("height");
   else scene.style.setProperty("height", `${Math.round(Math.max(MIN_SCENE_HEIGHT, Math.min(innerHeight - 80, px)))}px`, "important");
+  // Resized now, before the next frame draws: resized after it, by the ResizeObserver, the
+  // view's drawing was cleared before it was painted, and it flashed while dragged.
+  if (renderer) resize();
 }
 
 /**
@@ -1357,7 +1360,11 @@ function setupSceneResize() {
   let lastTap = 0;
   grip.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    grip.setPointerCapture(e.pointerId);
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch {
+      /* a pointer the browser no longer tracks */
+    }
     drag = { id: e.pointerId, y: e.clientY, h: $("scene").getBoundingClientRect().height };
     grip.classList.add("dragging");
   });
@@ -1420,7 +1427,10 @@ function resize() {
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth || 300;
   const h = canvas.clientHeight || 300;
-  renderer.setSize(w, h, false);
+  // Setting a canvas's size clears it, even to the size it has: done between a frame's
+  // drawing and its paint, the view showed empty for a frame.
+  const buffer = renderer.getDrawingBufferSize(new THREE.Vector2());
+  if (buffer.x !== Math.floor(w * renderer.getPixelRatio()) || buffer.y !== Math.floor(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
