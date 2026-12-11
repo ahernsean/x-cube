@@ -3216,6 +3216,26 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   const placements = placementChoices(scratch, last).available;
   const dup = placements.find(({ id }) => id === duplicate);
   check(await page.locator(".placement-card").count() === 3, "the current corner's orientations are shown first");
+  const picker = page.locator("#placement-list");
+  const available = picker.getByRole("group", { name: "Available", exact: true });
+  const placed = picker.getByRole("group", { name: "Already placed", exact: true });
+  await page.click("#placement-used");
+  check(await available.locator(".placement-card").count() === 3 &&
+    await placed.locator(".placement-card").count() === 21 &&
+    await available.locator(".placement-heading").isVisible() && await placed.locator(".placement-heading").isVisible(),
+    "Show placed labels the available and already placed cards separately");
+  const scroll = await picker.evaluate((list) => {
+    const header = list.querySelector("#placed-placements .placement-heading");
+    const before = list.scrollTop;
+    list.scrollTop = list.scrollHeight;
+    const distance = header.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const padding = parseFloat(getComputedStyle(list).paddingTop);
+    return { before, after: list.scrollTop, distance, padding };
+  });
+  check(scroll.after > scroll.before && scroll.distance >= 0 && scroll.distance <= scroll.padding + 1,
+    `the Already placed label stays visible while scrolling its cards (${JSON.stringify(scroll)})`);
+  await page.click("#placement-used");
+  check(await placed.count() === 0 && await picker.evaluate((list) => list.scrollTop) === 0, "Hide placed returns to the available cards");
   await page.click("#placement-used");
   await choose(dup.id, dup.ori);
   check(/Two spots show the red corner/.test(await status.innerText()) && await done.isDisabled(), "names the duplicate corner and blocks Done");

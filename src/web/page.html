@@ -149,7 +149,10 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .placement-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .placement-row strong { font-size: 15px; }
 .placement-row .link-btn { min-height: 32px; white-space: nowrap; }
-.placement-list { position: relative; display: grid; grid-template-columns: repeat(var(--placements, 3), minmax(0, 1fr)); gap: 5px; padding: 3px; max-height: min(218px, 27dvh); overflow: auto; }
+.placement-list { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 3px; max-height: min(218px, 27dvh); overflow: auto; }
+.placement-grid { display: grid; grid-template-columns: repeat(var(--placements, 3), minmax(0, 1fr)); gap: 5px; }
+.placement-heading { position: sticky; top: 0; z-index: 1; margin-bottom: 5px; padding: 3px 4px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; font-weight: 700; }
+.placement-heading + .placement-grid .placement-card { scroll-margin-top: 26px; }
 .placement-card { display: grid; justify-items: center; gap: 4px; padding: 1px 0 5px; background: var(--bg); }
 .placement-card canvas { width: 100%; height: 48px; object-fit: contain; pointer-events: none; }
 .placement-card[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }

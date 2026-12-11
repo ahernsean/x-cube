@@ -4316,8 +4316,9 @@ function bindUI() {
     edit.placement.showPlaced = !edit.placement.showPlaced;
     renderPlacementPicker();
     if (edit.placement.showPlaced) {
-      const first = $("placement-list").querySelector<HTMLElement>(".placement-card.used");
-      if (first) $("placement-list").scrollTop = first.offsetTop;
+      const list = $("placement-list");
+      const placed = list.querySelector<HTMLElement>("#placed-placements");
+      if (placed) list.scrollTop = placed.offsetTop;
     }
   });
   $("placement-next").addEventListener("click", nextPlacementSpot);
@@ -4658,9 +4659,11 @@ function renderPlacementPicker() {
   $("placement-used").hidden = !placed.length;
   setText($("placement-used"), draft.showPlaced ? "Hide placed" : "Show placed");
   $("placement-used").setAttribute("aria-expanded", String(draft.showPlaced));
-  const cards = (choices: typeof available, used: boolean) => {
+  const group = (choices: typeof available, used: boolean) => {
+    if (!choices.length) return "";
+    const label = used ? "Already placed" : "Available";
     const counts = new Map<number, number>();
-    return choices.map(({ id, ori }) => {
+    const cards = choices.map(({ id, ori }) => {
       const orientation = (counts.get(id) ?? 0) + 1;
       counts.set(id, orientation);
       const name = placementName(P, id);
@@ -4670,6 +4673,8 @@ function renderPlacementPicker() {
         aria-label="${name}, orientation ${orientation}${used ? ", already placed" : ""}" aria-pressed="${active}">
         <canvas width="160" height="120" aria-hidden="true"></canvas><span class="placement-dots" aria-hidden="true">${dots}</span></button>`;
     }).join("");
+    const heading = draft.showPlaced ? `<div class="placement-heading" aria-hidden="true">${label}</div>` : "";
+    return `<div class="placement-group"${used ? ' id="placed-placements"' : ""} role="group" aria-label="${label}">${heading}<div class="placement-grid">${cards}</div></div>`;
   };
   const list = $("placement-list");
   const key = `${slot}/${draft.showPlaced}/${draft.matched.size}`;
@@ -4677,7 +4682,7 @@ function renderPlacementPicker() {
   list.dataset.key = key;
   list.style.setProperty("--placements", String(available.filter(({ id }) => id === available[0]?.id).length ||
     placed.filter(({ id }) => id === placed[0]?.id).length || 3));
-  setHtml(list, cards(available, false) + (draft.showPlaced ? cards(placed, true) : ""));
+  setHtml(list, group(available, false) + (draft.showPlaced ? group(placed, true) : ""));
   thumbnailView = "";
 }
 
