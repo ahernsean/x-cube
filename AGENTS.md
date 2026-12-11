@@ -695,7 +695,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
   `SHAFT_DEPTH`) and every light shows about Height wide, as the edge bands do; without
   it, the back's blue light from in front and above, seen nearly end-on, was a sliver
-  unless the sides' lights grew 1.5 times as wide as the bands. Not
+  unless the sides' lights grew 1.5 times as wide as the bands. The defaults, Height 0.25,
+  At the sticker 25, Overall 0.9, are the closest of 245 settings to the bands from in front and
+  above on a phone, by how much of the bands' blue (back), yellow and side colors they
+  cover and how little they cover the front's stickers and the gaps. Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
   keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
