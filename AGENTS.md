@@ -680,7 +680,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   `placeShaftTuning`) sits just under the 3D view, as wide as it, so both show at once on a
   phone (pinned to the bottom of the screen it was out of sight of the view): the light's
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
-  its density at the sticker, its overall strength, and whether the grid shades it. Not
+  its density at the sticker, its overall strength, whether the grid shades it, and the
+  range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the
+  dot product of the sticker's normal and the direction to the camera; -0.05 and 0.25). Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
   keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis

@@ -736,6 +736,8 @@ details[open] summary { margin-bottom: 8px; }
     <label for="tune-height">Height</label><input type="range" id="tune-height" min="0.1" max="1.5" step="0.02"><output id="tune-height-out"></output>
     <label for="tune-base">At the sticker</label><input type="range" id="tune-base" min="0.5" max="40" step="0.5"><output id="tune-base-out"></output>
     <label for="tune-strength">Overall</label><input type="range" id="tune-strength" min="0" max="1" step="0.02"><output id="tune-strength-out"></output>
+    <label for="tune-fade-start" title="Full light while the sticker faces the camera by at most this much (the dot product of its normal and the direction to the camera)">Fade from</label><input type="range" id="tune-fade-start" min="-0.3" max="0.3" step="0.01"><output id="tune-fade-start-out"></output>
+    <label for="tune-fade-end" title="No light once the sticker faces the camera by this much or more">Gone at</label><input type="range" id="tune-fade-end" min="-0.3" max="0.3" step="0.01"><output id="tune-fade-end-out"></output>
     <label for="tune-grid">Grid shading</label><input type="checkbox" id="tune-grid"><output id="tune-grid-out"></output>
   </div>
 </div>

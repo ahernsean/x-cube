@@ -1280,6 +1280,8 @@ function setupShaftTuning() {
     ["shaftHeight", "tune-height", (v) => v.toFixed(2)],
     ["baseDensity", "tune-base", (v) => v.toFixed(1)],
     ["lightStrength", "tune-strength", (v) => v.toFixed(2)],
+    ["fadeStart", "tune-fade-start", (v) => v.toFixed(2)],
+    ["fadeEnd", "tune-fade-end", (v) => v.toFixed(2)],
   ];
   const grid = $("tune-grid") as HTMLInputElement;
   const show = () => {

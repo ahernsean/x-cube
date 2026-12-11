@@ -25,16 +25,21 @@ export const SHAFT_DEPTH = 1.5;
 /**
  * Settings shared by every shaft, set by the Lab's temporary tuning panel: how far the
  * light reaches (piece widths, at most SHAFT_DEPTH), how dense the haze is at the sticker,
- * the most the light can cover what is behind it (0 to 1), and whether a piece between a
- * point and its sticker shades it (1) or not (0).
+ * the most the light can cover what is behind it (0 to 1), whether a piece between a
+ * point and its sticker shades it (1) or not (0), and how the light fades as the sticker
+ * turns toward the viewer: full while the sticker's facing toward the camera (the dot
+ * product of its normal and the direction to the camera) is at most fadeStart, and none
+ * from fadeEnd on.
  */
 export interface ShaftTuning {
   shaftHeight: { value: number };
   baseDensity: { value: number };
   lightStrength: { value: number };
   gridShade: { value: number };
+  fadeStart: { value: number };
+  fadeEnd: { value: number };
 }
-export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.62, baseDensity: 7, lightStrength: 1, gridShade: 1 };
+export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.62, baseDensity: 7, lightStrength: 1, gridShade: 1, fadeStart: -0.05, fadeEnd: 0.25 };
 /** The volume is blurred by about a cell next to every piece, its own included; it is read only above this height. */
 const SHAFT_CLEAR = 0.1;
 /** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */
@@ -155,7 +160,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform sampler2D sceneDepth;
       uniform vec2 sceneSize;
       uniform float volumeWidth;
-      uniform float shaftHeight, baseDensity, lightStrength, gridShade;
+      uniform float shaftHeight, baseDensity, lightStrength, gridShade, fadeStart, fadeEnd;
       uniform vec4 planes[${MAX_SIDES + 2}];
       uniform int planeCount;
       uniform vec3 shaftNormal;
@@ -180,7 +185,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       void main() {
         vec3 toward = normalize(vCamera - vLocal);
         // Only stickers that can't be seen directly glow.
-        float fade = (1.0 - smoothstep(-0.05, 0.25, dot(shaftNormal, toward))) * strength;
+        float fade = (1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), dot(shaftNormal, toward))) * strength;
         if (fade < 0.003) discard;
         vec3 ray = -toward;
         // The mesh is SHAFT_DEPTH tall; the light reaches shaftHeight. A line of sight that

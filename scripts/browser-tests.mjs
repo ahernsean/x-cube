@@ -3033,6 +3033,17 @@ labTest("glow light: the temporary Light settings panel shows just under the 3D 
   await set("tune-height", 1.4);
   const high = (await probe("glowLightPixels")).changed;
   check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
+  // Stickers turned toward the camera keep their light until Gone at; turned well away,
+  // every sticker glows either way.
+  await set("tune-fade-start", 0.2);
+  await set("tune-fade-end", 0.3);
+  const late = (await probe("glowLightPixels")).changed;
+  await set("tune-fade-start", -0.3);
+  await set("tune-fade-end", -0.29);
+  const early = (await probe("glowLightPixels")).changed;
+  check(early < late, `a light that fades out sooner covers less (${early} pixels gone at -0.29, ${late} at 0.3)`);
+  await set("tune-fade-start", -0.05);
+  await set("tune-fade-end", 0.25);
   await set("tune-strength", 0);
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
   const settings = JSON.parse(await probe("debugInfo")).lightSettings;
