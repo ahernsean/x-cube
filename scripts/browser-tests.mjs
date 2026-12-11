@@ -2642,7 +2642,8 @@ labTest("playback: play then stop plays no queued turn; the speed slider's range
   const tip = () => page.$eval("#speed-tip", (el) => ({ text: el.textContent, on: el.classList.contains("on"), opacity: Number(getComputedStyle(el).opacity) }));
   const moving = await tip();
   await page.$eval("#speed", (el) => el.dispatchEvent(new Event("change")));
-  await page.waitForTimeout(1600);
+  // It hides after a delay and then fades: wait for the fade, not a fixed time, which a busy machine's timers outrun.
+  await page.waitForFunction(() => Number(getComputedStyle(document.getElementById("speed-tip")).opacity) < 0.05, null, { timeout: 5000 }).catch(() => {});
   const after = await tip();
   await page.$eval("#speed", (el) => {
     el.value = "100";
