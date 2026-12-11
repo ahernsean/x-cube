@@ -16,6 +16,7 @@ import { centroid } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
+import { makeShaft, makeShaftMaterial } from "./glow-shaft.ts";
 import { exposedRanges, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
@@ -511,6 +512,8 @@ function initScene(canvas: HTMLCanvasElement) {
       pivot.remove(group);
     }
     for (const geometry of discarded) geometry.dispose();
+    for (const material of shaftMaterials) material.dispose();
+    shaftMaterials.length = 0;
     probeSurfaces.length = 0;
     for (const list of [meshes, flatShadeFaces, glows, glowSamples, stickerMesh3d, tileMesh]) list.length = 0;
     const generated = new Map<string, any>();
@@ -607,6 +610,25 @@ function initScene(canvas: HTMLCanvasElement) {
         g.add(corner);
         samples.push(...glowEdgeSamples(c.faces, edge));
         list.push({ mesh: m, a, b, lo, hi, loBand: -1, hiBand: -1, normal: c.faces[a].normal, stickerIndex: c.faces[b].sticker!.index, mats, corner });
+      }
+      // Glow as light (the Display panel's test switch): a shaft over each sticker, in the
+      // color its edge bands show now, so the step guide's grays and the editor's paint carry over.
+      for (const face of c.faces) {
+        if (!face.sticker) continue;
+        const shaft = makeShaft(THREE, face);
+        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms());
+        shaftMaterials.push(material);
+        const m = new THREE.Mesh(shaft.geometry, material);
+        m.layers.set(SHAFT_LAYER);
+        m.renderOrder = 2;
+        const index = face.sticker.index;
+        m.onBeforeRender = () => {
+          const band = list.find((gl) => gl.stickerIndex === index)?.mesh.material;
+          const shown = !!band?.visible && !!band.uniforms?.color;
+          material.uniforms.strength.value = shown ? 1 : 0;
+          if (shown) material.uniforms.color.value.copy(band.uniforms.color.value);
+        };
+        g.add(m);
       }
       for (const gl of list) {
         gl.loBand = list.findIndex((other) => other.a === gl.lo && other.b === gl.b);
@@ -1083,6 +1105,16 @@ function applyShadingSettings() {
 
 const GLOW3D_LAYER = 3;
 const GLOWNET_LAYER = 4;
+const SHAFT_LAYER = 13; // glow as light, 3D view only
+const shaftMaterials: any[] = [];
+const GLOW_LIGHT_KEY = "xcube-lab-glow-light";
+let glowLight = (() => {
+  try {
+    return localStorage.getItem(GLOW_LIGHT_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
 const HALO_LAYER = 5; // the editor's highlight in the 3D view
 const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
 const HALO_ARROW_LAYER = 12; // the arrow to haloed pieces behind the puzzle, 3D view only
@@ -1236,7 +1268,7 @@ function applyGlowSettings() {
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
-  if (glowOn["3d"]) camera.layers.enable(GLOW3D_LAYER);
+  if (glowOn["3d"]) camera.layers.enable(glowLight ? SHAFT_LAYER : GLOW3D_LAYER);
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
@@ -1538,7 +1570,8 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", r
 
 /** Draw the occupied volume with the same settings in the view and probe. */
 function drawPuzzleView(cam: any) {
-  if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
+  const shafts = glowOn["3d"] && glowLight;
+  if (aoOn["3d"] || shafts) prepareVolumePieces().update(pivot, aoOn["3d"], true);
   else volumeOcclusion.update(pivot, false);
   renderer.render(scene, cam);
 }
@@ -4426,6 +4459,18 @@ function bindUI() {
   glow.addEventListener("change", () => {
     if (glow.checked) showBusy("Updating edge glow…");
     glowOn["3d"] = glowOn.flat = glow.checked;
+    applyGlowSettings();
+  });
+  const light = $("glow-light") as HTMLInputElement;
+  light.checked = glowLight;
+  light.addEventListener("change", () => {
+    showBusy("Updating edge glow…");
+    glowLight = light.checked;
+    try {
+      localStorage.setItem(GLOW_LIGHT_KEY, glowLight ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
     applyGlowSettings();
   });
   $("save").addEventListener("click", () => {
@@ -8228,6 +8273,18 @@ function installProbe() {
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
     axisDrawnFrame: probeDrawnLight,
+    /** Pixels of the 3D view the light shafts change, and how many of those take a sticker's hue (not a gray). */
+    glowLightPixels: () => {
+      const n = 160, plain = probeImage(camera, 0, n, n, "drawn"), lit = probeImage(camera, 0, n, n, "drawn", SHAFT_LAYER);
+      let changed = 0, colored = 0;
+      for (let i = 0; i < plain.length; i += 4) {
+        const d = Math.abs(lit[i] - plain[i]) + Math.abs(lit[i + 1] - plain[i + 1]) + Math.abs(lit[i + 2] - plain[i + 2]);
+        if (d < 30) continue;
+        changed++;
+        if (Math.max(lit[i], lit[i + 1], lit[i + 2]) - Math.min(lit[i], lit[i + 1], lit[i + 2]) > 60) colored++;
+      }
+      return { changed, colored };
+    },
     glowStats: () => {
       const bands = glows.flatMap((list) => list ?? []);
       return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };
@@ -8714,7 +8771,7 @@ function installProbe() {
       return { shaded, channels, edgeErr, middle, darkest, oneBand: 1 - FLAT_EDGE_DARK };
     },
     /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
-    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
+    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowLight: camera.layers.isEnabled(SHAFT_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
     /** The color on the specified model face (null for plastic or empty). */
     model(slot: string, face: string | number) {
       return probeFaceAt(app.current, slotByName(slot), face)?.sticker?.color ?? null;

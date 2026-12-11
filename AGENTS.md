@@ -665,6 +665,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   exposed, and glows, from just after the turn starts until just before it ends. The
   bands and their joints are built from each piece's faces and edges for every puzzle;
   Flat uses the same bands with their ends faded.
+- **Glow as light (test):** a Display switch, off by default and kept on the device
+  (`xcube-lab-glow-light`), that replaces the 3D view's edge bands with light from each
+  hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker, flaring as
+  it rises, whose shader steps along the line of sight adding up a haze's glow, stopped
+  and shaded by pieces read from the shading's occupied volume (which is then kept up to
+  date even with Shading off). It takes each sticker's color from its edge bands'
+  material, so the step guide's grays and the editor's paint carry over. The flat view
+  keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
+  Cube's sharp corners.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow

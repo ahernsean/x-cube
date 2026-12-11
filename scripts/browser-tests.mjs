@@ -2993,6 +2993,24 @@ labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and t
   check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Edge glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
 });
 
+labTest("glow light: the test switch draws each hidden sticker's light in place of the edge bands, and is kept", async ({ page, check, probe, flip, settle }) => {
+  const before = await probe("effects");
+  check(before.glow3d && !before.glowLight, "the edge bands are drawn by default");
+  await flip("glow-light", true);
+  await settle();
+  const on = await probe("effects");
+  check(on.glowLight && !on.glow3d && on.glowFlat, `the light replaces the bands in the 3D view only (${JSON.stringify(on)})`);
+  const { changed, colored } = await probe("glowLightPixels");
+  check(changed > 200 && colored > 0.5 * changed, `the light colors the view around the puzzle (${colored} of ${changed} pixels changed take a sticker's hue)`);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+  check(await page.$eval("#glow-light", (b) => b.checked) && (await probe("effects")).glowLight, "the switch is kept on the device");
+  await flip("glow-light", false);
+  await settle();
+  const off = await probe("effects");
+  check(off.glow3d && !off.glowLight, "switched off, the edge bands come back");
+});
+
 labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {
   // Solved, from the Home view, Rx.UB shows its U and R faces and hides its blue B sticker.
   // Along the rounded corner the glow is about as strong as along either edge (no gap, and
