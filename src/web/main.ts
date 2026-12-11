@@ -1376,8 +1376,11 @@ function updateCompass() {
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
-  // Contents (letter + center color) change only when the position changes.
-  const key = `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
+  // Center assignments can change in the draft while the turn list is idle.
+  const draft = edit?.placement;
+  const key = draft
+    ? `${P.id}|edit|${DIRS.map((_, d) => matchedCenter(draft, d)).join()}`
+    : `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
   const refreshText = key !== compassKey;
   compassKey = key;
   const toScreenXY = (v: any) => {
@@ -1395,15 +1398,16 @@ function updateCompass() {
     if (!el) continue;
     if (refreshText) {
       const axis = P.centerLabels === "two-color";
-      const [a, b] = centerColors(app.current, d);
-      const fill = a ? colorCss(a) : "transparent";
+      const [a, b] = shownCenterColors(app.current, d);
+      const fill = a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
       const gradient = b
         ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
         : "";
       el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg><span class="cmp-word"><span class="cmp-key">${COMPASS_FACES[d]}</span><span class="cmp-rest">${COMPASS_NAMES[d].slice(1)}</span></span>`;
-      el.setAttribute("aria-label", axis && a && b
-        ? `Look along the ${COMPASS_FACES[d]} axis, ${COLOR_NAME[a]} and ${COLOR_NAME[b]} center`
-        : `Look at the ${COMPASS_FACES[d]} face`);
+      const look = axis ? `Look along the ${COMPASS_FACES[d]} axis` : `Look at the ${COMPASS_FACES[d]} face`;
+      const center = axis && a && b ? `, ${COLOR_NAME[a]} and ${COLOR_NAME[b]} center`
+        : draft && !a ? ", center still needs matching" : "";
+      el.setAttribute("aria-label", look + center);
     }
     const dir = new THREE.Vector3(DIRS[d][0], DIRS[d][1], DIRS[d][2]).applyQuaternion(pivot.quaternion); // world
     const [tx, ty] = toScreenXY(dir.clone().multiplyScalar(3));
@@ -1496,8 +1500,20 @@ function centerColors(st: State, d: number): Color[] {
   return color ? [color] : [];
 }
 
+function matchedCenter(draft: PlacementDraft, d: number): number | undefined {
+  const s = draft.position.puzzle.slotAt(DIRS[d]);
+  return draft.matched.has(s) ? draft.position.occ[s] : undefined;
+}
+
+/** Only confirmed centers can name an axis while choosing placements. */
+function shownCenterColors(st: State, d: number): Color[] {
+  const draft = edit?.placement;
+  if (draft && matchedCenter(draft, d) === undefined) return [];
+  return centerColors(draft?.position ?? st, d);
+}
+
 function renderHold(st: State) {
-  const centerName = (d: number) => centerColors(st, d).map((c) => COLOR_NAME[c]).join(" and ") || "?";
+  const centerName = (d: number) => shownCenterColors(st, d).map((c) => COLOR_NAME[c]).join(" and ") || "?";
   setHtml($("hold-sides"), `<span>${centerName(2)} up,</span> <span>${centerName(4)} front,</span> <span>${centerName(0)} right</span>`);
 }
 
@@ -8323,6 +8339,7 @@ function renderEdit() {
   $("edit-start").hidden = !!edit;
   if (!edit) $("halo-hide").hidden = true;
   if (!edit) return;
+  if (edit.placement) renderHold(app.current);
   $("edit-palette").hidden = !!edit.placement;
   renderPlacementPicker();
   updateHighlight();

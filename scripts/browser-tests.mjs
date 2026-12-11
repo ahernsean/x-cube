@@ -3292,6 +3292,63 @@ labTest("edit: Next spot stays near the last piece and rotates slowly when it ne
   check(await page.locator("#edit-done").isEnabled(), "the last piece completes the draft");
 }, { motion: true });
 
+labTest("edit: Axis Cube labels name only centers matched in the draft", async ({ page, check, probe, settle, hold, gesture }) => {
+  const pill = (d) => page.locator(`#compass-${d}`).evaluate((el) => ({
+    label: el.getAttribute("aria-label"),
+    colors: [...el.querySelectorAll("stop")].map((stop) => stop.getAttribute("stop-color")),
+    neutral: el.querySelector("svg").style.color === "var(--muted)",
+  }));
+  const waitForLabel = (d, label) => page.locator(`#compass-${d}[aria-label="${label}"]`).waitFor({ state: "attached" });
+  const solvedFrontLabel = "Look along the F axis, green and white center";
+  await page.selectOption("#puzzle-picker", "axis");
+  await waitForLabel(4, solvedFrontLabel);
+  const solvedFront = await pill(4);
+  const solvedHold = await hold();
+  await page.click("#edit-start");
+  await waitForLabel(4, "Look along the F axis, center still needs matching");
+  const empty = await Promise.all([0, 1, 2, 3, 4, 5].map(pill));
+  check(empty.every(({ label, neutral, colors }) => label.endsWith("center still needs matching") && neutral && !colors.length) &&
+    (await hold()).includes("? up, ? front, ? right"), "the starting colors give way to neutral direction markers and a Hold line with unknown centers");
+
+  // The iPhone report had the draft's green and white center up while the view
+  // pointed the solved front axis left.
+  const debug = JSON.parse(await probe("debugInfo"));
+  debug.view = [0.4599, -0.4549, -0.29803, 0.70195];
+  debug.edit.placement.choices = [[7, 11, 12], [4, 10, 21], [5, 16, 23], [13, 21, 15], [16, 22, 3],
+    [25, 2, 8], [22, 20, 17], [8, 0, 4], [15, 13, 11]];
+  await probe("restoreDebug", JSON.stringify(debug));
+  await waitForLabel(2, "Look along the U axis, green and white center");
+  const up = await pill(2), front = await pill(4), left = await pill(1), draftHold = await hold();
+  check(up.label === "Look along the U axis, green and white center" && up.colors.join() === solvedFront.colors.join() &&
+    front.label === "Look along the F axis, green and purple center" &&
+    left.label === "Look along the L axis, red and yellow center" &&
+    draftHold.includes("green and white up, green and purple front, ? right"),
+    `the report's confirmed center colors appear on the draft axes and in Hold (${JSON.stringify({ up, front, left, draftHold, solvedFront })})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), "the draft labels fit the reported phone width");
+
+  const prior = await probe("view");
+  await page.locator("#compass-0").click();
+  await settle();
+  check(moved(prior, await probe("view")) && (await pill(0)).neutral && (await pill(2)).label === up.label,
+    "an unmatched axis still turns the view and confirmed colors follow their axes");
+
+  await page.locator("#compass-2").evaluate((el) => el.click());
+  await settle();
+  const at = await probe("placementSpot", "U");
+  assert.ok(at, "the up center is in view");
+  await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
+  await page.locator('.placement-card[data-piece="15"][data-orientation="0"]').click();
+  await waitForLabel(2, "Look along the U axis, purple and white center");
+  check((await pill(2)).label === "Look along the U axis, purple and white center" && (await hold()).includes("purple and white up"),
+    "replacing a matched center updates its pill and Hold without a turn or a reload");
+
+  await page.click("#edit-cancel");
+  await waitForLabel(4, solvedFrontLabel);
+  const canceled = await pill(4), canceledHold = await hold();
+  check(canceled.label === solvedFront.label && canceledHold === solvedHold,
+    `Cancel shows the original position's center colors (${JSON.stringify({ canceled, canceledHold, solvedFront, solvedHold })})`);
+}, { context: { viewport: { width: 440, height: 748 }, hasTouch: true } });
+
 // ---- Color editing.
 
 labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async ({ page, check, probe, settle, gesture, play }) => {
