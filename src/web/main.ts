@@ -167,7 +167,15 @@ let glossOn = (() => {
     return true;
   }
 })();
-/** Sticker materials, so the gloss switch can change them in place. */
+const BUMP_MAP_KEY = "xcube-lab-bump-map";
+let bumpMapOn = (() => {
+  try {
+    return localStorage.getItem(BUMP_MAP_KEY) !== "0";
+  } catch {
+    return true;
+  }
+})();
+/** Sticker materials, so the display switches can change them in place. */
 const stickerMats: any[] = [];
 let filmTex: { normal: any; rough: any } | null = null;
 
@@ -248,14 +256,14 @@ function makeFilmTexture() {
   return { normal, rough };
 }
 
-/** Turn the sticker film on or off (the Gloss switch). */
+/** Apply the display settings for the sticker's clear coat. */
 function setStickerGloss(m: any) {
   if (glossOn && !filmTex) filmTex = makeFilmTexture();
   // The color layer stays satin. Only the clear coat carries the film's crinkles.
   m.clearcoat = glossOn ? LIGHT.filmCoat : 0;
   m.clearcoatRoughness = 1;
   m.clearcoatRoughnessMap = glossOn ? filmTex!.rough : null;
-  m.clearcoatNormalMap = glossOn ? filmTex!.normal : null;
+  m.clearcoatNormalMap = glossOn && bumpMapOn ? filmTex!.normal : null;
   m.clearcoatNormalScale = new THREE.Vector2(LIGHT.filmNormal, LIGHT.filmNormal);
   m.needsUpdate = true;
 }
@@ -4431,6 +4439,21 @@ function bindUI() {
     applyGloss();
     try {
       localStorage.setItem(GLOSS_KEY, glossOn ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  });
+  const bumpMap = $("bump-map") as HTMLInputElement;
+  bumpMap.checked = bumpMapOn;
+  bumpMap.addEventListener("change", () => {
+    bumpMapOn = bumpMap.checked;
+    if (glossOn) {
+      showBusy("Updating the bump map…");
+      shaderWarmup?.restart();
+      applyGloss();
+    }
+    try {
+      localStorage.setItem(BUMP_MAP_KEY, bumpMapOn ? "1" : "0");
     } catch {
       /* storage unavailable */
     }
@@ -8765,7 +8788,14 @@ function installProbe() {
       return { shaded, channels, edgeErr, middle, darkest, oneBand: 1 - FLAT_EDGE_DARK };
     },
     /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
-    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
+    effects: () => ({
+      glow3d: camera.layers.isEnabled(GLOW3D_LAYER),
+      glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)),
+      shadows: !!keyLight?.castShadow,
+      shading: aoOn["3d"] && aoOn.flat,
+      gloss: stickerMats.some((m) => m.clearcoat > 0 && m.clearcoatRoughnessMap),
+      bumpMap: stickerMats.some((m) => m.clearcoatNormalMap !== null),
+    }),
     /** The color on the specified model face (null for plastic or empty). */
     model(slot: string, face: string | number) {
       return probeFaceAt(app.current, slotByName(slot), face)?.sticker?.color ?? null;

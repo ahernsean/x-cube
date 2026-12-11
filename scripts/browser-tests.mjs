@@ -2867,8 +2867,8 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
-      "all four switches are reachable and stacked in one column");
+    check(layout.switches === "glow shade shadows gloss bump-map" && layout.oneColumn && layout.reachable,
+      "all five switches are reachable and stacked in one column");
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
 
@@ -2974,7 +2974,7 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
 
 // ---- The effect switches, edge glow and shading.
 
-labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle }) => {
+labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1",
     base: "A2:NKID DJIB PENZ YRJU IMTM WLXR",
@@ -2999,6 +2999,26 @@ labTest("reflections: a tilted sticker reflects its yellow neighbor and loses th
     `the same reflected sticker contributes neutral gray when shown gray (${gray.join("/")})`);
   const studio = await sample(0), coat = await sample(1);
   check(coat[0] - coat[2] > studio[0] - studio[2] + 8, "the reflected tint reaches the rendered clear coat");
+
+  await page.getByRole("button", { name: "Display options" }).click();
+  const toggle = page.getByRole("checkbox", { name: "Bump map" });
+  check(await toggle.isChecked(), "the bump map starts on");
+  await toggle.uncheck();
+  await settle();
+  const smooth = await probe("effects");
+  const smoothStudio = await sample(0), smoothCoat = await sample(1);
+  check(smooth.gloss && !smooth.bumpMap, "the switch removes the bump map and keeps the glossy film");
+  check(smoothCoat[0] - smoothCoat[2] > smoothStudio[0] - smoothStudio[2] + 8,
+    "the same seam reflects the yellow sticker with a smooth coat");
+  await flip("gloss", false);
+  await flip("gloss", true);
+  check(!(await probe("effects")).bumpMap, "toggling Gloss respects the bump map setting");
+  await page.reload();
+  await settle();
+  await page.getByRole("button", { name: "Display options" }).click();
+  check(!(await toggle.isChecked()), "the bump map setting is kept on this device");
+  await toggle.check();
+  check((await probe("effects")).bumpMap, "turning the bump map back on restores the film's crinkles");
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
 labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
