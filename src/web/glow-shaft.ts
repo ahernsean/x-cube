@@ -29,7 +29,8 @@ export const SHAFT_DEPTH = 1.5;
  * point and its sticker shades it (1) or not (0), and how the light fades as the sticker
  * turns toward the viewer: full while the sticker's facing toward the camera (the dot
  * product of its normal and the direction to the camera) is at most fadeStart, and none
- * from fadeEnd on.
+ * from fadeEnd on; with evenWidth (1), how far the light reaches grows as the sticker
+ * turns away, so it shows about shaftHeight wide past the puzzle's edge from any angle.
  */
 export interface ShaftTuning {
   shaftHeight: { value: number };
@@ -38,8 +39,9 @@ export interface ShaftTuning {
   gridShade: { value: number };
   fadeStart: { value: number };
   fadeEnd: { value: number };
+  evenWidth: { value: number };
 }
-export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.62, baseDensity: 7, lightStrength: 1, gridShade: 1, fadeStart: -0.05, fadeEnd: 0.25 };
+export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.62, baseDensity: 7, lightStrength: 1, gridShade: 1, fadeStart: -0.05, fadeEnd: 0.25, evenWidth: 1 };
 /** The volume is blurred by about a cell next to every piece, its own included; it is read only above this height. */
 const SHAFT_CLEAR = 0.1;
 /** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */
@@ -164,7 +166,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform sampler2D sceneDepth;
       uniform vec2 sceneSize;
       uniform float volumeWidth;
-      uniform float shaftHeight, baseDensity, lightStrength, gridShade, fadeStart, fadeEnd;
+      uniform float shaftHeight, baseDensity, lightStrength, gridShade, fadeStart, fadeEnd, evenWidth;
       uniform vec4 planes[${MAX_SIDES + 2}];
       uniform int planeCount;
       uniform vec3 shaftNormal;
@@ -195,20 +197,24 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
         float facing = dot(shaftNormal, normalize(vCamera - shaftCenter));
         float fade = (1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), facing)) * strength;
         if (fade < 0.003) discard;
+        // With evenWidth on, a sticker turned away from the viewer has a taller light: seen at
+        // an angle, a light h tall stands out sqrt(1 - facing^2) h past the puzzle's edge, so
+        // every sticker's light shows about shaftHeight wide, as the edge bands' do.
+        float reach = evenWidth > 0.5 ? min(shaftHeight * inversesqrt(max(1.0 - facing * facing, 1e-6)), ${SHAFT_DEPTH.toFixed(2)}) : shaftHeight;
         vec3 ray = -toward;
-        // The mesh is SHAFT_DEPTH tall; the light reaches shaftHeight. A line of sight that
+        // The mesh is SHAFT_DEPTH tall; the light reaches as far as reach. A line of sight that
         // starts above that enters the light where it crosses that height, if it does.
         float h0 = dot(shaftNormal, vLocal) - shaftBase, rise = dot(shaftNormal, ray);
         float enter = 0.0;
-        if (h0 > shaftHeight) {
+        if (h0 > reach) {
           if (rise >= -1e-5) discard;
-          enter = (h0 - shaftHeight) / -rise;
+          enter = (h0 - reach) / -rise;
         }
         float leave = 4.0;
-        if (rise > 1e-5) leave = (shaftHeight - h0) / rise;
+        if (rise > 1e-5) leave = (reach - h0) / rise;
         for (int i = 0; i < ${MAX_SIDES + 2}; i++) {
           if (i >= planeCount) break;
-          if (i == 1) continue; // the mesh's top, replaced by shaftHeight
+          if (i == 1) continue; // the mesh's top, replaced by the light's reach
           float along = dot(planes[i].xyz, ray);
           if (along > 1e-5) leave = min(leave, (planes[i].w - dot(planes[i].xyz, vLocal)) / along);
         }
@@ -231,7 +237,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
             if (j >= planeCount) break;
             inside = min(inside, planes[j].w - dot(planes[j].xyz, p));
           }
-          float height = clamp(h / shaftHeight, 0.0, 1.0);
+          float height = clamp(h / reach, 0.0, 1.0);
           float side = smoothstep(0.0, 0.012, inside);
           float falloff = (1.0 - height) * (1.0 - height) * smoothstep(0.0, 0.03, h);
           glow += falloff * side * lit * seen * step;

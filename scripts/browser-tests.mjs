@@ -3065,6 +3065,24 @@ labTest("glow light: a sticker's light fades as a whole, by how its middle faces
   check(await value("tune-fade-end") === 0.1, "moving Fade from past Gone at pushes Gone at along");
 });
 
+labTest("glow light: Even width makes a light taller as its sticker turns away, so each shows about Height wide", async ({ page, check, probe, flip, settle }) => {
+  await flip("glow-light", true);
+  await settle();
+  // From in front and a little above, the back stickers face well away (about -0.85) and
+  // the side stickers nearly edge-on: Even width grows the back's light much more.
+  const info = JSON.parse(await probe("debugInfo"));
+  info.view = [0.27635, -0.0024, -0.00069, 0.96105];
+  await probe("restoreDebug", JSON.stringify(info)); await settle();
+  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
+  await set("tune-height", 0.3);
+  check(await page.$eval("#tune-even", (e) => e.checked), "Even width is on by default");
+  const even = (await probe("glowLightPixels")).changed;
+  await flip("tune-even", false);
+  const plain = (await probe("glowLightPixels")).changed;
+  check(even > plain * 1.1, `with Even width the lights cover more (${even} pixels, ${plain} without)`);
+  check(JSON.parse(await probe("debugInfo")).lightSettings?.evenWidth === 0, "debug info reports Even width");
+});
+
 labTest("glow light: the Light settings panel stays on screen when the 3D view reaches the bottom", async ({ page, check, flip, settle }) => {
   await flip("glow-light", true);
   await settle();

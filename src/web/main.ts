@@ -1283,14 +1283,19 @@ function setupShaftTuning() {
     ["fadeStart", "tune-fade-start", (v) => v.toFixed(2)],
     ["fadeEnd", "tune-fade-end", (v) => v.toFixed(2)],
   ];
-  const grid = $("tune-grid") as HTMLInputElement;
+  const switches: [keyof typeof shaftTuning, HTMLInputElement][] = [
+    ["gridShade", $("tune-grid") as HTMLInputElement],
+    ["evenWidth", $("tune-even") as HTMLInputElement],
+  ];
   const show = () => {
     for (const [key, id, text] of rows) {
       ($(id) as HTMLInputElement).value = String(shaftTuning[key].value);
       $(`${id}-out`).textContent = text(shaftTuning[key].value);
     }
-    grid.checked = shaftTuning.gridShade.value > 0.5;
-    $("tune-grid-out").textContent = grid.checked ? "on" : "off";
+    for (const [key, box] of switches) {
+      box.checked = shaftTuning[key].value > 0.5;
+      $(`${box.id}-out`).textContent = box.checked ? "on" : "off";
+    }
     requestDraw();
   };
   for (const [key, id] of rows)
@@ -1301,10 +1306,11 @@ function setupShaftTuning() {
       if (key === "fadeEnd") shaftTuning.fadeStart.value = Math.min(shaftTuning.fadeStart.value, shaftTuning.fadeEnd.value);
       show();
     });
-  grid.addEventListener("change", () => {
-    shaftTuning.gridShade.value = grid.checked ? 1 : 0;
-    show();
-  });
+  for (const [key, box] of switches)
+    box.addEventListener("change", () => {
+      shaftTuning[key].value = box.checked ? 1 : 0;
+      show();
+    });
   $("shaft-tune-reset").addEventListener("click", () => {
     for (const [key, v] of Object.entries(SHAFT_TUNING_DEFAULTS)) shaftTuning[key as keyof typeof shaftTuning].value = v;
     show();
