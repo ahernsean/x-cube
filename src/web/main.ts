@@ -1574,6 +1574,12 @@ function drawPuzzleView(cam: any) {
   renderer.render(scene, cam);
 }
 
+// The Cloudflare test preview adds this readout. Count only frames drawn in the 3D view.
+const frameRate = document.getElementById("frame-rate");
+let lastFrameRateDraw = 0;
+let frameRateStart = 0;
+let frameRateCount = 0;
+
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
   // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
@@ -1641,6 +1647,17 @@ function frame(now?: number) {
       prepareEnvironment?.();
       drawPuzzleView(camera);
       drawCount.view++;
+      if (frameRate && now !== undefined) {
+        if (now - lastFrameRateDraw > 500 || !lastFrameRateDraw) {
+          frameRateStart = now;
+          frameRateCount = 0;
+        } else if (++frameRateCount && now - frameRateStart >= 250) {
+          frameRate.textContent = `${Math.round(1000 * frameRateCount / (now - frameRateStart))} FPS`;
+          frameRateStart = now;
+          frameRateCount = 0;
+        }
+        lastFrameRateDraw = now;
+      }
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
       if (edit?.highlight || lostOutlined()) {
@@ -1654,6 +1671,7 @@ function frame(now?: number) {
     $("busy").classList.remove("on");
     $("busy").hidden = true;
   }
+  if (frameRate && now !== undefined && now - lastFrameRateDraw > 200) lastFrameRateDraw = 0;
   shaderWarmup?.schedule();
   requestAnimationFrame(frame);
 }

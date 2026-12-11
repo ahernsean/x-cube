@@ -59,7 +59,8 @@ Object.defineProperty(window, "localStorage", { value: {
   const params = new URLSearchParams(location.search);
   const lab = ${literal(standalone)};
   const content = params.has("measure-reflections") ? ${literal(timing)} :
-    params.has("reflection-timing-lab") ? lab.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + ${literal(timingStorage)}) : lab;
+    params.has("reflection-timing-lab") ? lab.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + ${literal(timingStorage)}) :
+    lab.replace("<!-- preview frame rate -->", '<output id="frame-rate">— FPS</output>');
   document.write(content);
 }
 </script>
