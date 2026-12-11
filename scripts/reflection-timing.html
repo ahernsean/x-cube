@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sticker reflection timings</title>
+<style>
+  body { margin: 0; background: #16181c; color: #f3f3f4; font: 16px system-ui; }
+  header { padding: 12px; }
+  button { min-height: 40px; font: inherit; }
+  pre { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  iframe { width: 100%; height: 100dvh; border: 0; display: block; }
+</style>
+<header>
+  <button id="run" disabled>Measure turns and tumbles</button>
+  <button id="copy" disabled>Copy results</button>
+  <span id="status" role="status">Loading the Lab…</span>
+</header>
+<iframe title="X-Cube Lab" src="./?reflection-timing-lab"></iframe>
+<pre id="result"></pre>
+<script>
+const frame = document.querySelector('iframe');
+const run = document.querySelector('#run'), result = document.querySelector('#result');
+const statusLabel = document.querySelector('#status'), copy = document.querySelector('#copy');
+const next = () => new Promise(resolve => requestAnimationFrame(resolve));
+const poses = [
+  ['Axis Cube', { base: 'A2:NKID DJIB PENZ YRJU IMTM WLXR', turns: 'R U F' }],
+  ['X-Cube', { base: 'VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS', turns: "E' M' E" }],
+];
+async function waitFor(condition) {
+  const deadline = performance.now() + 30000;
+  while (!condition()) {
+    if (performance.now() > deadline) throw new Error('The Lab did not finish preparing the view.');
+    await next();
+  }
+}
+
+function stats(samples) {
+  const values = [...samples].sort((a, b) => a - b);
+  const percentile = p => values.length ? Math.round(values[Math.floor((values.length - 1) * p)] * 100) / 100 : null;
+  return { median: percentile(.5), p95: percentile(.95) };
+}
+async function runMeasure() {
+  run.disabled = copy.disabled = true;
+  result.textContent = '';
+  try {
+    const doc = frame.contentDocument;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) throw new Error('Turn off Reduce Motion to measure animated frames.');
+    await waitFor(() => frame.contentWindow.xcubeProbe?.idle());
+    const probe = frame.contentWindow.xcubeProbe;
+    doc.querySelector('[data-sec="view3d"]').classList.remove('collapsed');
+    doc.querySelector('#scene').scrollIntoView({ block: 'start' });
+    const gl = doc.querySelector('#scene').getContext('webgl2');
+    const debugRenderer = gl?.getExtension('WEBGL_debug_renderer_info');
+    const renderer = debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
+    const info = { userAgent: navigator.userAgent, renderer, scale: devicePixelRatio, results: [] };
+    async function drive(selector, rows) {
+      doc.querySelector(selector).click();
+      let previous = await next(), count = probe.drawCount().view;
+      while (!probe.idle()) {
+        const now = await next();
+        const current = probe.drawCount().view;
+        if (current !== count) rows.push({ frame: now - previous, ...probe.reflectionTiming() });
+        count = current;
+        previous = now;
+      }
+      await next();
+    }
+    for (const [puzzle, pose] of poses) {
+      probe.restoreDebug(JSON.stringify({ lab: 'x-cube debug 1', ...pose, zoom: 1 }));
+      await waitFor(() => probe.idle());
+      const size = doc.querySelector('#scene').getBoundingClientRect();
+      for (const enabled of [false, true]) {
+        statusLabel.textContent = puzzle + (enabled ? ' with reflections' : ' baseline');
+        probe.reflectionEnabled(enabled);
+        await next();
+        await next();
+        const turn = [], tumble = [];
+        await drive('[data-move="R"]', []);
+        await drive('[data-view="front"]', []);
+        for (let i = 0; i < 8; ++i) await drive(i % 2 ? '[data-move="U"]' : '[data-move="R"]', turn);
+        for (let i = 0; i < 8; ++i) await drive(i % 2 ? '[data-view="front"]' : '[data-view="back"]', tumble);
+        for (const [activity, rows] of Object.entries({ turn, tumble })) {
+          const refreshed = rows.filter(row => row.updated);
+          info.results.push({
+            puzzle, enabled, activity, frames: rows.length, updated: refreshed.length,
+            canvas: [Math.round(size.width), Math.round(size.height)],
+            frameMs: stats(rows.map(row => row.frame)),
+            planeMs: stats(rows.map(row => row.planes + row.planeUpload)),
+            volumeMs: stats(rows.map(row => row.volume + row.volumeUpload)),
+            updatedPlaneMs: stats(refreshed.map(row => row.planes + row.planeUpload)),
+            updatedVolumeMs: stats(refreshed.map(row => row.volume + row.volumeUpload)),
+          });
+        }
+        probe.restoreDebug(JSON.stringify({ lab: 'x-cube debug 1', ...pose, zoom: 1 }));
+        await waitFor(() => probe.idle());
+      }
+    }
+    if (info.results.some(row => row.frames === 0)) throw new Error('An animation finished without recording any frames.');
+    result.textContent = JSON.stringify(info, null, 2);
+    statusLabel.textContent = 'Done';
+    copy.disabled = false;
+  } catch (error) {
+    statusLabel.textContent = error.message;
+  } finally {
+    run.disabled = false;
+  }
+}
+waitFor(() => frame.contentWindow.xcubeProbe?.idle()).then(() => {
+  run.disabled = false;
+  statusLabel.textContent = 'Ready';
+}, error => { statusLabel.textContent = error.message; });
+run.onclick = runMeasure;
+copy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(result.textContent);
+    statusLabel.textContent = 'Copied';
+  } catch {
+    statusLabel.textContent = 'Select the results below to copy them.';
+  }
+};
+</script>

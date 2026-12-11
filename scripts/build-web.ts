@@ -38,5 +38,32 @@ const standalone =
   '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n' +
   page +
   "\n</html>\n";
-writeFileSync("dist/index.html", standalone);
+if (process.argv.includes("--reflection-timing")) {
+  // Cloudflare serves a single static file. The timing tool is opt-in on that test
+  // page, and the embedded Lab uses temporary storage so its turns stay separate.
+  const timing = readFileSync("scripts/reflection-timing.html", "utf8");
+  const timingStorage = `<script>
+const saved = new Map();
+Object.defineProperty(window, "localStorage", { value: {
+  getItem: key => saved.get(key) ?? null,
+  setItem: (key, value) => saved.set(key, String(value)),
+  removeItem: key => saved.delete(key),
+} });
+</script>`;
+  // Escape markup even inside JSON strings, which the HTML parser scans as script.
+  const literal = (html: string) => JSON.stringify(html).replace(/</g, "\\u003c");
+  const preview = `<!doctype html>
+<meta charset="utf-8">
+<script>
+{
+  const params = new URLSearchParams(location.search);
+  const lab = ${literal(standalone)};
+  const content = params.has("measure-reflections") ? ${literal(timing)} :
+    params.has("reflection-timing-lab") ? lab.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + ${literal(timingStorage)}) : lab;
+  document.write(content);
+}
+</script>
+`;
+  writeFileSync("dist/index.html", preview);
+} else writeFileSync("dist/index.html", standalone);
 console.log(`dist/x-cube-lab.html: ${(page.length / 1024).toFixed(1)} KiB; dist/index.html: standalone copy`);
