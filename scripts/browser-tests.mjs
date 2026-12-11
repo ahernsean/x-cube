@@ -3200,22 +3200,27 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   check(/1 of 26/.test(await status.innerText()) && (await info()).edit.placement.choices[0][1] === target.occ[first], "the first spot is matched");
   const drawn = await probe("placementSpot", puzzle.slotName(first));
   check(drawn && (await probe("at3d", drawn.x, drawn.y))?.piece === target.occ[first], "the confirmed piece is drawn in the spot");
-  for (let s = 0; s < last; s++) {
-    if (s === first) continue;
+  const remaining = new Set(puzzle.slotPos.keys());
+  remaining.delete(first);
+  while (remaining.size) {
     await next.click();
-    assert.equal((await info()).edit.spot, s);
-    await right(s);
+    const { spot } = (await info()).edit;
+    assert.ok(remaining.delete(spot), "Next spot selects an unmatched spot");
+    await right(spot);
   }
+  check(await done.isEnabled(), "Next spot visits the whole puzzle");
 
-  await next.click();
+  await tapSpot(last);
   const twin = puzzle.slotAt([1, 1, -1]), duplicate = target.occ[twin];
   const scratch = placementDraft(target);
   const placements = placementChoices(scratch, last).available;
   const dup = placements.find(({ id }) => id === duplicate);
-  check(await page.locator(".placement-card").count() === 3, "only the last available corner's orientations are shown first");
+  check(await page.locator(".placement-card").count() === 3, "the current corner's orientations are shown first");
   await page.click("#placement-used");
   await choose(dup.id, dup.ori);
   check(/Two spots show the red corner/.test(await status.innerText()) && await done.isDisabled(), "names the duplicate corner and blocks Done");
+  await page.evaluate(() => document.querySelector('[data-view="left"]').click());
+  await settle();
   const originalView = await probe("view");
   await status.getByRole("button", { name: "Show", exact: true }).click();
   await settle();
@@ -3247,6 +3252,45 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   await done.click();
   check(await probe("state") === encodeState(target) && await page.locator("#base-label").innerText() === "Edited", "Done gives the exact A2 position as Edited");
 });
+
+labTest("edit: Next spot stays near the last piece and rotates slowly when it needs another view", async ({ page, check, probe, settle }) => {
+  const puzzle = AXIS_CUBE;
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click("#edit-start");
+  const near = puzzle.slotAt([0, 1, 1]);
+  const farther = puzzle.slotAt([1, 1, 1]);
+  const hidden = puzzle.slotAt([-1, -1, -1]);
+  const last = puzzle.slotAt([0, 0, 1]);
+  const remaining = new Set([near, farther, hidden, last]);
+  const debug = JSON.parse(await probe("debugInfo"));
+  const solved = State.solved(puzzle);
+  debug.edit.placement.choices = [...puzzle.slotPos.keys()].filter((s) => !remaining.has(s))
+    .concat(last).map((s) => [s, solved.occ[s], solved.ori[s]]);
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+
+  const next = page.locator("#placement-next");
+  const here = async () => JSON.parse(await probe("debugInfo")).edit.spot;
+  const choose = (slot) => page.locator(`.placement-card[data-piece="${solved.occ[slot]}"][data-orientation="0"]`).click();
+  const initial = await probe("view");
+  await next.click();
+  check(await here() === near && await probe("viewTurn") === null && !moved(initial, await probe("view")),
+    "Next spot picks the nearest visible piece and holds the view still");
+  await choose(near);
+  await next.click();
+  check(await here() === farther && await probe("viewTurn") === null && !moved(initial, await probe("view")),
+    "the view stays put until the visible pieces are matched");
+  await choose(farther);
+
+  await next.click();
+  const turn = await probe("viewTurn");
+  check(await here() === hidden && turn?.quarters > 0 && Math.abs(turn.ms / turn.quarters - 750) < 1,
+    `the next look rotates at 750 ms per quarter (${JSON.stringify(turn)})`);
+  await settle();
+  check(await probe("placementSpot", puzzle.slotName(hidden)) !== null, "the new view reveals the selected spot");
+  await choose(hidden);
+  check(await page.locator("#edit-done").isEnabled(), "the last piece completes the draft");
+}, { motion: true });
 
 // ---- Color editing.
 

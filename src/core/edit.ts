@@ -1004,6 +1004,7 @@ function editorRules(puzzle: PuzzleDef): ColorRules {
 /** The position drawn during placement, with the untouched spots still to match. */
 export interface PlacementDraft {
   position: State;
+  /** Ordered by when each spot was last matched. */
   matched: Set<number>;
 }
 
@@ -1043,6 +1044,7 @@ export function setPlacement(draft: PlacementDraft, slot: number, { id, ori }: P
       !rules.pose(puzzle, slot, id, ori)) return false;
   position.occ[slot] = id;
   position.ori[slot] = ori;
+  draft.matched.delete(slot);
   draft.matched.add(slot);
   return true;
 }

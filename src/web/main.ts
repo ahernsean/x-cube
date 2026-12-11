@@ -4304,14 +4304,7 @@ function bindUI() {
       if (first) $("placement-list").scrollTop = first.offsetTop;
     }
   });
-  $("placement-next").addEventListener("click", () => {
-    const draft = edit?.placement;
-    if (!draft) return;
-    const slot = P.slotPos.findIndex((_, s) => !draft.matched.has(s));
-    if (slot < 0) return;
-    selectPlacementSlot(slot);
-    showPlacementSpots([slot]);
-  });
+  $("placement-next").addEventListener("click", nextPlacementSpot);
   $("placement-list").addEventListener("click", (e) => {
     const card = (e.target as HTMLElement).closest<HTMLButtonElement>(".placement-card");
     const draft = edit?.placement;
@@ -4824,6 +4817,69 @@ function placedFaceView(slot: number, face: PlacedFace, eye: Vec3, minCos: numbe
     if (low <= high) return -1;
   }
   return cosine;
+}
+
+const NEXT_SPOT_MS_PER_QUARTER = 750;
+
+function nextPlacementSpot() {
+  const draft = edit?.placement;
+  if (!draft || draft.selected !== null) return;
+  const unmatched = P.slotPos.map((_, s) => s).filter((s) => !draft.matched.has(s));
+  if (!unmatched.length) return;
+
+  // Start from the view on screen, even if the last look is still moving.
+  tween = zoomTween = null;
+  const current = pivot.quaternion.clone();
+  const eyeAt = (q: any) => camera.position.clone().applyQuaternion(q.clone().invert());
+  const eye = eyeAt(current);
+  const last = [...draft.matched].at(-1);
+  const distance = (s: number) => last === undefined ? 0 : Math.hypot(...subtract(P.slotPos[s], P.slotPos[last]));
+  const visibility = (s: number, q: any, from: Vec3, zoom: number) => {
+    let best = 0;
+    for (const face of placedFaces[s]) {
+      if (!face.sticker) continue;
+      // The sticker must be inside the view even when the puzzle is zoomed.
+      const p = new THREE.Vector3(...face.center).applyQuaternion(q).project(camera);
+      if (Math.max(Math.abs(p.x), Math.abs(p.y)) * zoom / camera.zoom > 0.92) continue;
+      best = Math.max(best, placedFaceView(s, face, from, 0.35));
+    }
+    return best;
+  };
+  const from: Vec3 = [eye.x, eye.y, eye.z];
+  const visible = unmatched.map((s) => ({ s, cos: visibility(s, current, from, camera.zoom) })).filter(({ cos }) => cos > 0);
+  if (visible.length) {
+    visible.sort((a, b) => distance(a.s) - distance(b.s) || b.cos - a.cos);
+    selectPlacementSlot(visible[0].s);
+    return;
+  }
+
+  // Sweep partway toward adjacent views when that already reveals a piece. The
+  // shortest rotation toward each direction carries the screen's up along with it.
+  const zoom = Math.min(camera.zoom, 1);
+  const keepLast = last !== undefined && visibility(last, current, from, camera.zoom) > 0;
+  const toward = (dir: Vec3) => current.clone().multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...dir).normalize(), eye.clone().normalize()));
+  let next = unmatched[0], view = toward(P.slotPos[next]), cost = Infinity;
+  for (const s of unmatched) {
+    const aim = [P.slotPos[s], ...placedFaces[s].filter((f) => f.sticker).map((f) => f.normal)];
+    const views = [current, ...aim.flatMap((dir) => {
+      const q = toward(dir);
+      return [0.25, 0.5, 0.75, 1].map((part) => current.clone().slerp(q, part));
+    })];
+    for (const q of views) {
+      const angle = current.angleTo(q);
+      const base = angle + distance(s) * 0.16;
+      if (base >= cost) continue;
+      const e = eyeAt(q);
+      const from: Vec3 = [e.x, e.y, e.z];
+      if (!visibility(s, q, from, zoom)) continue;
+      const score = base + (keepLast && !visibility(last!, q, from, zoom) ? Math.PI / 8 : 0);
+      if (score < cost) (next = s), (view = q), (cost = score);
+    }
+  }
+  selectPlacementSlot(next);
+  const duration = current.angleTo(view) * NEXT_SPOT_MS_PER_QUARTER / (Math.PI / 2);
+  if (zoom < camera.zoom) resetViewZoom(Math.max(350, duration));
+  if (duration > 0.1) goToView([view.x, view.y, view.z, view.w], NEXT_SPOT_MS_PER_QUARTER);
 }
 
 function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = []): any {
