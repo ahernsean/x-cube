@@ -272,7 +272,7 @@ if (localReflectionMode != 0 && vLocalReceiver > 0.0 && int(vLocalReceiver) <= l
   vec3 coatNormal = toLocal * inverseTransformDirection(geometryClearcoatNormal, viewMatrix);
   local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness);
   // Blend into the same indirect clear-coat lobe that already carries the studio.
-  clearcoatRadiance = mix(clearcoatRadiance, local.rgb * 2.0 / max(local.a, 0.001), local.a * 0.45);
+  clearcoatRadiance = mix(clearcoatRadiance, local.rgb * 2.0 / max(local.a, 0.001), local.a * 0.50);
 }
 #endif
 `)
