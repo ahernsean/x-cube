@@ -557,7 +557,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   so each inset is counted once. Vertical space is the scarce thing: an
   element earns a row only if it is used while solving. At the
   top, the 3D view (32% of the screen's height, with only the edge labels and the corner
-  buttons over it), one row with Home (the other view buttons are left out: a tap on an
+  buttons over it; a grip on its bottom edge, `#scene-size`, drags its height on any
+  screen, kept on the device as `xcube-lab-scene-height`, and a double tap on the grip
+  puts back the layout's own height), one row with Home (the other view buttons are left out: a tap on an
   edge label does the same) and the hold line, and the
   **playback strip**: the turn list on one row that scrolls sideways (kept so the current
   turn and the next two things after it show), the playback buttons with the counter beside

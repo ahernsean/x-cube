@@ -530,6 +530,10 @@ details[open] summary { margin-bottom: 8px; }
 }
 .shaft-tune { position: fixed; box-sizing: border-box; z-index: 30; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); font-size: 13px; box-shadow: 0 2px 10px rgb(0 0 0 / 18%); }
 .shaft-tune[hidden] { display: none; }
+/* The grip on the 3D view's bottom edge, for dragging its height. */
+.scene-size { position: absolute; left: 50%; bottom: -9px; width: 64px; height: 18px; transform: translateX(-50%); z-index: 6; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
+.scene-size::after { content: ""; position: absolute; left: 14px; right: 14px; top: 6px; height: 6px; border-radius: 3px; background: var(--muted); opacity: 0.55; border: 1px solid var(--panel); }
+.scene-size.dragging::after { background: var(--accent); opacity: 1; }
 .shaft-tune { container-type: inline-size; }
 .shaft-tune-head { display: flex; justify-content: space-between; align-items: center; min-height: 28px; font-weight: 600; }
 .shaft-tune-rows { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: 2px 10px; }
@@ -555,6 +559,7 @@ details[open] summary { margin-bottom: 8px; }
     </div>
     <div class="stage">
       <canvas id="scene" aria-label="3D view of the X-Cube"></canvas>
+      <div class="scene-size" id="scene-size" role="separator" aria-orientation="horizontal" aria-label="Drag to change the 3D view's height; double tap for the usual height" title="Drag to change the 3D view's height; double tap for the usual height"></div>
       <button class="btn small tool-btn info corner tr" id="info-btn" aria-label="How to use the 3D view" aria-expanded="false" aria-controls="info-pop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="7.4" r="1.3" fill="currentColor"/><path d="M12 10.6v6.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       <button class="btn small tool-btn info corner br" id="render-btn" aria-label="Display options" title="Display options" aria-expanded="false" aria-controls="render-pop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg></button>
       <button class="btn small tool-btn info corner tl" id="undo" aria-label="Undo the last turn" title="Undo the last turn" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>

@@ -3075,6 +3075,27 @@ labTest("glow light: the Light settings panel stays on screen when the 3D view r
   check(rows === 6, `a wide panel puts two settings on a row (${rows} columns)`);
 }, { context: { viewport: { width: 1180, height: 700 } } });
 
+labTest("view: dragging the grip under the 3D view changes its height, kept on the device; a double tap puts it back", async ({ page, check, settle }) => {
+  const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
+  const before = await height();
+  const grip = await page.locator("#scene-size").boundingBox();
+  const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 4 }); await page.mouse.up();
+  await settle();
+  const dragged = await height();
+  check(Math.abs(dragged - (before - 60)) < 2, `the view is 60 pixels shorter (${before} to ${dragged})`);
+  const canvas = await page.$eval("#scene", (e) => e.height / devicePixelRatio);
+  check(Math.abs(canvas - dragged) < 2, `the drawing follows the new height (${canvas})`);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  check(Math.abs(await height() - dragged) < 2, "the height is kept after a reload");
+  const g = await page.locator("#scene-size").boundingBox();
+  await page.mouse.dblclick(g.x + g.width / 2, g.y + g.height / 2);
+  await settle();
+  check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {
   // Solved, from the Home view, Rx.UB shows its U and R faces and hides its blue B sticker.
   // Along the rounded corner the glow is about as strong as along either edge (no gap, and
