@@ -3033,17 +3033,6 @@ labTest("glow light: the temporary Light settings panel shows just under the 3D 
   await set("tune-height", 1.4);
   const high = (await probe("glowLightPixels")).changed;
   check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
-  // Stickers turned toward the camera keep their light until Gone at; turned well away,
-  // every sticker glows either way.
-  await set("tune-fade-start", 0.2);
-  await set("tune-fade-end", 0.3);
-  const late = (await probe("glowLightPixels")).changed;
-  await set("tune-fade-start", -0.3);
-  await set("tune-fade-end", -0.29);
-  const early = (await probe("glowLightPixels")).changed;
-  check(early < late, `a light that fades out sooner covers less (${early} pixels gone at -0.29, ${late} at 0.3)`);
-  await set("tune-fade-start", -0.05);
-  await set("tune-fade-end", 0.25);
   await set("tune-strength", 0);
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
   const settings = JSON.parse(await probe("debugInfo")).lightSettings;
@@ -3051,6 +3040,29 @@ labTest("glow light: the temporary Light settings panel shows just under the 3D 
   await flip("glow-light", false);
   await settle();
   check(await page.$eval("#shaft-tune", (e) => e.hidden), "the panel goes with the light");
+});
+
+labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera, and the fade sliders stay in order", async ({ page, check, probe, flip, settle }) => {
+  await flip("glow-light", true);
+  await settle();
+  // From straight above, the side stickers are nearly edge-on: their middles face the
+  // camera by about -0.2, and the far ends of their lights by less. A cutoff at -0.24
+  // takes every side sticker's light whole, where taken point by point it left pieces
+  // of the lights' far ends (663 pixels in this probe).
+  const info = JSON.parse(await probe("debugInfo"));
+  info.view = [0.61447, -0.34774, -0.34573, 0.61804];
+  await probe("restoreDebug", JSON.stringify(info)); await settle();
+  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
+  const value = (id) => page.$eval(`#${id}`, (e) => Number(e.value));
+  await set("tune-fade-start", 0.2);
+  await set("tune-fade-end", 0.25);
+  const all = (await probe("glowLightPixels")).changed;
+  await set("tune-fade-end", -0.24);
+  check(await value("tune-fade-start") === -0.24, "moving Gone at below Fade from pushes Fade from along");
+  const cut = (await probe("glowLightPixels")).changed;
+  check(all > 100 && cut === 0, `seen from above, a cutoff at -0.24 takes the side stickers' light whole (${all} pixels lit with the cutoff at 0.25, ${cut} at -0.24)`);
+  await set("tune-fade-start", 0.1);
+  check(await value("tune-fade-end") === 0.1, "moving Fade from past Gone at pushes Gone at along");
 });
 
 labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {

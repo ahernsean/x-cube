@@ -54,6 +54,8 @@ export interface Shaft {
   normal: Three.Vector3;
   /** dot(normal, p) on the face. */
   base: number;
+  /** The middle of the sticker: the light fades by how this point faces the camera. */
+  center: Three.Vector3;
 }
 
 /**
@@ -110,7 +112,8 @@ export function makeShaft(THREE: typeof Three, face: ShapeFace, lift: number, in
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  return { geometry, planes, normal: n, base };
+  const middle = foot.reduce((s, v) => s.add(v), new THREE.Vector3()).multiplyScalar(1 / count);
+  return { geometry, planes, normal: n, base, center: middle };
 }
 
 /** The volume's texture and frame, shared with the shading's materials. */
@@ -138,6 +141,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       planeCount: { value: shaft.planes.length },
       shaftNormal: { value: shaft.normal.clone() },
       shaftBase: { value: shaft.base },
+      shaftCenter: { value: shaft.center.clone() },
       color: { value: new THREE.Color(1, 1, 1) },
       strength: { value: 1 },
     },
@@ -165,6 +169,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform int planeCount;
       uniform vec3 shaftNormal;
       uniform float shaftBase;
+      uniform vec3 shaftCenter;
       uniform vec3 color;
       uniform float strength;
       varying vec3 vLocal;
@@ -184,8 +189,11 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       }
       void main() {
         vec3 toward = normalize(vCamera - vLocal);
-        // Only stickers that can't be seen directly glow.
-        float fade = (1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), dot(shaftNormal, toward))) * strength;
+        // Only stickers that can't be seen directly glow. How a sticker faces the camera is
+        // taken once, at its middle: taken at each point, the parts of a shaft farther out
+        // face the camera less, and a cutoff near edge-on left only pieces of the light.
+        float facing = dot(shaftNormal, normalize(vCamera - shaftCenter));
+        float fade = (1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), facing)) * strength;
         if (fade < 0.003) discard;
         vec3 ray = -toward;
         // The mesh is SHAFT_DEPTH tall; the light reaches shaftHeight. A line of sight that

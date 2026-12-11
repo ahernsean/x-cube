@@ -1296,6 +1296,9 @@ function setupShaftTuning() {
   for (const [key, id] of rows)
     $(id).addEventListener("input", () => {
       shaftTuning[key].value = Math.min(key === "shaftHeight" ? SHAFT_DEPTH : Infinity, Number(($(id) as HTMLInputElement).value));
+      // Fade from never passes Gone at: moving one past the other pushes it along.
+      if (key === "fadeStart") shaftTuning.fadeEnd.value = Math.max(shaftTuning.fadeEnd.value, shaftTuning.fadeStart.value);
+      if (key === "fadeEnd") shaftTuning.fadeStart.value = Math.min(shaftTuning.fadeStart.value, shaftTuning.fadeEnd.value);
       show();
     });
   grid.addEventListener("change", () => {

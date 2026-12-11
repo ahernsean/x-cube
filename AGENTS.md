@@ -682,7 +682,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
   its density at the sticker, its overall strength, whether the grid shades it, and the
   range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the
-  dot product of the sticker's normal and the direction to the camera; -0.05 and 0.25). Not
+  dot product of the sticker's normal and the direction from its middle to the camera,
+  taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's
+  light faced the camera less than the near ones, and a cutoff there left floating
+  dashes, as the owner saw on an iPad; -0.05 and 0.25; moving either slider past the
+  other pushes it along). Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
   keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
