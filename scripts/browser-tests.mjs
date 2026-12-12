@@ -3168,7 +3168,13 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   assert.ok(applyTurns(target, parseAlg(alg, puzzle)).ok);
   const last = puzzle.numSlots - 1;
   await page.selectOption("#puzzle-picker", "axis");
+  const glow = page.locator("#glow");
+  const display = page.locator("#render-btn");
+  const savedGlow = () => page.evaluate(() => JSON.parse(localStorage.getItem("xcube-lab-glow"))["3d"]);
+  check(await glow.isChecked() && await savedGlow(), "the saved Edge glow setting starts on");
   await page.click("#edit-start");
+  check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && await savedGlow(),
+    "entering Edit puzzle switches off glow without changing the saved setting");
   const status = page.locator("#edit-status");
   const done = page.locator("#edit-done");
   const next = page.locator("#placement-next");
@@ -3195,16 +3201,31 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   check(await page.evaluate(() => document.documentElement.clientWidth === 390 && document.documentElement.scrollWidth <= 390), "the editor fits at 390 px");
   const first = puzzle.slotAt([-1, 1, 1]);
   await tapSpot(first);
-  check(await page.locator(".placement-card").count() === 24, "a scene tap opens the 24 placements for that spot");
+  check(await page.locator(".placement-card").count() === 24 &&
+    await page.locator("#placement-count").innerText() === "24 ways it can sit here", "a scene tap offers 24 ways a piece can sit here");
   await right(first);
   check(/1 of 26/.test(await status.innerText()) && (await info()).edit.placement.choices[0][1] === target.occ[first], "the first spot is matched");
   const drawn = await probe("placementSpot", puzzle.slotName(first));
   check(drawn && (await probe("at3d", drawn.x, drawn.y))?.piece === target.occ[first], "the confirmed piece is drawn in the spot");
+  await display.click();
+  await glow.click();
+  await display.click();
+  await settle();
+  const glowing = await probe("placementGlowSlots");
+  check(await glow.isChecked() && (await probe("effects")).glow3d && glowing.join() === puzzle.slotName(first) && await savedGlow(),
+    `the switch gives glow to the confirmed piece alone (${glowing.join()})`);
+  // Finish the walkthrough with glow off, so Done has a different setting to restore.
+  await display.click();
+  await glow.click();
+  await display.click();
+
   const remaining = new Set(puzzle.slotPos.keys());
   remaining.delete(first);
   while (remaining.size) {
     await next.click();
     const { spot } = (await info()).edit;
+    if ([...remaining].some((s) => puzzle.pieces[target.occ[s]].kind === "center"))
+      assert.equal(puzzle.pieces[target.occ[spot]].kind, "center", "Next spot offers each unmatched center before other pieces");
     assert.ok(remaining.delete(spot), "Next spot selects an unmatched spot");
     await right(spot);
   }
@@ -3219,11 +3240,13 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   const picker = page.locator("#placement-list");
   const available = picker.getByRole("group", { name: "Available", exact: true });
   const placed = picker.getByRole("group", { name: "Already placed", exact: true });
-  await page.click("#placement-used");
+  const showUsed = page.getByRole("button", { name: "Show used pieces", exact: true });
+  const hideUsed = page.getByRole("button", { name: "Hide used pieces", exact: true });
+  await showUsed.click();
   check(await available.locator(".placement-card").count() === 3 &&
     await placed.locator(".placement-card").count() === 21 &&
     await available.locator(".placement-heading").isVisible() && await placed.locator(".placement-heading").isVisible(),
-    "Show placed labels the available and already placed cards separately");
+    "Show used pieces labels the available and already placed cards separately");
   const scroll = await picker.evaluate((list) => {
     const header = list.querySelector("#placed-placements .placement-heading");
     const before = list.scrollTop;
@@ -3234,11 +3257,11 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   });
   check(scroll.after > scroll.before && scroll.distance >= 0 && scroll.distance <= scroll.padding + 1,
     `the Already placed label stays visible while scrolling its cards (${JSON.stringify(scroll)})`);
-  await page.click("#placement-used");
-  check(await placed.count() === 0 && await picker.evaluate((list) => list.scrollTop) === 0, "Hide placed returns to the available cards");
-  await page.click("#placement-used");
+  await hideUsed.click();
+  check(await placed.count() === 0 && await picker.evaluate((list) => list.scrollTop) === 0, "Hide used pieces returns to the available cards");
+  await showUsed.click();
   await choose(dup.id, dup.ori);
-  check(/Two spots show the red corner/.test(await status.innerText()) && await done.isDisabled(), "names the duplicate corner and blocks Done");
+  check(/Two spots show the red triangle corner/.test(await status.innerText()) && await done.isDisabled(), "names the duplicate corner and blocks Done");
   await page.evaluate(() => document.querySelector('[data-view="left"]').click());
   await settle();
   const originalView = await probe("view");
@@ -3248,7 +3271,7 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   await status.getByRole("button", { name: "Hide", exact: true }).click();
   check(await page.locator("#halo-hide").isHidden(), "Hide takes the halo away");
   await status.getByRole("button", { name: "Next problem", exact: true }).click();
-  check(/The purple corner isn't anywhere/.test(await status.innerText()), "the stepper names the missing corner");
+  check(/The purple triangle corner isn't anywhere/.test(await status.innerText()), "the stepper names the missing corner");
   await tapSpot(last);
   const unturned = placements.find(({ id, ori }) => id === target.occ[last] && ori !== target.ori[last]);
   await choose(unturned.id, unturned.ori);
@@ -3271,6 +3294,17 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   check(await done.isEnabled(), "correcting the orientation enables Done");
   await done.click();
   check(await probe("state") === encodeState(target) && await page.locator("#base-label").innerText() === "Edited", "Done gives the exact A2 position as Edited");
+  check(await glow.isChecked() && (await probe("effects")).glow3d && await savedGlow(), "Done restores the saved on setting");
+  await display.click();
+  await glow.click();
+  await display.click();
+  await page.click("#edit-start");
+  await display.click();
+  await glow.click();
+  await display.click();
+  check(await glow.isChecked() && !(await savedGlow()), "turning on glow in the edit keeps the saved off setting");
+  await page.click("#edit-cancel");
+  check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && !(await savedGlow()), "Cancel restores the saved off setting");
 });
 
 labTest("edit: Next spot stays near the last piece and rotates slowly when it needs another view", async ({ page, check, probe, settle }) => {
@@ -4908,6 +4942,10 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
   } else check(last.phase === "up", `with a step of one turn, there is no asking which was last (${last.phase})`);
   const up = await probe("lost");
   check(up.phase === "up" && up.answers.length === 6 && up.gray > 0, `then which center is on top, with the puzzle shown gray (${JSON.stringify(up)})`);
+  check(await page.evaluate(() => {
+    const p = window.xcubeProbe, withoutGlow = p.drawnLight(false);
+    return p.effects().glow3d && p.drawnLight(true).every((pixel, i) => pixel === withoutGlow[i]);
+  }), "the gray puzzle in Lost? has no glow even with Edge glow on");
   const inert = await page.evaluate(() => ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo"].every((id) => document.getElementById(id).inert));
   check(inert, "the turn list, the tabs, the other panels and Undo are set aside");
   const turnedBefore = await probe("debugInfo");

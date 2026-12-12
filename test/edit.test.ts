@@ -3,7 +3,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // editing the shape.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
+import { UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
 import { NUM_ROT, ROT_INV } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
@@ -83,6 +83,9 @@ test("edit: Axis Cube reports duplicate and missing pieces by name", () => {
   const draft = placementDraft(State.solved(puzzle));
   const a = puzzle.slotAt([-1, -1, 1]), b = puzzle.slotAt([-1, 1, -1]);
   const id = draft.position.occ[a];
+  assert.equal(placementName(puzzle, puzzle.slotAt([-1, 0, -1])), "blue trapezoid edge");
+  assert.equal(placementName(puzzle, puzzle.slotAt([0, 1, 0])), "purple and white center");
+  assert.equal(placementName(puzzle, puzzle.slotAt([-1, -1, -1])), "red, yellow, and blue corner");
   const choice = placementChoices(draft, b).available.find((p) => p.id === id)!;
   assert.ok(setPlacement(draft, b, choice));
   assert.deepEqual(fitPlacements(draft).problems, [], "the gray reference doesn't count");
@@ -90,11 +93,11 @@ test("edit: Axis Cube reports duplicate and missing pieces by name", () => {
   assert.deepEqual(placementChoices(draft, b).placed.filter((p) => p.id === id).length, 3);
   const duplicate = fitPlacements(draft).problems;
   assert.equal(duplicate.length, 1);
-  assert.match(duplicate[0].text, /Two spots show the red corner/);
+  assert.match(duplicate[0].text, /Two spots show the red triangle corner/);
   assert.deepEqual(new Set(duplicate[0].slots), new Set([a, b]));
   assert.deepEqual(duplicate[0].marks?.map((m) => m.slot), [b, a]);
   draft.matched = new Set(puzzle.slotPos.keys());
-  assert.match(fitPlacements(draft).problems[1].text, /The blue corner isn't anywhere/);
+  assert.match(fitPlacements(draft).problems[1].text, /The blue triangle corner isn't anywhere/);
 });
 
 test("edit: Axis Cube reports each turn constraint and keeps the bad position in A1", () => {

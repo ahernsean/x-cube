@@ -345,8 +345,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/core/analyze.ts`: shape and solved tests, effect (cycles and twists), text face views,
   flat-view rim data (`faceRimView`).
 - `src/core/algorithms.ts`: the known algorithms the Lab lists, each with an example position.
-- `src/core/edit.ts`: the Lab's editor: fitting painted sticker colors to real pieces
-  (`fitColors`) for the X-Cube and 3x3x3.
+- `src/core/edit.ts`: the Lab's editor: fitting sticker colors to real pieces
+  (`fitColors`) for the X-Cube and 3x3x3, and checking the Axis Cube's chosen pieces
+  and orientations (`fitPlacements`).
 - `src/core/edit-shape.ts`: the X-Cube shape editor (`draftTap` and the other shape draft functions).
 - `src/core/edit-common.ts`: draft state and helpers shared by the color and shape editors.
 - `src/core/edit-reachability.ts` computes the joint permutation parities and orientation
@@ -577,7 +578,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
   guide), **Flat** (the flat view). The Lab opens on Start. For the Axis Cube the Lab
-  hides Edit puzzle in Start and the Solve and Flat panels and tabs.
+  hides the Solve and Flat panels and tabs.
 - **Playback:** the buttons form one strip (one rounded outline, faint lines between the
   buttons), and the counter ("7/9") sits right after it. **Every button is grayed out
   (disabled) when it can't do anything** right now: the backward buttons at the start, the
@@ -692,12 +693,35 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   dents, patches of more and less shine), turned and offset differently on each sticker. Only the
   coat carries the crinkles, so they show in reflections while the color stays smooth.
   The Gloss switch turns it off.
-- **Editing the puzzle.** **Edit puzzle** in the Start panel has a six-color palette for
-  both puzzles. One editor engine matches colors to pieces by kind, reports problems, and
-  offers correction hints. The Lab uses the same halos, rings for circled stickers, and Show control on both
-  puzzles. Each puzzle supplies its piece kinds, color and orientation rules, and reachability
-  checks. The X-Cube also offers a **Shape** tool, so the shape and sticker colors can be
-  set in either order. Drags tumble the view, and the other controls are set aside.
+- **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on
+  the X-Cube and 3x3x3. The editor engine matches colors to pieces by kind, reports
+  problems, and offers correction hints. The Axis Cube offers a choice of pieces and
+  orientations for each spot. The Lab shares the problem line, halos, rings for circled
+  stickers, and Show control. Each puzzle supplies its editor rules. The X-Cube also
+  offers a **Shape** tool, so the shape and sticker colors can be set in either order.
+  Drags tumble the view, and the turn controls are set aside.
+  - **Axis Cube placements.** Edit opens from the position shown, with every piece gray.
+    Follow the cuts on the puzzle in hand, tap the corresponding spot, then choose the
+    piece as it sits there. The 24 possible choices for a spot use real piece geometry,
+    and their thumbnails follow the view as it tumbles. A choice redraws the spot in
+    color. A gray piece is only a reference, so it takes none of the choices away.
+    **Show used pieces** offers pieces confirmed elsewhere in their own labeled group,
+    so a person can enter and correct a duplicate. **Next spot** offers unmatched
+    centers first. Within the remaining spots it starts with the nearest one already
+    in view, or favors a short rotation that keeps the last matched piece visible.
+    It uses 750 ms per quarter rotation and respects reduced motion. The axis pills
+    and Hold line name confirmed centers. Unmatched axes have neutral pills that
+    still turn the view. Edit switches **Edge glow** off temporarily. The Display switch
+    can turn it on for confirmed pieces, and Done and Cancel restore the person's
+    saved setting. Gray pieces have no glow.
+    Piece names use the colors and where the piece sits in the mechanism (center, edge,
+    or corner). A single sticker adds its shape, as in “the blue trapezoid edge” or
+    “the blue triangle corner.” Two matched spots with the same piece are marked as
+    soon as both are matched. Missing pieces are named once all spots are matched.
+    The editor then checks the center arrangement, corner twist, edge flip, swap
+    parity, and center rotation. Done takes the exact A2 position. Debug info and the
+    restart dump keep every confirmed choice, using A1 for a complete set of pieces
+    that turns cannot reach.
   - **Shape tool:** a tap changes only what it taps (`draftTap`), as the owner thinks of
     a stack of pieces rather than of the rules behind it: an extension piece goes away,
     and an empty spot gets a piece. Every empty spot next to the core is marked while

@@ -166,6 +166,7 @@ interface EditPoses {
 
 interface PlacementRules extends EditPoses {
   tool: "placements";
+  singleStickerShapes?: Readonly<Partial<Record<number, string>>>;
   reachable: (state: State) => Problem | null;
 }
 
@@ -937,6 +938,7 @@ export const EDITOR_RULES = new Map<PuzzleDef, ColorRules | PlacementRules>([
   }],
   [AXIS_CUBE, {
     tool: "placements",
+    singleStickerShapes: { 3: "triangle", 4: "trapezoid" },
     kindNames: CUBE_KINDS,
     pose: turnedPose,
     reachable: reachablePlacements,
@@ -958,17 +960,18 @@ const cube3Reachability = fixedOrbitReachability(CUBE3, cubeChecks);
 const axisReachability = fixedOrbitReachability(AXIS_CUBE, cubeChecks);
 
 function reachablePlacements(st: State): Problem | null {
-  const home = cube3Centers.map((s) => cube3Centers.indexOf(st.puzzle.pieces[st.occ[s]].home));
+  const centers = DIRS.map((d) => st.puzzle.slotAt(d));
+  const home = centers.map((s) => centers.indexOf(st.puzzle.pieces[st.occ[s]].home));
   // The centers move together as a frame. Their orientation in their spots is checked below.
   if (!ALL_ROTS.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) {
     const apart = [0, 2, 4].find((d) => (home[d] ^ 1) !== home[d + 1]);
     if (apart !== undefined) {
       const opposite = home.indexOf(home[apart] ^ 1);
-      const slots = [cube3Centers[apart], cube3Centers[opposite]];
+      const slots = [centers[apart], centers[opposite]];
       const [first, second] = slots.map((s) => placementName(st.puzzle, st.occ[s]));
       return problem(`The ${first} must be opposite the ${second}`, slots);
     }
-    return problem("Wrong center color order", cube3Centers);
+    return problem("Wrong center color order", centers);
   }
   const reason = axisReachability(st);
   return reason ? problem(reason, []) : null;
@@ -1016,8 +1019,12 @@ export function placementDraft(start: State): PlacementDraft {
 
 export function placementName(puzzle: PuzzleDef, id: number): string {
   const piece = puzzle.pieces[id];
-  const kind = EDITOR_RULES.get(puzzle)!.kindNames[piece.kind][0];
-  return `${listColors(pieceStickerColors(piece))} ${kind}`;
+  const rules = EDITOR_RULES.get(puzzle)!;
+  const kind = rules.kindNames[piece.kind][0];
+  const stickers = piece.faces.filter((face) => face.sticker);
+  const shape = rules.tool === "placements" && stickers.length === 1
+    ? rules.singleStickerShapes?.[stickers[0].vertices.length] : undefined;
+  return [listColors(pieceStickerColors(piece)), shape, kind].filter(Boolean).join(" ");
 }
 
 /** The allowed placements, grouped by piece. Placed pieces stay available for corrections. */

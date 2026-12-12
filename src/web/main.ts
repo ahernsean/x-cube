@@ -16,7 +16,7 @@ import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
-import { exposedRanges, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
+import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
@@ -728,14 +728,13 @@ function syncMeshes(st: State) {
     if (id < 0) continue;
     placeMesh(meshes[id], s, st.ori[s]);
     const o = st.ori[s];
-    showGlow(id, exposure[id]);
+    showGlow(glows[id], exposure[id]);
     if (st.puzzle.gridFaces) applyFlatShading(id, aoOn.flat ? DIRS.map((_, d) => gridNeighbors(st, s, o, d)) : null);
   }
 }
 
 /** Shows each band where its two faces are exposed beside their shared edge. */
-function showGlow(id: number, exposed: ExposureRange[][]) {
-  const bands = glows[id] ?? [];
+function showGlow(bands: GlowBand[], exposed: ExposureRange[][]) {
   const open = bands.map((_, i) => {
     const ranges: ExposureRange[] = [];
     for (const [a, b] of exposed[i * 2]) for (const [c, d] of exposed[i * 2 + 1])
@@ -1035,7 +1034,7 @@ function shadeFlatDuringTurn(pose: TurnPose) {
  */
 function glowDuringTurn(pose: TurnPose) {
   const exposed = exposedRanges(pose.before, glowSamples, pose);
-  for (let id = 0; id < exposed.length; id++) if (exposed[id]) showGlow(id, exposed[id]);
+  for (let id = 0; id < exposed.length; id++) if (exposed[id]) showGlow(glows[id], exposed[id]);
 }
 
 /** Glow and shading for a layer part-way through a turn. */
@@ -1236,15 +1235,19 @@ function makeGlowTexture() {
 }
 
 function applyGlowSettings() {
+  const draft = edit?.placement;
+  const enabled3d = draft?.glow ?? glowOn["3d"];
+  ($("glow") as HTMLInputElement).checked = draft ? enabled3d : enabled3d && glowOn.flat;
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
-  if (glowOn["3d"]) camera.layers.enable(GLOW3D_LAYER);
+  if (enabled3d) camera.layers.enable(GLOW3D_LAYER);
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
     if (glowOn.flat) nc.cam.layers.enable(GLOWNET_LAYER);
   }
+  if (draft) return;
   try {
     localStorage.setItem(GLOW_KEY, JSON.stringify(glowOn));
   } catch {
@@ -3548,6 +3551,7 @@ function infoHelp(): string[] {
   if (edit) {
     if (edit.placement) return [
       "<strong>Editing the puzzle.</strong> Follow the cuts on your puzzle, then tap the matching spot. Choose the piece and which way it faces. Gray pieces still need matching. Drag anywhere to tumble the view.",
+      "Center, edge, and corner tell you where a piece sits in the puzzle.",
       'Pieces to check are marked in purple. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
     ];
     const tool =
@@ -4010,7 +4014,7 @@ function restoreEdit(de: any, open = true) {
   e.shown = e.shape.clone();
   if (e.placement) {
     const restored = readPlacementEdit(e.shape, de);
-    if (restored) e.placement = restored;
+    if (restored) e.placement = { ...restored, glow: e.placement.glow };
   } else {
     e.removed = new Set(de.removed.map(slotByName));
     e.added = new Set(de.added.map(slotByName));
@@ -4043,7 +4047,7 @@ function readPlacementEdit(shape: State, saved: any): PlacementEdit | null {
       if (draft.matched.has(slot) || !setPlacement(draft, slot, { id, ori })) return null;
     }
   } else return null;
-  return { ...draft, selected: spot, showPlaced: false };
+  return { ...draft, selected: spot, showPlaced: false, glow: false };
 }
 
 /** A solve from debug info, being given back a step at a time as plans reach each step's start (`restoreSolve`). */
@@ -4514,10 +4518,12 @@ function bindUI() {
     }
   });
   const glow = $("glow") as HTMLInputElement;
-  glow.checked = glowOn["3d"] && glowOn.flat;
   glow.addEventListener("change", () => {
     if (glow.checked) showBusy("Updating edge glow…");
-    glowOn["3d"] = glowOn.flat = glow.checked;
+    if (edit?.placement) {
+      edit.placement.glow = glow.checked;
+      drawPlacementGlow(edit.placement);
+    } else glowOn["3d"] = glowOn.flat = glow.checked;
     applyGlowSettings();
   });
   $("save").addEventListener("click", () => {
@@ -4617,6 +4623,7 @@ let grayMaterial: ((c: Color, level: 1 | 2) => { sticker: any; tile: any; glow: 
 interface PlacementEdit extends PlacementDraft {
   selected: number | null;
   showPlaced: boolean;
+  glow: boolean;
 }
 
 interface Edit {
@@ -4655,9 +4662,9 @@ function renderPlacementPicker() {
   $("placement-picker").hidden = slot === null;
   if (!draft || slot === null) return;
   const { available, placed } = placementChoices(draft, slot);
-  setText($("placement-count"), available.length === 1 ? "1 available placement" : `${available.length} available placements`);
+  setText($("placement-count"), `${available.length} ${available.length === 1 ? "way" : "ways"} it can sit here`);
   $("placement-used").hidden = !placed.length;
-  setText($("placement-used"), draft.showPlaced ? "Hide placed" : "Show placed");
+  setText($("placement-used"), draft.showPlaced ? "Hide used pieces" : "Show used pieces");
   $("placement-used").setAttribute("aria-expanded", String(draft.showPlaced));
   const group = (choices: typeof available, used: boolean) => {
     if (!choices.length) return "";
@@ -4735,6 +4742,7 @@ function drawPlacementCards() {
 // The unconfirmed shape stays in place as a reference. A draft can use a piece in
 // several spots at once, so those spots share geometry but each needs its own mesh pose.
 const placementRoots: any[] = [];
+const placementGlows: GlowBand[][] = [];
 const placementCopies: { id: number; mesh: any }[] = [];
 let placementProbeStart = 0;
 const isPieceMesh = (mesh: any) => meshes.includes(mesh) || placementRoots.includes(mesh);
@@ -4751,6 +4759,7 @@ function clearPlacementCopies() {
     volumePiecesReady = false;
   }
   placementRoots.length = 0;
+  placementGlows.length = 0;
 }
 
 interface PlacedFace extends Plane {
@@ -4760,15 +4769,17 @@ interface PlacedFace extends Plane {
 }
 let placedFaces: PlacedFace[][] = [];
 
-function drawPlacements(draft: PlacementDraft) {
+function drawPlacements(draft: PlacementEdit) {
   clearPlacementCopies();
   placementProbeStart = probeSurfaces.length;
   for (const mesh of meshes) mesh.visible = false;
+  for (const bands of glows) for (const band of bands) band.mesh.visible = band.corner.visible = false;
   // Keep the usual mesh in the confirmed spot when it also serves as a gray reference.
   const unmatched = [...P.slotPos.keys()].filter((s) => !draft.matched.has(s));
   const slots = [...draft.matched, ...unmatched];
   for (const s of slots) {
     const id = draft.position.occ[s], ori = draft.position.ori[s];
+    const matched = draft.matched.has(s);
     let root = meshes[id];
     if (root.visible) {
       const copy = new THREE.Group();
@@ -4778,14 +4789,22 @@ function drawPlacements(draft: PlacementDraft) {
         registerProbeMesh(mesh, id, surface?.face, copy);
         copy.add(mesh);
       }
+      if (matched) {
+        const clone = (source: any) => {
+          const mesh = source.clone(false);
+          mesh.onBeforeRender = (_r: any, _s: any, _c: any, _g: any, mat: any) => setGlowRanges(mesh, mat);
+          copy.add(mesh);
+          return mesh;
+        };
+        placementGlows[s] = glows[id].map((band) => ({ ...band, mesh: clone(band.mesh), corner: clone(band.corner) }));
+      }
       placementCopies.push({ id, mesh: copy });
       pivot.add(copy);
       root = copy;
-    }
+    } else if (matched) placementGlows[s] = glows[id];
     root.visible = true;
     placementRoots[s] = root;
     placeMesh(root, s, ori);
-    const matched = draft.matched.has(s);
     for (const child of root.children) {
       const code = probeInfo.get(child);
       const sticker = code ? probeSurfaces[code - 1]?.face?.sticker : null;
@@ -4795,9 +4814,7 @@ function drawPlacements(draft: PlacementDraft) {
       edit!.painted.push(child);
     }
   }
-  // Color and exact geometry distinguish the placements. Keep the edge glow out
-  // while a gray reference and a confirmed piece can show the same stickers.
-  for (const list of glows) for (const gl of list ?? []) gl.mesh.visible = gl.corner.visible = false;
+  drawPlacementGlow(draft);
   if (placementCopies.length) {
     volumeOcclusion.clearPieces();
     volumePiecesReady = false;
@@ -4817,6 +4834,15 @@ function drawPlacements(draft: PlacementDraft) {
       return { center, normal: n, offset: dot(n, center), radius: radius * 0.67, sticker };
     });
   });
+}
+
+function drawPlacementGlow(draft: PlacementEdit) {
+  if (!draft.glow) {
+    for (const bands of placementGlows) for (const band of bands ?? []) band.mesh.visible = band.corner.visible = false;
+    return;
+  }
+  const exposed = exposedRangesBySlot(draft.position, glowSamples, draft.matched);
+  for (const s of draft.matched) showGlow(placementGlows[s], exposed[s]);
 }
 
 /** Tests whether the segment to the face center enters another piece's solid. */
@@ -4845,8 +4871,10 @@ const NEXT_SPOT_MS_PER_QUARTER = 750;
 function nextPlacementSpot() {
   const draft = edit?.placement;
   if (!draft || draft.selected !== null) return;
-  const unmatched = P.slotPos.map((_, s) => s).filter((s) => !draft.matched.has(s));
-  if (!unmatched.length) return;
+  const remaining = P.slotPos.map((_, s) => s).filter((s) => !draft.matched.has(s));
+  if (!remaining.length) return;
+  const centers = remaining.filter((s) => P.pieces[draft.position.occ[s]].kind === "center");
+  const unmatched = centers.length ? centers : remaining;
 
   // Start from the view on screen, even if the last look is still moving.
   tween = zoomTween = null;
@@ -4937,11 +4965,12 @@ function startEdit() {
   clearGuide();
   const st = app.current.clone();
   const placement = EDITOR_RULES.get(P)?.tool === "placements"
-    ? { ...placementDraft(st), selected: null, showPlaced: false }
+    ? { ...placementDraft(st), selected: null, showPlaced: false, glow: false }
     : undefined;
   const view = placement ? [] : visibleColors(st);
   const colors = view.map((c) => (c && c !== UNPAINTED ? c : undefined));
   edit = { placement, shape: st, colors, view, fit: placement ? fitPlacements(placement) : fitColors(st, view), shown: st.clone(), paint: "W", removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
+  if (placement) applyGlowSettings();
   document.body.classList.add("editing");
   for (const id of ["stack-col", "dock", "tabs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = true;
   renderEdit();
@@ -8416,6 +8445,7 @@ function endEdit(apply: boolean) {
   for (const m of e.painted) (m.material = m.userData.ownMaterial), (m.visible = true);
   clearGlowPaint();
   edit = null;
+  if (e.placement) applyGlowSettings();
   placeGhosts();
   placeHalos();
   placeOverlays([]);
@@ -8492,7 +8522,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   });
   const mask = cam.layers.mask;
   cam.layers.set(layer);
-  if (also !== undefined && (also !== GLOW3D_LAYER || glowOn["3d"])) cam.layers.enable(also);
+  if (also !== undefined && (also !== GLOW3D_LAYER || (edit?.placement?.glow ?? glowOn["3d"]))) cam.layers.enable(also);
   const clear = renderer.getClearColor(new THREE.Color());
   const alpha = renderer.getClearAlpha();
   const out = new Uint8Array(w * h * 4);
@@ -8664,6 +8694,9 @@ function installProbe() {
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
     axisDrawnFrame: probeDrawnLight,
+    placementGlowSlots: () => placementRoots.flatMap((root, slot) =>
+      camera.layers.isEnabled(GLOW3D_LAYER) && root.children.some((mesh: any) => mesh.layers.isEnabled(GLOW3D_LAYER) && mesh.visible && mesh.material.visible)
+        ? [P.slotName(slot)] : []),
     glowStats: () => {
       const bands = glows.flatMap((list) => list ?? []);
       return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };
