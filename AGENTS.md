@@ -689,16 +689,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   dot product of the sticker's normal and the direction from its middle to the camera,
   taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's
   light faced the camera less than the near ones, and a cutoff there left floating
-  dashes, as the owner saw on an iPad; -0.05 and 0.25; moving either slider past the
+  dashes, as the owner saw on an iPad; -0.3 and 0.3; moving either slider past the
   other pushes it along), and **Even width** (on by default): a light h tall seen at an
   angle stands out about sqrt(1 - facing^2) h past the puzzle's edge, so with it on the
   shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
   `SHAFT_DEPTH`) and every light shows about Height wide, as the edge bands do; without
   it, the back's blue light from in front and above, seen nearly end-on, was a sliver
-  unless the sides' lights grew 1.5 times as wide as the bands. The defaults, Height 0.25,
-  At the sticker 25, Overall 0.9, are the closest of 245 settings to the bands from in front and
-  above on a phone, by how much of the bands' blue (back), yellow and side colors they
-  cover and how little they cover the front's stickers and the gaps. Not
+  unless the sides' lights grew 1.5 times as wide as the bands. The defaults, Height 0.38,
+  At the sticker 17, Overall 0.76, are the owner's, set by eye on an iPad from several views,
+  starting from the closest of 245 settings to the bands from in front and above (Height 0.25,
+  At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
   keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis

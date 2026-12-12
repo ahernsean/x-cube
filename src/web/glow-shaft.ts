@@ -41,7 +41,7 @@ export interface ShaftTuning {
   fadeEnd: { value: number };
   evenWidth: { value: number };
 }
-export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.25, baseDensity: 25, lightStrength: 0.9, gridShade: 1, fadeStart: -0.05, fadeEnd: 0.25, evenWidth: 1 };
+export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.38, baseDensity: 17, lightStrength: 0.76, gridShade: 1, fadeStart: -0.3, fadeEnd: 0.3, evenWidth: 1 };
 /** The volume is blurred by about a cell next to every piece, its own included; it is read only above this height. */
 const SHAFT_CLEAR = 0.1;
 /** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */
