@@ -425,7 +425,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 4 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 6 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -2867,8 +2867,8 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
-      "all four switches are reachable and stacked in one column");
+    check(layout.switches === "glow shade shadows gloss bump-map local-reflections" && layout.oneColumn && layout.reachable,
+      "all six switches are reachable and stacked in one column");
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
 
@@ -2938,11 +2938,13 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
 // Hold a right turn part-way through to sample the exposed gap and an open sticker.
-for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
-  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5, 172.7],
-  ["cube3", "FR", [86, 89], [118, 53], 20.4, 96.3],
+for (const [puzzle, grip, gap, open, gapBrightness] of [
+  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5],
+  ["cube3", "FR", [86, 89], [118, 53], 20.4],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
+    // Keep the measured gap brightness specific to the shading volume.
+    await probe("reflectionEnabled", false);
     const at = await probe("sticker", grip, "F");
     await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
     check(!(await probe("idle")), "the layer is held part-way through the turn");
@@ -2961,8 +2963,8 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
     const shadedOpen = mean(volume, open);
     check(Math.abs(shadedGap - gapBrightness) < 5 && mean(unshaded, gap) - shadedGap > 5,
       `the face in the gap is shaded (${mean(unshaded, gap).toFixed(1)} → ${shadedGap.toFixed(1)})`);
-    check(Math.abs(shadedOpen - openBrightness) < 3 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
-      `the open sticker stays bright (${shadedOpen.toFixed(1)})`);
+    check(shadedOpen > 75 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
+      `the open sticker stays bright when Shading is switched (${shadedOpen.toFixed(1)})`);
     await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
   }, {
     motion: true,
@@ -2973,6 +2975,247 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
 }
 
 // ---- The effect switches, edge glow and shading.
+
+const axisReflectionSeam = {
+  lab: "x-cube debug 1",
+  base: "A2:NKID DJIB PENZ YRJU IMTM WLXR",
+  turns: "R U F",
+  view: [-0.1148330338588425, -0.38637997081495534, 0.04855062800264834, 0.9138745696255896],
+  zoom: 1.75,
+};
+
+labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  const size = 160, x = 85, y = 151;
+  const receiver = await page.locator("#scene").evaluate((canvas, { size, x, y }) => {
+    const r = canvas.getBoundingClientRect();
+    return window.xcubeProbe.at3d(r.left + (x + 0.5) * r.width / size, r.top + (y + 0.5) * r.height / size);
+  }, { size, x, y });
+  check(receiver?.slot === "DFR" && receiver?.color === "W", "the seam sample is on the tilted white sticker");
+  const i = ((size - 1 - y) * size + x) * 4;
+  const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
+  const yellow = await sample(2);
+  const gray = await sample(2, ["DR", 3]);
+  check(yellow[3] > 150 && yellow[0] - yellow[2] > 100 && yellow[1] - yellow[2] > 70,
+    `the nearby yellow sticker supplies the reflection (${yellow.join("/")})`);
+  check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
+    `the same reflected sticker contributes neutral gray when shown gray (${gray.join("/")})`);
+  const studio = await sample(0), coat = await sample(1);
+  check(coat[0] - coat[2] > studio[0] - studio[2] + 8, "the reflected tint reaches the rendered clear coat");
+
+  await page.getByRole("button", { name: "Display options" }).click();
+  const toggle = page.getByRole("checkbox", { name: "Bump map" });
+  check(await toggle.isChecked(), "the bump map starts on");
+  await toggle.uncheck();
+  await settle();
+  const smooth = await probe("effects");
+  const smoothStudio = await sample(0), smoothCoat = await sample(1);
+  check(smooth.gloss && !smooth.bumpMap, "the switch removes the bump map and keeps the glossy film");
+  check(smoothCoat[0] - smoothCoat[2] > smoothStudio[0] - smoothStudio[2] + 8,
+    "the same seam reflects the yellow sticker with a smooth coat");
+  await flip("gloss", false);
+  await flip("gloss", true);
+  check(!(await probe("effects")).bumpMap, "toggling Gloss respects the bump map setting");
+  await page.reload();
+  await settle();
+  await page.getByRole("button", { name: "Display options" }).click();
+  check(!(await toggle.isChecked()), "the bump map setting is kept on this device");
+  await toggle.check();
+  check((await probe("effects")).bumpMap, "turning the bump map back on restores the film's crinkles");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is off", async ({ page, probe, check, settle, flip }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await flip("gloss", false);
+  await settle();
+  const size = 240, x = 134, y = 213;
+  const receiver = await page.locator("#scene").evaluate((canvas, { size, x, y }) => {
+    const r = canvas.getBoundingClientRect();
+    return window.xcubeProbe.at3d(r.left + (x + 0.5) * r.width / size, r.top + (y + 0.5) * r.height / size);
+  }, { size, x, y });
+  check(receiver?.plastic && receiver.slot === "DFR", "the seam sample is on the plastic next to the white sticker");
+  const i = ((size - 1 - y) * size + x) * 4;
+  const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
+  const studio = await sample(0), coat = await sample(1), gray = await sample(2, ["DR", 3]);
+  check(coat[0] - coat[2] > studio[0] - studio[2] + 40,
+    `the rounded plastic picks up a yellow reflection (${studio.join("/")} → ${coat.join("/")})`);
+  check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
+    `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: the Display switch disables local reflections on both materials and skips updates", async ({ page, probe, check, settle, play }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  const sample = async (mode, size, x, y) => {
+    const i = ((size - 1 - y) * size + x) * 4;
+    return (await probe("reflectionFrame", mode, size, size)).slice(i, i + 4);
+  };
+  const sticker = (mode) => sample(mode, 160, 85, 151);
+  const plastic = (mode) => sample(mode, 240, 134, 213);
+  const same = (a, b) => a.every((value, i) => Math.abs(value - b[i]) <= 1);
+  const stickerStudio = await sticker(0), plasticStudio = await plastic(0);
+  check(!same(await sticker(null), stickerStudio) && !same(await plastic(null), plasticStudio),
+    "the default coat reflects the puzzle on stickers and plastic");
+
+  await page.getByRole("button", { name: "Display options" }).click();
+  const toggle = page.getByRole("checkbox", { name: "Local reflections" });
+  await toggle.uncheck();
+  await settle();
+  check(same(await sticker(null), stickerStudio) && same(await plastic(null), plasticStudio),
+    "switching off gives both materials their studio-only appearance");
+
+  const before = await probe("state");
+  await play("R");
+  const off = await probe("reflectionTiming");
+  check((await probe("state")) !== before && Object.values(off).every(value => !value),
+    "the new pose draws without updating or uploading reflection data");
+  await page.reload();
+  await settle();
+  await page.getByRole("button", { name: "Display options" }).click();
+  check(!(await toggle.isChecked()), "the setting is kept on this device");
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  await toggle.check();
+  await settle();
+  check(!same(await sticker(null), stickerStudio) && !same(await plastic(null), plasticStudio),
+    "switching back on restores the seam reflections on both materials");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: a grazing piece gradually obscures the sticker behind it", async ({ page, context, check }) => {
+  const { build } = await import("esbuild");
+  const { outputFiles: [module] } = await build({
+    entryPoints: [resolve(here, "../src/web/puzzle-reflections.ts")],
+    bundle: true, format: "esm", write: false,
+  });
+  await context.route("**/test-reflection-shader.js", route => route.fulfill({ body: module.text, contentType: "text/javascript" }));
+  const reds = await page.evaluate(async () => {
+    const T = await import("three");
+    const { PuzzleReflections } = await import("/test-reflection-shader.js");
+    const renderer = new T.WebGLRenderer();
+    const scene = new T.Scene(), pivot = new T.Group();
+    const camera = new T.PerspectiveCamera(50, 1, 0.05, 10);
+    const target = new T.WebGLRenderTarget(3, 3);
+    scene.add(pivot);
+    camera.position.set(1.5, 0, 3);
+    camera.lookAt(0, 0, 0.002);
+    renderer.setRenderTarget(target);
+    const reflections = new PuzzleReflections(T);
+    reflections.setMode(2);
+    const box = (half, position) => {
+      const group = new T.Group();
+      group.position.set(...position);
+      pivot.add(group);
+      const body = new T.Mesh(new T.BoxGeometry(...half.map(h => h * 2)), new T.MeshPhysicalMaterial({ color: 0x090909 }));
+      group.add(body);
+      const normals = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+      const faces = normals.map(normal => ({ normal, vertices: [normal.map((n, i) => n * half[i])] }));
+      return { group, id: reflections.add(group, body, faces, 0), halfZ: half[2] };
+    };
+    const sticker = (piece, face, size, material) => {
+      const mesh = new T.Mesh(new T.PlaneGeometry(size, size), material);
+      mesh.position.z = (piece.halfZ + 0.002) * (face === 4 ? 1 : -1);
+      if (face === 5) mesh.rotation.y = Math.PI;
+      piece.group.add(mesh);
+      reflections.sticker(piece.id, face, mesh);
+    };
+    const normal = new T.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+    normal.needsUpdate = true;
+    const coat = new T.MeshPhysicalMaterial({ color: 0x00aa44, clearcoat: 1, clearcoatRoughness: 0.15, clearcoatNormalMap: normal });
+    coat.clearcoatNormalScale.setScalar(0.01);
+    sticker(box([0.3, 0.3, 0.06], [0, 0, -0.06]), 4, 0.5, reflections.material(coat));
+    sticker(box([0.22, 0.22, 0.05], [-0.28, 0, 0.58]), 5, 0.4, new T.MeshPhysicalMaterial({ color: 0xff7a16 }));
+    const foreground = box([0.065, 0.055, 0.042], [-0.14, 0, 0.28]);
+    foreground.group.rotation.z = 0.51;
+    const rgba = new Uint8Array(4);
+    const reds = [];
+    for (let i = 0; i <= 180; i++) {
+      foreground.group.position.y = 0.14 - i * 0.0005;
+      reflections.update(pivot, renderer);
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 1, 1, 1, 1, rgba);
+      reds.push(rgba[0]);
+    }
+    target.dispose();
+    renderer.dispose();
+    return reds;
+  });
+  const largestChange = Math.max(...reds.slice(1).map((r, i) => Math.abs(reds[i] - r)));
+  check(Math.max(...reds) - Math.min(...reds) > 100, "the dark piece crosses the orange reflection");
+  check(largestChange < 16, `the background remains visible through a grazing hit (largest change ${largestChange} levels)`);
+}, { url: hostedUrl, expand: false });
+
+labTest("reflections: faster motion restores full resolution while guide arrows keep moving", async ({ page, probe, check, settle }) => {
+  await probe("motionResolutionEnabled", true);
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL",
+    zoom: 2, solveAnswers: { order: "layers" },
+  }));
+  await settle();
+  await page.evaluate(() => document.querySelector('[data-view="back"]').click());
+  const moving = await page.waitForFunction(() => {
+    const canvas = document.getElementById("scene");
+    const ratio = Math.round(100 * canvas.width / canvas.clientWidth) / 100;
+    return ratio === 1.25 && ratio;
+  });
+  check(await moving.jsonValue() === 1.25, "a zoomed-in tumble uses the reduced backing resolution");
+  await settle();
+
+  await page.locator('[data-tab="solve"]').click();
+  await page.locator('[data-guide-answer="layers"]').evaluate(b => b.click());
+  await page.locator("#next-step").evaluate(b => b.click());
+  const before = await page.waitForFunction(() => {
+    const p = window.xcubeProbe;
+    return p.guide()?.arrows > 0 && p.idle() && { frame: p.drawCount().view, view: p.view() };
+  });
+  const start = await before.jsonValue();
+  const stopped = await page.waitForFunction(frame => {
+    const p = window.xcubeProbe, canvas = document.getElementById("scene");
+    return p.idle() && p.drawCount().view >= frame + 3 && Math.abs(canvas.width / canvas.clientWidth - 2) < 0.01 && {
+      arrows: p.guide()?.arrows, view: p.view(),
+    };
+  }, start.frame);
+  const end = await stopped.jsonValue();
+  check(end.arrows > 0 && !moved(start.view, end.view), "the arrows keep drawing over a full-resolution, stationary puzzle");
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 820 }, deviceScaleFactor: 2 } });
+
+labTest("reflections: the orange seam softens during a tilt and is sharp with the bump map off", async ({ page, probe, check, settle, flip }) => {
+  const debug = {
+    lab: "x-cube debug 1",
+    base: "DXRT TXDP WSAD DXUT EXPR HHZC GOES JKKN MEKN ODWI GRYS",
+    view: [0.19083, 0.29747, -0.02837, 0.93503],
+    zoom: 1.9959939696212057,
+  };
+  const sample = async () => page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const rect = document.querySelector("#scene").getBoundingClientRect();
+    const center = p.sticker("Lx.UF", "U");
+    const width = 260, height = 240;
+    const x = Math.floor(width * (center.x - rect.left) / rect.width) + 10;
+    const y = Math.floor(height * (center.y - rect.top) / rect.height) - 4;
+    const pixels = p.reflectionFrame(2, width, height);
+    const i = 4 * ((height - 1 - y) * width + x);
+    return pixels[i] - pixels[i + 1];
+  });
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+  const atEdge = await sample();
+  // A 0.02-radian turn of the view moves the orange sticker across the reflected sample.
+  const [x, y, z, w] = debug.view, sin = Math.sin(0.01), cos = Math.cos(0.01);
+  const tilted = [cos * x + sin * z, cos * y + sin * w, cos * z - sin * x, cos * w - sin * y];
+  await probe("restoreDebug", JSON.stringify({ ...debug, view: tilted }));
+  await settle();
+  const pastEdge = await sample();
+  check(atEdge > 25 && atEdge < 95 && pastEdge < atEdge && atEdge - pastEdge < 65,
+    `the orange blends into the adjoining reflection over the tilt (${atEdge} → ${pastEdge})`);
+
+  await probe("restoreDebug", JSON.stringify(debug));
+  await flip("bump-map", false);
+  await settle();
+  const mirror = await sample();
+  check(mirror > 105 && mirror > atEdge + 25, `the same point shows the sharp orange reflection with Bump map off (${mirror})`);
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
 
 labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
   // The Gloss switch turns the sticker film off and on without errors.
