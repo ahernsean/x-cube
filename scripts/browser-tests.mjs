@@ -3082,6 +3082,69 @@ labTest("reflections: the Display switch disables local reflections on both mate
     "switching back on restores the seam reflections on both materials");
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
+labTest("reflections: a grazing piece gradually obscures the sticker behind it", async ({ page, context, check }) => {
+  const { build } = await import("esbuild");
+  const { outputFiles: [module] } = await build({
+    entryPoints: [resolve(here, "../src/web/puzzle-reflections.ts")],
+    bundle: true, format: "esm", write: false,
+  });
+  await context.route("**/test-reflection-shader.js", route => route.fulfill({ body: module.text, contentType: "text/javascript" }));
+  const reds = await page.evaluate(async () => {
+    const T = await import("three");
+    const { PuzzleReflections } = await import("/test-reflection-shader.js");
+    const renderer = new T.WebGLRenderer();
+    const scene = new T.Scene(), pivot = new T.Group();
+    const camera = new T.PerspectiveCamera(50, 1, 0.05, 10);
+    const target = new T.WebGLRenderTarget(3, 3);
+    scene.add(pivot);
+    camera.position.set(1.5, 0, 3);
+    camera.lookAt(0, 0, 0.002);
+    renderer.setRenderTarget(target);
+    const reflections = new PuzzleReflections(T);
+    reflections.setMode(2);
+    const box = (half, position) => {
+      const group = new T.Group();
+      group.position.set(...position);
+      pivot.add(group);
+      const body = new T.Mesh(new T.BoxGeometry(...half.map(h => h * 2)), new T.MeshPhysicalMaterial({ color: 0x090909 }));
+      group.add(body);
+      const normals = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+      const faces = normals.map(normal => ({ normal, vertices: [normal.map((n, i) => n * half[i])] }));
+      return { group, id: reflections.add(group, body, faces, 0), halfZ: half[2] };
+    };
+    const sticker = (piece, face, size, material) => {
+      const mesh = new T.Mesh(new T.PlaneGeometry(size, size), material);
+      mesh.position.z = (piece.halfZ + 0.002) * (face === 4 ? 1 : -1);
+      if (face === 5) mesh.rotation.y = Math.PI;
+      piece.group.add(mesh);
+      reflections.sticker(piece.id, face, mesh);
+    };
+    const normal = new T.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+    normal.needsUpdate = true;
+    const coat = new T.MeshPhysicalMaterial({ color: 0x00aa44, clearcoat: 1, clearcoatRoughness: 0.15, clearcoatNormalMap: normal });
+    coat.clearcoatNormalScale.setScalar(0.01);
+    sticker(box([0.3, 0.3, 0.06], [0, 0, -0.06]), 4, 0.5, reflections.material(coat));
+    sticker(box([0.22, 0.22, 0.05], [-0.28, 0, 0.58]), 5, 0.4, new T.MeshPhysicalMaterial({ color: 0xff7a16 }));
+    const foreground = box([0.065, 0.055, 0.042], [-0.14, 0, 0.28]);
+    foreground.group.rotation.z = 0.51;
+    const rgba = new Uint8Array(4);
+    const reds = [];
+    for (let i = 0; i <= 180; i++) {
+      foreground.group.position.y = 0.14 - i * 0.0005;
+      reflections.update(pivot, renderer);
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 1, 1, 1, 1, rgba);
+      reds.push(rgba[0]);
+    }
+    target.dispose();
+    renderer.dispose();
+    return reds;
+  });
+  const largestChange = Math.max(...reds.slice(1).map((r, i) => Math.abs(reds[i] - r)));
+  check(Math.max(...reds) - Math.min(...reds) > 100, "the dark piece crosses the orange reflection");
+  check(largestChange < 16, `the background remains visible through a grazing hit (largest change ${largestChange} levels)`);
+}, { url: hostedUrl, expand: false });
+
 labTest("reflections: the orange seam softens during a tilt and is sharp with the bump map off", async ({ page, probe, check, settle, flip }) => {
   const debug = {
     lab: "x-cube debug 1",

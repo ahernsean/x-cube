@@ -53,8 +53,19 @@ bool localSphere(vec3 p, vec3 d, vec4 sphere, float limit) {
   return dot(gap, gap) < sphere.w * sphere.w;
 }
 
-void localHit(int piece, vec4 sphere, vec3 p, vec3 d, inout float closest, inout int hit, inout vec3 body, inout float thickness) {
-  if (!localSphere(p, d, sphere, closest)) return;
+struct LocalHit {
+  float depth;
+  float thickness;
+  int face;
+  int piece;
+};
+
+LocalHit noLocalHit(float limit) {
+  return LocalHit(limit, 0.0, -1, -1);
+}
+
+LocalHit localHit(int piece, vec4 sphere, vec3 p, vec3 d, float limit) {
+  if (!localSphere(p, d, sphere, limit)) return noLocalHit(limit);
   vec4 range = localRecord(piece * 3 + 1);
   float enter = 0.0, leave = 100.0;
   int face = -1;
@@ -63,7 +74,7 @@ void localHit(int piece, vec4 sphere, vec3 p, vec3 d, inout float closest, inout
     float gap = plane.w - dot(plane.xyz, p);
     float approach = dot(plane.xyz, d);
     if (abs(approach) < 0.00001) {
-      if (gap < 0.0) return;
+      if (gap < 0.0) return noLocalHit(limit);
     } else {
       float t = gap / approach;
       if (approach < 0.0 && t > enter) {
@@ -71,22 +82,20 @@ void localHit(int piece, vec4 sphere, vec3 p, vec3 d, inout float closest, inout
         face = i;
       }
       if (approach > 0.0) leave = min(leave, t);
-      if (leave < enter || enter >= closest) return;
+      if (leave < enter || enter >= limit) return noLocalHit(limit);
     }
   }
-  if (face < 0 || enter >= closest) return;
-  closest = enter;
-  hit = face;
-  body = localRecord(piece * 3 + 2).rgb;
-  thickness = leave - enter;
+  if (face < 0) return noLocalHit(limit);
+  return LocalHit(enter, leave - enter, face, piece);
 }
 
-vec3 localHitColor(int hit, vec3 point, vec3 body, float feather) {
-  vec4 color = localRecord(hit + 1);
+vec3 localHitColor(LocalHit hit, vec3 point, float feather) {
+  vec3 body = localRecord(hit.piece * 3 + 2).rgb;
+  vec4 color = localRecord(hit.face + 1);
   if (color.w == 0.0) return body;
-  vec4 center = localRecord(hit + 2);
+  vec4 center = localRecord(hit.face + 2);
   vec3 delta = point - center.xyz;
-  vec2 xy = vec2(dot(delta, localRecord(hit + 3).xyz), dot(delta, localRecord(hit + 4).xyz));
+  vec2 xy = vec2(dot(delta, localRecord(hit.face + 3).xyz), dot(delta, localRecord(hit.face + 4).xyz));
   float edgeDistance = -1.0;
   for (int i = int(color.w); i < int(center.w); ++i) {
     vec3 edge = localRecord(i).xyz;
@@ -123,18 +132,30 @@ vec3 turnTangent(vec3 v, vec3 axis, float cosine) {
 }
 
 vec4 localMirror(vec3 p, vec3 direction, vec2 candidates) {
-  float closest = ${MIRROR_RANGE.toFixed(1)}, thickness = 0.0;
-  int hit = -1;
-  vec3 body = vec3(0.0);
+  LocalHit front = noLocalHit(${MIRROR_RANGE.toFixed(1)});
   for (int i = int(candidates.x); i < int(candidates.y); ++i) {
     vec4 ids = localRecord(i);
     for (int k = 0; k < 4; ++k) {
       int id = int(ids[k]);
       if (id < 0) break;
-      localHit(id, localRecord(id * 3), p, direction, closest, hit, body, thickness);
+      LocalHit hit = localHit(id, localRecord(id * 3), p, direction, front.depth);
+      if (hit.face >= 0) front = hit;
     }
   }
-  return hit < 0 ? vec4(0.0) : vec4(localHitColor(hit, p + direction * closest, body, 0.0), 1.0);
+  return front.face < 0 ? vec4(0.0) : vec4(localHitColor(front, p + direction * front.depth, 0.0), 1.0);
+}
+
+float localFeather(float spread, float depth) {
+  return 0.0015 + spread * depth * 0.40;
+}
+
+float localCoverage(LocalHit hit, float feather) {
+  return smoothstep(0.0, 2.0 * feather, hit.thickness);
+}
+
+vec4 localSample(LocalHit hit, vec3 p, vec3 d, float feather, float coverage) {
+  float weight = coverage * (1.0 - smoothstep(0.65, ${NEAR}, hit.depth));
+  return weight * vec4(localHitColor(hit, p + d * hit.depth, feather), 1.0);
 }
 
 vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, bool mirror) {
@@ -163,10 +184,11 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
   vec3 rays[5] = vec3[5](
     r, normalize(r + spread * tangent), normalize(r - spread * tangent),
     normalize(r + spread * across), normalize(r - spread * across));
-  float depths[5] = float[5](${NEAR}, ${NEAR}, ${NEAR}, ${NEAR}, ${NEAR});
-  int hits[5] = int[5](-1, -1, -1, -1, -1);
-  float thicknesses[5];
-  vec3 bodies[5];
+  LocalHit front[5], rear[5];
+  for (int j = 0; j < rayCount; ++j) {
+    front[j] = noLocalHit(${NEAR});
+    if (!plastic) rear[j] = noLocalHit(${NEAR});
+  }
   vec2 candidates = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
   for (int i = int(candidates.x); i < int(candidates.y); ++i) {
     vec4 ids = localRecord(i);
@@ -178,20 +200,38 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
       vec4 cone = vec4(sphere.xyz, sphere.w + spread * ${NEAR});
       if (!plastic && !localSphere(p, r, cone, ${NEAR})) continue;
       for (int j = 0; j < rayCount; ++j) {
-        if (dot(rays[j], geometric) > 0.0) localHit(id, sphere, p, rays[j], depths[j], hits[j], bodies[j], thicknesses[j]);
+        if (dot(rays[j], geometric) <= 0.0) continue;
+        LocalHit first = front[j];
+        float limit = first.depth;
+        // A ray touching a silhouette only covers part of its footprint.
+        if (!plastic && first.thickness < 2.0 * localFeather(spread, first.depth)) limit = rear[j].depth;
+        LocalHit hit = localHit(id, sphere, p, rays[j], limit);
+        if (hit.face < 0) continue;
+        if (hit.depth < first.depth) {
+          if (!plastic) rear[j] = first;
+          front[j] = hit;
+        } else if (!plastic) {
+          rear[j] = hit;
+        }
       }
     }
   }
   vec4 near = vec4(0.0);
   for (int j = 0; j < rayCount; ++j) {
-    if (hits[j] < 0) continue;
-    float weight = 1.0 - smoothstep(0.65, ${NEAR}, depths[j]);
-    float feather = plastic ? 0.0 : 0.0015 + spread * depths[j] * 0.40;
+    LocalHit first = front[j];
+    if (first.face < 0) continue;
+    float feather = plastic ? 0.0 : localFeather(spread, first.depth);
+    float coverage = plastic ? 1.0 : localCoverage(first, feather);
+    vec4 tap = localSample(first, p, rays[j], feather, coverage);
     if (!plastic) {
-      weight *= 0.20 * smoothstep(0.0, 0.035, dot(rays[j], geometric));
-      weight *= smoothstep(0.0, 2.0 * feather, thicknesses[j]);
+      if (coverage < 1.0 && rear[j].face >= 0) {
+        LocalHit second = rear[j];
+        float rearFeather = localFeather(spread, second.depth);
+        tap += (1.0 - coverage) * localSample(second, p, rays[j], rearFeather, localCoverage(second, rearFeather));
+      }
+      tap *= 0.20 * smoothstep(0.0, 0.035, dot(rays[j], geometric));
     }
-    near += weight * vec4(localHitColor(hits[j], p + rays[j] * depths[j], bodies[j], feather), 1.0);
+    near += tap;
   }
   if (localReflectionMode == 2 || near.a >= 0.999) return near;
   vec4 owner = localRecord(ownerId * 3);
