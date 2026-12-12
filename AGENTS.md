@@ -403,7 +403,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Home aligns with the turn axes, so the purple and white center is up when solved.
   Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
   pixels for edge glow. Labels and corner controls can overlap the puzzle. Pinch changes
-  `camera.zoom` from 0.5 to 2 without moving the camera; Home and edge labels keep it.
+  `camera.zoom` from 0.5 to 6 without moving the camera (6 so the owner can look closely at the drawing); Home and edge labels keep it.
   Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
   screen, meets the edge of the 3D view; tapping one turns the view to that face, and
@@ -557,7 +557,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   so each inset is counted once. Vertical space is the scarce thing: an
   element earns a row only if it is used while solving. At the
   top, the 3D view (32% of the screen's height, with only the edge labels and the corner
-  buttons over it), one row with Home (the other view buttons are left out: a tap on an
+  buttons over it; a grip on its bottom edge, `#scene-size`, drags its height on any
+  screen, kept on the device as `xcube-lab-scene-height`, and a double tap on the grip
+  puts back the layout's own height), one row with Home (the other view buttons are left out: a tap on an
   edge label does the same) and the hold line, and the
   **playback strip**: the turn list on one row that scrolls sideways (kept so the current
   turn and the next two things after it show), the playback buttons with the counter beside
@@ -665,6 +667,42 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   exposed, and glows, from just after the turn starts until just before it ends. The
   bands and their joints are built from each piece's faces and edges for every puzzle;
   Flat uses the same bands with their ends faded.
+- **Glow as light (test):** a Display switch, off by default and kept on the device
+  (`xcube-lab-glow-light`), that replaces the 3D view's edge bands with light from each
+  hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker's outline with
+  sides straight out from it (no widening: the owner wants the gaps between stickers to
+  show in the haze), whose shader steps along the line of sight adding up a haze's glow.
+  The line of sight ends at the nearest piece, read from a depth image of the pieces drawn
+  just before (`drawShaftDepth`, at the size of the image being drawn): the occupied
+  volume, a tenth of a piece to a cell, cut the haze into blocks along the Axis Cube's
+  thin pieces. Light blocked on its way from the sticker is still read from the shading's
+  occupied volume (kept up to date even with Shading off). Haze in front of a piece is as
+  bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
+  owner saw). While it is on, a temporary **Light settings** panel (`setupShaftTuning`,
+  `placeShaftTuning`) sits just under the 3D view, as wide as it, so both show at once on a
+  phone (pinned to the bottom of the screen it was out of sight of the view), moving up
+  over the view only where the view reaches the bottom of the screen (on an iPad, Grid
+  shading fell off it), with two settings to a row where it is 520 pixels wide or more: the light's
+  height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
+  its density at the sticker, its overall strength, whether the grid shades it, and the
+  range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the
+  dot product of the sticker's normal and the direction from its middle to the camera,
+  taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's
+  light faced the camera less than the near ones, and a cutoff there left floating
+  dashes, as the owner saw on an iPad; -0.3 and 0.3; moving either slider past the
+  other pushes it along), and **Even width** (on by default): a light h tall seen at an
+  angle stands out about sqrt(1 - facing^2) h past the puzzle's edge, so with it on the
+  shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
+  `SHAFT_DEPTH`) and every light shows about Height wide, as the edge bands do; without
+  it, the back's blue light from in front and above, seen nearly end-on, was a sliver
+  unless the sides' lights grew 1.5 times as wide as the bands. The defaults, Height 0.38,
+  At the sticker 17, Overall 0.76, are the owner's, set by eye on an iPad from several views,
+  starting from the closest of 245 settings to the bands from in front and above (Height 0.25,
+  At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). Not
+  kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
+  material, so the step guide's grays and the editor's paint carry over. The flat view
+  keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
+  Cube's sharp corners.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow

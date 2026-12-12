@@ -425,7 +425,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 4 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 5 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -824,7 +824,7 @@ labTest("drawing: the views are drawn only when something in them changes", asyn
     return { view: b.view - a.view, flat: b.flat - a.flat };
   };
   const rest = await frames(600);
-  check(rest.view === 0 && rest.flat === 0, `at rest nothing is drawn (${JSON.stringify(rest)} frames in 0.6 s)`);
+  check(rest.view === 0 && rest.flat === 0, `at rest nothing is drawn (${JSON.stringify(rest)} frames in 0.6 s${rest.view ? `; why: ${(await probe("drawLog")).slice(-rest.view).join(" | ")}` : ""})`);
   await page.click(`[data-tab="turn"]`);
   await page.waitForTimeout(500);
   const before = (await probe("drawCount")).view;
@@ -1838,7 +1838,7 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
     } else { await probe("restoreDebug", saved); await settle(); }
     check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: debug info restores zoom`);
     await zoomGesture(page, [[-10, 0], [10, 0]], [[-100, 0], [100, 0]]); await settle();
-    check(await probe("viewZoom") === 2, `${id}: zoom in is capped at twice the fit`);
+    check(await probe("viewZoom") === 6, `${id}: zoom in is capped at six times the fit`);
     const headOn = JSON.parse(await probe("debugInfo"));
     headOn.view = [0, 0, 0, 1];
     await probe("restoreDebug", JSON.stringify(headOn)); await settle();
@@ -1905,7 +1905,7 @@ labTest("zoom: guide paths remain attached and clip at the viewport", async ({ p
   const paths = (await probe("guide")).paths;
   await zoomGesture(page, [[-20, 0], [20, 0]], [[-60, 0], [60, 0]]); await settle();
   const viewport = await probe("guidePathViewport");
-  check(await probe("viewZoom") === 2 && JSON.stringify((await probe("guide")).paths) === JSON.stringify(paths), "zoom keeps the guide paths attached to the same pieces");
+  check(Math.abs(await probe("viewZoom") - 3) < 0.02 && JSON.stringify((await probe("guide")).paths) === JSON.stringify(paths), "zoom keeps the guide paths attached to the same pieces");
   check(viewport.inside > 0 && viewport.outside > 0, `paths extending beyond the 3D canvas are clipped by its viewport (${JSON.stringify(viewport)})`);
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
@@ -2642,7 +2642,8 @@ labTest("playback: play then stop plays no queued turn; the speed slider's range
   const tip = () => page.$eval("#speed-tip", (el) => ({ text: el.textContent, on: el.classList.contains("on"), opacity: Number(getComputedStyle(el).opacity) }));
   const moving = await tip();
   await page.$eval("#speed", (el) => el.dispatchEvent(new Event("change")));
-  await page.waitForTimeout(1600);
+  // It hides after a delay and then fades: wait for the fade, not a fixed time, which a busy machine's timers outrun.
+  await page.waitForFunction(() => Number(getComputedStyle(document.getElementById("speed-tip")).opacity) < 0.05, null, { timeout: 5000 }).catch(() => {});
   const after = await tip();
   await page.$eval("#speed", (el) => {
     el.value = "100";
@@ -2867,8 +2868,8 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
-      "all four switches are reachable and stacked in one column");
+    check(layout.switches === "glow glow-light shade shadows gloss" && layout.oneColumn && layout.reachable,
+      `all five switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
 
@@ -2992,6 +2993,149 @@ labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and t
   for (const [i, id] of ["glow", "shade", "shadows"].entries()) await flip(id, initial[i]);
   check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Edge glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
 });
+
+labTest("glow light: the test switch draws each hidden sticker's light in place of the edge bands, and is kept", async ({ page, check, probe, flip, settle }) => {
+  const before = await probe("effects");
+  check(before.glow3d && !before.glowLight, "the edge bands are drawn by default");
+  await flip("glow-light", true);
+  await settle();
+  const on = await probe("effects");
+  check(on.glowLight && !on.glow3d && on.glowFlat, `the light replaces the bands in the 3D view only (${JSON.stringify(on)})`);
+  const { changed, colored, depth } = await probe("glowLightPixels");
+  check(changed > 200 && colored > 0.5 * changed, `the light colors the view around the puzzle (${colored} of ${changed} pixels changed take a sticker's hue)`);
+  // The light ends each line of sight at the nearest piece, read from a depth image of the
+  // pieces drawn at the size of the image being drawn: the probe's, then the view's own.
+  check(depth?.join() === "160,160", `the pieces' depth is drawn at the size of the probe's image (${JSON.stringify(depth)})`);
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const drawn = await probe("shaftDepthSize");
+  check(drawn.depth?.join() === drawn.view.join(), `the pieces' depth is drawn at the size of the 3D view (${JSON.stringify(drawn)})`);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+  check(await page.$eval("#glow-light", (b) => b.checked) && (await probe("effects")).glowLight, "the switch is kept on the device");
+  await flip("glow-light", false);
+  await settle();
+  const off = await probe("effects");
+  check(off.glow3d && !off.glowLight, "switched off, the edge bands come back");
+});
+
+labTest("glow light: the temporary Light settings panel shows just under the 3D view while the light is on, and its sliders change it", async ({ page, check, probe, flip, settle }) => {
+  check(await page.$eval("#shaft-tune", (e) => e.hidden), "no Light settings with the edge bands");
+  await flip("glow-light", true);
+  await settle();
+  const boxes = await page.evaluate(() => [document.getElementById("scene"), document.getElementById("shaft-tune")].map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }));
+  const [view, panel] = boxes;
+  const under = panel.top >= view.bottom && panel.top - view.bottom < 12 && Math.abs(panel.left - view.left) < 1 && Math.abs(panel.right - view.right) < 1;
+  const height = await page.evaluate(() => innerHeight);
+  check(!(await page.$eval("#shaft-tune", (e) => e.hidden)) && under && panel.bottom <= height, `the panel shows just under the 3D view, as wide as it, on screen (${JSON.stringify({ boxes, height })})`);
+  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
+  await set("tune-height", 0.2);
+  const low = (await probe("glowLightPixels")).changed;
+  await set("tune-height", 1.4);
+  const high = (await probe("glowLightPixels")).changed;
+  check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
+  await set("tune-strength", 0);
+  check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
+  const settings = JSON.parse(await probe("debugInfo")).lightSettings;
+  check(settings?.shaftHeight === 1.4 && settings.lightStrength === 0, `debug info reports the settings (${JSON.stringify(settings)})`);
+  await flip("glow-light", false);
+  await settle();
+  check(await page.$eval("#shaft-tune", (e) => e.hidden), "the panel goes with the light");
+});
+
+labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera, and the fade sliders stay in order", async ({ page, check, probe, flip, settle }) => {
+  await flip("glow-light", true);
+  await settle();
+  // From straight above, the side stickers are nearly edge-on: their middles face the
+  // camera by about -0.2, and the far ends of their lights by less. A cutoff at -0.24
+  // takes every side sticker's light whole, where taken point by point it left pieces
+  // of the lights' far ends (663 pixels in this probe).
+  const info = JSON.parse(await probe("debugInfo"));
+  info.view = [0.61447, -0.34774, -0.34573, 0.61804];
+  await probe("restoreDebug", JSON.stringify(info)); await settle();
+  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
+  const value = (id) => page.$eval(`#${id}`, (e) => Number(e.value));
+  await set("tune-fade-start", 0.2);
+  await set("tune-fade-end", 0.25);
+  const all = (await probe("glowLightPixels")).changed;
+  await set("tune-fade-end", -0.24);
+  check(await value("tune-fade-start") === -0.24, "moving Gone at below Fade from pushes Fade from along");
+  const cut = (await probe("glowLightPixels")).changed;
+  check(all > 100 && cut === 0, `seen from above, a cutoff at -0.24 takes the side stickers' light whole (${all} pixels lit with the cutoff at 0.25, ${cut} at -0.24)`);
+  await set("tune-fade-start", 0.1);
+  check(await value("tune-fade-end") === 0.1, "moving Fade from past Gone at pushes Gone at along");
+});
+
+labTest("glow light: Even width makes a light taller as its sticker turns away, so each shows about Height wide", async ({ page, check, probe, flip, settle }) => {
+  await flip("glow-light", true);
+  await settle();
+  // From in front and a little above, the back stickers face well away (about -0.85) and
+  // the side stickers nearly edge-on: Even width grows the back's light much more.
+  const info = JSON.parse(await probe("debugInfo"));
+  info.view = [0.27635, -0.0024, -0.00069, 0.96105];
+  await probe("restoreDebug", JSON.stringify(info)); await settle();
+  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
+  await set("tune-height", 0.3);
+  check(await page.$eval("#tune-even", (e) => e.checked), "Even width is on by default");
+  const even = (await probe("glowLightPixels")).changed;
+  await flip("tune-even", false);
+  const plain = (await probe("glowLightPixels")).changed;
+  check(even > plain * 1.1, `with Even width the lights cover more (${even} pixels, ${plain} without)`);
+  check(JSON.parse(await probe("debugInfo")).lightSettings?.evenWidth === 0, "debug info reports Even width");
+});
+
+labTest("glow light: the Light settings panel stays on screen when the 3D view reaches the bottom", async ({ page, check, flip, settle }) => {
+  await flip("glow-light", true);
+  await settle();
+  const box = () => page.evaluate(() => { const r = document.getElementById("shaft-tune").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: innerHeight }; });
+  const b = await box();
+  check(b.top >= 0 && b.bottom <= b.height, `the panel is on screen (${JSON.stringify(b)})`);
+  const rows = await page.$eval("#shaft-tune-rows", (e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  check(rows === 6, `a wide panel puts two settings on a row (${rows} columns)`);
+}, { context: { viewport: { width: 1180, height: 700 } } });
+
+labTest("view: dragging the grip under the 3D view changes its height, kept on the device; a double tap puts it back", async ({ page, check, settle }) => {
+  const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
+  const before = await height();
+  const grip = await page.locator("#scene-size").boundingBox();
+  const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 4 }); await page.mouse.up();
+  await settle();
+  const dragged = await height();
+  check(Math.abs(dragged - (before - 60)) < 2, `the view is 60 pixels shorter (${before} to ${dragged})`);
+  const canvas = await page.$eval("#scene", (e) => e.height / devicePixelRatio);
+  check(Math.abs(canvas - dragged) < 2, `the drawing follows the new height (${canvas})`);
+  // Setting a canvas's size clears its drawing, so it is set once per move, at once (the
+  // next frame then draws at the new size), and never again after that frame has drawn,
+  // which showed the view empty: it flashed while dragged quickly.
+  const sizes = await page.evaluate(async () => {
+    const grip = document.getElementById("scene-size"), canvas = document.getElementById("scene");
+    const r = grip.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    let sets = 0;
+    new MutationObserver((m) => (sets += m.length)).observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
+    const fire = (type, dy) => grip.dispatchEvent(new PointerEvent(type, { pointerId: 7, clientX: x, clientY: y + dy, bubbles: true, isPrimary: true, buttons: type === "pointerup" ? 0 : 1 }));
+    fire("pointerdown", 0);
+    const now = [];
+    for (const dy of [10, 25, 45]) {
+      fire("pointermove", dy);
+      now.push(canvas.height === Math.floor(canvas.clientHeight * devicePixelRatio));
+    }
+    fire("pointerup", 45);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
+    return { now, sets };
+  });
+  check(sizes.now.every(Boolean), `the drawing takes the new size during the move itself (${sizes.now})`);
+  check(sizes.sets <= 6, `the canvas size is set only by the moves, not again after a frame has drawn (${sizes.sets} sets for 3 moves)`);
+  const dragged2 = await height();
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  check(Math.abs(await height() - dragged2) < 2, "the height is kept after a reload");
+  const g = await page.locator("#scene-size").boundingBox();
+  await page.mouse.dblclick(g.x + g.width / 2, g.y + g.height / 2);
+  await settle();
+  check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
 
 labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {
   // Solved, from the Home view, Rx.UB shows its U and R faces and hides its blue B sticker.

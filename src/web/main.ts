@@ -16,6 +16,7 @@ import { centroid } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
+import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial } from "./glow-shaft.ts";
 import { exposedRanges, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
@@ -109,7 +110,7 @@ let tween: { from: any; to: any; start: number; ms: number } | null = null;
 
 // Zoom changes the projection only; the fit distance stays fixed.
 const MIN_VIEW_ZOOM = 0.5;
-const MAX_VIEW_ZOOM = 2;
+const MAX_VIEW_ZOOM = 6;
 let zoomTween: { from: number; start: number; ms: number } | null = null;
 function setViewZoom(value: number) {
   camera.zoom = Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, value));
@@ -511,6 +512,8 @@ function initScene(canvas: HTMLCanvasElement) {
       pivot.remove(group);
     }
     for (const geometry of discarded) geometry.dispose();
+    for (const material of shaftMaterials) material.dispose();
+    shaftMaterials.length = 0;
     probeSurfaces.length = 0;
     for (const list of [meshes, flatShadeFaces, glows, glowSamples, stickerMesh3d, tileMesh]) list.length = 0;
     const generated = new Map<string, any>();
@@ -607,6 +610,25 @@ function initScene(canvas: HTMLCanvasElement) {
         g.add(corner);
         samples.push(...glowEdgeSamples(c.faces, edge));
         list.push({ mesh: m, a, b, lo, hi, loBand: -1, hiBand: -1, normal: c.faces[a].normal, stickerIndex: c.faces[b].sticker!.index, mats, corner });
+      }
+      // Glow as light (the Display panel's test switch): a shaft over each sticker, in the
+      // color its edge bands show now, so the step guide's grays and the editor's paint carry over.
+      for (const face of faces) {
+        if (!face.sticker) continue;
+        const shaft = makeShaft(THREE, face, look.radius, look.stickerInset);
+        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning);
+        shaftMaterials.push(material);
+        const m = new THREE.Mesh(shaft.geometry, material);
+        m.layers.set(SHAFT_LAYER);
+        m.renderOrder = 2;
+        const index = face.sticker.index;
+        m.onBeforeRender = () => {
+          const band = list.find((gl) => gl.stickerIndex === index)?.mesh.material;
+          const shown = !!band?.visible && !!band.uniforms?.color;
+          material.uniforms.strength.value = shown ? 1 : 0;
+          if (shown) material.uniforms.color.value.copy(band.uniforms.color.value);
+        };
+        g.add(m);
       }
       for (const gl of list) {
         gl.loBand = list.findIndex((other) => other.a === gl.lo && other.b === gl.b);
@@ -1083,6 +1105,22 @@ function applyShadingSettings() {
 
 const GLOW3D_LAYER = 3;
 const GLOWNET_LAYER = 4;
+const SHAFT_LAYER = 13; // glow as light, 3D view only
+const shaftMaterials: any[] = [];
+// The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
+let shaftDepth: any = null;
+let shaftDepthOnly: any = null;
+// The temporary tuning panel's settings, shared by every shaft's material.
+const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([k, v]) => [k, { value: v }])) as { [K in keyof typeof SHAFT_TUNING_DEFAULTS]: { value: number } };
+const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
+const GLOW_LIGHT_KEY = "xcube-lab-glow-light";
+let glowLight = (() => {
+  try {
+    return localStorage.getItem(GLOW_LIGHT_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
 const HALO_LAYER = 5; // the editor's highlight in the 3D view
 const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
 const HALO_ARROW_LAYER = 12; // the arrow to haloed pieces behind the puzzle, 3D view only
@@ -1232,11 +1270,152 @@ function makeGlowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+/**
+ * Temporary: the Light settings panel, under the 3D view while Glow as light is on, for
+ * trying the light's height, its strength at the sticker, its overall strength, and the
+ * grid's shading live. Not kept on the device; Copy debug info reports them.
+ */
+function setupShaftTuning() {
+  const rows: [keyof typeof shaftTuning, string, (v: number) => string][] = [
+    ["shaftHeight", "tune-height", (v) => v.toFixed(2)],
+    ["baseDensity", "tune-base", (v) => v.toFixed(1)],
+    ["lightStrength", "tune-strength", (v) => v.toFixed(2)],
+    ["fadeStart", "tune-fade-start", (v) => v.toFixed(2)],
+    ["fadeEnd", "tune-fade-end", (v) => v.toFixed(2)],
+  ];
+  const switches: [keyof typeof shaftTuning, HTMLInputElement][] = [
+    ["gridShade", $("tune-grid") as HTMLInputElement],
+    ["evenWidth", $("tune-even") as HTMLInputElement],
+  ];
+  const show = () => {
+    for (const [key, id, text] of rows) {
+      ($(id) as HTMLInputElement).value = String(shaftTuning[key].value);
+      $(`${id}-out`).textContent = text(shaftTuning[key].value);
+    }
+    for (const [key, box] of switches) {
+      box.checked = shaftTuning[key].value > 0.5;
+      $(`${box.id}-out`).textContent = box.checked ? "on" : "off";
+    }
+    requestDraw();
+  };
+  for (const [key, id] of rows)
+    $(id).addEventListener("input", () => {
+      shaftTuning[key].value = Math.min(key === "shaftHeight" ? SHAFT_DEPTH : Infinity, Number(($(id) as HTMLInputElement).value));
+      // Fade from never passes Gone at: moving one past the other pushes it along.
+      if (key === "fadeStart") shaftTuning.fadeEnd.value = Math.max(shaftTuning.fadeEnd.value, shaftTuning.fadeStart.value);
+      if (key === "fadeEnd") shaftTuning.fadeStart.value = Math.min(shaftTuning.fadeStart.value, shaftTuning.fadeEnd.value);
+      show();
+    });
+  for (const [key, box] of switches)
+    box.addEventListener("change", () => {
+      shaftTuning[key].value = box.checked ? 1 : 0;
+      show();
+    });
+  $("shaft-tune-reset").addEventListener("click", () => {
+    for (const [key, v] of Object.entries(SHAFT_TUNING_DEFAULTS)) shaftTuning[key as keyof typeof shaftTuning].value = v;
+    show();
+  });
+  const fold = $("shaft-tune-fold");
+  fold.addEventListener("click", () => {
+    const open = fold.getAttribute("aria-expanded") !== "true";
+    fold.setAttribute("aria-expanded", String(open));
+    $("shaft-tune-rows").hidden = !open;
+    placeShaftTuning();
+  });
+  show();
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeShaftTuning).observe($("scene"));
+  addEventListener("resize", placeShaftTuning);
+  visualViewport?.addEventListener("resize", placeShaftTuning);
+  visualViewport?.addEventListener("scroll", placeShaftTuning);
+}
+
+const SCENE_HEIGHT_KEY = "xcube-lab-scene-height";
+const MIN_SCENE_HEIGHT = 140;
+
+/** Sets the 3D view's height in CSS pixels, within the screen, or with null puts back the layout's own. */
+function setSceneHeight(px: number | null) {
+  const scene = $("scene");
+  if (px == null) scene.style.removeProperty("height");
+  else scene.style.setProperty("height", `${Math.round(Math.max(MIN_SCENE_HEIGHT, Math.min(innerHeight - 80, px)))}px`, "important");
+  // Resized now, before the next frame draws: resized after it, by the ResizeObserver, the
+  // view's drawing was cleared before it was painted, and it flashed while dragged.
+  if (renderer) resize();
+}
+
+/**
+ * The grip on the 3D view's bottom edge: dragging it sets the view's height, kept on the
+ * device; a double tap puts back the layout's own height.
+ */
+function setupSceneResize() {
+  const grip = $("scene-size");
+  try {
+    const kept = Number(localStorage.getItem(SCENE_HEIGHT_KEY));
+    if (kept > 0) setSceneHeight(kept);
+  } catch {
+    /* storage unavailable */
+  }
+  const keep = (px: number | null) => {
+    try {
+      if (px == null) localStorage.removeItem(SCENE_HEIGHT_KEY);
+      else localStorage.setItem(SCENE_HEIGHT_KEY, String(px));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  let drag: { id: number; y: number; h: number } | null = null;
+  let lastTap = 0;
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch {
+      /* a pointer the browser no longer tracks */
+    }
+    drag = { id: e.pointerId, y: e.clientY, h: $("scene").getBoundingClientRect().height };
+    grip.classList.add("dragging");
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    setSceneHeight(drag.h + e.clientY - drag.y);
+  });
+  const end = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = Math.abs(e.clientY - drag.y) > 4;
+    drag = null;
+    grip.classList.remove("dragging");
+    if (moved) {
+      keep($("scene").getBoundingClientRect().height);
+      lastTap = 0;
+    } else if (e.type === "pointerup" && e.timeStamp - lastTap < 350) {
+      setSceneHeight(null);
+      keep(null);
+      lastTap = 0;
+    } else if (e.type === "pointerup") lastTap = e.timeStamp;
+  };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+}
+
+/** Puts the Light settings just under the 3D view, as wide as it, so both show at once on a phone. */
+function placeShaftTuning() {
+  const tune = document.getElementById("shaft-tune");
+  if (!tune || tune.hidden) return;
+  const view = $("scene").getBoundingClientRect();
+  tune.style.left = `${view.left}px`;
+  tune.style.width = `${view.width}px`;
+  // Kept on screen: where the view reaches the bottom, the panel moves up over it.
+  const bottom = visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight;
+  tune.style.top = `${Math.max(4, Math.min(view.bottom + 4, bottom - tune.offsetHeight - 4))}px`;
+}
+
 function applyGlowSettings() {
+  const tune = document.getElementById("shaft-tune");
+  if (tune) tune.hidden = !(glowLight && glowOn["3d"]);
+  placeShaftTuning();
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
-  if (glowOn["3d"]) camera.layers.enable(GLOW3D_LAYER);
+  if (glowOn["3d"]) camera.layers.enable(glowLight ? SHAFT_LAYER : GLOW3D_LAYER);
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
@@ -1254,7 +1433,10 @@ function resize() {
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth || 300;
   const h = canvas.clientHeight || 300;
-  renderer.setSize(w, h, false);
+  // Setting a canvas's size clears it, even to the size it has: done between a frame's
+  // drawing and its paint, the view showed empty for a frame.
+  const buffer = renderer.getDrawingBufferSize(new THREE.Vector2());
+  if (buffer.x !== Math.floor(w * renderer.getPixelRatio()) || buffer.y !== Math.floor(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
@@ -1510,10 +1692,16 @@ const WIDE = window.matchMedia("(min-width: 900px)");
  * rest nothing is drawn, which spares a phone's battery.
  */
 let drawRequested = true;
-function requestDraw() {
+/** What asked for the next frame first (a caller from the stack), for the probe's drawLog. */
+let drawRequestedBy = "start";
+function requestDraw(event?: unknown) {
+  if (!drawRequested)
+    drawRequestedBy = event instanceof Event ? `${event.type} event` : (new Error().stack?.split("\n").slice(2, 4).map((l) => l.trim()).join(" < ") || "?");
   drawRequested = true;
   shaderWarmup?.defer();
 }
+/** Why each of the last frames of the 3D view was drawn, for the drawing test's messages. */
+const drawLog: string[] = [];
 let drawnViewKey = "";
 let arrowWasShown = false;
 for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "keydown", "input", "change", "wheel", "touchstart", "touchend"]) {
@@ -1538,9 +1726,43 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", r
 
 /** Draw the occupied volume with the same settings in the view and probe. */
 function drawPuzzleView(cam: any) {
-  if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
+  const shafts = glowOn["3d"] && glowLight;
+  if (aoOn["3d"] || shafts) prepareVolumePieces().update(pivot, aoOn["3d"], true);
   else volumeOcclusion.update(pivot, false);
+  if (shafts && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
   renderer.render(scene, cam);
+}
+
+/**
+ * Draws the pieces' depth, as `cam` sees them, at the size of the image being drawn, for
+ * the shafts to end each line of sight at the nearest piece. Glass boxes and rings over
+ * the puzzle are left out: the light shows through them.
+ */
+function drawShaftDepth(cam: any) {
+  const target = renderer.getRenderTarget();
+  const size = target ? new THREE.Vector2(target.width, target.height) : renderer.getDrawingBufferSize(new THREE.Vector2());
+  shaftDepth ??= new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1) });
+  if (shaftDepth.width !== size.x || shaftDepth.height !== size.y) shaftDepth.setSize(size.x, size.y);
+  shaftDepthOnly ??= new THREE.MeshBasicMaterial({ colorWrite: false });
+  const mask = cam.layers.mask, shadows = renderer.shadowMap.autoUpdate;
+  const shown: [any, boolean][] = [];
+  for (const g of [...ghosts, ...hintGhosts, ...markRings.map((r) => r.view)]) if (g) (shown.push([g, g.visible]), (g.visible = false));
+  try {
+    renderer.shadowMap.autoUpdate = false;
+    cam.layers.set(0);
+    renderer.setRenderTarget(shaftDepth);
+    renderer.clear();
+    scene.overrideMaterial = shaftDepthOnly;
+    renderer.render(scene, cam);
+  } finally {
+    scene.overrideMaterial = null;
+    renderer.shadowMap.autoUpdate = shadows;
+    renderer.setRenderTarget(target);
+    cam.layers.mask = mask;
+    for (const [o, v] of shown.reverse()) o.visible = v;
+  }
+  shaftScene.sceneDepth.value = shaftDepth.depthTexture;
+  shaftScene.sceneSize.value = size;
 }
 
 function frame(now?: number) {
@@ -1598,6 +1820,9 @@ function frame(now?: number) {
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
+    const why = [moving && "moving", arrowMoving && "arrow", drawRequested && `asked by ${drawRequestedBy}`, folding && "labels folding", viewKey !== drawnViewKey && `view ${drawnViewKey} -> ${viewKey}`].filter(Boolean).join("; ");
+    drawLog.push(`${Math.round(performance.now())} ms: ${why}`);
+    if (drawLog.length > 12) drawLog.shift();
     drawRequested = false;
     drawnViewKey = viewKey;
     placeHidePill();
@@ -3585,6 +3810,7 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       zoom: camera.zoom,
+      ...(glowLight ? { lightSettings: Object.fromEntries(Object.entries(shaftTuning).map(([k, u]) => [k, u.value])) } : {}),
       solving,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
@@ -4428,6 +4654,20 @@ function bindUI() {
     glowOn["3d"] = glowOn.flat = glow.checked;
     applyGlowSettings();
   });
+  const light = $("glow-light") as HTMLInputElement;
+  light.checked = glowLight;
+  light.addEventListener("change", () => {
+    showBusy("Updating edge glow…");
+    glowLight = light.checked;
+    try {
+      localStorage.setItem(GLOW_LIGHT_KEY, glowLight ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+    applyGlowSettings();
+  });
+  setupShaftTuning();
+  setupSceneResize();
   $("save").addEventListener("click", () => {
     const n = $("save-name") as HTMLInputElement;
     saveCurrent(n.value.trim(), "");
@@ -8205,6 +8445,7 @@ function installProbe() {
     bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
+    drawLog: () => drawLog.slice(),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).
@@ -8228,6 +8469,21 @@ function installProbe() {
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
     axisDrawnFrame: probeDrawnLight,
+    /** Pixels of the 3D view the light shafts change, and how many of those take a sticker's hue (not a gray). */
+    glowLightPixels: () => {
+      const n = 160, plain = probeImage(camera, 0, n, n, "drawn"), lit = probeImage(camera, 0, n, n, "drawn", SHAFT_LAYER);
+      const depth = shaftDepth ? [shaftDepth.width, shaftDepth.height] : null;
+      let changed = 0, colored = 0;
+      for (let i = 0; i < plain.length; i += 4) {
+        const d = Math.abs(lit[i] - plain[i]) + Math.abs(lit[i + 1] - plain[i + 1]) + Math.abs(lit[i + 2] - plain[i + 2]);
+        if (d < 30) continue;
+        changed++;
+        if (Math.max(lit[i], lit[i + 1], lit[i + 2]) - Math.min(lit[i], lit[i + 1], lit[i + 2]) > 60) colored++;
+      }
+      return { changed, colored, depth };
+    },
+    /** The size of the pieces' depth image the glow's light last read, and of the 3D view's drawing buffer. */
+    shaftDepthSize: () => ({ depth: shaftDepth ? [shaftDepth.width, shaftDepth.height] : null, view: [renderer.domElement.width, renderer.domElement.height] }),
     glowStats: () => {
       const bands = glows.flatMap((list) => list ?? []);
       return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };
@@ -8714,7 +8970,7 @@ function installProbe() {
       return { shaded, channels, edgeErr, middle, darkest, oneBand: 1 - FLAT_EDGE_DARK };
     },
     /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
-    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
+    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowLight: camera.layers.isEnabled(SHAFT_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
     /** The color on the specified model face (null for plastic or empty). */
     model(slot: string, face: string | number) {
       return probeFaceAt(app.current, slotByName(slot), face)?.sticker?.color ?? null;

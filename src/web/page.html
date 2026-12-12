@@ -528,6 +528,21 @@ details[open] summary { margin-bottom: 8px; }
   .net-wrap { padding: 6px; }
   .net { grid-template-columns: repeat(4, minmax(0, min(100px, calc((100cqh - 28px) / 3)))); }
 }
+.shaft-tune { position: fixed; box-sizing: border-box; z-index: 30; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); font-size: 13px; box-shadow: 0 2px 10px rgb(0 0 0 / 18%); }
+.shaft-tune[hidden] { display: none; }
+/* The grip on the 3D view's bottom edge, for dragging its height. */
+.scene-size { position: absolute; left: 50%; bottom: -9px; width: 64px; height: 18px; transform: translateX(-50%); z-index: 6; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
+.scene-size::after { content: ""; position: absolute; left: 14px; right: 14px; top: 6px; height: 6px; border-radius: 3px; background: #fff; opacity: 0.9; border: 1px solid rgb(0 0 0 / 18%); box-shadow: 0 1px 2px rgb(0 0 0 / 15%); }
+.scene-size.dragging::after { background: var(--accent); opacity: 1; }
+.shaft-tune { container-type: inline-size; }
+.shaft-tune-head { display: flex; justify-content: space-between; align-items: center; min-height: 28px; font-weight: 600; }
+.shaft-tune-rows { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: 2px 10px; }
+.shaft-tune-rows[hidden] { display: none; }
+.shaft-tune-rows input[type=range] { width: 100%; margin: 0; height: 28px; }
+.shaft-tune-rows input[type=checkbox] { justify-self: start; width: 20px; height: 20px; margin: 4px 0; }
+.shaft-tune-rows output { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+/* Two settings to a row where the panel is wide, so it stays short. */
+@container (min-width: 520px) { .shaft-tune-rows { grid-template-columns: auto 1fr 3.2em auto 1fr 3.2em; } }
 </style>
 
 <header>
@@ -544,6 +559,7 @@ details[open] summary { margin-bottom: 8px; }
     </div>
     <div class="stage">
       <canvas id="scene" aria-label="3D view of the X-Cube"></canvas>
+      <div class="scene-size" id="scene-size" role="separator" aria-orientation="horizontal" aria-label="Drag to change the 3D view's height; double tap for the usual height" title="Drag to change the 3D view's height; double tap for the usual height"></div>
       <button class="btn small tool-btn info corner tr" id="info-btn" aria-label="How to use the 3D view" aria-expanded="false" aria-controls="info-pop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="7.4" r="1.3" fill="currentColor"/><path d="M12 10.6v6.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       <button class="btn small tool-btn info corner br" id="render-btn" aria-label="Display options" title="Display options" aria-expanded="false" aria-controls="render-pop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg></button>
       <button class="btn small tool-btn info corner tl" id="undo" aria-label="Undo the last turn" title="Undo the last turn" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -559,6 +575,7 @@ details[open] summary { margin-bottom: 8px; }
       </div>
       <div class="pop near-bottom" id="render-pop" hidden>
         <label class="keep" for="glow"><input type="checkbox" id="glow"> Edge glow</label>
+        <label class="keep" for="glow-light"><input type="checkbox" id="glow-light"> Glow as light (test)</label>
         <label class="keep" for="shade"><input type="checkbox" id="shade"> Shading</label>
         <label class="keep" for="shadows"><input type="checkbox" id="shadows"> Shadows</label>
         <label class="keep" for="gloss"><input type="checkbox" id="gloss"> Gloss</label>
@@ -717,6 +734,20 @@ details[open] summary { margin-bottom: 8px; }
       <div class="net-wrap"><div class="net" id="net"></div><canvas id="net-canvas" class="net-canvas" aria-hidden="true"></canvas></div>
     </section>
 
+  </div>
+</div>
+
+<!-- Temporary: settings for Glow as light, shown while it is on, just under the 3D view (placeShaftTuning). -->
+<div class="shaft-tune" id="shaft-tune" hidden>
+  <div class="shaft-tune-head"><button class="link-btn" id="shaft-tune-fold" aria-expanded="true">Light settings</button><button class="link-btn" id="shaft-tune-reset">Reset</button></div>
+  <div class="shaft-tune-rows" id="shaft-tune-rows">
+    <label for="tune-height" title="With Even width on, how wide the light shows past the puzzle's edge">Height</label><input type="range" id="tune-height" min="0.1" max="1.5" step="0.02"><output id="tune-height-out"></output>
+    <label for="tune-base">At the sticker</label><input type="range" id="tune-base" min="0.5" max="40" step="0.5"><output id="tune-base-out"></output>
+    <label for="tune-strength">Overall</label><input type="range" id="tune-strength" min="0" max="1" step="0.02"><output id="tune-strength-out"></output>
+    <label for="tune-fade-start" title="Full light while the sticker faces the camera by at most this much (the dot product of its normal and the direction to the camera)">Fade from</label><input type="range" id="tune-fade-start" min="-0.3" max="0.3" step="0.01"><output id="tune-fade-start-out"></output>
+    <label for="tune-fade-end" title="No light once the sticker faces the camera by this much or more">Gone at</label><input type="range" id="tune-fade-end" min="-0.3" max="0.3" step="0.01"><output id="tune-fade-end-out"></output>
+    <label for="tune-grid">Grid shading</label><input type="checkbox" id="tune-grid"><output id="tune-grid-out"></output>
+    <label for="tune-even" title="A sticker turned away from you gets a taller light, so every light shows about Height wide past the puzzle's edge">Even width</label><input type="checkbox" id="tune-even"><output id="tune-even-out"></output>
   </div>
 </div>
 

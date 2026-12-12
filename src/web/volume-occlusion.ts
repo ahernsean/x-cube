@@ -155,9 +155,15 @@ if (volumeShade) {
     return mat;
   }
 
-  update(pivot: Three.Group, enabled: boolean) {
+  /** The occupied volume and its frame, for other materials that read it. */
+  uniforms() {
+    return { pieceVolume: { value: this.texture }, toPuzzleFrame: this.toPuzzle, volumeWidth: this.width };
+  }
+
+  /** Shade with the volume when `enabled`; keep the volume up to date when `field` (the glow's light shafts read it too). */
+  update(pivot: Three.Group, enabled: boolean, field = enabled) {
     this.shade.value = enabled;
-    if (!enabled) return;
+    if (!field) return;
     pivot.updateMatrix();
     this.toPuzzle.value.copy(pivot.matrix).invert();
 
