@@ -243,6 +243,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
 /** One-bounce clear-coat reflections in the moving puzzle's coordinate system. */
 export class PuzzleReflections {
   private pieces: Piece[] = [];
+  private placementCopyStart?: { pieces: number; receivers: number };
   private outlines = new WeakMap<Three.BufferGeometry, Outline>();
   private texture: Three.DataTexture;
   private planeData = new Float32Array(WIDTH * 4);
@@ -291,6 +292,7 @@ export class PuzzleReflections {
 
   clear() {
     this.pieces = [];
+    this.placementCopyStart = undefined;
     this.receivers.value = 0;
     this.dirty = true;
   }
@@ -314,6 +316,35 @@ export class PuzzleReflections {
     this.setReceiver(body, -(owner + 1));
     this.dirty = true;
     return owner;
+  }
+
+  addPlacementCopy(owner: number, group: Three.Group, surfaces: Map<PhysicalMesh, PhysicalMesh>) {
+    this.placementCopyStart ??= { pieces: this.pieces.length, receivers: this.receivers.value };
+    const original = this.pieces[owner];
+    const id = this.pieces.length;
+    const body = surfaces.get(original.body)!;
+    const faces = original.faces.map(({ normal, offset, sticker }) => ({
+      normal, offset, receiver: this.receivers.value++, color: -1,
+      sticker: sticker && surfaces.get(sticker),
+    }));
+    this.pieces.push({
+      id, group, body, faces, bounds: original.bounds, points: original.points,
+      posedPoints: original.points.map(point => point.clone()),
+      matrix: new this.three.Matrix4(), visible: false,
+    });
+    this.setReceiver(body, -(id + 1));
+    for (const { sticker, receiver } of faces) {
+      if (sticker) this.setReceiver(sticker, receiver + 1);
+    }
+    this.dirty = true;
+  }
+
+  clearPlacementCopies() {
+    if (!this.placementCopyStart) return;
+    this.pieces.length = this.placementCopyStart.pieces;
+    this.receivers.value = this.placementCopyStart.receivers;
+    this.placementCopyStart = undefined;
+    this.dirty = true;
   }
 
   sticker(owner: number, face: number, mesh: PhysicalMesh, overlay = false) {
