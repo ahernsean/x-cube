@@ -29,6 +29,10 @@ import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
+import { placementChoices, placementDraft } from "../src/core/edit.ts";
+import { parseAlg } from "../src/core/notation.ts";
+import { AXIS_CUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
 // in CI it is installed into node_modules.
@@ -994,9 +998,9 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await settle();
   const solved = await probe("state");
   check(/^A2:/.test(solved) && await page.locator("#shape-chip").isVisible(), "the picker opens a solved Axis Cube");
-  check(await page.locator("#edit-start").isHidden() && await page.locator('[data-tab="solve"]').isHidden() &&
+  check(await page.locator("#edit-start").isVisible() && await page.locator('[data-tab="solve"]').isHidden() &&
     await page.locator('[data-tab="flat"]').isHidden() && await page.locator('[data-tab="start"]').getAttribute("aria-selected") === "true",
-  "the picker leaves Edit puzzle, Solve and Flat out and brings Start into view");
+  "the picker brings Start and Edit puzzle into view and leaves Solve and Flat out");
   const layout = await page.locator("#hold").evaluate((e) => ({
     fits: e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     words: e.innerText.replace(/\s+/g, " "),
@@ -1494,7 +1498,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
   const expected = {
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
-    axis: { palette: "W Y G B R P", edit: false, solve: false, flat: false, outer: false, shape: false },
+    axis: { palette: "W Y G B R P", edit: true, solve: false, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -3155,6 +3159,250 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
   check(restError < 1e-6, `live shading at the start of every turn matches the rest shading (largest difference ${restError})`);
 }, { motion: true });
 
+// ---- Piece placement editing.
+
+labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and restores an A1 draft", async ({ page, check, probe, settle, gesture }) => {
+  const puzzle = AXIS_CUBE;
+  const target = State.solved(puzzle);
+  const alg = "R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2";
+  assert.ok(applyTurns(target, parseAlg(alg, puzzle)).ok);
+  const last = puzzle.numSlots - 1;
+  await page.selectOption("#puzzle-picker", "axis");
+  const glow = page.locator("#glow");
+  const display = page.locator("#render-btn");
+  const savedGlow = () => page.evaluate(() => JSON.parse(localStorage.getItem("xcube-lab-glow"))["3d"]);
+  check(await glow.isChecked() && await savedGlow(), "the saved Edge glow setting starts on");
+  await page.click("#edit-start");
+  check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && await savedGlow(),
+    "entering Edit puzzle switches off glow without changing the saved setting");
+  const status = page.locator("#edit-status");
+  const done = page.locator("#edit-done");
+  const next = page.locator("#placement-next");
+  const info = async () => JSON.parse(await probe("debugInfo"));
+  const choose = (id, ori) => page.locator(`#placement-list [data-piece="${id}"][data-orientation="${ori}"]`).click();
+  const right = (s) => choose(target.occ[s], target.ori[s]);
+  async function tapSpot(s) {
+    const name = puzzle.slotName(s);
+    for (const view of [null, "home", "front", "back", "left", "right", "top", "bottom"]) {
+      if (view) {
+        await page.evaluate((v) => document.querySelector(`[data-view="${v}"]`).click(), view);
+        await settle();
+      }
+      await page.locator("#scene").scrollIntoViewIfNeeded();
+      const at = await probe("placementSpot", name);
+      if (!at) continue;
+      await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
+      if ((await info()).edit.spot === s) return;
+    }
+    assert.fail(`Could not tap ${name}`);
+  }
+  check(await done.isDisabled() && /0 of 26/.test(await status.innerText()), "starts with 26 spots to match");
+  check(await page.locator("#edit-palette").isHidden(), "the placement picker is the editing tool");
+  check(await page.evaluate(() => document.documentElement.clientWidth === 390 && document.documentElement.scrollWidth <= 390), "the editor fits at 390 px");
+  const first = puzzle.slotAt([-1, 1, 1]);
+  await tapSpot(first);
+  check(await page.locator(".placement-card").count() === 24 &&
+    await page.locator("#placement-count").innerText() === "24 ways it can sit here", "a scene tap offers 24 ways a piece can sit here");
+  await right(first);
+  check(/1 of 26/.test(await status.innerText()) && (await info()).edit.placement.choices[0][1] === target.occ[first], "the first spot is matched");
+  const drawn = await probe("placementSpot", puzzle.slotName(first));
+  check(drawn && (await probe("at3d", drawn.x, drawn.y))?.piece === target.occ[first], "the confirmed piece is drawn in the spot");
+  await display.click();
+  await glow.click();
+  await display.click();
+  await settle();
+  const glowing = await probe("placementGlowSlots");
+  check(await glow.isChecked() && (await probe("effects")).glow3d && glowing.join() === puzzle.slotName(first) && await savedGlow(),
+    `the switch gives glow to the confirmed piece alone (${glowing.join()})`);
+  // Finish the walkthrough with glow off, so Done has a different setting to restore.
+  await display.click();
+  await glow.click();
+  await display.click();
+
+  const remaining = new Set(puzzle.slotPos.keys());
+  remaining.delete(first);
+  while (remaining.size) {
+    await next.click();
+    const { spot } = (await info()).edit;
+    if ([...remaining].some((s) => puzzle.pieces[target.occ[s]].kind === "center"))
+      assert.equal(puzzle.pieces[target.occ[spot]].kind, "center", "Next spot offers each unmatched center before other pieces");
+    assert.ok(remaining.delete(spot), "Next spot selects an unmatched spot");
+    await right(spot);
+  }
+  check(await done.isEnabled(), "Next spot visits the whole puzzle");
+
+  await tapSpot(last);
+  const twin = puzzle.slotAt([1, 1, -1]), duplicate = target.occ[twin];
+  const scratch = placementDraft(target);
+  const placements = placementChoices(scratch, last).available;
+  const dup = placements.find(({ id }) => id === duplicate);
+  check(await page.locator(".placement-card").count() === 3, "the current corner's orientations are shown first");
+  const picker = page.locator("#placement-list");
+  const available = picker.getByRole("group", { name: "Available", exact: true });
+  const placed = picker.getByRole("group", { name: "Already placed", exact: true });
+  const showUsed = page.getByRole("button", { name: "Show used pieces", exact: true });
+  const hideUsed = page.getByRole("button", { name: "Hide used pieces", exact: true });
+  await showUsed.click();
+  check(await available.locator(".placement-card").count() === 3 &&
+    await placed.locator(".placement-card").count() === 21 &&
+    await available.locator(".placement-heading").isVisible() && await placed.locator(".placement-heading").isVisible(),
+    "Show used pieces labels the available and already placed cards separately");
+  const scroll = await picker.evaluate((list) => {
+    const header = list.querySelector("#placed-placements .placement-heading");
+    const before = list.scrollTop;
+    list.scrollTop = list.scrollHeight;
+    const distance = header.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const padding = parseFloat(getComputedStyle(list).paddingTop);
+    return { before, after: list.scrollTop, distance, padding };
+  });
+  check(scroll.after > scroll.before && scroll.distance >= 0 && scroll.distance <= scroll.padding + 1,
+    `the Already placed label stays visible while scrolling its cards (${JSON.stringify(scroll)})`);
+  await hideUsed.click();
+  check(await placed.count() === 0 && await picker.evaluate((list) => list.scrollTop) === 0, "Hide used pieces returns to the available cards");
+  await showUsed.click();
+  await choose(dup.id, dup.ori);
+  check(/Two spots show the red triangle corner/.test(await status.innerText()) && await done.isDisabled(), "names the duplicate corner and blocks Done");
+  await page.evaluate(() => document.querySelector('[data-view="left"]').click());
+  await settle();
+  const originalView = await probe("view");
+  await status.getByRole("button", { name: "Show", exact: true }).click();
+  await settle();
+  check(moved(originalView, await probe("view")) && await probe("haloPixels", "3d") > 0, "Show turns to the duplicate and draws its halo");
+  await status.getByRole("button", { name: "Hide", exact: true }).click();
+  check(await page.locator("#halo-hide").isHidden(), "Hide takes the halo away");
+  await status.getByRole("button", { name: "Next problem", exact: true }).click();
+  check(/The purple triangle corner isn't anywhere/.test(await status.innerText()), "the stepper names the missing corner");
+  await tapSpot(last);
+  const unturned = placements.find(({ id, ori }) => id === target.occ[last] && ori !== target.ori[last]);
+  await choose(unturned.id, unturned.ori);
+  const bad = await info();
+  check(/^A1:/.test(bad.edit.placement.position) && /needs to be rotated/.test(await status.innerText()) && await done.isDisabled(), "a complete unreachable draft is kept as A1");
+
+  await page.click("#edit-cancel");
+  await page.evaluate((json) => Object.defineProperty(navigator, "clipboard", { value: { readText: async () => json }, configurable: true }), JSON.stringify(bad));
+  await page.click("#info-btn");
+  await page.click("#paste-debug");
+  await settle();
+  check((await info()).edit?.placement.position === bad.edit.placement.position, "Paste debug info puts the A1 draft back");
+  await page.reload();
+  await page.locator("#resume-yes").click();
+  await settle();
+  check((await info()).edit?.placement.position === bad.edit.placement.position && await done.isDisabled(), "restart restores the same invalid edit");
+
+  await tapSpot(last);
+  await right(last);
+  check(await done.isEnabled(), "correcting the orientation enables Done");
+  await done.click();
+  check(await probe("state") === encodeState(target) && await page.locator("#base-label").innerText() === "Edited", "Done gives the exact A2 position as Edited");
+  check(await glow.isChecked() && (await probe("effects")).glow3d && await savedGlow(), "Done restores the saved on setting");
+  await display.click();
+  await glow.click();
+  await display.click();
+  await page.click("#edit-start");
+  await display.click();
+  await glow.click();
+  await display.click();
+  check(await glow.isChecked() && !(await savedGlow()), "turning on glow in the edit keeps the saved off setting");
+  await page.click("#edit-cancel");
+  check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && !(await savedGlow()), "Cancel restores the saved off setting");
+});
+
+labTest("edit: Next spot stays near the last piece and rotates slowly when it needs another view", async ({ page, check, probe, settle }) => {
+  const puzzle = AXIS_CUBE;
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click("#edit-start");
+  const near = puzzle.slotAt([0, 1, 1]);
+  const farther = puzzle.slotAt([1, 1, 1]);
+  const hidden = puzzle.slotAt([-1, -1, -1]);
+  const last = puzzle.slotAt([0, 0, 1]);
+  const remaining = new Set([near, farther, hidden, last]);
+  const debug = JSON.parse(await probe("debugInfo"));
+  const solved = State.solved(puzzle);
+  debug.edit.placement.choices = [...puzzle.slotPos.keys()].filter((s) => !remaining.has(s))
+    .concat(last).map((s) => [s, solved.occ[s], solved.ori[s]]);
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+
+  const next = page.locator("#placement-next");
+  const here = async () => JSON.parse(await probe("debugInfo")).edit.spot;
+  const choose = (slot) => page.locator(`.placement-card[data-piece="${solved.occ[slot]}"][data-orientation="0"]`).click();
+  const initial = await probe("view");
+  await next.click();
+  check(await here() === near && await probe("viewTurn") === null && !moved(initial, await probe("view")),
+    "Next spot picks the nearest visible piece and holds the view still");
+  await choose(near);
+  await next.click();
+  check(await here() === farther && await probe("viewTurn") === null && !moved(initial, await probe("view")),
+    "the view stays put until the visible pieces are matched");
+  await choose(farther);
+
+  await next.click();
+  const turn = await probe("viewTurn");
+  check(await here() === hidden && turn?.quarters > 0 && Math.abs(turn.ms / turn.quarters - 750) < 1,
+    `the next look rotates at 750 ms per quarter (${JSON.stringify(turn)})`);
+  await settle();
+  check(await probe("placementSpot", puzzle.slotName(hidden)) !== null, "the new view reveals the selected spot");
+  await choose(hidden);
+  check(await page.locator("#edit-done").isEnabled(), "the last piece completes the draft");
+}, { motion: true });
+
+labTest("edit: Axis Cube labels name only centers matched in the draft", async ({ page, check, probe, settle, hold, gesture }) => {
+  const pill = (d) => page.locator(`#compass-${d}`).evaluate((el) => ({
+    label: el.getAttribute("aria-label"),
+    colors: [...el.querySelectorAll("stop")].map((stop) => stop.getAttribute("stop-color")),
+    neutral: el.querySelector("svg").style.color === "var(--muted)",
+  }));
+  const waitForLabel = (d, label) => page.locator(`#compass-${d}[aria-label="${label}"]`).waitFor({ state: "attached" });
+  const solvedFrontLabel = "Look along the F axis, green and white center";
+  await page.selectOption("#puzzle-picker", "axis");
+  await waitForLabel(4, solvedFrontLabel);
+  const solvedFront = await pill(4);
+  const solvedHold = await hold();
+  await page.click("#edit-start");
+  await waitForLabel(4, "Look along the F axis, center still needs matching");
+  const empty = await Promise.all([0, 1, 2, 3, 4, 5].map(pill));
+  check(empty.every(({ label, neutral, colors }) => label.endsWith("center still needs matching") && neutral && !colors.length) &&
+    (await hold()).includes("? up, ? front, ? right"), "the starting colors give way to neutral direction markers and a Hold line with unknown centers");
+
+  // The iPhone report had the draft's green and white center up while the view
+  // pointed the solved front axis left.
+  const debug = JSON.parse(await probe("debugInfo"));
+  debug.view = [0.4599, -0.4549, -0.29803, 0.70195];
+  debug.edit.placement.choices = [[7, 11, 12], [4, 10, 21], [5, 16, 23], [13, 21, 15], [16, 22, 3],
+    [25, 2, 8], [22, 20, 17], [8, 0, 4], [15, 13, 11]];
+  await probe("restoreDebug", JSON.stringify(debug));
+  await waitForLabel(2, "Look along the U axis, green and white center");
+  const up = await pill(2), front = await pill(4), left = await pill(1), draftHold = await hold();
+  check(up.label === "Look along the U axis, green and white center" && up.colors.join() === solvedFront.colors.join() &&
+    front.label === "Look along the F axis, green and purple center" &&
+    left.label === "Look along the L axis, red and yellow center" &&
+    draftHold.includes("green and white up, green and purple front, ? right"),
+    `the report's confirmed center colors appear on the draft axes and in Hold (${JSON.stringify({ up, front, left, draftHold, solvedFront })})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), "the draft labels fit the reported phone width");
+
+  const prior = await probe("view");
+  await page.locator("#compass-0").click();
+  await settle();
+  check(moved(prior, await probe("view")) && (await pill(0)).neutral && (await pill(2)).label === up.label,
+    "an unmatched axis still turns the view and confirmed colors follow their axes");
+
+  await page.locator("#compass-2").evaluate((el) => el.click());
+  await settle();
+  const at = await probe("placementSpot", "U");
+  assert.ok(at, "the up center is in view");
+  await gesture([["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]]);
+  await page.locator('.placement-card[data-piece="15"][data-orientation="0"]').click();
+  await waitForLabel(2, "Look along the U axis, purple and white center");
+  check((await pill(2)).label === "Look along the U axis, purple and white center" && (await hold()).includes("purple and white up"),
+    "replacing a matched center updates its pill and Hold without a turn or a reload");
+
+  await page.click("#edit-cancel");
+  await waitForLabel(4, solvedFrontLabel);
+  const canceled = await pill(4), canceledHold = await hold();
+  check(canceled.label === solvedFront.label && canceledHold === solvedHold,
+    `Cancel shows the original position's center colors (${JSON.stringify({ canceled, canceledHold, solvedFront, solvedHold })})`);
+}, { context: { viewport: { width: 440, height: 748 }, hasTouch: true } });
+
 // ---- Color editing.
 
 labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async ({ page, check, probe, settle, gesture, play }) => {
@@ -3493,6 +3741,10 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
     await settle();
     if (await page.locator("#edit-start").isHidden()) continue;
     await page.click("#edit-start");
+    if (await page.locator("#edit-palette").isHidden()) {
+      await page.click("#edit-cancel");
+      continue;
+    }
     const saved = JSON.parse(await probe("debugInfo"));
     const palette = await page.locator('.palette [data-paint]:not([data-paint="shape"])').evaluateAll((buttons) => buttons.map((b) => b.dataset.paint));
     await page.click("#edit-cancel");
@@ -4690,6 +4942,10 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
   } else check(last.phase === "up", `with a step of one turn, there is no asking which was last (${last.phase})`);
   const up = await probe("lost");
   check(up.phase === "up" && up.answers.length === 6 && up.gray > 0, `then which center is on top, with the puzzle shown gray (${JSON.stringify(up)})`);
+  check(await page.evaluate(() => {
+    const p = window.xcubeProbe, withoutGlow = p.drawnLight(false);
+    return p.effects().glow3d && p.drawnLight(true).every((pixel, i) => pixel === withoutGlow[i]);
+  }), "the gray puzzle in Lost? has no glow even with Edge glow on");
   const inert = await page.evaluate(() => ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo"].every((id) => document.getElementById(id).inert));
   check(inert, "the turn list, the tabs, the other panels and Undo are set aside");
   const turnedBefore = await probe("debugInfo");
