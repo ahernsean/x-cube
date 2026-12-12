@@ -3048,6 +3048,31 @@ labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is o
     `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
+labTest("reflections: X-Cube plastic still reflects yellow farther from the seam", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "SVAR FUNY CCSA HIOB ZAYY KETZ MZUE DAJZ NPHA GPCG ZWDX",
+    view: [0.18255, -0.30201, 0.00604, 0.93564],
+    zoom: 2,
+  }));
+  await settle();
+  const samples = await page.evaluate(() => {
+    const p = window.xcubeProbe, width = 406, height = 239;
+    const rect = document.getElementById("scene").getBoundingClientRect();
+    const pixels = p.reflectionFrame(2, width, height);
+    // Follow the same yellow sticker across the exposed top beyond the old ray limit.
+    return [[250, 128], [276, 128], [300, 125]].map(([x, y]) => {
+      const i = ((height - 1 - y) * width + x) * 4;
+      const hit = p.at3d(rect.left + (x + 0.5) * rect.width / width, rect.top + (y + 0.5) * rect.height / height);
+      return { plastic: hit?.plastic, rgba: pixels.slice(i, i + 4) };
+    });
+  });
+  const [seam, middle, outer] = samples.map(({ rgba }) => rgba);
+  check(samples.every(({ plastic, rgba: [r, g, b, a] }) => plastic && r - b > 40 && g - b > 30 && a > 40),
+    `yellow reaches all three plastic samples (${samples.map(({ rgba }) => rgba.join("/")).join(", ")})`);
+  check(seam[3] > middle[3] && middle[3] > outer[3], "the reflection fades progressively away from the seam");
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
+
 labTest("reflections: the Display switch disables local reflections on both materials and skips updates", async ({ page, probe, check, settle, play }) => {
   await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
   await settle();

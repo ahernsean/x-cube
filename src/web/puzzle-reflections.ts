@@ -6,6 +6,7 @@ const WIDTH = 256;
 const VOLUME_SIZE = 40;
 const VOLUME_WIDTH = 7.2;
 const NEAR = 1.15;
+const PLASTIC_RANGE = 3;
 const MIRROR_RANGE = 12;
 const RECORD = 5;
 
@@ -153,8 +154,8 @@ float localCoverage(LocalHit hit, float feather) {
   return smoothstep(0.0, 2.0 * feather, hit.thickness);
 }
 
-vec4 localSample(LocalHit hit, vec3 p, vec3 d, float feather, float coverage) {
-  float weight = coverage * (1.0 - smoothstep(0.65, ${NEAR}, hit.depth));
+vec4 localSample(LocalHit hit, vec3 p, vec3 d, float feather, float coverage, float range) {
+  float weight = coverage * (1.0 - smoothstep(0.65, range, hit.depth));
   return weight * vec4(localHitColor(hit, p + d * hit.depth, feather), 1.0);
 }
 
@@ -184,9 +185,10 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
   vec3 rays[5] = vec3[5](
     r, normalize(r + spread * tangent), normalize(r - spread * tangent),
     normalize(r + spread * across), normalize(r - spread * across));
+  float range = plastic ? ${PLASTIC_RANGE.toFixed(1)} : ${NEAR};
   LocalHit front[5], rear[5];
   for (int j = 0; j < rayCount; ++j) {
-    front[j] = noLocalHit(${NEAR});
+    front[j] = noLocalHit(range);
     if (!plastic) rear[j] = noLocalHit(${NEAR});
   }
   vec2 candidates = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
@@ -222,12 +224,12 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
     if (first.face < 0) continue;
     float feather = plastic ? 0.0 : localFeather(spread, first.depth);
     float coverage = plastic ? 1.0 : localCoverage(first, feather);
-    vec4 tap = localSample(first, p, rays[j], feather, coverage);
+    vec4 tap = localSample(first, p, rays[j], feather, coverage, range);
     if (!plastic) {
       if (coverage < 1.0 && rear[j].face >= 0) {
         LocalHit second = rear[j];
         float rearFeather = localFeather(spread, second.depth);
-        tap += (1.0 - coverage) * localSample(second, p, rays[j], rearFeather, localCoverage(second, rearFeather));
+        tap += (1.0 - coverage) * localSample(second, p, rays[j], rearFeather, localCoverage(second, rearFeather), range);
       }
       tap *= 0.20 * smoothstep(0.0, 0.035, dot(rays[j], geometric));
     }
@@ -526,21 +528,29 @@ if (localReflectionMode == 2) {
         patches.push({ outline, matrix: this.stickerMatrix.clone(), color: face.color });
       }
     }
-    // Both surfaces share the same nearby pieces. The sticker's flat plane
-    // further narrows its list. The rounded plastic culls by normal per fragment.
+    // Plastic checks nearby pieces first so those hits can shorten its longer ray.
+    // Stickers still use the shorter list for the cone and cull by their flat plane.
     const receiverStart = this.pieces.length * 12;
     for (const [id, piece] of this.pieces.entries()) {
       if (!piece.visible) continue;
       const at = id * 12;
-      const nearby = new Set(this.pieces.filter((candidate, other) => {
-        if (other === id || !candidate.visible) return false;
-        const b = other * 12;
-        const x = entries[at] - entries[b], y = entries[at + 1] - entries[b + 1], z = entries[at + 2] - entries[b + 2];
-        const limit = entries[at + 3] + entries[b + 3] + NEAR;
-        return x * x + y * y + z * z <= limit * limit;
-      }));
+      const nearby = new Set<Piece>();
+      const farther: number[] = [];
       entries[at + 6] = entries.length / 4;
-      for (const candidate of nearby) entries.push(candidate.id);
+      for (const candidate of this.pieces) {
+        if (candidate === piece || !candidate.visible) continue;
+        const b = candidate.id * 12;
+        const x = entries[at] - entries[b], y = entries[at + 1] - entries[b + 1], z = entries[at + 2] - entries[b + 2];
+        const distanceSquared = x * x + y * y + z * z;
+        const radii = entries[at + 3] + entries[b + 3];
+        if (distanceSquared <= (radii + NEAR) ** 2) {
+          nearby.add(candidate);
+          entries.push(candidate.id);
+        } else if (distanceSquared <= (radii + PLASTIC_RANGE) ** 2) {
+          farther.push(candidate.id);
+        }
+      }
+      for (const candidate of farther) entries.push(candidate);
       while (entries.length % 4 !== 0) entries.push(-1);
       entries[at + 7] = entries.length / 4;
       for (const [i, face] of piece.faces.entries()) {
