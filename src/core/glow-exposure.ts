@@ -81,7 +81,12 @@ export function exposedRanges(st: State, samples: ExposureSamples, motion?: Moti
   return motion ? rangesDuringTurn(st, samples, motion) : rangesAtRest(st, samples);
 }
 
-function rangesAtRest(st: State, samples: ExposureSamples): ExposureRange[][][] {
+/** A placement draft may show the same piece in two slots, each with its own exposure. */
+export function exposedRangesBySlot(st: State, samples: ExposureSamples, slots: Iterable<number>): ExposureRange[][][] {
+  return rangesAtRest(st, samples, slots, true);
+}
+
+function rangesAtRest(st: State, samples: ExposureSamples, slots: Iterable<number> = st.occ.keys(), bySlot = false): ExposureRange[][][] {
   const solids: Solid[] = [];
   for (let slot = 0; slot < st.puzzle.numSlots; slot++) {
     const id = st.occ[slot];
@@ -89,20 +94,20 @@ function rangesAtRest(st: State, samples: ExposureSamples): ExposureRange[][][] 
     const center = st.puzzle.slotPos[slot], rotation = ROTATIONS[st.ori[slot]], faces = st.puzzle.pieces[id].faces;
     const planes = faces.map((f) => { const normal = matVec(rotation, f.normal); return { normal, offset: dot(f.normal, f.vertices[0]) + dot(normal, center) }; });
     const radius = Math.max(...faces.flatMap((f) => f.vertices.map((v) => Math.hypot(...v))));
-    solids.push({ id, center, radius, planes });
+    solids.push({ id: slot, center, radius, planes });
   }
   const core = interior(st);
   if (core) solids.push(core);
   const result: ExposureRange[][][] = [];
-  for (let slot = 0; slot < st.puzzle.numSlots; slot++) {
+  for (const slot of slots) {
     const id = st.occ[slot];
     if (id < 0) continue;
     const center = st.puzzle.slotPos[slot], rotation = ROTATIONS[st.ori[slot]];
-    result[id] = samples[id].map((sample) => {
+    result[bySlot ? slot : id] = samples[id].map((sample) => {
       const face = st.puzzle.pieces[id].faces[sample.face];
       const world = (point: Vec3) => plus(center, matVec(rotation, plus(point, scale(face.normal, .001))));
       const line = segment(world(sample.point), world(sample.end ?? sample.point)), covered: ExposureRange[] = [];
-      for (const solid of solids) if (solid.id !== id) { const range = insideRange(line, solid); if (range) covered.push(range); }
+      for (const solid of solids) if (solid.id !== slot) { const range = insideRange(line, solid); if (range) covered.push(range); }
       return uncovered(covered);
     });
   }
