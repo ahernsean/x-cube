@@ -3070,6 +3070,21 @@ labTest("glow light: a sticker's light fades as a whole, by how its middle faces
   check(await value("tune-fade-end") === 0.1, "moving Fade from past Gone at pushes Gone at along");
 });
 
+labTest("glow light: the Axis Cube's placement editor glows with the bands, which it draws piece by piece", async ({ page, check, probe, flip, settle }) => {
+  await flip("glow-light", true);
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  check((await probe("effects")).glowLight, "the light is on before editing");
+  await page.click("#edit-start");
+  await page.locator("#render-btn").click();
+  await page.locator("#glow").click();
+  await page.locator("#render-btn").click();
+  await settle();
+  const fx = await probe("effects");
+  check(fx.glow3d && !fx.glowLight && await page.locator("#shaft-tune").isHidden(),
+    `glow in the placement editor is the bands, with no Light settings (${JSON.stringify(fx)})`);
+});
+
 labTest("glow light: Even width makes a light taller as its sticker turns away, so each shows about Height wide", async ({ page, check, probe, flip, settle }) => {
   await flip("glow-light", true);
   await settle();

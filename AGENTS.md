@@ -702,7 +702,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
-  keeps its bands. A prototype for comparing with the bands, which misdraw at the Axis
+  keeps its bands, and so does the Axis Cube's placement editor, whose glow is drawn piece by piece. A prototype for comparing with the bands, which misdraw at the Axis
   Cube's sharp corners.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
