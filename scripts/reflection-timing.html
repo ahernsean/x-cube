@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sticker reflection timings</title>
+<title>Local reflection timings</title>
 <style>
   body { margin: 0; background: #16181c; color: #f3f3f4; font: 16px system-ui; }
   header { padding: 12px; }
@@ -11,7 +11,7 @@
   iframe { width: 100%; height: 100dvh; border: 0; display: block; }
 </style>
 <header>
-  <button id="run" disabled>Measure turns and tumbles</button>
+  <button id="run" disabled>Measure turns and tumbles at 2×</button>
   <button id="copy" disabled>Copy results</button>
   <span id="status" role="status">Loading the Lab…</span>
 </header>
@@ -22,6 +22,8 @@ const frame = document.querySelector('iframe');
 const run = document.querySelector('#run'), result = document.querySelector('#result');
 const statusLabel = document.querySelector('#status'), copy = document.querySelector('#copy');
 const next = () => new Promise(resolve => requestAnimationFrame(resolve));
+const nextDraw = () => new Promise(resolve => frame.contentWindow.requestAnimationFrame(resolve));
+const zoom = 2;
 const poses = [
   ['Axis Cube', { base: 'A2:NKID DJIB PENZ YRJU IMTM WLXR', turns: 'R U F' }],
   ['X-Cube', { base: 'VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS', turns: "E' M' E" }],
@@ -48,51 +50,61 @@ async function runMeasure() {
     await waitFor(() => frame.contentWindow.xcubeProbe?.idle());
     const probe = frame.contentWindow.xcubeProbe;
     doc.querySelector('[data-sec="view3d"]').classList.remove('collapsed');
-    doc.querySelector('#scene').scrollIntoView({ block: 'start' });
-    const gl = doc.querySelector('#scene').getContext('webgl2');
+    const canvas = doc.querySelector('#scene');
+    canvas.scrollIntoView({ block: 'start' });
+    const gl = canvas.getContext('webgl2');
     const debugRenderer = gl?.getExtension('WEBGL_debug_renderer_info');
     const renderer = debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
     const info = { userAgent: navigator.userAgent, renderer, scale: devicePixelRatio, results: [] };
     async function drive(selector, rows) {
+      let previous = await nextDraw(), count = probe.drawCount().view;
+      const deadline = performance.now() + 30000;
       doc.querySelector(selector).click();
-      let previous = await next(), count = probe.drawCount().view;
-      while (!probe.idle()) {
-        const now = await next();
+      do {
+        const now = await nextDraw();
         const current = probe.drawCount().view;
-        if (current !== count) rows.push({ frame: now - previous, ...probe.reflectionTiming() });
-        count = current;
-        previous = now;
-      }
-      await next();
-    }
-    for (const [puzzle, pose] of poses) {
-      probe.restoreDebug(JSON.stringify({ lab: 'x-cube debug 1', ...pose, zoom: 1 }));
-      await waitFor(() => probe.idle());
-      const size = doc.querySelector('#scene').getBoundingClientRect();
-      for (const enabled of [false, true]) {
-        statusLabel.textContent = puzzle + (enabled ? ' with reflections' : ' baseline');
-        probe.reflectionEnabled(enabled);
-        await next();
-        await next();
-        const turn = [], tumble = [];
-        await drive('[data-move="R"]', []);
-        await drive('[data-view="front"]', []);
-        for (let i = 0; i < 8; ++i) await drive(i % 2 ? '[data-move="U"]' : '[data-move="R"]', turn);
-        for (let i = 0; i < 8; ++i) await drive(i % 2 ? '[data-view="front"]' : '[data-view="back"]', tumble);
-        for (const [activity, rows] of Object.entries({ turn, tumble })) {
-          const refreshed = rows.filter(row => row.updated);
-          info.results.push({
-            puzzle, enabled, activity, frames: rows.length, updated: refreshed.length,
-            canvas: [Math.round(size.width), Math.round(size.height)],
-            frameMs: stats(rows.map(row => row.frame)),
-            planeMs: stats(rows.map(row => row.planes + row.planeUpload)),
-            volumeMs: stats(rows.map(row => row.volume + row.volumeUpload)),
-            updatedPlaneMs: stats(refreshed.map(row => row.planes + row.planeUpload)),
-            updatedVolumeMs: stats(refreshed.map(row => row.volume + row.volumeUpload)),
+        if (current !== count) {
+          rows.push({
+            frame: now - previous,
+            ratio: Math.round(100 * canvas.width / canvas.clientWidth) / 100,
+            ...probe.reflectionTiming(),
           });
         }
-        probe.restoreDebug(JSON.stringify({ lab: 'x-cube debug 1', ...pose, zoom: 1 }));
-        await waitFor(() => probe.idle());
+        count = current;
+        previous = now;
+        if (performance.now() > deadline) throw new Error('An animation did not finish.');
+      } while (!probe.idle());
+    }
+    for (const [puzzle, pose] of poses) {
+      for (const enabled of [false, true]) {
+        for (const fasterMotion of [false, true]) {
+          const motionResolution = fasterMotion ? 'faster motion' : 'full resolution';
+          statusLabel.textContent = `${puzzle}, reflections ${enabled ? 'on' : 'off'}, ${motionResolution}…`;
+          probe.reflectionEnabled(enabled);
+          probe.motionResolutionEnabled(fasterMotion);
+          probe.restoreDebug(JSON.stringify({ lab: 'x-cube debug 1', ...pose, view: [0, 0, 0, 1], zoom }));
+          await waitFor(() => probe.idle());
+          const size = canvas.getBoundingClientRect();
+          const turn = [], tumble = [];
+          await drive('[data-move="R"]', []);
+          await drive('[data-view="front"]', []);
+          for (let i = 0; i < 8; ++i) await drive(i % 2 ? '[data-move="U"]' : '[data-move="R"]', turn);
+          for (let i = 0; i < 8; ++i) await drive(i % 2 ? '[data-view="front"]' : '[data-view="back"]', tumble);
+          for (const [activity, rows] of Object.entries({ turn, tumble })) {
+            const refreshed = rows.filter(row => row.updated);
+            info.results.push({
+              puzzle, enabled, motionResolution, zoom: probe.viewZoom(), activity,
+              frames: rows.length, updated: refreshed.length,
+              canvas: [Math.round(size.width), Math.round(size.height)],
+              backingRatios: [...new Set(rows.map(row => row.ratio))].sort((a, b) => a - b),
+              frameMs: stats(rows.map(row => row.frame)),
+              planeMs: stats(rows.map(row => row.planes + row.planeUpload)),
+              volumeMs: stats(rows.map(row => row.volume + row.volumeUpload)),
+              updatedPlaneMs: stats(refreshed.map(row => row.planes + row.planeUpload)),
+              updatedVolumeMs: stats(refreshed.map(row => row.volume + row.volumeUpload)),
+            });
+          }
+        }
       }
     }
     if (info.results.some(row => row.frames === 0)) throw new Error('An animation finished without recording any frames.');
