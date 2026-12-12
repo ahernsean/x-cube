@@ -1588,9 +1588,13 @@ let lastFrameRateDraw = 0;
 let frameRateStart = 0;
 let frameRateCount = 0;
 // Opt-in on the test site. Return to the full display resolution after a zoomed-in move.
-const testMotionResolution = frameRate?.hasAttribute("data-motion-resolution");
+let testMotionResolution = frameRate?.hasAttribute("data-motion-resolution") ?? false;
 let lastViewMotion = -Infinity;
 let viewWasMoving = false;
+
+function puzzleIsMoving() {
+  return !!(tween || zoomTween || ((anim || queue.length) && pausedAt === null) || settle || live || shapeAnim);
+}
 
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
@@ -1603,6 +1607,7 @@ function frame(now?: number) {
     return;
   }
   view3dSection ??= document.querySelector<HTMLElement>("[data-sec=view3d]");
+  const wasMoving = testMotionResolution && puzzleIsMoving();
   if (tween) {
     const t = tween.ms ? Math.min(1, (performance.now() - tween.start) / tween.ms) : 1;
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -1634,7 +1639,8 @@ function frame(now?: number) {
       r.copy.quaternion.copy(r.turns[k]).slerp(r.turns[k + 1], at - k);
     }
   }
-  const moving = !!(tween || zoomTween || ((anim || queue.length) && pausedAt === null) || settle || live || shapeAnim || guideArrows?.visible);
+  const puzzleMoving = puzzleIsMoving();
+  const moving = puzzleMoving || guideArrows?.visible;
   stepShapeAnim();
   placeHaloArrow();
   // The arrow's chevrons run along it while it shows, and it fades in and out.
@@ -1648,7 +1654,7 @@ function frame(now?: number) {
   const folding = performance.now() < compassFoldUntil;
   const viewChanged = viewKey !== drawnViewKey;
   if (testMotionResolution && now !== undefined) {
-    const viewMoving = moving || (drawingPointers.size > 0 && viewChanged);
+    const viewMoving = wasMoving || puzzleMoving || (drawingPointers.size > 0 && viewChanged);
     if (viewMoving || viewWasMoving) lastViewMotion = now;
     viewWasMoving = viewMoving;
     const full = Math.min(window.devicePixelRatio || 1, 2);
@@ -8349,6 +8355,14 @@ function installProbe() {
     reflectionTiming: () => ({ ...puzzleReflections.timing }),
     reflectionEnabled(enabled: boolean) {
       puzzleReflections.setMode(enabled ? 1 : 0);
+      requestDraw();
+    },
+    motionResolutionEnabled(enabled: boolean) {
+      testMotionResolution = enabled;
+      lastViewMotion = -Infinity;
+      viewWasMoving = false;
+      const full = Math.min(window.devicePixelRatio || 1, 2);
+      if (!enabled && renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
       requestDraw();
     },
     /** Sample the clear coat at one pose, with an optional source sticker shown in guide gray. */

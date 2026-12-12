@@ -3145,6 +3145,41 @@ labTest("reflections: a grazing piece gradually obscures the sticker behind it",
   check(largestChange < 16, `the background remains visible through a grazing hit (largest change ${largestChange} levels)`);
 }, { url: hostedUrl, expand: false });
 
+labTest("reflections: faster motion restores full resolution while guide arrows keep moving", async ({ page, probe, check, settle }) => {
+  await probe("motionResolutionEnabled", true);
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL",
+    zoom: 2, solveAnswers: { order: "layers" },
+  }));
+  await settle();
+  await page.evaluate(() => document.querySelector('[data-view="back"]').click());
+  const moving = await page.waitForFunction(() => {
+    const canvas = document.getElementById("scene");
+    const ratio = Math.round(100 * canvas.width / canvas.clientWidth) / 100;
+    return ratio === 1.25 && ratio;
+  });
+  check(await moving.jsonValue() === 1.25, "a zoomed-in tumble uses the reduced backing resolution");
+  await settle();
+
+  await page.locator('[data-tab="solve"]').click();
+  await page.locator('[data-guide-answer="layers"]').evaluate(b => b.click());
+  await page.locator("#next-step").evaluate(b => b.click());
+  const before = await page.waitForFunction(() => {
+    const p = window.xcubeProbe;
+    return p.guide()?.arrows > 0 && p.idle() && { frame: p.drawCount().view, view: p.view() };
+  });
+  const start = await before.jsonValue();
+  const stopped = await page.waitForFunction(frame => {
+    const p = window.xcubeProbe, canvas = document.getElementById("scene");
+    return p.idle() && p.drawCount().view >= frame + 3 && Math.abs(canvas.width / canvas.clientWidth - 2) < 0.01 && {
+      arrows: p.guide()?.arrows, view: p.view(),
+    };
+  }, start.frame);
+  const end = await stopped.jsonValue();
+  check(end.arrows > 0 && !moved(start.view, end.view), "the arrows keep drawing over a full-resolution, stationary puzzle");
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 820 }, deviceScaleFactor: 2 } });
+
 labTest("reflections: the orange seam softens during a tilt and is sharp with the bump map off", async ({ page, probe, check, settle, flip }) => {
   const debug = {
     lab: "x-cube debug 1",
