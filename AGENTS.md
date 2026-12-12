@@ -543,11 +543,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   A puzzle change shows it, and so does the page opening (on the puzzle it remembers): the
   first drawing of a puzzle prepares its materials, which for
   the Axis Cube took about a second in a desktop browser and a few on an iPhone.
-  Shadows, Gloss and turning Edge glow on also use the notice for first-use work.
+  Shadows, Gloss, Local reflections and turning Edge glow on also use the notice for first-use work.
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
-- **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
-  Gloss and Bump map switches in a single column, over the view and over the edge labels. Keep
+- **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows,
+  Gloss, Bump map and Local reflections switches in a single column, over the view and over the edge labels. Keep
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
@@ -694,6 +694,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   coat carries the crinkles, so they show in reflections while the color stays smooth.
   Turning off Gloss removes the film. Turning off Bump map gives the sticker a smooth
   surface with sharp local reflections. With Bump map on, distant reflections soften.
+  Local reflections controls reflections between pieces on stickers and plastic. The studio
+  reflections remain available with the switch off.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel has a six-color palette for
   both puzzles. One editor engine matches colors to pieces by kind, reports problems, and
   offers correction hints. The Lab uses the same halos, rings for circled stickers, and Show control on both

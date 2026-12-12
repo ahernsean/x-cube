@@ -175,6 +175,14 @@ let bumpMapOn = (() => {
     return true;
   }
 })();
+const LOCAL_REFLECTIONS_KEY = "xcube-lab-local-reflections";
+let localReflectionsOn = (() => {
+  try {
+    return localStorage.getItem(LOCAL_REFLECTIONS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+})();
 /** Sticker materials, so the display switches can change them in place. */
 const stickerMats: any[] = [];
 let filmTex: { normal: any; rough: any } | null = null;
@@ -375,7 +383,7 @@ function initScene(canvas: HTMLCanvasElement) {
   // room's bright panels otherwise mirror off whole faces. The key-light glints are unaffected.
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
   const volume = volumeOcclusion = new VolumeOcclusion(THREE);
-  const reflections = puzzleReflections = new PuzzleReflections(THREE);
+  const reflections = puzzleReflections = new PuzzleReflections(THREE, localReflectionsOn);
   const gridBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   const polygonBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   reflections.material(bodyMat, "plastic");
@@ -4501,6 +4509,19 @@ function bindUI() {
       /* storage unavailable */
     }
   });
+  const reflections = $("local-reflections") as HTMLInputElement;
+  reflections.checked = localReflectionsOn;
+  reflections.addEventListener("change", () => {
+    showBusy("Updating reflections…");
+    shaderWarmup?.restart();
+    localReflectionsOn = reflections.checked;
+    puzzleReflections.setMode(localReflectionsOn ? 1 : 0);
+    try {
+      localStorage.setItem(LOCAL_REFLECTIONS_KEY, localReflectionsOn ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  });
   const glow = $("glow") as HTMLInputElement;
   glow.checked = glowOn["3d"] && glowOn.flat;
   glow.addEventListener("change", () => {
@@ -8327,21 +8348,21 @@ function installProbe() {
     axisDrawnFrame: probeDrawnLight,
     reflectionTiming: () => ({ ...puzzleReflections.timing }),
     reflectionEnabled(enabled: boolean) {
-      puzzleReflections.mode.value = enabled ? 1 : 0;
+      puzzleReflections.setMode(enabled ? 1 : 0);
       requestDraw();
     },
     /** Sample the clear coat at one pose, with an optional source sticker shown in guide gray. */
-    reflectionFrame(mode: 0 | 1 | 2, w: number, h: number, gray?: [string, number]) {
+    reflectionFrame(mode: 0 | 1 | 2 | null, w: number, h: number, gray?: [string, number]) {
       const source = gray && stickerMesh3d[app.current.occ[slotByName(gray[0])] * 6 + gray[1]];
       const original = source?.material;
-      const previous = puzzleReflections.mode.value;
+      const previous = puzzleReflections.mode;
       if (source) source.material = grayMaterial!("W", 1).sticker;
-      puzzleReflections.mode.value = mode;
+      puzzleReflections.setMode(mode ?? previous);
       try {
         return Array.from(probeImage(camera, 0, w, h, "drawn"));
       } finally {
         if (source) source.material = original;
-        puzzleReflections.mode.value = previous;
+        puzzleReflections.setMode(previous);
         requestDraw();
       }
     },

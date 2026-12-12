@@ -212,7 +212,8 @@ export class PuzzleReflections {
   private fromWorld: { value: Three.Matrix4 };
   private count = { value: 0 };
   private receivers = { value: 0 };
-  readonly mode = { value: 1 }; // 0: room only, 1: clear coat, 2: near reflection probe
+  private reflectionMode: { value: 0 | 1 | 2 }; // 0: room only, 1: clear coat, 2: near reflection probe
+  private materials = new Set<Three.MeshPhysicalMaterial>();
   private dirty = true;
   private matrix: Three.Matrix4;
   private stickerMatrix: Three.Matrix4;
@@ -220,8 +221,9 @@ export class PuzzleReflections {
   private color: Three.Color;
   readonly timing = { planes: 0, planeUpload: 0, volume: 0, volumeUpload: 0, updated: false };
 
-  constructor(three: typeof Three) {
+  constructor(three: typeof Three, enabled = true) {
     this.three = three;
+    this.reflectionMode = { value: enabled ? 1 : 0 };
     this.texture = new three.DataTexture(this.planeData, WIDTH, 1, three.RGBAFormat, three.FloatType);
     this.colorVolume = new three.Data3DTexture(this.colorData, VOLUME_SIZE, VOLUME_SIZE, VOLUME_SIZE);
     this.colorVolume.format = three.RGBAFormat;
@@ -233,6 +235,18 @@ export class PuzzleReflections {
     this.stickerMatrix = new three.Matrix4();
     this.vector = new three.Vector3();
     this.color = new three.Color();
+  }
+
+  get mode() {
+    return this.reflectionMode.value;
+  }
+
+  setMode(mode: 0 | 1 | 2) {
+    const changedProgram = (mode === 0) !== (this.mode === 0);
+    this.reflectionMode.value = mode;
+    if (changedProgram) {
+      for (const material of this.materials) material.needsUpdate = true;
+    }
   }
 
   clear() {
@@ -295,12 +309,14 @@ export class PuzzleReflections {
     const plastic = surface === "plastic";
     const previous = mat.onBeforeCompile;
     const key = mat.customProgramCacheKey();
-    mat.customProgramCacheKey = () => key + "/local-clearcoat/" + surface;
+    this.materials.add(mat);
+    mat.customProgramCacheKey = () => this.mode ? key + "/local-clearcoat/" + surface : key;
     mat.onBeforeCompile = (program, renderer) => {
       previous.call(mat, program, renderer);
+      if (!this.mode) return;
       Object.assign(program.uniforms, {
         localPlanes: { value: this.texture }, localColor: { value: this.colorVolume },
-        localFromWorld: this.fromWorld, localPieceCount: this.count, localReceiverCount: this.receivers, localReflectionMode: this.mode,
+        localFromWorld: this.fromWorld, localPieceCount: this.count, localReceiverCount: this.receivers, localReflectionMode: this.reflectionMode,
       });
       program.vertexShader = `
 uniform mat4 localFromWorld;
@@ -319,7 +335,7 @@ vLocalReceiver = localReflectionReceiver;
         .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
 #ifdef USE_CLEARCOAT
 vec4 local = vec4(0.0);
-if (localReflectionMode != 0 && ${plastic
+if (${plastic
   ? "vLocalReceiver < 0.0 && int(-vLocalReceiver) <= localPieceCount"
   : "vLocalReceiver > 0.0 && int(vLocalReceiver) <= localReceiverCount"}) {
   mat3 toLocal = mat3(localFromWorld);
@@ -352,7 +368,7 @@ if (localReflectionMode == 2) {
     const start = performance.now();
     this.timing.updated = false;
     this.timing.volume = this.timing.planeUpload = this.timing.volumeUpload = 0;
-    if (!this.mode.value) {
+    if (!this.mode) {
       this.timing.planes = 0;
       return;
     }

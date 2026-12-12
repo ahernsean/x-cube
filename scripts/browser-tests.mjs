@@ -425,7 +425,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 5 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 6 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -2867,8 +2867,8 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow shade shadows gloss bump-map" && layout.oneColumn && layout.reachable,
-      "all five switches are reachable and stacked in one column");
+    check(layout.switches === "glow shade shadows gloss bump-map local-reflections" && layout.oneColumn && layout.reachable,
+      "all six switches are reachable and stacked in one column");
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
 
@@ -3042,6 +3042,44 @@ labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is o
     `the rounded plastic picks up a yellow reflection (${studio.join("/")} → ${coat.join("/")})`);
   check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
     `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: the Display switch disables local reflections on both materials and skips updates", async ({ page, probe, check, settle, play }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  const sample = async (mode, size, x, y) => {
+    const i = ((size - 1 - y) * size + x) * 4;
+    return (await probe("reflectionFrame", mode, size, size)).slice(i, i + 4);
+  };
+  const sticker = (mode) => sample(mode, 160, 85, 151);
+  const plastic = (mode) => sample(mode, 240, 134, 213);
+  const same = (a, b) => a.every((value, i) => Math.abs(value - b[i]) <= 1);
+  const stickerStudio = await sticker(0), plasticStudio = await plastic(0);
+  check(!same(await sticker(null), stickerStudio) && !same(await plastic(null), plasticStudio),
+    "the default coat reflects the puzzle on stickers and plastic");
+
+  await page.getByRole("button", { name: "Display options" }).click();
+  const toggle = page.getByRole("checkbox", { name: "Local reflections" });
+  await toggle.uncheck();
+  await settle();
+  check(same(await sticker(null), stickerStudio) && same(await plastic(null), plasticStudio),
+    "switching off gives both materials their studio-only appearance");
+
+  const before = await probe("state");
+  await play("R");
+  const off = await probe("reflectionTiming");
+  check((await probe("state")) !== before && Object.values(off).every(value => !value),
+    "the new pose draws without updating or uploading reflection data");
+  await page.reload();
+  await settle();
+  await page.getByRole("button", { name: "Display options" }).click();
+  check(!(await toggle.isChecked()), "the setting is kept on this device");
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  await toggle.check();
+  await settle();
+  check(!same(await sticker(null), stickerStudio) && !same(await plastic(null), plasticStudio),
+    "switching back on restores the seam reflections on both materials");
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
 labTest("reflections: the orange seam softens during a tilt and is sharp with the bump map off", async ({ page, probe, check, settle, flip }) => {
