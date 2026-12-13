@@ -421,7 +421,7 @@ if (${plastic
 #endif
   local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness, ${plastic}, mirror);
   // Blend into the same indirect clear-coat lobe that already carries the studio.
-  clearcoatRadiance = mix(clearcoatRadiance, local.rgb * 3.3 / max(local.a, 0.001), local.a * ${plastic ? "0.80" : "0.85"});
+  clearcoatRadiance = mix(clearcoatRadiance, local.rgb / max(local.a, 0.001), local.a * ${plastic ? "0.80" : "0.85"});
 }
 #endif
 `)

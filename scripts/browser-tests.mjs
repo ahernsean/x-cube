@@ -3042,7 +3042,8 @@ labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is o
   const i = ((size - 1 - y) * size + x) * 4;
   const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
   const studio = await sample(0), coat = await sample(1), gray = await sample(2, ["DR", 3]);
-  check(coat[0] - coat[2] > studio[0] - studio[2] + 40,
+  const addedChroma = (channel) => (coat[channel] - coat[2]) - (studio[channel] - studio[2]);
+  check(addedChroma(0) > 10 && addedChroma(1) > 10,
     `the rounded plastic picks up a yellow reflection (${studio.join("/")} → ${coat.join("/")})`);
   check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
     `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
@@ -3071,6 +3072,28 @@ labTest("reflections: X-Cube plastic still reflects yellow farther from the seam
   check(samples.every(({ plastic, rgba: [r, g, b, a] }) => plastic && r - b > 40 && g - b > 30 && a > 40),
     `yellow reaches all three plastic samples (${samples.map(({ rgba }) => rgba.join("/")).join(", ")})`);
   check(seam[3] > middle[3] && middle[3] > outer[3], "the reflection fades progressively away from the seam");
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
+
+labTest("reflections: the white reflection in a shaded X-Cube corner stays subdued", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "FCSI ETKZ BGPE KAZD BDCF IWLY EMIX RWFD NFYI UCUE LXLH",
+    view: [0.19153, 0.50546, -0.05313, -0.83965],
+    zoom: 1.9851005688048453,
+  }));
+  await settle();
+  const { receiver, studio, coat } = await page.evaluate(() => {
+    const p = window.xcubeProbe, width = 406, height = 239, x = 102, y = 196;
+    const rect = document.getElementById("scene").getBoundingClientRect();
+    const receiver = p.at3d(rect.left + (x + 0.5) * rect.width / width, rect.top + (y + 0.5) * rect.height / height);
+    const i = ((height - 1 - y) * width + x) * 4;
+    const sample = mode => p.reflectionFrame(mode, width, height).slice(i, i + 3);
+    return { receiver, studio: sample(0), coat: sample(1) };
+  });
+  check(receiver?.slot === "Dx.F" && receiver.color === "O", "the sample is on the orange sticker inside the corner");
+  const lift = coat.reduce((sum, channel, i) => sum + channel - studio[i], 0) / 3;
+  check(lift >= 12 && lift <= 45,
+    `the white reflection adds a subdued highlight (${studio.join("/")} → ${coat.join("/")})`);
 }, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
 labTest("reflections: the Display switch disables local reflections on both materials and skips updates", async ({ page, probe, check, settle, play }) => {
