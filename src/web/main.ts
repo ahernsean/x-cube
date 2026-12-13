@@ -675,6 +675,17 @@ function initScene(canvas: HTMLCanvasElement) {
         sticker.geometry.dispose();
       }
     }
+    // Every sticker's light, on every puzzle, uses one program. Changing the puzzle disposes
+    // the lights' materials, which would release it, so a material kept here holds it.
+    if (!warmShaft) {
+      const look = P.pieceLook;
+      const face = insetPieceFaces(P.pieces.find((p) => p.faces.some((f) => f.sticker))!.faces, look).find((f) => f.sticker)!;
+      const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
+      warmShaft = new THREE.Mesh(shaft.geometry, makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning));
+      warmShaft.layers.set(SHAFT_LAYER);
+    }
+    view.layers.enable(SHAFT_LAYER);
+    yield* compileShaderMesh(renderer, warmShaft, view, scene);
     // The six flat cameras share the unlit puzzle materials and glow layer.
     for (const puzzle of puzzles) {
       if (!puzzle.flatView) continue;
@@ -1110,6 +1121,7 @@ const GLOW3D_LAYER = 3;
 const GLOWNET_LAYER = 4;
 const SHAFT_LAYER = 13; // glow as light, 3D view only
 const shaftMaterials: any[] = [];
+let warmShaft: any; // holds the lights' program across puzzle changes (warmPuzzleShaders)
 // The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
 let shaftDepth: any = null;
 let shaftDepthOnly: any = null;

@@ -1702,7 +1702,8 @@ labTest("busy: enabling Shading after loading with it off gives the first draw a
 }, {
   url: hostedUrl,
   expand: false,
-  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}')`,
+  // With the bands: the light reads the occupied field too, so it is built at load.
+  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}'); localStorage.setItem("xcube-lab-glow-bands", "1")`,
 });
 
 for (const startup of ["xcube", "axis"]) {
