@@ -720,7 +720,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   0.35 (a straight line fitted five times worse). Seen straight on, every hidden sticker in
   the flat view is edge-on, so a single ramp is all the light would show there, and it
   needs no rounded corners at that size. It shows only at rest (`turning`): while a layer
-  turns the flat view draws no glow. The Axis Cube's placement editor keeps the bands, whose glow is drawn piece by piece.
+  turns the flat view draws no glow. In the Axis Cube's placement editor only confirmed pieces have a light, a copy of a piece used in two spots its own (`lightFrom`), and gray pieces none.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow

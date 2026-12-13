@@ -3114,19 +3114,47 @@ labTest("glow light: a sticker's light fades as a whole, by how its middle faces
   check(await value("tune-fade-end") === 0.1, "moving Fade from past Gone at pushes Gone at along");
 });
 
-labTest("glow light: the Axis Cube's placement editor glows with the bands, which it draws piece by piece", async ({ page, check, probe, flip, settle }) => {
-  await flip("glow-light", true);
+labTest("glow light: the Axis Cube's placement editor glows with the light, on its confirmed pieces and their copies alone", async ({ page, check, probe, settle }) => {
+  const puzzle = AXIS_CUBE, solved = State.solved(puzzle);
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  check((await probe("effects")).glowLight, "the light is on before editing");
   await page.click("#edit-start");
   await page.locator("#render-btn").click();
   await page.locator("#glow").click();
   await page.locator("#render-btn").click();
   await settle();
   const fx = await probe("effects");
-  check(fx.glowBands && !fx.glowLight && await page.locator("#shaft-tune").isHidden(),
-    `glow in the placement editor is the bands, with no Light settings (${JSON.stringify(fx)})`);
+  check(fx.glowLight && !fx.glowBands, `glow in the placement editor is the light (${JSON.stringify(fx)})`);
+  const gray = await probe("glowLightPixels");
+  check(gray.changed === 0 && !(await probe("placementGlowSlots")).length, `with every piece gray, nothing has a light (${gray.changed} pixels lit)`);
+  // Two spots confirmed, and a third given the first one's piece: drawn as a copy of it.
+  const a = puzzle.slotAt([1, 1, 1]), b = puzzle.slotAt([0, 1, 1]), twin = puzzle.slotAt([-1, 1, 1]);
+  const debug = JSON.parse(await probe("debugInfo"));
+  const copy = placementChoices(placementDraft(solved), twin).available.find(({ id }) => id === solved.occ[a]);
+  debug.edit.placement.choices = [[a, solved.occ[a], solved.ori[a]], [b, solved.occ[b], solved.ori[b]], [twin, copy.id, copy.ori]];
+  await probe("restoreDebug", JSON.stringify(debug));
+  await page.locator("#render-btn").click();
+  if (!(await page.locator("#glow").isChecked())) await page.locator("#glow").click();
+  await page.locator("#render-btn").click();
+  await settle();
+  const glowing = await probe("placementGlowSlots");
+  const want = [a, b, twin].map((s) => puzzle.slotName(s)).sort();
+  check(glowing.slice().sort().join() === want.join(), `the confirmed pieces have lights, a copy included (${glowing.join()}; want ${want.join()})`);
+  const lit = await probe("glowLightPixels");
+  check(lit.changed > 50 && lit.colored > 0, `and their light shows (${JSON.stringify(lit)})`);
+  // The copy's own light: one piece confirmed, then the same piece in a second spot too.
+  const litWith = async (choices) => {
+    debug.edit.placement.choices = choices;
+    await probe("restoreDebug", JSON.stringify(debug));
+    await page.locator("#render-btn").click();
+    if (!(await page.locator("#glow").isChecked())) await page.locator("#glow").click();
+    await page.locator("#render-btn").click();
+    await settle();
+    return (await probe("glowLightPixels")).changed;
+  };
+  const one = await litWith([[a, solved.occ[a], solved.ori[a]]]);
+  const both = await litWith([[a, solved.occ[a], solved.ori[a]], [twin, copy.id, copy.ori]]);
+  check(both > one + 20, `a copy's light shows as well as its piece's (${one} pixels lit, ${both} with the copy)`);
 });
 
 labTest("glow light: Even width makes a light taller as its sticker turns away, so each shows about Height wide", async ({ page, check, probe, flip, settle }) => {

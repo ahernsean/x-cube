@@ -625,13 +625,8 @@ function initScene(canvas: HTMLCanvasElement) {
         const m = new THREE.Mesh(shaft.geometry, material);
         m.layers.set(SHAFT_LAYER);
         m.renderOrder = 2;
-        const index = face.sticker.index;
-        m.onBeforeRender = () => {
-          const band = list.find((gl) => gl.stickerIndex === index)?.mesh.material;
-          const shown = !!band?.visible && !!band.uniforms?.color;
-          material.uniforms.strength.value = shown ? 1 : 0;
-          if (shown) material.uniforms.color.value.copy(band.uniforms.color.value);
-        };
+        m.userData.stickerIndex = face.sticker.index;
+        lightFrom(m, () => list);
         g.add(m);
       }
       for (const gl of list) {
@@ -1458,9 +1453,34 @@ function placeShaftTuning() {
   tune.style.top = `${Math.max(4, Math.min(view.bottom + 4, bottom - tune.offsetHeight - 4))}px`;
 }
 
-/** Whether the 3D view's glow is the light: the placement editor's glow is drawn per slot with the bands, so the light stays off there. */
+/** Whether the 3D view's glow is the light. */
 function lightInUse() {
-  return glowLight && !edit?.placement;
+  return glowLight;
+}
+
+/** Whether the 3D view draws glow: the placement editor keeps its own switch. */
+function glow3dOn() {
+  return edit?.placement?.glow ?? glowOn["3d"];
+}
+
+/** The lights standing on a piece's stickers: its group's children on the light's layer. */
+const lightsOf = (root: any): any[] => root.children.filter((m: any) => m.layers.isEnabled(SHAFT_LAYER));
+
+/**
+ * Gives a sticker's light the color its edge bands show now, so the step guide's grays and
+ * the editor's paint carry over: `bands` are the bands of the piece the light stands on
+ * (a placement copy's own). A material shared by a piece and its copies is set again for
+ * each.
+ */
+function lightFrom(mesh: any, bands: () => GlowBand[] | undefined) {
+  const material = mesh.material, index = mesh.userData.stickerIndex;
+  mesh.onBeforeRender = () => {
+    const band = bands()?.find((gl) => gl.stickerIndex === index)?.mesh.material;
+    const shown = !!band?.visible && !!band.uniforms?.color;
+    material.uniforms.strength.value = shown ? 1 : 0;
+    if (shown) material.uniforms.color.value.copy(band.uniforms.color.value);
+    material.uniformsNeedUpdate = true;
+  };
 }
 
 /**
@@ -1479,7 +1499,7 @@ function withFlatGlow<T>(draw: () => T): T {
 
 function applyGlowSettings() {
   const draft = edit?.placement;
-  const enabled3d = draft?.glow ?? glowOn["3d"];
+  const enabled3d = glow3dOn();
   ($("glow") as HTMLInputElement).checked = draft ? enabled3d : enabled3d && glowOn.flat;
   const light = lightInUse();
   const tune = document.getElementById("shaft-tune");
@@ -1821,7 +1841,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", r
 
 /** Draw the occupied volume with the same settings in the view and probe. */
 function drawPuzzleView(cam: any) {
-  const shafts = glowOn["3d"] && lightInUse();
+  const shafts = glow3dOn() && lightInUse();
   if (aoOn["3d"] || shafts) prepareVolumePieces().update(pivot, aoOn["3d"], true);
   else volumeOcclusion.update(pivot, false);
   if (shafts && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
@@ -5091,6 +5111,7 @@ function clearPlacementCopies() {
     volumeOcclusion.clearPieces();
     volumePiecesReady = false;
   }
+  for (const mesh of meshes) if (mesh) for (const light of lightsOf(mesh)) light.visible = true;
   placementRoots.length = 0;
   placementGlows.length = 0;
 }
@@ -5130,6 +5151,11 @@ function drawPlacements(draft: PlacementEdit) {
           return mesh;
         };
         placementGlows[s] = glows[id].map((band) => ({ ...band, mesh: clone(band.mesh), corner: clone(band.corner) }));
+        for (const light of lightsOf(root)) {
+          const mesh = light.clone(false);
+          lightFrom(mesh, () => placementGlows[s]);
+          copy.add(mesh);
+        }
       }
       placementCopies.push({ id, mesh: copy });
       pivot.add(copy);
@@ -5170,6 +5196,8 @@ function drawPlacements(draft: PlacementEdit) {
 }
 
 function drawPlacementGlow(draft: PlacementEdit) {
+  // A gray piece is only a reference, so it has no light.
+  for (const [s, root] of placementRoots.entries()) if (root) for (const light of lightsOf(root)) light.visible = draft.glow && draft.matched.has(s);
   if (!draft.glow) {
     for (const bands of placementGlows) for (const band of bands ?? []) band.mesh.visible = band.corner.visible = false;
     return;
@@ -9077,9 +9105,13 @@ function installProbe() {
       requestDraw();
     },
     shaftDepthSize: () => ({ depth: shaftDepth ? [shaftDepth.width, shaftDepth.height] : null, view: [renderer.domElement.width, renderer.domElement.height] }),
-    placementGlowSlots: () => placementRoots.flatMap((root, slot) =>
-      camera.layers.isEnabled(GLOW3D_LAYER) && root.children.some((mesh: any) => mesh.layers.isEnabled(GLOW3D_LAYER) && mesh.visible && mesh.material.visible)
-        ? [P.slotName(slot)] : []),
+    /** The placement editor's spots whose piece glows, with the light or the bands, whichever the 3D view draws. */
+    placementGlowSlots: () => {
+      const layer = [SHAFT_LAYER, GLOW3D_LAYER].find((l) => camera.layers.isEnabled(l));
+      return layer === undefined ? [] : placementRoots.flatMap((root, slot) =>
+        root.children.some((mesh: any) => mesh.layers.isEnabled(layer) && mesh.visible && (layer === SHAFT_LAYER || mesh.material.visible))
+          ? [P.slotName(slot)] : []);
+    },
     glowStats: () => {
       const bands = glows.flatMap((list) => list ?? []);
       return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };
