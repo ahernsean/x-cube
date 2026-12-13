@@ -4477,8 +4477,9 @@ function bindUI() {
       render();
     });
   setupCollapsibles();
-  setupTabs();
+  // The Debug tab is shown or hidden first, so the tab kept on the device can be it.
   setupDebugPanel();
+  setupTabs();
   document.addEventListener("click", async (e) => {
     const t = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
     if (!t) return;
