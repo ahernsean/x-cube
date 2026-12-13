@@ -2998,15 +2998,18 @@ labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and t
   check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Edge glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
 });
 
-labTest("glow light: the test switch draws each hidden sticker's light in place of the edge bands, and is kept", async ({ page, check, probe, flip, settle }) => {
+labTest("glow light: the test switch draws each hidden sticker's light in place of the edge bands, in both views, and is kept", async ({ page, check, probe, flip, settle }) => {
   const before = await probe("effects");
   check(before.glow3d && !before.glowLight, "the edge bands are drawn by default");
   await flip("glow-light", true);
   await settle();
   const on = await probe("effects");
-  check(on.glowLight && !on.glow3d && on.glowFlat, `the light replaces the bands in the 3D view only (${JSON.stringify(on)})`);
+  check(on.glowLight && !on.glow3d && on.glowLightFlat && !on.glowFlat, `the light replaces the bands in the 3D and flat views (${JSON.stringify(on)})`);
   const { changed, colored, depth } = await probe("glowLightPixels");
   check(changed > 200 && colored > 0.5 * changed, `the light colors the view around the puzzle (${colored} of ${changed} pixels changed take a sticker's hue)`);
+  // The flat view's cameras are orthographic: every line of sight runs along the camera's axis.
+  const flat = await probe("glowLightPixels", "U");
+  check(flat.changed > 200 && flat.colored > 0.25 * flat.changed, `the light colors the flat view's top face around the puzzle (${flat.colored} of ${flat.changed} pixels changed take a sticker's hue)`);
   // The light ends each line of sight at the nearest piece, read from a depth image of the
   // pieces drawn at the size of the image being drawn: the probe's, then the view's own.
   check(depth?.join() === "160,160", `the pieces' depth is drawn at the size of the probe's image (${JSON.stringify(depth)})`);

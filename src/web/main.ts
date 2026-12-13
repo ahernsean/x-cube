@@ -1111,6 +1111,8 @@ const SHAFT_LAYER = 13; // glow as light, 3D view only
 const shaftMaterials: any[] = [];
 // The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
 let shaftDepth: any = null;
+/** The flat view's own depth image of its squares, drawn by its renderer, a face at a time. */
+let flatShaftDepth: any = null;
 let shaftDepthOnly: any = null;
 // The temporary tuning panel's settings, shared by every shaft's material.
 const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([k, v]) => [k, { value: v }])) as { [K in keyof typeof SHAFT_TUNING_DEFAULTS]: { value: number } };
@@ -1417,7 +1419,7 @@ function applyGlowSettings() {
   // The placement editor's glow is drawn per slot with the bands, so the light stays off there.
   const light = glowLight && !draft;
   const tune = document.getElementById("shaft-tune");
-  if (tune) tune.hidden = !(light && enabled3d);
+  if (tune) tune.hidden = !(light && (enabled3d || glowOn.flat));
   placeShaftTuning();
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
@@ -1426,7 +1428,7 @@ function applyGlowSettings() {
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
-    if (glowOn.flat) nc.cam.layers.enable(GLOWNET_LAYER);
+    if (glowOn.flat) nc.cam.layers.enable(light ? SHAFT_LAYER : GLOWNET_LAYER);
   }
   if (draft) return;
   try {
@@ -1758,34 +1760,41 @@ function drawPuzzleView(cam: any) {
 }
 
 /**
- * Draws the pieces' depth, as `cam` sees them, at the size of the image being drawn, for
- * the shafts to end each line of sight at the nearest piece. Glass boxes and rings over
- * the puzzle are left out: the light shows through them.
+ * Draws what `cam` sees on `layer` as depth only (the pieces, or the flat view's squares), at
+ * the size of the image `r` is drawing, for the shafts to end each line of sight at the
+ * nearest piece. With `region` (in the image's pixels), only that part of the image: the
+ * flat view draws its six faces into their own parts of one image. Glass boxes and rings
+ * over the puzzle are left out: the light shows through them.
  */
-function drawShaftDepth(cam: any) {
-  const target = renderer.getRenderTarget();
-  const size = target ? new THREE.Vector2(target.width, target.height) : renderer.getDrawingBufferSize(new THREE.Vector2());
-  shaftDepth ??= new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1) });
-  if (shaftDepth.width !== size.x || shaftDepth.height !== size.y) shaftDepth.setSize(size.x, size.y);
+function drawShaftDepth(cam: any, r = renderer, layer = 0, region?: any) {
+  const target = r.getRenderTarget();
+  const size = target ? new THREE.Vector2(target.width, target.height) : r.getDrawingBufferSize(new THREE.Vector2());
+  const made = () => new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1) });
+  // Each renderer has its own image: a target belongs to the renderer that draws it.
+  const depth = r === renderer ? (shaftDepth ??= made()) : (flatShaftDepth ??= made());
+  if (depth.width !== size.x || depth.height !== size.y) depth.setSize(size.x, size.y);
+  if (region) depth.viewport.copy(region), depth.scissor.copy(region);
+  else depth.viewport.set(0, 0, size.x, size.y), depth.scissor.set(0, 0, size.x, size.y);
+  depth.scissorTest = !!region;
   shaftDepthOnly ??= new THREE.MeshBasicMaterial({ colorWrite: false });
-  const mask = cam.layers.mask, shadows = renderer.shadowMap.autoUpdate;
+  const mask = cam.layers.mask, shadows = r.shadowMap.autoUpdate;
   const shown: [any, boolean][] = [];
-  for (const g of [...ghosts, ...hintGhosts, ...markRings.map((r) => r.view)]) if (g) (shown.push([g, g.visible]), (g.visible = false));
+  for (const g of [...ghosts, ...hintGhosts, ...markRings.map((ring) => ring.view)]) if (g) (shown.push([g, g.visible]), (g.visible = false));
   try {
-    renderer.shadowMap.autoUpdate = false;
-    cam.layers.set(0);
-    renderer.setRenderTarget(shaftDepth);
-    renderer.clear();
+    r.shadowMap.autoUpdate = false;
+    cam.layers.set(layer);
+    r.setRenderTarget(depth);
+    r.clear();
     scene.overrideMaterial = shaftDepthOnly;
-    renderer.render(scene, cam);
+    r.render(scene, cam);
   } finally {
     scene.overrideMaterial = null;
-    renderer.shadowMap.autoUpdate = shadows;
-    renderer.setRenderTarget(target);
+    r.shadowMap.autoUpdate = shadows;
+    r.setRenderTarget(target);
     cam.layers.mask = mask;
     for (const [o, v] of shown.reverse()) o.visible = v;
   }
-  shaftScene.sceneDepth.value = shaftDepth.depthTexture;
+  shaftScene.sceneDepth.value = depth.depthTexture;
   shaftScene.sceneSize.value = size;
 }
 
@@ -2593,6 +2602,9 @@ function renderNetAnimation() {
   // Each camera draws only the squares, and the glow bands, that face it: the others face
   // away from it, and would only be thrown out after the work of drawing them.
   const flat = flatFacingMeshes();
+  const light = glowOn.flat && glowLight;
+  if (light) prepareVolumePieces().update(pivot, aoOn["3d"], true);
+  const ratio = netRenderer.getPixelRatio();
   let calls = 0;
   for (const el of net.querySelectorAll<HTMLElement>(".netface")) {
     const name = el.querySelector(".netlabel")?.textContent ?? "";
@@ -2604,6 +2616,7 @@ function renderNetAnimation() {
     netRenderer.setViewport(x, y, fw, el.offsetHeight);
     netRenderer.setScissor(x, y, fw, el.offsetHeight);
     const restore = selectFlatFacing(cam, flat);
+    if (light) drawShaftDepth(cam, netRenderer, NET_LAYER, new THREE.Vector4(x, y, fw, el.offsetHeight).multiplyScalar(ratio));
     netRenderer.render(scene, cam);
     restore();
     calls += netRenderer.info.render.calls;
@@ -8775,7 +8788,10 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     if (mode === "drawn" && layer === 0) drawPuzzleView(cam);
-    else renderer.render(scene, cam);
+    else {
+      if (cam.layers.isEnabled(SHAFT_LAYER)) (prepareVolumePieces().update(pivot, aoOn["3d"], true), drawShaftDepth(cam, renderer, layer));
+      renderer.render(scene, cam);
+    }
     renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
   } finally {
     renderer.setRenderTarget(null);
@@ -8937,9 +8953,11 @@ function installProbe() {
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
     axisDrawnFrame: probeDrawnLight,
-    /** Pixels of the 3D view the light shafts change, and how many of those take a sticker's hue (not a gray). */
-    glowLightPixels: () => {
-      const n = 160, plain = probeImage(camera, 0, n, n, "drawn"), lit = probeImage(camera, 0, n, n, "drawn", SHAFT_LAYER);
+    /** Pixels of the 3D view, or of one face of the flat view ("U"), the light shafts change, and how many of those take a sticker's hue (not a gray). */
+    glowLightPixels: (view = "3d") => {
+      const nc = netCams.find((c) => c.face === view);
+      const cam = nc ? aimNetCam(nc, pivot.quaternion) : camera, layer = nc ? NET_LAYER : 0;
+      const n = 160, plain = probeImage(cam, layer, n, n, "drawn"), lit = probeImage(cam, layer, n, n, "drawn", SHAFT_LAYER);
       const depth = shaftDepth ? [shaftDepth.width, shaftDepth.height] : null;
       let changed = 0, colored = 0;
       for (let i = 0; i < plain.length; i += 4) {
@@ -9487,7 +9505,7 @@ function installProbe() {
       return { shaded, channels, edgeErr, middle, darkest, oneBand: 1 - FLAT_EDGE_DARK };
     },
     /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
-    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowLight: camera.layers.isEnabled(SHAFT_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
+    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowLight: camera.layers.isEnabled(SHAFT_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), glowLightFlat: netCams.every((c) => c.cam.layers.isEnabled(SHAFT_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
     /** The color on the specified model face (null for plastic or empty). */
     model(slot: string, face: string | number) {
       return probeFaceAt(app.current, slotByName(slot), face)?.sticker?.color ?? null;
