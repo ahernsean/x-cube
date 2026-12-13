@@ -189,13 +189,9 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
     vertexShader: `
       varying vec3 vLocal;
       varying vec3 vCamera;
-      varying vec3 vBack;
       void main() {
         vLocal = position;
-        mat4 toLocal = inverse(modelMatrix);
-        vCamera = (toLocal * vec4(cameraPosition, 1.0)).xyz;
-        // The camera's backward axis, toward the viewer: every line of sight's for an orthographic camera.
-        vBack = normalize((toLocal * vec4(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2], 0.0)).xyz);
+        vCamera = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
@@ -218,7 +214,6 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform float strength;
       varying vec3 vLocal;
       varying vec3 vCamera;
-      varying vec3 vBack;
       float solid(vec3 p) {
         vec3 q = (toPuzzleFrame * modelMatrix * vec4(p, 1.0)).xyz;
         return textureLod(pieceVolume, q / volumeWidth + 0.5, 0.0).r;
@@ -230,7 +225,6 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       }
       float pieceDistance() {
         float ndc = texture2D(sceneDepth, gl_FragCoord.xy / sceneSize).r * 2.0 - 1.0;
-        if (isOrthographic) return (projectionMatrix[3][2] - ndc) / projectionMatrix[2][2];
         return projectionMatrix[3][2] / (ndc + projectionMatrix[2][2]);
       }
       // Corner j along the line of sight from o in direction ray, as terms in the distance t
@@ -247,13 +241,11 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
         return arc.w - sqrt(max(arc.x + t * (arc.y + t * arc.z), 0.0));
       }
       void main() {
-        // Toward the viewer: from this point to the camera, or for an orthographic camera (the
-        // flat view's), its axis, the same for every point.
-        vec3 toward = isOrthographic ? vBack : normalize(vCamera - vLocal);
+        vec3 toward = normalize(vCamera - vLocal);
         // Only stickers that can't be seen directly glow. How a sticker faces the camera is
         // taken once, at its middle: taken at each point, the parts of a shaft farther out
         // face the camera less, and a cutoff near edge-on left only pieces of the light.
-        float facing = dot(shaftNormal, isOrthographic ? vBack : normalize(vCamera - shaftCenter));
+        float facing = dot(shaftNormal, normalize(vCamera - shaftCenter));
         float fade = (1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), facing)) * strength;
         if (fade < 0.003) discard;
         // With evenWidth on, a sticker turned away from the viewer has a taller light: seen at

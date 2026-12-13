@@ -709,12 +709,14 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view
-  draws it too: its cameras are orthographic, so every line of sight runs along the camera's
-  axis (the shader's `isOrthographic`), and the depth image is its squares', drawn by its own
-  renderer a face at a time into that face's part of the image. Seen there, every hidden
-  sticker is exactly edge-on, so the fade halves it and a line of sight crosses the whole
-  sticker (an experiment; a plain colored ramp may suit the flat view better). The Axis
-  Cube's placement editor keeps the bands, whose glow is drawn piece by piece. A prototype for comparing with the bands, which misdraw at the Axis
+  draws the bands' geometry with the light's profile in place of their falloff (`FLAT_LIGHT`,
+  one texture every glow material shares, `glowMap`): measured from the 3D view's light at
+  the defaults, seen edge-on (Front view, solved X-Cube, the right extension's stickers), it
+  is 0.7 opaque to 0.1 of a piece past the sticker's face, then a smoothstep to nothing at
+  0.35 (a straight line fitted five times worse). Seen straight on, every hidden sticker in
+  the flat view is edge-on, so a single ramp is all the light would show there, and it
+  needs no rounded corners at that size. It shows only at rest (`turning`): while a layer
+  turns the flat view draws no glow. The Axis Cube's placement editor keeps the bands, whose glow is drawn piece by piece. A prototype for comparing with the bands, which misdraw at the Axis
   Cube's sharp corners.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
