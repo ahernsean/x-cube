@@ -618,8 +618,8 @@ function initScene(canvas: HTMLCanvasElement) {
       // color its edge bands show now, so the step guide's grays and the editor's paint carry over.
       for (const face of faces) {
         if (!face.sticker) continue;
-        const shaft = makeShaft(THREE, face, look.radius, look.stickerInset);
-        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning);
+        const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning, look.stickerCurve);
         shaftMaterials.push(material);
         const m = new THREE.Mesh(shaft.geometry, material);
         m.layers.set(SHAFT_LAYER);
@@ -8951,6 +8951,38 @@ function installProbe() {
       return { changed, colored, depth };
     },
     /** The size of the pieces' depth image the glow's light last read, and of the 3D view's drawing buffer. */
+    /** Milliseconds one drawing of the light alone takes at the 3D view's size, the median of n, each waited out by reading back a pixel. */
+    shaftDrawMs: (n = 9) => {
+      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+      const target = new THREE.WebGLRenderTarget(size.x, size.y), mask = camera.layers.mask, pixel = new Uint8Array(4);
+      const times: number[] = [];
+      try {
+        renderer.setRenderTarget(target);
+        drawShaftDepth(camera);
+        camera.layers.set(SHAFT_LAYER);
+        for (let i = 0; i < n; i++) {
+          renderer.clear();
+          renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+          const t = performance.now();
+          renderer.render(scene, camera);
+          renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+          times.push(performance.now() - t);
+        }
+      } finally {
+        camera.layers.mask = mask;
+        renderer.setRenderTarget(null);
+        target.dispose();
+      }
+      return times.sort((a, b) => a - b)[n >> 1];
+    },
+    /** Draws the light with its stickers' corners square (true) or rounded as the stickers' (false), for a test to compare. */
+    squareShaftCorners: (on: boolean) => {
+      for (const m of shaftMaterials) {
+        m.userData.corners ??= m.uniforms.cornerCount.value;
+        m.uniforms.cornerCount.value = on ? 0 : m.userData.corners;
+      }
+      requestDraw();
+    },
     shaftDepthSize: () => ({ depth: shaftDepth ? [shaftDepth.width, shaftDepth.height] : null, view: [renderer.domElement.width, renderer.domElement.height] }),
     placementGlowSlots: () => placementRoots.flatMap((root, slot) =>
       camera.layers.isEnabled(GLOW3D_LAYER) && root.children.some((mesh: any) => mesh.layers.isEnabled(GLOW3D_LAYER) && mesh.visible && mesh.material.visible)

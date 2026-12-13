@@ -3103,6 +3103,22 @@ labTest("glow light: Even width makes a light taller as its sticker turns away, 
   check(JSON.parse(await probe("debugInfo")).lightSettings?.evenWidth === 0, "debug info reports Even width");
 });
 
+labTest("glow light: a light's corners are rounded as its sticker's, so a pointed sticker's light has no spike", async ({ page, check, probe, flip, settle }) => {
+  await flip("glow-light", true);
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  // A scramble and a view in which pointed stickers face away with their points toward the
+  // camera: square corners drew a spike of light past each point.
+  const info = JSON.parse(await probe("debugInfo"));
+  Object.assign(info, { turns: "R U F' L D' B R2 U' F L' D2 R'", cursor: 12, view: [0.30607, 0.3145, -0.07363, -0.89554], zoom: 1 });
+  await probe("restoreDebug", JSON.stringify(info)); await settle();
+  const round = (await probe("glowLightPixels")).changed;
+  await probe("squareShaftCorners", true);
+  const square = (await probe("glowLightPixels")).changed;
+  await probe("squareShaftCorners", false);
+  check(round > 200 && square > round * 1.02, `rounded corners light less than square ones (${round} pixels, ${square} square)`);
+});
+
 labTest("glow light: the Light settings panel stays on screen when the 3D view reaches the bottom", async ({ page, check, flip, settle }) => {
   await flip("glow-light", true);
   await settle();

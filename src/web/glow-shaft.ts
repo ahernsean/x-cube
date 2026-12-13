@@ -58,15 +58,24 @@ export interface Shaft {
   base: number;
   /** The middle of the sticker: the light fades by how this point faces the camera. */
   center: Three.Vector3;
+  /**
+   * The sticker's rounded corners, one per side: `chord` is the line between the two points
+   * where the rounding leaves the sides (xyz in the face's plane, pointing toward the
+   * corner, and w its offset), and past it the light is cut to the curve. A circular
+   * corner's `curve` is its arc's middle (xyz) and radius (w), and `rows` is unused; a
+   * quadratic one's `curve` and `rows` turn a point, measured from `from`, into its
+   * weights along the curve's two sides.
+   */
+  corners: { from: Three.Vector3; chord: Three.Vector4; curve: Three.Vector4; rows: Three.Vector4 }[];
 }
 
 /**
  * The shaft over one sticker, in the piece's frame. `face` is the face the sticker is
  * drawn on (the piece's face set in by its rounding, as `insetPieceFaces` gives it), and
- * the sticker is `lift` out from it and `inset` in from its edges, as `polygonSticker`
- * places it. The sticker's rounded corners are left square.
+ * the sticker is `lift` out from it and `inset` in from its edges, with its corners
+ * rounded by `cornerRadius` along `curve`, as `polygonSticker` places and rounds it.
  */
-export function makeShaft(THREE: typeof Three, face: ShapeFace, lift: number, inset: number): Shaft {
+export function makeShaft(THREE: typeof Three, face: ShapeFace, lift: number, inset: number, cornerRadius: number, curve: "circular" | "quadratic"): Shaft {
   const n = new THREE.Vector3(...face.normal).normalize();
   const vertices = face.vertices.map((v) => new THREE.Vector3(...v));
   const center = vertices.reduce((s, v) => s.add(v), new THREE.Vector3()).multiplyScalar(1 / vertices.length);
@@ -115,7 +124,50 @@ export function makeShaft(THREE: typeof Three, face: ShapeFace, lift: number, in
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   const middle = foot.reduce((s, v) => s.add(v), new THREE.Vector3()).multiplyScalar(1 / count);
-  return { geometry, planes, normal: n, base, center: middle };
+  // Each corner rounded as polygonSticker rounds it: the curve leaves each side `setback`
+  // from the corner, a circular arc of radius setback * tan(half the corner's angle), or a
+  // quadratic curve with the corner as its control point.
+  const corners = outline.map((p, i) => {
+    const prev = outline.at(i - 1)!.clone().sub(p), next = outline[(i + 1) % count].clone().sub(p);
+    const tangent = Math.tan(prev.angleTo(next) / 2);
+    const setback = Math.min(cornerRadius / tangent, 0.34 * Math.min(prev.length(), next.length()));
+    const radius = setback * tangent;
+    const from = p.clone().add(prev.clone().setLength(setback)), to = p.clone().add(next.clone().setLength(setback));
+    const toward = new THREE.Vector3().crossVectors(n, new THREE.Vector3().subVectors(to, from)).normalize();
+    if (toward.dot(new THREE.Vector3().subVectors(p, from)) < 0) toward.negate();
+    const chord = new THREE.Vector4(toward.x, toward.y, toward.z, toward.dot(from));
+    const arc = prev.clone().normalize().add(next.clone().normalize()).normalize().multiplyScalar(Math.hypot(setback, radius)).add(p);
+    // x - from = a (p - from) + b (to - from), solved in the face's plane.
+    const sideA = new THREE.Vector3().subVectors(p, from), sideB = new THREE.Vector3().subVectors(to, from);
+    const aa = sideA.dot(sideA), ab = sideA.dot(sideB), bb = sideB.dot(sideB), det = aa * bb - ab * ab;
+    const rowA = sideA.clone().multiplyScalar(bb).addScaledVector(sideB, -ab).multiplyScalar(1 / det);
+    const rowB = sideB.clone().multiplyScalar(aa).addScaledVector(sideA, -ab).multiplyScalar(1 / det);
+    return curve === "circular"
+      ? { from, chord, curve: new THREE.Vector4(arc.x, arc.y, arc.z, radius), rows: new THREE.Vector4() }
+      : { from, chord, curve: new THREE.Vector4(rowA.x, rowA.y, rowA.z, 0), rows: new THREE.Vector4(rowB.x, rowB.y, rowB.z, 0) };
+  });
+  return { geometry, planes, normal: n, base, center: middle, corners };
+}
+
+/**
+ * How far `p` is inside the shaft's outline, in the face's plane (negative outside): the
+ * fragment shader's test, in script, for the tests to check the outline against the sticker's.
+ */
+export function shaftInside(shaft: Shaft, p: Three.Vector3, curve: "circular" | "quadratic"): number {
+  let inside = Math.min(...shaft.planes.slice(2).map((q) => q.w - (q.x * p.x + q.y * p.y + q.z * p.z)));
+  for (const c of shaft.corners) {
+    if (c.chord.x * p.x + c.chord.y * p.y + c.chord.z * p.z <= c.chord.w) continue;
+    const row = (v: Three.Vector4, d: Three.Vector3) => v.x * d.x + v.y * d.y + v.z * d.z;
+    if (curve === "quadratic") {
+      const d = p.clone().sub(c.from), a = row(c.curve, d), b = row(c.rows, d), u = 0.5 * a + b;
+      const slope = p.clone().set(c.curve.x, c.curve.y, c.curve.z).multiplyScalar(u).addScaledVector(p.clone().set(c.rows.x, c.rows.y, c.rows.z), 2 * u - 1);
+      inside = Math.min(inside, (b - u * u) / Math.max(slope.length(), 1e-4));
+    } else {
+      const d = p.clone().sub(p.clone().set(c.curve.x, c.curve.y, c.curve.z));
+      inside = Math.min(inside, c.curve.w - d.addScaledVector(shaft.normal, -shaft.normal.dot(d)).length());
+    }
+  }
+  return inside;
 }
 
 /** The volume's texture and frame, shared with the shading's materials. */
@@ -132,7 +184,7 @@ export interface ShaftScene {
 }
 
 /** A material for one shaft: its planes and color are its own. */
-export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: ShaftVolume, view: ShaftScene, tuning: ShaftTuning) {
+export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: ShaftVolume, view: ShaftScene, tuning: ShaftTuning, curve: "circular" | "quadratic") {
   const planes = Array.from({ length: MAX_SIDES + 2 }, (_, i) => shaft.planes[i]?.clone() ?? new THREE.Vector4(0, 0, 0, 1e3));
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -141,6 +193,12 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       ...tuning,
       planes: { value: planes },
       planeCount: { value: shaft.planes.length },
+      cornerFrom: { value: Array.from({ length: MAX_SIDES }, (_, i) => shaft.corners[i]?.from.clone() ?? new THREE.Vector3()) },
+      cornerChord: { value: Array.from({ length: MAX_SIDES }, (_, i) => shaft.corners[i]?.chord.clone() ?? new THREE.Vector4(0, 0, 0, 1e3)) },
+      cornerCurve: { value: Array.from({ length: MAX_SIDES }, (_, i) => shaft.corners[i]?.curve.clone() ?? new THREE.Vector4()) },
+      cornerRows: { value: Array.from({ length: MAX_SIDES }, (_, i) => shaft.corners[i]?.rows.clone() ?? new THREE.Vector4()) },
+      cornerCount: { value: shaft.corners.length },
+      quadratic: { value: curve === "quadratic" ? 1 : 0 },
       shaftNormal: { value: shaft.normal.clone() },
       shaftBase: { value: shaft.base },
       shaftCenter: { value: shaft.center.clone() },
@@ -169,6 +227,10 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform float shaftHeight, baseDensity, lightStrength, gridShade, fadeStart, fadeEnd, evenWidth;
       uniform vec4 planes[${MAX_SIDES + 2}];
       uniform int planeCount;
+      uniform vec3 cornerFrom[${MAX_SIDES}];
+      uniform vec4 cornerChord[${MAX_SIDES}], cornerCurve[${MAX_SIDES}], cornerRows[${MAX_SIDES}];
+      uniform int cornerCount;
+      uniform float quadratic;
       uniform vec3 shaftNormal;
       uniform float shaftBase;
       uniform vec3 shaftCenter;
@@ -188,6 +250,33 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       float pieceDistance() {
         float ndc = texture2D(sceneDepth, gl_FragCoord.xy / sceneSize).r * 2.0 - 1.0;
         return projectionMatrix[3][2] / (ndc + projectionMatrix[2][2]);
+      }
+      // Corner j's terms along the line of sight from o in direction ray, each a + b t (a
+      // circle's squared distance from its arc's middle is a + b t + c t^2), so the march
+      // needs no vectors for it: chord (xy), then for a quadratic corner its weights (zw and
+      // the second's xy), for a circular one the squared distance (xyz) and radius (w).
+      void cornerTerms(int j, vec3 o, vec3 ray, out vec4 first, out vec4 second) {
+        first.xy = vec2(dot(cornerChord[j].xyz, o) - cornerChord[j].w, dot(cornerChord[j].xyz, ray));
+        if (quadratic > 0.5) {
+          vec3 d = o - cornerFrom[j];
+          first.zw = vec2(dot(cornerCurve[j].xyz, d), dot(cornerCurve[j].xyz, ray));
+          second = vec4(dot(cornerRows[j].xyz, d), dot(cornerRows[j].xyz, ray), 0.0, 0.0);
+        } else {
+          vec3 d = o - cornerCurve[j].xyz, flatD = d - shaftNormal * dot(shaftNormal, d), flatR = ray - shaftNormal * dot(shaftNormal, ray);
+          first.zw = vec2(0.0);
+          second = vec4(dot(flatD, flatD), 2.0 * dot(flatD, flatR), dot(flatR, flatR), cornerCurve[j].w);
+        }
+      }
+      float cornerAt(int j, vec4 first, vec4 second, float t) {
+        if (first.x + first.y * t <= 0.0) return 1e3;
+        if (quadratic > 0.5) {
+          // Loop and Blinn's test for a quadratic curve: with its ends at (0, 0) and (1, 1)
+          // and its control point at (0.5, 0), u^2 - v is negative inside.
+          float a = first.z + first.w * t, b = second.x + second.y * t, u = 0.5 * a + b;
+          vec3 slope = u * cornerCurve[j].xyz + (2.0 * u - 1.0) * cornerRows[j].xyz;
+          return (b - u * u) / max(length(slope), 1e-4);
+        }
+        return second.w - sqrt(max(second.x + t * (second.y + t * second.z), 0.0));
       }
       void main() {
         vec3 toward = normalize(vCamera - vLocal);
@@ -224,6 +313,19 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
         leave = min(leave, until + ${SHAFT_DEPTH_SOFT.toFixed(3)});
         if (leave <= enter) discard;
         float step = (leave - enter) / float(${STEPS});
+        // The corners whose chord the march crosses: a line of sight passes at most two
+        // corners' roundings, but where it passes more, every corner is checked.
+        int nearA = -1, nearB = -1;
+        bool nearMore = false;
+        for (int j = 0; j < ${MAX_SIDES}; j++) {
+          if (j >= cornerCount) break;
+          float at = dot(cornerChord[j].xyz, vLocal) - cornerChord[j].w, along = dot(cornerChord[j].xyz, ray);
+          if (max(at + along * enter, at + along * leave) <= 0.0) continue;
+          if (nearA < 0) nearA = j; else if (nearB < 0) nearB = j; else nearMore = true;
+        }
+        vec4 firstA = vec4(0.0), secondA = vec4(0.0), firstB = vec4(0.0), secondB = vec4(0.0);
+        if (nearA >= 0) cornerTerms(nearA, vLocal, ray, firstA, secondA);
+        if (nearB >= 0) cornerTerms(nearB, vLocal, ray, firstB, secondB);
         float glow = 0.0;
         for (int i = 0; i < ${STEPS}; i++) {
           float t = enter + (float(i) + 0.5) * step;
@@ -236,6 +338,17 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
           for (int j = 2; j < ${MAX_SIDES + 2}; j++) {
             if (j >= planeCount) break;
             inside = min(inside, planes[j].w - dot(planes[j].xyz, p));
+          }
+          // Past a corner's chord, the distance inside its rounding instead, for the corners
+          // this line of sight passes (found once, before the march).
+          if (nearA >= 0) inside = min(inside, cornerAt(nearA, firstA, secondA, t));
+          if (nearB >= 0) inside = min(inside, cornerAt(nearB, firstB, secondB, t));
+          if (nearMore) for (int j = 0; j < ${MAX_SIDES}; j++) {
+            if (j >= cornerCount) break;
+            if (j == nearA || j == nearB) continue;
+            vec4 first, second;
+            cornerTerms(j, vLocal, ray, first, second);
+            inside = min(inside, cornerAt(j, first, second, t));
           }
           float height = clamp(h / reach, 0.0, 1.0);
           float side = smoothstep(0.0, 0.012, inside);

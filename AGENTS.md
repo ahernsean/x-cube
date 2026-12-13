@@ -673,6 +673,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker's outline with
   sides straight out from it (no widening: the owner wants the gaps between stickers to
   show in the haze), whose shader steps along the line of sight adding up a haze's glow.
+  Its corners are rounded as the sticker's are, by the same radius and curve (the grid
+  puzzles' quadratic curves by Loop and Blinn's test, the Axis Cube's arcs by distance;
+  `shaftInside` is the same test in script): square, they drew a spike of light past the
+  point of an Axis Cube sticker turned away from the viewer. Each line of sight finds the
+  corners it passes (at most two) once, with their terms along it, so a sample costs a
+  few multiplications more; the probe's `shaftDrawMs` measured the light's pass 7 to 9%
+  slower than with square corners at the defaults, in a software renderer.
   The line of sight ends at the nearest piece, read from a depth image of the pieces drawn
   just before (`drawShaftDepth`, at the size of the image being drawn): the occupied
   volume, a tenth of a piece to a cell, cut the haze into blocks along the Axis Cube's
