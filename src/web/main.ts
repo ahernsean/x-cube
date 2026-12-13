@@ -480,7 +480,7 @@ function initScene(canvas: HTMLCanvasElement) {
   };
   const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number) => {
     const { color, index } = face.sticker!;
-    const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+    const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
     const mesh = new THREE.Mesh(varyFilm(made.geometry, piece * 6 + index), matFor(color));
     mesh.position.copy(made.position);
     mesh.quaternion.copy(made.rotation);
@@ -539,7 +539,7 @@ function initScene(canvas: HTMLCanvasElement) {
       if (grid && c.id === 0) {
         body = geometry;
         const front = faces.find((f) => f.normal[2] === 1)!;
-        plane = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve).geometry;
+        plane = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius).geometry;
         copyLook!.body = body;
         copyLook!.plane = plane;
       }
@@ -618,8 +618,8 @@ function initScene(canvas: HTMLCanvasElement) {
       // color its edge bands show now, so the step guide's grays and the editor's paint carry over.
       for (const face of faces) {
         if (!face.sticker) continue;
-        const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
-        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning, look.stickerCurve);
+        const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
+        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning);
         shaftMaterials.push(material);
         const m = new THREE.Mesh(shaft.geometry, material);
         m.layers.set(SHAFT_LAYER);

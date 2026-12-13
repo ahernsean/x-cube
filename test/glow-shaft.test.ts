@@ -11,7 +11,7 @@ const stickers = [XCUBE, CUBE3, AXIS_CUBE].flatMap((puzzle) => puzzle.pieces.fla
 
 test("glow light: every sticker's shaft is a closed prism standing on its face, facing out", () => {
   for (const { puzzle, look, face } of stickers) {
-    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
     const pos = shaft.geometry.getAttribute("position");
     const points = Array.from({ length: pos.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i));
     for (const p of points) for (const plane of shaft.planes)
@@ -27,7 +27,7 @@ test("glow light: a shaft stands straight out of its sticker, no wider than the 
   // Straight sides keep the gaps between neighboring stickers dark: every corner of the
   // shaft is over the sticker, the face's edges set in by the sticker's inset.
   for (const { puzzle, look, face } of stickers) {
-    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
     const pos = shaft.geometry.getAttribute("position");
     const corners = face.vertices.map((v) => new THREE.Vector3(...v));
     const center = corners.reduce((s, v) => s.clone().add(v), new THREE.Vector3()).multiplyScalar(1 / corners.length);
@@ -49,20 +49,20 @@ test("glow light: a shaft stands straight out of its sticker, no wider than the 
 
 test("glow light: a shaft's outline is its sticker's, rounded corners included, on every puzzle", () => {
   for (const { puzzle, look, face } of stickers) {
-    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
-    const sticker = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+    const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
+    const sticker = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
     // The sticker's shape is drawn without points inside it: each is on its outline.
     const pos = sticker.geometry.getAttribute("position");
     const outline = Array.from({ length: pos.count }, (_, i) =>
       new THREE.Vector3().fromBufferAttribute(pos, i).applyQuaternion(sticker.rotation).add(sticker.position));
-    const worst = Math.max(...outline.map((p) => Math.abs(shaftInside(shaft, p, look.stickerCurve))));
+    const worst = Math.max(...outline.map((p) => Math.abs(shaftInside(shaft, p))));
     assert.ok(worst < 1e-5, `${puzzle}: the sticker's outline is ${worst} from the light's`);
     // The mesh's own corners at its foot, as sharp as the face's, are outside the light.
     const mesh = shaft.geometry.getAttribute("position");
     for (let i = 0; i < mesh.count; i++) {
       const p = new THREE.Vector3().fromBufferAttribute(mesh, i);
       if (shaft.normal.dot(p) - shaft.base > 1e-6) continue;
-      const at = shaftInside(shaft, p, look.stickerCurve);
+      const at = shaftInside(shaft, p);
       assert.ok(at < -0.005, `${puzzle}: a sharp corner is ${at} inside the light`);
     }
   }

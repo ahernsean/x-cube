@@ -673,13 +673,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker's outline with
   sides straight out from it (no widening: the owner wants the gaps between stickers to
   show in the haze), whose shader steps along the line of sight adding up a haze's glow.
-  Its corners are rounded as the sticker's are, by the same radius and curve (the grid
-  puzzles' quadratic curves by Loop and Blinn's test, the Axis Cube's arcs by distance;
-  `shaftInside` is the same test in script): square, they drew a spike of light past the
-  point of an Axis Cube sticker turned away from the viewer. Each line of sight finds the
+  Its corners are rounded as the sticker's are, circular arcs of the same radius on every
+  puzzle (past each corner's chord, a point's distance from the arc's middle in the face's
+  plane; `shaftInside` is the same test in script): square, they drew a spike of light past
+  the point of an Axis Cube sticker turned away from the viewer. Each line of sight finds the
   corners it passes (at most two) once, with their terms along it, so a sample costs a
-  few multiplications more; the probe's `shaftDrawMs` measured the light's pass 7 to 9%
-  slower than with square corners at the defaults, in a software renderer.
+  few multiplications and a square root more; the probe's `shaftDrawMs` measured the light's
+  pass 8 to 13% slower than with square corners, in a software renderer.
   The line of sight ends at the nearest piece, read from a depth image of the pieces drawn
   just before (`drawShaftDepth`, at the size of the image being drawn): the occupied
   volume, a tenth of a piece to a cell, cut the haze into blocks along the Axis Cube's
@@ -735,7 +735,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   well-lit yellow distinct from white; stickers have a reduced sheen for the same reason.
 - **Gloss:** the stickers' laminated film, as a clear coat over the color. Its surface
   comes from a small texture generated in code (broad soft crinkles, tiny nicks and
-  dents, patches of more and less shine), turned and offset differently on each sticker. Only the
+  dents, patches of more and less shine), turned and offset differently on each sticker
+  from a frame along its face's first edge (`polygonSticker`, the same on every puzzle). Only the
   coat carries the crinkles, so they show in reflections while the color stays smooth.
   The Gloss switch turns it off.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on

@@ -2945,7 +2945,7 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
 // Hold a right turn part-way through to sample the exposed gap and an open sticker.
 for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
   ["xcube", "Fx.R", [110, 104], [92, 46], 46.5, 172.7],
-  ["cube3", "FR", [86, 89], [118, 53], 20.4, 96.3],
+  ["cube3", "FR", [86, 89], [118, 53], 20.4, 92.6],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
     const at = await probe("sticker", grip, "F");

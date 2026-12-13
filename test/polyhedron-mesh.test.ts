@@ -25,7 +25,7 @@ test("piece mesh: grid settings keep 300 triangles and flat face corners", () =>
         Math.hypot(...expected.map((v, d) => normals.getComponent(i, d) - v / length)) < 1e-6));
     }
     const front = faces.find(({ normal }) => normal[2] === 1)!;
-    const sticker = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+    const sticker = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius);
     sticker.geometry.computeBoundingBox();
     assert.ok(Math.abs(sticker.geometry.boundingBox!.max.x - 0.41) < 1e-6);
     assert.ok(Math.abs(sticker.position.z - 0.4945) < 1e-6);
@@ -44,12 +44,12 @@ test("piece mesh: face insets preserve the Axis Cube cut geometry", () => {
   }
 });
 
-test("piece mesh: quadratic stickers lie on tilted faces", () => {
+test("piece mesh: stickers lie on tilted faces", () => {
   const front = XCUBE.pieces[0].faces.find(({ normal }) => normal[2] === 1)!;
   const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
   const rotate = (p: readonly [number, number, number]) => new THREE.Vector3(...p).applyQuaternion(tilt).toArray() as [number, number, number];
   const face = { ...front, normal: rotate(front.normal), vertices: front.vertices.map(rotate) };
-  const sticker = polygonSticker(THREE, face, 0.07, 0.0125, 0.07, "quadratic");
+  const sticker = polygonSticker(THREE, face, 0.07, 0.0125, 0.07);
   const drawnNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(sticker.rotation);
   assert.ok(drawnNormal.distanceTo(new THREE.Vector3(...face.normal)) < 1e-6);
 });
