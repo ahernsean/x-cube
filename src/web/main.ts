@@ -385,7 +385,7 @@ function initScene(canvas: HTMLCanvasElement) {
   const mats = new Map<Color, any>();
   const dark = getComputedStyle(document.documentElement).getPropertyValue("--unstickered").trim() || "#2b2f2e";
   glowTextures = { band: makeGlowTexture(), ramp: makeFlatLightTexture() };
-  glowMap.value = flatLight() ? glowTextures.ramp : glowTextures.band;
+  glowMap.value = glowTextures.band;
   const glowMats = new Map<string, any>();
   const glowMatFor = (c: Color, open: number) => {
     const key = `${c}/${open}`;
@@ -1116,14 +1116,18 @@ let shaftDepthOnly: any = null;
 // The temporary tuning panel's settings, shared by every shaft's material.
 const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([k, v]) => [k, { value: v }])) as { [K in keyof typeof SHAFT_TUNING_DEFAULTS]: { value: number } };
 const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
-const GLOW_LIGHT_KEY = "xcube-lab-glow-light";
+// The 3D view's glow is the light from each hidden sticker; the Display panel's Glow as
+// light switch turned off draws the edge bands instead, and that choice is kept.
+const GLOW_BANDS_KEY = "xcube-lab-glow-bands";
 let glowLight = (() => {
   try {
-    return localStorage.getItem(GLOW_LIGHT_KEY) === "1";
+    return localStorage.getItem(GLOW_BANDS_KEY) !== "1";
   } catch {
-    return false;
+    return true;
   }
 })();
+/** Whether the temporary Light settings panel shows (the Display panel's switch, not kept). */
+let lightSettingsShown = false;
 const HALO_LAYER = 5; // the editor's highlight in the 3D view
 const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
 const HALO_ARROW_LAYER = 12; // the arrow to haloed pieces behind the puzzle, 3D view only
@@ -1442,21 +1446,37 @@ function placeShaftTuning() {
   tune.style.top = `${Math.max(4, Math.min(view.bottom + 4, bottom - tune.offsetHeight - 4))}px`;
 }
 
-/** Whether Glow as light is in use: the placement editor's glow is drawn per slot with the bands, so the light stays off there. */
-function flatLight() {
+/** Whether the 3D view's glow is the light: the placement editor's glow is drawn per slot with the bands, so the light stays off there. */
+function lightInUse() {
   return glowLight && !edit?.placement;
+}
+
+/**
+ * Draws with every glow material reading the flat view's ramp, then puts the bands'
+ * falloff back for the 3D view. The two views share the bands' meshes and materials.
+ */
+function withFlatGlow<T>(draw: () => T): T {
+  if (!glowTextures) return draw();
+  glowMap.value = glowTextures.ramp;
+  try {
+    return draw();
+  } finally {
+    glowMap.value = glowTextures.band;
+  }
 }
 
 function applyGlowSettings() {
   const draft = edit?.placement;
   const enabled3d = draft?.glow ?? glowOn["3d"];
   ($("glow") as HTMLInputElement).checked = draft ? enabled3d : enabled3d && glowOn.flat;
-  const light = flatLight();
-  // The 3D view draws the bands only without the light, so the flat view can have them all:
-  // with the light, the light's ramp, shown at rest (renderNetAnimation).
-  if (glowTextures) glowMap.value = light ? glowTextures.ramp : glowTextures.band;
+  const light = lightInUse();
   const tune = document.getElementById("shaft-tune");
-  if (tune) tune.hidden = !(light && enabled3d);
+  if (tune) tune.hidden = !(light && enabled3d && lightSettingsShown);
+  const settings = document.getElementById("light-settings") as HTMLInputElement | null;
+  if (settings) {
+    settings.checked = lightSettingsShown;
+    settings.closest("label")!.hidden = !(light && enabled3d);
+  }
   placeShaftTuning();
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
@@ -1789,7 +1809,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", r
 
 /** Draw the occupied volume with the same settings in the view and probe. */
 function drawPuzzleView(cam: any) {
-  const shafts = glowOn["3d"] && glowLight;
+  const shafts = glowOn["3d"] && lightInUse();
   if (aoOn["3d"] || shafts) prepareVolumePieces().update(pivot, aoOn["3d"], true);
   else volumeOcclusion.update(pivot, false);
   if (shafts && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
@@ -2639,9 +2659,9 @@ function renderNetAnimation() {
   // Each camera draws only the squares, and the glow bands, that face it: the others face
   // away from it, and would only be thrown out after the work of drawing them.
   const flat = flatFacingMeshes();
-  // The light's ramp shows only at rest: it stands for light seen edge-on, which a turning
-  // layer's faces aren't, and the bands' exposure during a turn is the 3D view's.
-  const rampOff = glowMap.value === glowTextures?.ramp && turning();
+  // The flat view's glow is the light's ramp, shown only at rest: it stands for light seen
+  // edge-on, which a turning layer's faces aren't.
+  const rampOff = turning();
   flatGlowDrawn = glowOn.flat && !rampOff;
   let calls = 0;
   for (const el of net.querySelectorAll<HTMLElement>(".netface")) {
@@ -2656,7 +2676,7 @@ function renderNetAnimation() {
     const restore = selectFlatFacing(cam, flat);
     const mask = cam.layers.mask;
     if (rampOff) cam.layers.disable(GLOWNET_LAYER);
-    netRenderer.render(scene, cam);
+    withFlatGlow(() => netRenderer.render(scene, cam));
     cam.layers.mask = mask;
     restore();
     calls += netRenderer.info.render.calls;
@@ -4813,10 +4833,16 @@ function bindUI() {
     showBusy("Updating edge glow…");
     glowLight = light.checked;
     try {
-      localStorage.setItem(GLOW_LIGHT_KEY, glowLight ? "1" : "0");
+      if (glowLight) localStorage.removeItem(GLOW_BANDS_KEY);
+      else localStorage.setItem(GLOW_BANDS_KEY, "1");
     } catch {
       /* storage unavailable */
     }
+    applyGlowSettings();
+  });
+  const settings = $("light-settings") as HTMLInputElement;
+  settings.addEventListener("change", () => {
+    lightSettingsShown = settings.checked;
     applyGlowSettings();
   });
   setupShaftTuning();
@@ -8828,6 +8854,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     if (mode === "drawn" && layer === 0) drawPuzzleView(cam);
+    else if (flatLayer) withFlatGlow(() => renderer.render(scene, cam));
     else renderer.render(scene, cam);
     renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
   } finally {
@@ -8842,7 +8869,8 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
 
 function probeDrawnLight(includeGlow: boolean) {
   const size = 192;
-  const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow ? GLOW3D_LAYER : undefined);
+  const glow = camera.layers.isEnabled(SHAFT_LAYER) ? SHAFT_LAYER : GLOW3D_LAYER;
+  const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow ? glow : undefined);
   return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
 }
 
@@ -9540,7 +9568,7 @@ function installProbe() {
       return { shaded, channels, edgeErr, middle, darkest, oneBand: 1 - FLAT_EDGE_DARK };
     },
     /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
-    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowLight: camera.layers.isEnabled(SHAFT_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), glowLightFlat: !!glowTextures && glowMap.value === glowTextures.ramp, flatGlowDrawn, shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
+    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER) || camera.layers.isEnabled(SHAFT_LAYER), glowBands: camera.layers.isEnabled(GLOW3D_LAYER), glowLight: camera.layers.isEnabled(SHAFT_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), flatGlowDrawn, shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
     /** The color on the specified model face (null for plastic or empty). */
     model(slot: string, face: string | number) {
       return probeFaceAt(app.current, slotByName(slot), face)?.sticker?.color ?? null;

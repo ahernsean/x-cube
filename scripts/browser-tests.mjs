@@ -429,7 +429,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 5 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 6 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -2872,8 +2872,8 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow glow-light shade shadows gloss" && layout.oneColumn && layout.reachable,
-      `all five switches are reachable and stacked in one column (${layout.switches})`);
+    check(layout.switches === "glow glow-light light-settings shade shadows gloss" && layout.oneColumn && layout.reachable,
+      `all six switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
 
@@ -2998,13 +2998,9 @@ labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and t
   check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Edge glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
 });
 
-labTest("glow light: the test switch draws each hidden sticker's light in place of the edge bands, in the 3D view, and is kept", async ({ page, check, probe, flip, settle }) => {
-  const before = await probe("effects");
-  check(before.glow3d && !before.glowLight, "the edge bands are drawn by default");
-  await flip("glow-light", true);
-  await settle();
+labTest("glow light: the 3D view's glow is each hidden sticker's light by default, and the switch's choice of the bands is kept", async ({ page, check, probe, flip, settle }) => {
   const on = await probe("effects");
-  check(on.glowLight && !on.glow3d && on.glowFlat && on.glowLightFlat, `the light replaces the bands in the 3D view, and the flat view draws its ramp (${JSON.stringify(on)})`);
+  check(on.glowLight && !on.glowBands && on.glow3d && on.glowFlat, `the light, not the bands, is the 3D view's glow by default (${JSON.stringify(on)})`);
   const { changed, colored, depth } = await probe("glowLightPixels");
   check(changed > 200 && colored > 0.5 * changed, `the light colors the view around the puzzle (${colored} of ${changed} pixels changed take a sticker's hue)`);
   // The light ends each line of sight at the nearest piece, read from a depth image of the
@@ -3014,33 +3010,41 @@ labTest("glow light: the test switch draws each hidden sticker's light in place 
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const drawn = await probe("shaftDepthSize");
   check(drawn.depth?.join() === drawn.view.join(), `the pieces' depth is drawn at the size of the 3D view (${JSON.stringify(drawn)})`);
-  await page.reload();
-  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
-  check(await page.$eval("#glow-light", (b) => b.checked) && (await probe("effects")).glowLight, "the switch is kept on the device");
   await flip("glow-light", false);
   await settle();
   const off = await probe("effects");
-  check(off.glow3d && !off.glowLight, "switched off, the edge bands come back");
+  check(off.glowBands && !off.glowLight && off.glowFlat, `switched off, the 3D view draws the edge bands (${JSON.stringify(off)})`);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+  check(!(await page.$eval("#glow-light", (b) => b.checked)) && (await probe("effects")).glowBands, "the bands, once chosen, are kept on the device");
+  await flip("glow-light", true);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+  check(await page.$eval("#glow-light", (b) => b.checked) && (await probe("effects")).glowLight, "and so is going back to the light");
 });
 
-labTest("glow light: the flat view draws the light's ramp, measured from the 3D view, in place of the bands' falloff", async ({ check, probe, flip, settle }) => {
+labTest("glow light: the flat view's glow is the light's ramp, measured from the 3D view, whichever glow the 3D view draws", async ({ check, probe, flip, settle }) => {
   // Rx.UB's back sticker, seen from above: its glow lies in the up face's plane, past the back face.
   const past = [0.05, 0.2, 0.3, 0.4];
   const at = () => probe("glowAt", "Rx.UB", "U", past.map((d) => [["U", 0.47], ["B", 0.5 + d]]));
-  const bands = await at();
-  await flip("glow-light", true);
-  await settle();
-  const ramp = await at();
   // FLAT_LIGHT: 0.7 to 0.1 past the face, then a smoothstep to nothing at 0.35.
   const want = past.map((d) => { const t = Math.min(1, Math.max(0, (d - 0.1) / 0.25)); return 0.7 * (1 - t * t * (3 - 2 * t)); });
-  check(ramp.every((a, i) => Math.abs(a - want[i]) < 0.06), `the flat view's glow follows the ramp (${fmt(ramp)}, want ${fmt(want)})`);
-  check(ramp[1] > bands[1] + 0.1, `the ramp holds farther out than the bands (${fmt(ramp)}; bands ${fmt(bands)})`);
+  const near = (got) => got.every((a, i) => Math.abs(a - want[i]) < 0.06);
+  const light = await at();
+  check(near(light), `the flat view's glow follows the ramp (${fmt(light)}, want ${fmt(want)})`);
+  await flip("glow-light", false);
+  await settle();
+  const bands = await at();
+  check(near(bands), `with the 3D view drawing the bands, the flat view keeps the ramp (${fmt(bands)})`);
+  // The two views share the bands' materials: the 3D view's bands keep their own falloff,
+  // which is about 0.3 opaque where the ramp is about 0.45.
+  const [band3d] = await probe("glowAt", "Rx.UB", "3d", [[["U", 0.47], ["B", 0.7]]]);
+  check(band3d < 0.38, `the 3D view's bands keep their falloff (${band3d.toFixed(2)} at 0.2 past the face)`);
 });
 
 labTest("glow light: the flat view shows the light's ramp only at rest, not while a layer turns", async ({ page, check, probe, flip, settle }) => {
   // The flat view is drawn only while it is on screen.
   await page.click(`[data-tab="flat"]`);
-  await flip("glow-light", true);
   await settle();
   await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
   check((await probe("effects")).flatGlowDrawn, "at rest the flat view draws its glow");
@@ -3059,12 +3063,12 @@ labTest("glow light: the flat view shows the light's ramp only at rest, not whil
   await page.evaluate(() => document.querySelector('[data-move="R"]').click());
   await midTurn();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  check((await probe("effects")).flatGlowDrawn, "the bands, without the light, show while a layer turns");
+  check(!(await probe("effects")).flatGlowDrawn, "with the 3D view drawing the bands, the flat view still draws none while a layer turns");
 }, { motion: true });
 
-labTest("glow light: the temporary Light settings panel shows just under the 3D view while the light is on, and its sliders change it", async ({ page, check, probe, flip, settle }) => {
-  check(await page.$eval("#shaft-tune", (e) => e.hidden), "no Light settings with the edge bands");
-  await flip("glow-light", true);
+labTest("glow light: the temporary Light settings panel shows just under the 3D view when its switch is on, and its sliders change the light", async ({ page, check, probe, flip, settle }) => {
+  check(await page.$eval("#shaft-tune", (e) => e.hidden), "no Light settings until asked for");
+  await flip("light-settings", true);
   await settle();
   const boxes = await page.evaluate(() => [document.getElementById("scene"), document.getElementById("shaft-tune")].map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }));
   const [view, panel] = boxes;
@@ -3083,7 +3087,7 @@ labTest("glow light: the temporary Light settings panel shows just under the 3D 
   check(settings?.shaftHeight === 1.4 && settings.lightStrength === 0, `debug info reports the settings (${JSON.stringify(settings)})`);
   await flip("glow-light", false);
   await settle();
-  check(await page.$eval("#shaft-tune", (e) => e.hidden), "the panel goes with the light");
+  check(await page.$eval("#shaft-tune", (e) => e.hidden) && await page.$eval("#light-settings", (e) => e.closest("label").hidden), "the panel and its switch go with the light");
 });
 
 labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera, and the fade sliders stay in order", async ({ page, check, probe, flip, settle }) => {
@@ -3120,7 +3124,7 @@ labTest("glow light: the Axis Cube's placement editor glows with the bands, whic
   await page.locator("#render-btn").click();
   await settle();
   const fx = await probe("effects");
-  check(fx.glow3d && !fx.glowLight && await page.locator("#shaft-tune").isHidden(),
+  check(fx.glowBands && !fx.glowLight && await page.locator("#shaft-tune").isHidden(),
     `glow in the placement editor is the bands, with no Light settings (${JSON.stringify(fx)})`);
 });
 
@@ -3159,7 +3163,7 @@ labTest("glow light: a light's corners are rounded as its sticker's, so a pointe
 });
 
 labTest("glow light: the Light settings panel stays on screen when the 3D view reaches the bottom", async ({ page, check, flip, settle }) => {
-  await flip("glow-light", true);
+  await flip("light-settings", true);
   await settle();
   const box = () => page.evaluate(() => { const r = document.getElementById("shaft-tune").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: innerHeight }; });
   const b = await box();

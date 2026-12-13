@@ -547,8 +547,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Shadows, Gloss and turning Edge glow on also use the notice for first-use work.
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
-- **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
-  and Gloss switches in a single column, over the view and over the edge labels. Keep
+- **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Glow as light,
+  Light settings (while the light is on), Shading, Shadows and Gloss switches in a single column, over the view and over the edge labels. Keep
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
@@ -667,10 +667,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the pieces are right then: a face between a turning layer and its neighbors is
   exposed, and glows, from just after the turn starts until just before it ends. The
   bands and their joints are built from each piece's faces and edges for every puzzle;
-  Flat uses the same bands with their ends faded.
-- **Glow as light (test):** a Display switch, off by default and kept on the device
-  (`xcube-lab-glow-light`), that replaces the 3D view's edge bands with light from each
-  hidden sticker (`src/web/glow-shaft.ts`): a shaft standing on the sticker's outline with
+  the 3D view draws them only with Glow as light off (below). Flat uses the same bands with
+  their ends faded and the light's ramp in place of their falloff.
+- **Glow as light:** the 3D view's glow by default: light from each
+  hidden sticker (`src/web/glow-shaft.ts`), in place of the edge bands. The Display
+  panel's Glow as light switch turned off draws the bands instead, a choice kept on the device
+  (`xcube-lab-glow-bands`): a shaft standing on the sticker's outline with
   sides straight out from it (no widening: the owner wants the gaps between stickers to
   show in the haze), whose shader steps along the line of sight adding up a haze's glow.
   Its corners are rounded as the sticker's are, circular arcs of the same radius on every
@@ -686,7 +688,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   thin pieces. Light blocked on its way from the sticker is still read from the shading's
   occupied volume (kept up to date even with Shading off). Haze in front of a piece is as
   bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
-  owner saw). While it is on, a temporary **Light settings** panel (`setupShaftTuning`,
+  owner saw). While the Display panel's **Light settings** switch is on (shown with the
+  light, off at each load), a temporary **Light settings** panel (`setupShaftTuning`,
   `placeShaftTuning`) sits just under the 3D view, as wide as it, so both show at once on a
   phone (pinned to the bottom of the screen it was out of sight of the view), moving up
   over the view only where the view reaches the bottom of the screen (on an iPad, Grid
@@ -708,16 +711,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   starting from the closest of 245 settings to the bands from in front and above (Height 0.25,
   At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
-  material, so the step guide's grays and the editor's paint carry over. The flat view
-  draws the bands' geometry with the light's profile in place of their falloff (`FLAT_LIGHT`,
-  one texture every glow material shares, `glowMap`): measured from the 3D view's light at
+  material, so the step guide's grays and the editor's paint carry over. The flat view's
+  glow, whichever the 3D view draws, is the bands' geometry with the light's profile in
+  place of their falloff (`FLAT_LIGHT`; every glow material reads one shared texture,
+  `glowMap`, set to the ramp while the flat view draws, `withFlatGlow`): measured from the 3D view's light at
   the defaults, seen edge-on (Front view, solved X-Cube, the right extension's stickers), it
   is 0.7 opaque to 0.1 of a piece past the sticker's face, then a smoothstep to nothing at
   0.35 (a straight line fitted five times worse). Seen straight on, every hidden sticker in
   the flat view is edge-on, so a single ramp is all the light would show there, and it
   needs no rounded corners at that size. It shows only at rest (`turning`): while a layer
-  turns the flat view draws no glow. The Axis Cube's placement editor keeps the bands, whose glow is drawn piece by piece. A prototype for comparing with the bands, which misdraw at the Axis
-  Cube's sharp corners.
+  turns the flat view draws no glow. The Axis Cube's placement editor keeps the bands, whose glow is drawn piece by piece.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow
