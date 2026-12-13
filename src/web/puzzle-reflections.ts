@@ -9,6 +9,8 @@ const NEAR = 1.15;
 const PLASTIC_RANGE = 3;
 const MIRROR_RANGE = 12;
 const RECORD = 5;
+const COAT_IOR = 1.65;
+const COAT_F0 = ((COAT_IOR - 1) / (COAT_IOR + 1)) ** 2;
 
 type PhysicalMesh = Three.Mesh<Three.BufferGeometry, Three.MeshPhysicalMaterial>;
 type Face = {
@@ -383,9 +385,16 @@ export class PuzzleReflections {
     const previous = mat.onBeforeCompile;
     const key = mat.customProgramCacheKey();
     this.materials.add(mat);
-    mat.customProgramCacheKey = () => this.mode ? key + "/local-clearcoat/" + surface : key;
+    mat.customProgramCacheKey = () => key + (this.mode ? "/local-clearcoat/" + surface : "/room-clearcoat");
     mat.onBeforeCompile = (program, renderer) => {
       previous.call(mat, program, renderer);
+      // Three.js fixes the coat's Fresnel reflectance at 4%. Set the coat's own IOR
+      // before the lighting pass so the key light, studio and puzzle use the same coat.
+      program.fragmentShader = program.fragmentShader.replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
+#ifdef USE_CLEARCOAT
+material.clearcoatF0 = vec3(${COAT_F0.toFixed(6)});
+#endif
+`);
       // Three.js retains the last compiled variant's uniforms when switching
       // to a cached program. Keep the bindings available for both variants.
       Object.assign(program.uniforms, {
@@ -422,8 +431,8 @@ if (${plastic
   const bool mirror = ${!plastic};
 #endif
   local = localReflection(incident, normalize(coatNormal), material.clearcoatRoughness, ${plastic}, mirror);
-  // Blend into the same indirect clear-coat lobe that already carries the studio.
-  clearcoatRadiance = mix(clearcoatRadiance, local.rgb / max(local.a, 0.001), local.a * ${plastic ? "0.80" : "0.85"});
+  // The local color is premultiplied by coverage. The studio fills the rest.
+  clearcoatRadiance = local.rgb + (1.0 - local.a) * clearcoatRadiance;
 }
 #endif
 `)

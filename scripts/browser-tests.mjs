@@ -3006,7 +3006,8 @@ labTest("reflections: a tilted sticker reflects its yellow neighbor and loses th
   check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
     `the same reflected sticker contributes neutral gray when shown gray (${gray.join("/")})`);
   const studio = await sample(0), coat = await sample(1);
-  check(coat[3] === 255 && coat[0] - coat[2] > studio[0] - studio[2] + 8, "the reflected tint reaches the rendered clear coat");
+  check(coat[3] === 255 && coat[0] - coat[2] >= studio[0] - studio[2] + 34,
+    `the reflected tint stands out on the rendered coat (${studio.join("/")} → ${coat.join("/")})`);
 
   await page.getByRole("button", { name: "Display options" }).click();
   const toggle = page.getByRole("checkbox", { name: "Bump map" });
@@ -3043,7 +3044,7 @@ labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is o
   const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
   const studio = await sample(0), coat = await sample(1), gray = await sample(2, ["DR", 3]);
   const addedChroma = (channel) => (coat[channel] - coat[2]) - (studio[channel] - studio[2]);
-  check(addedChroma(0) > 10 && addedChroma(1) > 10,
+  check(addedChroma(0) >= 21 && addedChroma(1) >= 17,
     `the rounded plastic picks up a yellow reflection (${studio.join("/")} → ${coat.join("/")})`);
   check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
     `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
