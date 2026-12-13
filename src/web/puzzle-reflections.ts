@@ -386,11 +386,13 @@ export class PuzzleReflections {
     mat.customProgramCacheKey = () => this.mode ? key + "/local-clearcoat/" + surface : key;
     mat.onBeforeCompile = (program, renderer) => {
       previous.call(mat, program, renderer);
-      if (!this.mode) return;
+      // Three.js retains the last compiled variant's uniforms when switching
+      // to a cached program. Keep the bindings available for both variants.
       Object.assign(program.uniforms, {
         localPlanes: { value: this.texture }, localColor: { value: this.colorVolume },
         localFromWorld: this.fromWorld, localPieceCount: this.count, localReceiverCount: this.receivers, localReflectionMode: this.reflectionMode,
       });
+      if (!this.mode) return;
       program.vertexShader = `
 uniform mat4 localFromWorld;
 attribute float localReflectionReceiver;

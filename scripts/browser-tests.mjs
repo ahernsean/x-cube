@@ -3006,7 +3006,7 @@ labTest("reflections: a tilted sticker reflects its yellow neighbor and loses th
   check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
     `the same reflected sticker contributes neutral gray when shown gray (${gray.join("/")})`);
   const studio = await sample(0), coat = await sample(1);
-  check(coat[0] - coat[2] > studio[0] - studio[2] + 8, "the reflected tint reaches the rendered clear coat");
+  check(coat[3] === 255 && coat[0] - coat[2] > studio[0] - studio[2] + 8, "the reflected tint reaches the rendered clear coat");
 
   await page.getByRole("button", { name: "Display options" }).click();
   const toggle = page.getByRole("checkbox", { name: "Bump map" });
