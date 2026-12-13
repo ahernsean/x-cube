@@ -581,8 +581,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   (`src/web/tuning.ts`: a key, a label, a group, a default and a range, declared where the
   setting is used), as a slider by group, and changes it live: code reads the setting's
   `value`, or hands the setting itself to three.js as a uniform, or gives an `onChange`
-  for what must be redone. A changed value shows in the highlight, and a tap on it puts
-  it back; **Reset all** puts every one back, and **Copy changes** copies the changed ones
+  for what must be redone. Under the heading, "Tunable settings. Tap a value to reset it to its default."
+  A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones
   as JSON, to hand to an agent to make them the defaults. The values are never kept: the
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
   the changed ones (`tuning`) but Paste debug info doesn't set them. For a pull request

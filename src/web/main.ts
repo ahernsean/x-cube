@@ -3580,7 +3580,7 @@ function setupDebugPanel() {
       out.textContent = t.value.toFixed(stepDigits(t.step));
       out.classList.toggle("changed", changed);
       out.disabled = !changed;
-      out.title = changed ? `Back to ${t.default.toFixed(stepDigits(t.step))}` : "The default";
+      out.title = changed ? `Reset to its default, ${t.default.toFixed(stepDigits(t.step))}` : "Its default";
     }
     const changed = Object.keys(changedTunables()).length > 0;
     ($("tune-copy") as HTMLButtonElement).disabled = ($("tune-reset") as HTMLButtonElement).disabled = !changed;
