@@ -607,8 +607,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the changed ones (`tuning`) but Paste debug info doesn't set them. For a pull request
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
-  lighting's exposure, key light and room light are declared there for good (group
-  Lighting).
+  lighting's exposure, key light and room light are declared there for now (group
+  Lighting), as an example of a setting in use. The comment at the top of
+  `src/web/tuning.ts` shows how to declare each kind (a slider, a switch, a menu).
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
@@ -717,16 +718,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   ever covered), and darkening the light where the volume had a piece there changed no
   pixel in 56 positions and views, nor part-way through turns. Haze in front of a piece is as
   bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
-  owner saw). Its settings are in the Debug panel, group Glow (`shaftTuning`, keys
-  `glow.*`): the light's
+  owner saw). Its settings (`SHAFT_TUNING_DEFAULTS`, uniforms shared by every shaft as
+  `shaftTuning`; tuned by eye in the Debug panel, then made fixed, and the probe's
+  `setShaftSetting` changes one for a test): the light's
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
   its density at the sticker, its overall strength, and the
-  range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the
+  range over which it fades as the sticker turns toward the camera (`fadeStart`, `fadeEnd`: the
   dot product of the sticker's normal and the direction from its middle to the camera,
   taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's
   light faced the camera less than the near ones, and a cutoff there left floating
-  dashes, as the owner saw on an iPad; -0.3 and 0.3; moving either slider past the
-  other pushes it along). A light h tall seen at an
+  dashes, as the owner saw on an iPad; -0.3 and 0.3). A light h tall seen at an
   angle stands out about sqrt(1 - facing^2) h past the puzzle's edge, so the
   shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
   `SHAFT_DEPTH`) and every light shows about Height wide, as the edge glow it replaced did; with a

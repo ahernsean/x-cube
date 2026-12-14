@@ -6,6 +6,31 @@
  * menu). A setting's object has a `value` field, so it can stand as a three.js uniform
  * itself. Values are never kept: each page load starts from the defaults, which is where a
  * value settled on belongs once tuning is done.
+ *
+ * To add one, declare it once, where the code that uses it runs, under a key of its group
+ * and its name. One of each kind (the Lighting group's sliders, in main.ts, are real ones):
+ *
+ *   // A slider: a number with a range. step defaults to a hundredth of the range.
+ *   const exposure = tunable("light.exposure", {
+ *     label: "Exposure", group: "Lighting", default: 1.33, min: 0.5, max: 2, step: 0.01,
+ *     onChange: (v) => { renderer.toneMappingExposure = v; },
+ *   });
+ *
+ *   // A switch: a boolean default. The panel shows it as a checkbox, on or off.
+ *   const shadows = tunable("light.shadows", { label: "Shadows", group: "Lighting", default: true });
+ *
+ *   // A menu: a list of options, each a value, or a value and the words to show where they
+ *   // differ. The default must be one of the values.
+ *   const tone = tunable("light.tone", {
+ *     label: "Tone mapping", group: "Lighting", default: "neutral",
+ *     options: ["neutral", { value: "aces", label: "ACES filmic" }],
+ *   });
+ *
+ * Then read `exposure.value` each time it is used, or hand `exposure` itself to three.js as
+ * a uniform, or give `onChange` for whatever must be redone when the value changes (a value
+ * read only once, when something is built, needs onChange). The `tuning:` browser tests
+ * declare a switch and a menu the same way, through the probe's `declareTunable`. Once a
+ * value is settled, take the setting out and make that value the code's own.
  */
 export type TunableValue = number | boolean | string;
 

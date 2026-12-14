@@ -16,7 +16,7 @@ import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { makeStickerGlow } from "./glow-mesh.ts";
-import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial } from "./glow-shaft.ts";
+import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial, type ShaftTuning } from "./glow-shaft.ts";
 import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
@@ -1069,23 +1069,8 @@ let warmShaft: any; // holds the lights' program across puzzle changes (warmPuzz
 // The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
 let shaftDepth: any = null;
 let shaftDepthOnly: any = null;
-/**
- * The light's settings, in the Debug panel (group Glow), shared by every shaft's
- * material as uniforms. Fade from never passes Gone at: moving one past the other
- * pushes it along.
- */
-const shaftTuning = (() => {
-  const d = SHAFT_TUNING_DEFAULTS;
-  const light = (key: string, label: string, def: number, min: number, max: number, step: number, onChange?: (v: number) => void) =>
-    tunable(`glow.${key}`, { label, group: "Glow", default: def, min, max, step, onChange });
-  return {
-    shaftHeight: light("height", "Height", d.shaftHeight, 0.1, SHAFT_DEPTH, 0.02),
-    baseDensity: light("atSticker", "At the sticker", d.baseDensity, 0.5, 40, 0.5),
-    lightStrength: light("overall", "Overall", d.lightStrength, 0, 1, 0.02),
-    fadeStart: light("fadeFrom", "Fade from", d.fadeStart, -0.3, 0.3, 0.01, (v) => setTunable("glow.goneAt", Math.max(shaftTuning.fadeEnd.value, v))),
-    fadeEnd: light("goneAt", "Gone at", d.fadeEnd, -0.3, 0.3, 0.01, (v) => setTunable("glow.fadeFrom", Math.min(shaftTuning.fadeStart.value, v))),
-  };
-})();
+/** The light's settings, shared by every shaft's material as uniforms. */
+const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([name, value]) => [name, { value }])) as unknown as ShaftTuning;
 const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
 const HALO_LAYER = 5; // the editor's highlight in the 3D view
 const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
@@ -8995,6 +8980,11 @@ function installProbe() {
     /** The 3D view's exposure and its two lights' strengths, as the Debug panel's Lighting settings set them. */
     lighting: () => ({ exposure: renderer.toneMappingExposure, key: keyLight ? keyLight.intensity / ("useLegacyLights" in renderer ? 1 : Math.PI) : null, env: scene.environmentIntensity }),
     axisDrawnFrame: probeDrawnLight,
+    /** Sets one of the light's settings (SHAFT_TUNING_DEFAULTS names them) until the page reloads. */
+    setShaftSetting(name: keyof ShaftTuning, value: number) {
+      shaftTuning[name].value = value;
+      requestDraw();
+    },
     /** Pixels of the 3D view the light shafts change, and how many of those take a sticker's hue (not a gray). */
     glowLightPixels: () => {
       const n = 160, plain = probeImage(camera, 0, n, n, "drawn"), lit = probeImage(camera, 0, n, n, "drawn", SHAFT_LAYER);

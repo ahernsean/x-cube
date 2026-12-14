@@ -3207,33 +3207,24 @@ labTest("glow light: the flat view shows the light's ramp only at rest, not whil
   check((await probe("effects")).flatGlowDrawn, "once the turn ends, the glow is back");
 }, { motion: true });
 
-// Moves a Debug panel slider, as a finger on it does, and reads one back.
-const slideTunable = (page, key, v) => page.$eval(`[data-tune="${key}"] input`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
-const tunableValue = (page, key) => page.$eval(`[data-tune="${key}"] input`, (e) => e.valueAsNumber);
-
-labTest("glow light: the light's settings are in the Debug panel, and its sliders change the light", async ({ page, check, probe, settle }) => {
+labTest("glow light: the light's settings are fixed, not in the Debug panel, and they change the light", async ({ page, check, probe, settle }) => {
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
   await page.keyboard.press("Escape");
   await settle();
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
-  const keys = ["height", "atSticker", "overall", "fadeFrom", "goneAt"].map((k) => `glow.${k}`);
-  check(keys.every((k) => rows.includes(k)), `the Debug panel lists the light's settings (${rows.join(", ")})`);
-  await slideTunable(page, "glow.height", 0.2);
+  check(rows.length > 0 && !rows.some((k) => k.startsWith("glow.")), `the Debug panel lists no light settings (${rows.join(", ")})`);
+  await probe("setShaftSetting", "shaftHeight", 0.2);
   const low = (await probe("glowLightPixels")).changed;
-  await slideTunable(page, "glow.height", 1.4);
+  await probe("setShaftSetting", "shaftHeight", 1.4);
   const high = (await probe("glowLightPixels")).changed;
   check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
-  const kinds = await page.$$eval('#tune-list [data-tune^="glow."]', (els) => Object.fromEntries(els.map((e) => [e.dataset.tune, e.dataset.kind])));
-  check(Object.values(kinds).every((k) => k === "slider") && !("glow.gridShade" in kinds) && !("glow.evenWidth" in kinds), `the light's settings are all sliders, with no Grid shading or Even width (${JSON.stringify(kinds)})`);
-  await slideTunable(page, "glow.overall", 0);
+  await probe("setShaftSetting", "lightStrength", 0);
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
-  const tuning = JSON.parse(await probe("debugInfo")).tuning;
-  check(tuning?.["glow.height"] === 1.4 && tuning["glow.overall"] === 0, `debug info reports the settings changed (${JSON.stringify(tuning)})`);
   check(await page.$$eval("#render-pop input[type=checkbox]", (els) => els.map((e) => e.id).join()) === "glow,shade,shadows,gloss", "the Display panel has no Light settings switch");
 });
 
-labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera, and the fade sliders stay in order", async ({ page, check, probe, flip, settle }) => {
+labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera", async ({ check, probe, settle }) => {
   await settle();
   // From straight above, the side stickers are nearly edge-on: their middles face the
   // camera by about -0.2, and the far ends of their lights by less. A cutoff at -0.24
@@ -3242,17 +3233,13 @@ labTest("glow light: a sticker's light fades as a whole, by how its middle faces
   const info = JSON.parse(await probe("debugInfo"));
   info.view = [0.61447, -0.34774, -0.34573, 0.61804];
   await probe("restoreDebug", JSON.stringify(info)); await settle();
-  const set = (key, v) => slideTunable(page, `glow.${key}`, v);
-  const value = (key) => tunableValue(page, `glow.${key}`);
-  await set("fadeFrom", 0.2);
-  await set("goneAt", 0.25);
+  await probe("setShaftSetting", "fadeStart", 0.2);
+  await probe("setShaftSetting", "fadeEnd", 0.25);
   const all = (await probe("glowLightPixels")).changed;
-  await set("goneAt", -0.24);
-  check(await value("fadeFrom") === -0.24, "moving Gone at below Fade from pushes Fade from along");
+  await probe("setShaftSetting", "fadeStart", -0.24);
+  await probe("setShaftSetting", "fadeEnd", -0.24);
   const cut = (await probe("glowLightPixels")).changed;
   check(all > 100 && cut === 0, `seen from above, a cutoff at -0.24 takes the side stickers' light whole (${all} pixels lit with the cutoff at 0.25, ${cut} at -0.24)`);
-  await set("fadeFrom", 0.1);
-  check(await value("goneAt") === 0.1, "moving Fade from past Gone at pushes Gone at along");
 });
 
 labTest("glow light: the Axis Cube's placement editor glows with the light, on its confirmed pieces and their copies alone", async ({ page, check, probe, settle }) => {

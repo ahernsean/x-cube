@@ -23,7 +23,7 @@ import type { ShapeFace } from "../core/piece-faces.ts";
 export const SHAFT_DEPTH = 1.5;
 
 /**
- * Settings shared by every shaft, set in the Debug panel: how wide a light shows past the
+ * Settings shared by every shaft: how wide a light shows past the
  * puzzle's edge (piece widths; a light stands taller as its sticker turns away, to show
  * that wide from any angle, at most SHAFT_DEPTH), how dense the haze is at the sticker,
  * the most the light can cover what is behind it (0 to 1), and how the light fades as the sticker
