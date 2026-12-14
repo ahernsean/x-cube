@@ -39,6 +39,7 @@ const standalone =
   page +
   "\n</html>\n";
 if (process.argv.includes("--reflection-timing")) {
+  if (!page.includes("<!-- preview frame rate -->")) throw new Error("The preview frame rate marker is missing from the Lab page");
   // Cloudflare serves a single static file. The timing tool is opt-in on that test
   // page, and the embedded Lab uses temporary storage so its turns stay separate.
   const timing = readFileSync("scripts/reflection-timing.html", "utf8");
