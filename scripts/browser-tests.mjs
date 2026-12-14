@@ -1022,6 +1022,8 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
   });
   const usual = await layout();
   check(usual.scroll <= usual.h, `the page doesn't scroll at the usual height (${usual.scroll} for ${usual.h})`);
+  const labels = () => page.$$eval(".compass .cmp", (els) => els.map((e) => Math.round(e.offsetHeight)));
+  const labelsBefore = await labels();
   const grip = await page.locator("#scene-size").boundingBox();
   const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
   await page.mouse.move(x, y); await page.mouse.down();
@@ -1036,6 +1038,7 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
   check(tall > 700 && tall <= 844 - 80 + 1, `the view is as tall as the screen allows, 80 pixels short of it (${tall})`);
   const below = await layout();
   check(below.tabsBottom > below.h && below.scroll > below.h, `the tabs are pushed below the screen and the page can scroll (${below.tabsBottom}, ${below.scroll} for ${below.h})`);
+  check(JSON.stringify(await labels()) === JSON.stringify(labelsBefore), `the edge labels keep their size (${await labels()}, ${labelsBefore} before)`);
   check(below.stackH >= 0.4 * 844 - 1 && Math.abs(below.panelH - below.stackH) < 12, `the panels keep room to be used (${below.stackH}, panel ${below.panelH})`);
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   const scrolled = await layout();
