@@ -887,7 +887,10 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(near(light.exposure, 1.5) && near(light.key, 0.8), `its sliders set the 3D view's exposure and key light (${JSON.stringify(light)})`);
   const r = await readout("light.exposure");
   check(r.text === "1.50" && r.changed, `a changed value shows in the highlight (${JSON.stringify(r)})`);
-  const fonts = await page.$eval('[data-tune="light.exposure"]', (row) => [row, row.querySelector(".tune-value")].map((e) => getComputedStyle(e)));
+  const fonts = await page.$eval('[data-tune="light.exposure"]', (row) => [row, row.querySelector(".tune-value")].map((e) => {
+    const { fontFamily, fontVariantNumeric } = getComputedStyle(e);
+    return { fontFamily, fontVariantNumeric };
+  }));
   check(fonts[1].fontFamily === fonts[0].fontFamily && fonts[1].fontVariantNumeric === "tabular-nums",
     `its values are in the panel's own font, with digits of one width (${fonts[1].fontFamily}; ${fonts[1].fontVariantNumeric})`);
   const info = JSON.parse(await page.evaluate(() => window.xcubeProbe.debugInfo()));
