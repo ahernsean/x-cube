@@ -1827,8 +1827,10 @@ const AUDIT_REFLECTION_PARTS: [string, Parameters<typeof puzzleReflections.setVa
   ["Sticker reflections only", { plastic: false }],
   ["Plastic reflections only", { stickers: false }],
   ["Sticker reflections, one ray", { stickerRays: 1 }],
+  ["Plastic checking every piece", { faceLists: false }],
+  ["Reflections without the coarse fill", { wash: false }],
 ];
-const AUDIT_ALL_REFLECTIONS = { stickers: true, plastic: true, stickerRays: 5 as const };
+const AUDIT_ALL_REFLECTIONS = { stickers: true, plastic: true, stickerRays: 5 as const, faceLists: true, wash: true };
 const auditPixel = new Uint8Array(4);
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
@@ -2043,8 +2045,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       audit.puzzles.push(result);
       await say(`${name}, each part of a frame`);
       result.parts = await auditParts(plan);
-      const { plastic, stickerNear, stickerAll } = puzzleReflections.lists;
-      if (effects["local-reflections"]) result.reflectionLists = { plastic: Math.round(plastic * 10) / 10, stickerNear: Math.round(stickerNear * 10) / 10, stickerAll: Math.round(stickerAll * 10) / 10 };
+      if (effects["local-reflections"]) result.reflectionLists = Object.fromEntries(Object.entries(puzzleReflections.lists).map(([k, v]) => [k, Math.round(v * 10) / 10])) as PuzzleAudit["reflectionLists"];
       result.frames.push({ label: "As set", frame: await auditFrames(plan) });
       for (const [id, effect] of on) {
         await say(`${name}, ${effect} off`);
@@ -9639,7 +9640,13 @@ function installProbe() {
       runTimingAudit({ puzzles: PUZZLES.filter((p) => puzzles.includes(p.id)), frames, turns, rocks, ms }),
     timingAudit: () => lastAudit,
     /** The variant of the reflections' shader drawn ("" for the whole of it), and the programs that failed to compile. */
-    reflectionVariant: () => puzzleReflections.variantKey,
+    reflectionVariant: (variant?: Parameters<typeof puzzleReflections.setVariant>[0]) => {
+      if (variant) {
+        puzzleReflections.setVariant(variant);
+        requestDraw();
+      }
+      return puzzleReflections.variantKey;
+    },
     failedPrograms: () => (renderer.info.programs ?? []).filter((program: any) => program.diagnostics && !program.diagnostics.runnable).length,
     reflectionEnabled(enabled: boolean) {
       puzzleReflections.setMode(enabled ? 1 : 0);

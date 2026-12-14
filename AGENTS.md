@@ -639,8 +639,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   frames, three at a time back to back with one wait (an iPhone's GPU slows its clock
   between single frames, and a light frame timed as slow as a heavy one), as set, with
   each Display effect that is on switched off in turn, with the reflections on stickers
-  only, on plastic only, and with one ray on stickers instead of five
-  (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
+  only, on plastic only, with one ray on stickers instead of five, with the plastic checking
+  every piece, and without the coarse fill (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
   also gives how many pieces the reflections' shader checks for a pixel, on average
   (`reflectionLists`). Then it plays quarter turns and rocks the view back and forth, as
   set, with Faster motion, with each costly effect off (Reflections, Shading, Glow), with
@@ -825,7 +825,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Turning off Gloss removes the film. Turning off Bump map gives the sticker a smooth
   surface with sharp local reflections. With Bump map on, distant reflections soften.
   Reflections controls reflections between pieces on stickers and plastic. The studio
-  reflections remain available with the switch off.
+  reflections remain available with the switch off. For each pixel, the reflections'
+  shader checks only the pieces a ray from it can reach (`src/web/puzzle-reflections.ts`):
+  a sticker's, those in front of its face; the plastic's, those in front of the face its
+  pixel is on, or for a pixel on a rounded edge or corner, those in front of the planes of
+  its faces set in by the rounding radius (`localPlasticLists`). On an iPad the plastic's
+  reflections were most of a frame's time while every plastic pixel checked every piece;
+  a browser test checks that the near reflections drawn are the same, value for value.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on
   the X-Cube and 3x3x3. The editor engine matches colors to pieces by kind, reports
   problems, and offers correction hints. The Axis Cube offers a choice of pieces and

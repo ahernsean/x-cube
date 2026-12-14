@@ -3441,6 +3441,41 @@ labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is o
     `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
+labTest("reflections: plastic checking only the pieces in front of its face, edge or corner draws exactly what checking every piece does", async ({ page, probe, check, settle, gesture }) => {
+  const same = async (what) => {
+    const r = await page.evaluate(() => {
+      const p = window.xcubeProbe;
+      p.reflectionVariant({ faceLists: false });
+      const every = p.reflectionFrame(2, 240, 240);
+      p.reflectionVariant({ faceLists: true });
+      const lists = p.reflectionFrame(2, 240, 240);
+      let differ = 0, lit = 0;
+      for (let i = 0; i < every.length; i++) if (every[i] !== lists[i]) differ++;
+      for (let i = 3; i < every.length; i += 4) if (every[i] > 0) lit++;
+      return { differ, lit, failed: p.failedPrograms() };
+    });
+    check(r.differ === 0 && r.lit > 1000 && r.failed === 0, `${what}: the same near reflections (${r.differ} values differ, ${r.lit} pixels reflect a piece)`);
+  };
+  for (const [base, view] of [
+    ["GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", [0.17376, 0.2271, 0.03934, 0.95744]],
+    ["WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", [0.7, 0.1, -0.2, 0.68]],
+    ["C2:YTTK UBVU VUFH GROQ HWDZ AGIF", [0.18255, -0.30201, 0.00604, 0.93564]],
+    ["A2:YTTK UBVU VUFH GROQ HWDZ AGIG", [-0.3, 0.6, 0.2, 0.71]],
+  ]) {
+    await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base, view, zoom: 1.6 }));
+    await settle();
+    await same(base.slice(0, 9));
+  }
+  // Part-way through a turn, where the pieces' faces no longer line up.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
+  await settle();
+  const at = await probe("sticker", "Fx.R", "F");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
+  check(!(await probe("idle")), "the layer is held part-way through the turn");
+  await same("part-way through a turn");
+  await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
+}, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
+
 labTest("reflections: X-Cube plastic still reflects yellow farther from the seam", async ({ page, probe, check, settle }) => {
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1",
