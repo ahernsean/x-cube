@@ -3671,16 +3671,22 @@ labTest(
     await page.click("#debug-clear");
     const asked = await page.$eval("#debug-clear", (e) => ({ armed: e.classList.contains("armed"), text: e.textContent }));
     const before = await page.evaluate(() => window.__fakeDb.debug.size);
-    await page.evaluate(() => { window.__deleteFail = true; window.__deleteDelay = 300; window.__maxInFlight = 0; });
+    // The deletes wait until the test has read the button, so a slow runner can't skip "Clearing…".
+    const holdDeletes = () => page.evaluate(() => { window.__deleteHold = new Promise((r) => (window.__releaseDeletes = r)); });
+    await page.evaluate(() => { window.__deleteFail = true; window.__maxInFlight = 0; });
+    await holdDeletes();
     await page.click("#debug-clear");
     const during = await page.evaluate(() => ({ text: document.getElementById("debug-clear").textContent, faded: document.getElementById("debug-list").classList.contains("clearing") }));
+    await page.evaluate(() => window.__releaseDeletes());
     await page.waitForFunction(() => document.getElementById("debug-clear").classList.contains("failed"), null, { timeout: 5000 });
     const failed = await page.evaluate(() => ({ text: document.getElementById("debug-clear").textContent, list: !document.getElementById("debug-list").hidden, faded: document.getElementById("debug-list").classList.contains("clearing"), left: window.__fakeDb.debug.size }));
     check(asked.armed && asked.text === "Clear?" && during.text === "Clearing…" && during.faded && failed.text === "Not cleared" && failed.list && !failed.faded && failed.left === before, `if the database refuses, the clear says so beside the clock and keeps the list (${JSON.stringify({ asked, during, failed, before })})`);
     await page.evaluate(() => { window.__deleteFail = false; window.__maxInFlight = 0; });
+    await holdDeletes();
     await page.click("#debug-clear");
     await page.click("#debug-clear");
     const clearing = await page.$eval("#debug-clear", (e) => e.textContent);
+    await page.evaluate(() => window.__releaseDeletes());
     await page.waitForFunction(() => window.__fakeDb.debug.size === 0 && document.getElementById("debug-list").hidden, null, { timeout: 5000 });
     const gone = await page.evaluate(() => ({ drawn: getComputedStyle(document.getElementById("debug-list")).display !== "none", btn: document.getElementById("debug-clear").hidden, msg: document.getElementById("message").textContent, atOnce: window.__maxInFlight }));
     check(clearing === "Clearing…" && !gone.drawn && gone.btn && !/clear/i.test(gone.msg) && gone.atOnce === before, `the clear deletes every copy at once, and the list closing is the confirmation (${JSON.stringify({ clearing, gone, before })})`);
@@ -3714,14 +3720,14 @@ labTest(
             col(name).set(id, data);
             return { id };
           },
-          // Deletes can be made slow (__deleteDelay ms) or refused (__deleteFail); __inFlight
-          // and __maxInFlight count how many run at once.
+          // Deletes can be held until a test lets them go (__deleteHold, a promise) or refused
+          // (__deleteFail); __inFlight and __maxInFlight count how many run at once.
           doc: (id) => ({
             delete: async () => {
               window.__inFlight = (window.__inFlight ?? 0) + 1;
               window.__maxInFlight = Math.max(window.__maxInFlight ?? 0, window.__inFlight);
               try {
-                await new Promise((r) => setTimeout(r, window.__deleteDelay ?? 0));
+                await window.__deleteHold;
                 if (window.__deleteFail) throw new Error("refused");
                 col(name).delete(id);
               } finally {
