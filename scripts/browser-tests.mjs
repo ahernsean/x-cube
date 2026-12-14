@@ -914,6 +914,34 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(!(await page.evaluate(() => "tuning" in JSON.parse(window.xcubeProbe.debugInfo()))), "with nothing changed, debug info has no tuning");
 });
 
+labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a menu, each reset by a tap", async ({ page, check, probe }) => {
+  await probe("declareTunable", "test.switch", { label: "A switch", group: "Kinds", default: true });
+  await probe("declareTunable", "test.menu", { label: "A menu", group: "Kinds", default: "neutral", options: ["neutral", { value: "aces", label: "ACES filmic" }] });
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const row = (key) => page.$eval(`[data-tune="${key}"]`, (r) => {
+    const c = r.querySelector("input, select"), out = r.querySelector(".tune-value");
+    return { kind: r.dataset.kind, tag: c.tagName, type: c.type, checked: c.checked, value: c.value, options: c.tagName === "SELECT" ? [...c.options].map((o) => o.text).join() : "", font: getComputedStyle(c).fontSize, out: out.textContent, changed: out.classList.contains("changed") };
+  });
+  let sw = await row("test.switch"), menu = await row("test.menu");
+  check(sw.kind === "switch" && sw.type === "checkbox" && sw.checked && sw.out === "on" && !sw.changed, `a switch is a checkbox, on by its default (${JSON.stringify(sw)})`);
+  check(menu.kind === "choice" && menu.tag === "SELECT" && menu.value === "neutral" && menu.options === "neutral,ACES filmic" && menu.out === "" && menu.font === "16px", `a menu lists its options in words, its text 16px (${JSON.stringify(menu)})`);
+  await page.click("#tune-test-switch");
+  await page.selectOption("#tune-test-menu", "aces");
+  sw = await row("test.switch");
+  menu = await row("test.menu");
+  check(!sw.checked && sw.out === "off" && sw.changed && menu.value === "aces" && menu.out === "↺" && menu.changed, `changed, each shows in the highlight (${JSON.stringify({ sw, menu })})`);
+  const tuning = JSON.parse(await probe("debugInfo")).tuning;
+  check(tuning?.["test.switch"] === false && tuning["test.menu"] === "aces", `debug info reports them (${JSON.stringify(tuning)})`);
+  await page.click('[data-tune="test.switch"] .tune-value');
+  await page.click('[data-tune="test.menu"] .tune-value');
+  sw = await row("test.switch");
+  menu = await row("test.menu");
+  check(sw.checked && !sw.changed && menu.value === "neutral" && !menu.changed, `a tap on a changed value puts it back (${JSON.stringify({ sw, menu })})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
   // On a phone the Flat panel sits beside the others in the carousel, keeping its size, so
   // only whether it is in sight can tell it is hidden. A turn draws the views, so it is

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changedTunables, onTunables, resetTunables, setTunable, stepDigits, tunable, tunables } from "../src/web/tuning.ts";
+import { changedTunables, onTunables, resetTunables, setTunable, stepDigits, tunable, tunableText, tunables } from "../src/web/tuning.ts";
 
 test("tuning: a setting starts at its default, holds to its range, and reports only what changed", () => {
   const seen: number[] = [];
@@ -30,4 +30,25 @@ test("tuning: a setting starts at its default, holds to its range, and reports o
 
 test("tuning: a value shows as many decimals as its step needs", () => {
   assert.deepEqual([1, 0.1, 0.05, 0.001, 0.25].map(stepDigits), [0, 1, 2, 3, 2]);
+});
+
+test("tuning: a switch takes only booleans and a menu only its options, and both reset with the rest", () => {
+  resetTunables();
+  const seen: (boolean | string)[] = [];
+  const sw = tunable("test.switch", { label: "S", group: "Kinds", default: true, onChange: (v) => seen.push(v) });
+  const menu = tunable("test.menu", { label: "M", group: "Kinds", default: "neutral", options: ["neutral", { value: "aces", label: "ACES filmic" }], onChange: (v) => seen.push(v) });
+  const slider = tunable("test.slider", { label: "N", group: "Kinds", default: 0.5, min: 0, max: 1, step: 0.25 });
+  assert.deepEqual([sw.kind, menu.kind, slider.kind], ["switch", "choice", "slider"]);
+  assert.deepEqual(menu.options, [{ value: "neutral", label: "neutral" }, { value: "aces", label: "ACES filmic" }], "an option's words default to its value");
+  assert.equal(setTunable("test.switch", 0), false, "a switch takes no number");
+  assert.equal(setTunable("test.menu", "agx"), false, "a menu takes only its options");
+  assert.equal(setTunable("test.slider", "1"), false, "a slider takes no text");
+  assert.ok(setTunable("test.switch", false) && setTunable("test.menu", "aces"));
+  assert.deepEqual([sw.value, menu.value], [false, "aces"]);
+  assert.deepEqual(changedTunables(), { "test.switch": false, "test.menu": "aces" });
+  assert.deepEqual([tunableText(sw), tunableText(menu), tunableText(slider)], ["off", "ACES filmic", "0.50"]);
+  resetTunables();
+  assert.deepEqual([sw.value, menu.value], [true, "neutral"]);
+  assert.deepEqual(seen, [false, "aces", true, "neutral"]);
+  assert.throws(() => tunable("test.badMenu", { label: "B", group: "Kinds", default: "c", options: ["a", "b"] }));
 });

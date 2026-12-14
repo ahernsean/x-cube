@@ -20,7 +20,7 @@ import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSa
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
-import { changedTunables, onTunables, resetTunables, setTunable, stepDigits, tunable, tunables } from "./tuning.ts";
+import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
 declare const THREE: any;
@@ -3538,9 +3538,34 @@ function setupDebugPanel() {
     }
     show(on.checked, true);
   });
-  // One row a setting, under its group's name; built again when a setting is declared, and
-  // brought up to date when a value changes.
-  const rows = new Map<string, { input: HTMLInputElement; out: HTMLButtonElement }>();
+  // One row a setting, under its group's name: a slider, a switch or a menu, by its kind.
+  // Built again when a setting is declared, and brought up to date when a value changes.
+  const rows = new Map<string, { control: HTMLInputElement | HTMLSelectElement; out: HTMLButtonElement }>();
+  const controlFor = (t: Tunable) => {
+    if (t.kind === "choice") {
+      const menu = document.createElement("select");
+      for (const o of t.options) menu.add(new Option(o.label, o.value));
+      menu.addEventListener("change", () => setTunable(t.key, menu.value));
+      return menu;
+    }
+    const input = document.createElement("input");
+    if (t.kind === "switch") {
+      input.type = "checkbox";
+      input.addEventListener("change", () => setTunable(t.key, input.checked));
+    } else {
+      input.type = "range";
+      Object.assign(input, { min: String(t.min), max: String(t.max), step: String(t.step) });
+      input.addEventListener("input", () => setTunable(t.key, Number(input.value)));
+    }
+    return input;
+  };
+  // Shows a value in a control, only where it differs, so a slider being dragged isn't set at each step.
+  const showIn = (control: HTMLInputElement | HTMLSelectElement, t: Tunable) => {
+    if (control instanceof HTMLSelectElement) {
+      if (control.value !== t.value) control.value = t.value as string;
+    } else if (control.type === "checkbox") control.checked = t.value as boolean;
+    else if (control.valueAsNumber !== t.value) control.value = String(t.value);
+  };
   const sync = () => {
     const all = tunables();
     if (all.some((t) => !rows.has(t.key))) {
@@ -3556,31 +3581,30 @@ function setupDebugPanel() {
           const row = document.createElement("div");
           row.className = "tune-row";
           row.dataset.tune = t.key;
+          row.dataset.kind = t.kind;
           const label = document.createElement("label");
           label.textContent = t.label;
-          const input = document.createElement("input");
-          input.type = "range";
-          input.id = label.htmlFor = `tune-${t.key.replace(/\W/g, "-")}`;
-          Object.assign(input, { min: String(t.min), max: String(t.max), step: String(t.step) });
-          input.addEventListener("input", () => setTunable(t.key, Number(input.value)));
+          const control = controlFor(t);
+          control.id = label.htmlFor = `tune-${t.key.replace(/\W/g, "-")}`;
           const out = document.createElement("button");
           out.type = "button";
           out.className = "tune-value";
           out.addEventListener("click", () => setTunable(t.key, t.default));
-          row.append(label, input, out);
+          row.append(label, control, out);
           list.append(row);
-          rows.set(t.key, { input, out });
+          rows.set(t.key, { control, out });
         }
       }
     }
     for (const t of all) {
-      const { input, out } = rows.get(t.key)!;
+      const { control, out } = rows.get(t.key)!;
       const changed = t.value !== t.default;
-      if (input.valueAsNumber !== t.value) input.value = String(t.value);
-      out.textContent = t.value.toFixed(stepDigits(t.step));
+      showIn(control, t);
+      // A menu shows its value itself, so its readout is only the way back to the default.
+      out.textContent = t.kind === "choice" ? (changed ? "↺" : "") : tunableText(t);
       out.classList.toggle("changed", changed);
       out.disabled = !changed;
-      out.title = changed ? `Reset to its default, ${t.default.toFixed(stepDigits(t.step))}` : "Its default";
+      out.title = changed ? `Reset to its default, ${tunableText(t, t.default)}` : "Its default";
     }
     const changed = Object.keys(changedTunables()).length > 0;
     ($("tune-copy") as HTMLButtonElement).disabled = ($("tune-reset") as HTMLButtonElement).disabled = !changed;
@@ -8778,6 +8802,8 @@ function installProbe() {
     bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
+    // Declares a setting for the Debug panel (spec as tunable takes it, without onChange), so a test can show each kind.
+    declareTunable: (key: string, spec: any) => void tunable(key, spec),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).

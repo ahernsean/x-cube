@@ -373,7 +373,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/cli/xc.ts`: command-line driver (see `README.md`, "Commands").
 - `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
   stickers with rounded corners.
-- `src/web/tuning.ts`: settings being tuned by eye (`tunable`), which the Debug panel lists.
+- `src/web/tuning.ts`: settings being tuned by eye (`tunable`: sliders, switches and menus), which the Debug panel lists.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
@@ -578,8 +578,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Debug panel:** a peer of the other panels (tab **Debug**, last), shown only while the
   **Debug panel** switch under the 3D view's ⓘ help is on (kept on the device,
   `xcube-lab-debug-panel`). It lists every setting the code declares with `tunable`
-  (`src/web/tuning.ts`: a key, a label, a group, a default and a range, declared where the
-  setting is used), as a slider by group, and changes it live: code reads the setting's
+  (`src/web/tuning.ts`: a key, a label, a group and a default, declared where the setting
+  is used), by group, and changes it live. Its kind follows from how it is declared: a
+  number with a range is a slider, a boolean default a switch (a checkbox, its value shown
+  as on or off), and a list of options a menu (each option a value, with words to show if
+  they differ; the menu shows the value, so its readout is only a ↺ while it is changed).
+  Code reads the setting's
   `value`, or hands the setting itself to three.js as a uniform, or gives an `onChange`
   for what must be redone. Under the heading, "Tunable settings. Tap a value to reset it to its default."
   A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones
