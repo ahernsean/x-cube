@@ -21,7 +21,7 @@
   --off-bg: #e4e8e6;
   --tile-edge: rgba(0, 0, 0, 0.22);
   --unstickered: #2b2f2e;
-  /* A step darker than white, so a white sticker's edge glow shows against it. */
+  /* A step darker than white, so a white sticker's glow shows against it. */
   --stage: radial-gradient(circle at 50% 40%, #c9cfcc 0%, #a4adaa 100%);
   --f-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --f-body: "Atkinson Hyperlegible", system-ui, sans-serif;
@@ -117,13 +117,23 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .info-debug { border-top: 1px solid var(--line); padding-top: 6px; font-size: 12px; }
 .debug-panel-on { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .tune-group { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
-.tune-row { display: grid; grid-template-columns: minmax(5.5em, max-content) 1fr 3.6em; gap: 8px; align-items: center; font-size: 13px; }
+/* A group's rows share its columns (subgrid), so its names take the longest one's width and
+   its sliders line up. */
+.tune-rows { display: grid; grid-template-columns: minmax(5.5em, max-content) 1fr 3.6em; column-gap: 8px; }
+.tune-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; font-size: 13px; }
 .tune-row input[type="range"] { width: 100%; min-width: 0; }
 .tune-row input[type="checkbox"] { justify-self: start; width: 20px; height: 20px; margin: 4px 0; }
 /* 16px, so iOS doesn't zoom the page into the menu. */
 .tune-row select { width: 100%; min-width: 0; font-size: 16px; }
-.tune-value { font: 13px ui-monospace, monospace; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
+.tune-value { font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
 .tune-value.changed { color: var(--accent); cursor: pointer; }
+/* A setting's name with its ⓘ, and what it does, unfolded under the row by the ⓘ. */
+.tune-name { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.tune-info { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.tune-info .ico { width: 17px; height: 17px; }
+.tune-info[aria-expanded="true"] { color: var(--accent); }
+.tune-help { grid-column: 1 / -1; margin: 0 0 6px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.tune-help[hidden] { display: none; }
 .tune-actions { display: flex; gap: 8px; margin-top: 10px; }
 /* The saved copies of debug info: a clock beside Paste, opening a short list by time. */
 .debug-history { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; vertical-align: middle; line-height: 0; }
@@ -464,6 +474,14 @@ details[open] summary { margin-bottom: 8px; }
    only after BUSY_DELAY_MS, as a CSS transition the browser runs even while the page's script
    is busy, so a quick operation never flashes it and a slow one never looks frozen. */
 .busy-pill { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--panel); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 7; opacity: 0; will-change: opacity; }
+/* The Debug panel's FPS readout, beside Undo, over the edge labels (their z-index is up to
+   20): a line a number, each colored good, questionable or bad on its dark pill. */
+.fps { position: absolute; top: 8px; left: 42px; z-index: 30; padding: 3px 7px; border-radius: 6px; background: #17191dcc; color: #fff; font: 12px/1.3 var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.fps > span { display: block; }
+.fps > [data-rating="good"] { color: #7ee08f; }
+.fps > [data-rating="fair"] { color: #ffd166; }
+.fps > [data-rating="poor"] { color: #ff7a7a; }
+.fps[hidden] { display: none; }
 .busy-pill.on { opacity: 1; transition: opacity 0.2s ease var(--busy-delay, 250ms); }
 .busy-pill[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .busy-pill.on { transition-duration: 0s; } }
@@ -591,6 +609,7 @@ details[open] summary { margin-bottom: 8px; }
       <button class="halo-hide" id="halo-hide" hidden>Hide</button>
       <div class="paused-pill" id="paused" hidden aria-live="polite">Paused · tap to go on</div>
       <div class="busy-pill" id="busy" hidden role="status"></div>
+      <output class="fps" id="fps" hidden aria-label="Frames drawn per second"></output>
       <div class="pop near-top" id="info-pop" hidden>
         <div class="info-text" id="info-text"></div>
         <p class="hint info-debug"><button class="link-btn" id="copy-debug" title="Copies what the Lab is showing and doing, as text, to paste for the developer">Copy debug info</button> · <button class="link-btn" id="paste-debug" title="Puts back what copied debug info shows, even an edit that isn't valid">Paste debug info</button> <button class="debug-history" id="debug-history" aria-label="Saved debug info" title="Puts back a copy saved by Copy debug info" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button> <button class="debug-clear" id="debug-clear" aria-label="Clear saved debug info" title="Clear all saved debug info" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ask">Clear?</span></button></p>
@@ -599,7 +618,7 @@ details[open] summary { margin-bottom: 8px; }
         <div class="debug-list" id="debug-list" role="menu" aria-label="Saved debug info" hidden></div>
       </div>
       <div class="pop near-bottom" id="render-pop" hidden>
-        <label class="keep" for="glow"><input type="checkbox" id="glow"> Edge glow</label>
+        <label class="keep" for="glow"><input type="checkbox" id="glow"> Glow</label>
         <label class="keep" for="shade"><input type="checkbox" id="shade"> Shading</label>
         <label class="keep" for="shadows"><input type="checkbox" id="shadows"> Shadows</label>
         <label class="keep" for="gloss"><input type="checkbox" id="gloss"> Gloss</label>
@@ -767,7 +786,7 @@ details[open] summary { margin-bottom: 8px; }
 
     <section class="panel" data-sec="debug" id="panel-debug" role="tabpanel" hidden>
       <h2>Debug</h2>
-      <p class="hint">Tunable settings. Tap a value to reset it to its default.</p>
+      <p class="hint">Tunable settings. Tap ⓘ for what one does, and a changed value to reset it to its default.</p>
       <div class="tune-list" id="tune-list"></div>
       <p class="hint" id="tune-empty" hidden>Nothing to tune right now.</p>
       <div class="tune-actions"><button class="btn small" id="tune-copy" disabled>Copy changes</button><button class="btn small" id="tune-reset" disabled>Reset all</button></div>

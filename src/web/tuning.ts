@@ -6,6 +6,40 @@
  * menu). A setting's object has a `value` field, so it can stand as a three.js uniform
  * itself. Values are never kept: each page load starts from the defaults, which is where a
  * value settled on belongs once tuning is done.
+ *
+ * To add one, declare it once, where the code that uses it runs, under a key of its group
+ * and its name. One of each kind (in main.ts, the Lighting group's sliders and the FPS
+ * switch are real ones):
+ *
+ *   // A slider: a number with a range. step defaults to a hundredth of the range.
+ *   const exposure = tunable("light.exposure", {
+ *     label: "Exposure", group: "Lighting", default: 1.33, min: 0.5, max: 2, step: 0.01,
+ *     help: "How bright the whole 3D view is.",
+ *     onChange: (v) => { renderer.toneMappingExposure = v; },
+ *   });
+ *
+ *   // A switch: a boolean default. The panel shows it as a checkbox, on or off.
+ *   const shadows = tunable("light.shadows", {
+ *     label: "Shadows", group: "Lighting", default: true,
+ *     help: "Whether the key light casts shadows.",
+ *   });
+ *
+ *   // A menu: a list of options, each a value, or a value and the words to show where they
+ *   // differ. The default must be one of the values.
+ *   const tone = tunable("light.tone", {
+ *     label: "Tone mapping", group: "Lighting", default: "neutral",
+ *     options: ["neutral", { value: "aces", label: "ACES filmic" }],
+ *     help: "How the brightest parts of the 3D view are softened rather than clipped.",
+ *   });
+ *
+ * Every setting says what it does (`help`, a sentence or two in the Lab's words, WORDING.md):
+ * the ⓘ beside its name in the panel unfolds it, for someone who has forgotten.
+ *
+ * Then read `exposure.value` each time it is used, or hand `exposure` itself to three.js as
+ * a uniform, or give `onChange` for whatever must be redone when the value changes (a value
+ * read only once, when something is built, needs onChange). The `tuning:` browser tests
+ * declare a switch and a menu the same way, through the probe's `declareTunable`. Once a
+ * value is settled, take the setting out and make that value the code's own.
  */
 export type TunableValue = number | boolean | string;
 
@@ -14,6 +48,8 @@ interface Common<T extends TunableValue> {
   readonly label: string;
   /** Settings of one group are listed together, under its name. */
   readonly group: string;
+  /** What it does, which the ⓘ beside its name in the panel unfolds. */
+  readonly help: string;
   readonly default: T;
   value: T;
 }
@@ -36,6 +72,8 @@ export type Tunable = SliderTunable | SwitchTunable | ChoiceTunable;
 interface SpecCommon<T> {
   label: string;
   group: string;
+  /** What it does, in a sentence or two, for the ⓘ beside its name. Required, so no setting goes unexplained. */
+  help: string;
   default: T;
   /** Called with the new value whenever it changes. */
   onChange?: (value: T) => void;
@@ -62,7 +100,8 @@ export function tunable<T extends string>(key: string, spec: ChoiceSpec<T>): Cho
 export function tunable(key: string, spec: SliderSpec | SwitchSpec | ChoiceSpec<string>): Tunable {
   const known = settings.get(key);
   if (known) return known;
-  const common = { key, label: spec.label, group: spec.group, onChange: spec.onChange as Stored["onChange"] };
+  if (!spec.help?.trim()) throw new Error(`tunable ${key}: say what it does in help`);
+  const common = { key, label: spec.label, group: spec.group, help: spec.help, onChange: spec.onChange as Stored["onChange"] };
   let setting: Stored;
   if ("options" in spec) {
     const options = spec.options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));

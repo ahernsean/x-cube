@@ -153,8 +153,8 @@ export interface PieceLook {
   /** A normal grid preserves the grid puzzles' corner glints; a ring rounds general corners. */
   cornerMesh: "normal-grid" | "ring";
   stickerInset: number;
+  /** Each sticker corner is a circular arc of this radius, smaller where its sides are short. */
   stickerRadius: number;
-  stickerCurve: "quadratic" | "circular";
   /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
   volumeShadeStrength?: number;
 }
@@ -411,7 +411,7 @@ const xCubeGrid = buildPuzzle<Kind>({
 export const xCubeRanking = buildXCubeRanking(xCubeGrid);
 const gridPieceLook: PieceLook = {
   gap: 0.0075, gapOnStickers: true, radius: 0.07, segments: 2, cornerMesh: "normal-grid",
-  stickerInset: 0.0125, stickerRadius: 0.07, stickerCurve: "quadratic",
+  stickerInset: 0.0125, stickerRadius: 0.07,
 };
 export const XCUBE: PuzzleDef<Kind> = {
   ...xCubeGrid,
@@ -493,7 +493,7 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   id: "axis",
   pieceLook: {
     gap: 0.008, gapOnStickers: false, radius: 0.086, segments: 6, cornerMesh: "ring",
-    stickerInset: 0.014, stickerRadius: 0.075, stickerCurve: "circular",
+    stickerInset: 0.014, stickerRadius: 0.075,
   },
   name: "Axis Cube",
   shape: { changes: true, name: "Cube shape", test: axisInShape },
