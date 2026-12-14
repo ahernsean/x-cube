@@ -687,7 +687,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   It is drawn only while some of it is on screen (`netOnScreen`, an IntersectionObserver):
   on a phone the Flat panel keeps its size beside the others in the carousel, and drawing it
   there was nine tenths of the Lab's drawing. Each of its six cameras draws only the
-  squares and sticker glow that face it.
+  squares and sticker glow that face it. Its drawing isn't tied to the 3D view's: it is
+  drawn again only when what it shows changes (`flatChanged`), a fingerprint of everything
+  its cameras see (each mesh's place relative to the puzzle, rounded, its material, colors
+  and geometry's versions, a glow's uncovered stretches) with its size and whether a layer
+  is turning, checked on the frames where something happened (about 0.6 ms in a desktop
+  browser). Its cameras turn with the puzzle, so tumbling the view, the step guide's flying
+  pieces, the halo's arrow and the edge labels leave it alone; the canvas keeps its picture.
+  A test compares it on screen with a fresh drawing after each kind of change (the probe's
+  `redrawFlat`).
 - **State code** (a disclosure in Saved states): one single-line field, with Copy and Load
   beside the heading. It shows the current position's code as a read-out (no fill), drawn
   over the field at the size that fits it on one line, measured (13px at most, about 9.5px on an iPhone);

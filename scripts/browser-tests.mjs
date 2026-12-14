@@ -1005,6 +1005,77 @@ labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D vi
   check(await page.$eval("#fps", (e) => e.hidden), "switched off, the readout goes");
 }, { motion: true, context: { viewport: { width: 390, height: 844 } } });
 
+labTest("drawing: the flat view is redrawn when what it shows changes, not when the 3D view turns", async ({ page, check, probe, settle }) => {
+  await page.click(`[data-tab="flat"]`);
+  await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
+  // Drag the background to tumble the view, a frame of the 3D view at each step.
+  await settle();
+  const before = await probe("drawCount");
+  const box = await page.locator("#scene").boundingBox();
+  const x = box.x + box.width * 0.12, y = box.y + box.height * 0.2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) {
+    const drawn = (await probe("drawCount")).view;
+    await page.mouse.move(x + 12 * i, y + 4 * i);
+    await page.waitForFunction((drawn) => window.xcubeProbe.drawCount().view > drawn, drawn);
+  }
+  await page.mouse.up();
+  await settle();
+  const tumbled = await probe("drawCount");
+  check(tumbled.view - before.view >= 6, `the 3D view is drawn as it tumbles (${tumbled.view - before.view} frames)`);
+  check(tumbled.flat === before.flat, `the flat view isn't drawn again (${tumbled.flat - before.flat} frames)`);
+  await page.locator('[data-tab="turn"]').click();
+  await page.locator('[data-tab="flat"]').click();
+  const shown = (await probe("drawCount")).flat;
+  await page.evaluate(() => window.xcubeProbe.restoreDebug(JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R", cursor: 0 })));
+  await page.locator("#last").click();
+  await settle();
+  const turned = (await probe("drawCount")).flat - shown;
+  check(turned > 1, `a turn redraws it as the layer moves (${turned} frames)`);
+}, { motion: true, context: { viewport: { width: 390, height: 844 } } });
+
+labTest("drawing: the flat view on screen is what a fresh drawing shows, after each change to it", async ({ page, check, probe, settle, flip }) => {
+  // Tall enough that the flat view stays on screen beside the 3D view throughout: a panel
+  // coming into view is drawn afresh anyway, which would hide a picture gone stale.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", turns: "", cursor: 0 }));
+  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
+  await settle();
+  const net = page.locator("#net-canvas");
+  // What the page shows around and over the flat view (the step's line, transitions) can
+  // still be moving once the puzzle is idle: wait for two screenshots in a row to agree.
+  const steady = async () => {
+    let last = await net.screenshot();
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(150);
+      const next = await net.screenshot();
+      if (next.equals(last)) return next;
+      last = next;
+    }
+    return last;
+  };
+  const same = async (what) => {
+    await settle();
+    const flatsBefore = (await probe("drawCount")).flat;
+    const shown = await steady();
+    check((await probe("drawCount")).flat === flatsBefore, `(the flat view wasn't drawn while the page settled after ${what})`);
+    const flats = (await probe("drawCount")).flat;
+    await probe("redrawFlat");
+    await page.waitForFunction((flats) => window.xcubeProbe.drawCount().flat > flats, flats);
+    const fresh = await steady();
+    check(shown.equals(fresh), `after ${what}, the flat view shows what a fresh drawing does`);
+  };
+  await page.locator("#next-step").click();
+  await page.waitForFunction(() => window.xcubeProbe.guide()?.stage, null, { timeout: 60000 });
+  await same("a solve step loads its grays");
+  await page.locator("#last").click();
+  await same("the step's turns, the glow back at rest");
+  await flip("glow", false);
+  await same("Glow off");
+  await flip("shade", false);
+  await same("Shading off");
+}, { context: { viewport: { width: 1366, height: 1800 } } });
+
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
   // On a phone the Flat panel sits beside the others in the carousel, keeping its size, so
   // only whether it is in sight can tell it is hidden. A turn draws the views, so it is

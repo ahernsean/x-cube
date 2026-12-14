@@ -1853,7 +1853,8 @@ function frame(now?: number) {
     }
   }
   let drew = false;
-  if (moving || arrowMoving || drawRequested || folding || viewChanged) {
+  const active = moving || arrowMoving || drawRequested || folding || viewChanged;
+  if (active) {
     const why = [moving && "moving", arrowMoving && "arrow", drawRequested && `asked by ${drawRequestedBy}`, folding && "labels folding", viewChanged && `view ${drawnViewKey} -> ${viewKey}`].filter(Boolean).join("; ");
     drawLog.push(`${Math.round(performance.now())} ms: ${why}`);
     if (drawLog.length > 12) drawLog.shift();
@@ -1864,7 +1865,6 @@ function frame(now?: number) {
     const view3dOpen = !view3dSection?.classList.contains("collapsed") || !WIDE.matches;
     shaderWarmup?.defer();
     if (view3dOpen) updateCompass();
-    renderNetAnimation();
     if (view3dOpen) {
       prepareEnvironment?.();
       drawPuzzleView(camera);
@@ -1887,6 +1887,8 @@ function frame(now?: number) {
     $("busy").classList.remove("on");
     $("busy").hidden = true;
   }
+  // Checked only when something happened: at rest nothing is drawn and nothing is checked.
+  if (active && flatChanged()) renderNetAnimation();
   if (fpsShown.value) frameRate.tick(performance.now(), drew);
   shaderWarmup?.schedule();
   requestAnimationFrame(frame);
@@ -2595,6 +2597,53 @@ function turning() {
 }
 /** Whether the flat view's last drawing had its glow. */
 let flatGlowDrawn = false;
+
+/**
+ * Whether what the flat view shows has changed since it was last drawn. Its drawing isn't
+ * tied to the 3D view's: its cameras turn with the puzzle, so tumbling the view, the step
+ * guide's flying pieces, the halo's arrow and the edge labels leave it as it is. What it
+ * shows is a fingerprint of everything its cameras can see: each mesh on their layers, where
+ * it is relative to the puzzle (rounded, so the arithmetic of a turning view doesn't count),
+ * its material and color (a glow's is a shader's color, with its uncovered stretches), and its
+ * geometry's versions; with its size and whether a layer is
+ * turning (its glow shows only at rest). A canvas keeps its picture until it is drawn again.
+ * It is checked on the frames where something happened (about 0.6 ms in a desktop browser).
+ */
+let flatKey: number[] | null = null;
+const flatToPuzzle = new THREE.Matrix4(), flatRelative = new THREE.Matrix4();
+function flatChanged(): boolean {
+  if (!P.flatView || !netOnScreen) {
+    flatKey = null;
+    return false;
+  }
+  const canvas = $("net-canvas");
+  let mask = 0;
+  for (const { cam } of netCams) mask |= cam.layers.mask;
+  const key = [canvas.clientWidth, canvas.clientHeight, netHalf(), turning() ? 1 : 0, glowOn.flat ? 1 : 0, aoOn.flat ? 1 : 0, mask];
+  scene.updateMatrixWorld();
+  flatToPuzzle.copy(pivot.matrixWorld).invert();
+  scene.traverseVisible((o: any) => {
+    if (!(o.layers.mask & mask) || !o.material) return;
+    flatRelative.multiplyMatrices(flatToPuzzle, o.matrixWorld);
+    key.push(o.id);
+    for (const e of flatRelative.elements) key.push(Math.round(e * 1e4));
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      key.push(m.id, m.version, m.visible ? 1 : 0, m.opacity ?? 1, m.color ? m.color.getHex() : -1);
+      const shaderColor = m.uniforms?.color?.value;
+      if (shaderColor?.getHex) key.push(shaderColor.getHex());
+    }
+    // A sticker glow's stretches along its edge that nothing covers, set as it is drawn.
+    for (const [a, b] of o.userData.glowRanges ?? []) key.push(a, b);
+    const g = o.geometry;
+    if (g) {
+      key.push(g.id);
+      for (const name in g.attributes) key.push(g.attributes[name].version);
+    }
+  });
+  const changed = !flatKey || key.length !== flatKey.length || key.some((v, i) => v !== flatKey![i]);
+  flatKey = key;
+  return changed;
+}
 
 function renderNetAnimation() {
   if (!P.flatView || !netOnScreen) return;
@@ -9179,6 +9228,11 @@ function installProbe() {
     /** The 3D view's exposure and its two lights' strengths, as the Debug panel's Lighting settings set them. */
     lighting: () => ({ exposure: renderer.toneMappingExposure, key: keyLight ? keyLight.intensity / ("useLegacyLights" in renderer ? 1 : Math.PI) : null, env: scene.environmentIntensity }),
     axisDrawnFrame: probeDrawnLight,
+    /** Draws the flat view afresh at the next frame, whether or not what it shows has changed. */
+    redrawFlat: () => {
+      flatKey = null;
+      requestDraw();
+    },
     reflectionTiming: () => ({ ...puzzleReflections.timing }),
     reflectionEnabled(enabled: boolean) {
       puzzleReflections.setMode(enabled ? 1 : 0);
