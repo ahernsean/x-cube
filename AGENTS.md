@@ -549,7 +549,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
 - **Display panel:** the ◐ in the 3D view's corner opens the Edge glow,
-  Light settings (while Edge glow is on), Shading, Shadows and Gloss switches in a single column, over the view and over the edge labels. Keep
+  Shading, Shadows and Gloss switches in a single column, over the view and over the edge labels. Keep
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
@@ -698,20 +698,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   thin pieces. Light blocked on its way from the sticker is still read from the shading's
   occupied volume (kept up to date even with Shading off). Haze in front of a piece is as
   bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
-  owner saw). While the Display panel's **Light settings** switch is on (shown with Edge
-  glow, off at each load), a temporary **Light settings** panel (`setupShaftTuning`,
-  `placeShaftTuning`) sits just under the 3D view, as wide as it, so both show at once on a
-  phone (pinned to the bottom of the screen it was out of sight of the view), moving up
-  over the view only where the view reaches the bottom of the screen (on an iPad, Grid
-  shading fell off it), with two settings to a row where it is 520 pixels wide or more: the light's
+  owner saw). Its settings are in the Debug panel, group Edge glow (`shaftTuning`, keys
+  `glow.*`): the light's
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
-  its density at the sticker, its overall strength, whether the grid shades it, and the
+  its density at the sticker, its overall strength, whether the grid shades it (Grid shading, 0 or 1), and the
   range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the
   dot product of the sticker's normal and the direction from its middle to the camera,
   taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's
   light faced the camera less than the near ones, and a cutoff there left floating
   dashes, as the owner saw on an iPad; -0.3 and 0.3; moving either slider past the
-  other pushes it along), and **Even width** (on by default): a light h tall seen at an
+  other pushes it along), and **Even width** (0 or 1, on by default): a light h tall seen at an
   angle stands out about sqrt(1 - facing^2) h past the puzzle's edge, so with it on the
   shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
   `SHAFT_DEPTH`) and every light shows about Height wide, as the edge bands do; without
@@ -719,8 +715,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   unless the sides' lights grew 1.5 times as wide as the bands. The defaults, Height 0.38,
   At the sticker 17, Overall 0.76, are the owner's, set by eye on an iPad from several views,
   starting from the closest of 245 settings to the bands from in front and above (Height 0.25,
-  At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). Not
-  kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
+  At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view's
   glow is the bands with the light's profile across them (`FLAT_LIGHT`; every glow
   material reads one shared texture, `glowMap`): measured from the 3D view's light at

@@ -1069,11 +1069,26 @@ let warmShaft: any; // holds the lights' program across puzzle changes (warmPuzz
 // The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
 let shaftDepth: any = null;
 let shaftDepthOnly: any = null;
-// The temporary tuning panel's settings, shared by every shaft's material.
-const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([k, v]) => [k, { value: v }])) as { [K in keyof typeof SHAFT_TUNING_DEFAULTS]: { value: number } };
+/**
+ * The light's settings, in the Debug panel (group Edge glow), shared by every shaft's
+ * material as uniforms. Grid shading and Even width are switches, 0 or 1. Fade from never
+ * passes Gone at: moving one past the other pushes it along.
+ */
+const shaftTuning = (() => {
+  const d = SHAFT_TUNING_DEFAULTS;
+  const light = (key: string, label: string, def: number, min: number, max: number, step: number, onChange?: (v: number) => void) =>
+    tunable(`glow.${key}`, { label, group: "Edge glow", default: def, min, max, step, onChange });
+  return {
+    shaftHeight: light("height", "Height", d.shaftHeight, 0.1, SHAFT_DEPTH, 0.02),
+    baseDensity: light("atSticker", "At the sticker", d.baseDensity, 0.5, 40, 0.5),
+    lightStrength: light("overall", "Overall", d.lightStrength, 0, 1, 0.02),
+    fadeStart: light("fadeFrom", "Fade from", d.fadeStart, -0.3, 0.3, 0.01, (v) => setTunable("glow.goneAt", Math.max(shaftTuning.fadeEnd.value, v))),
+    fadeEnd: light("goneAt", "Gone at", d.fadeEnd, -0.3, 0.3, 0.01, (v) => setTunable("glow.fadeFrom", Math.min(shaftTuning.fadeStart.value, v))),
+    gridShade: light("gridShade", "Grid shading", d.gridShade, 0, 1, 1),
+    evenWidth: light("evenWidth", "Even width", d.evenWidth, 0, 1, 1),
+  };
+})();
 const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
-/** Whether the temporary Light settings panel shows (the Display panel's switch, not kept). */
-let lightSettingsShown = false;
 const HALO_LAYER = 5; // the editor's highlight in the 3D view
 const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
 const HALO_ARROW_LAYER = 12; // the arrow to haloed pieces behind the puzzle, 3D view only
@@ -1210,65 +1225,6 @@ function makeFlatLightTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-/**
- * Temporary: the Light settings panel, under the 3D view while Edge glow is on, for
- * trying the light's height, its strength at the sticker, its overall strength, and the
- * grid's shading live. Not kept on the device; Copy debug info reports them.
- */
-function setupShaftTuning() {
-  const rows: [keyof typeof shaftTuning, string, (v: number) => string][] = [
-    ["shaftHeight", "tune-height", (v) => v.toFixed(2)],
-    ["baseDensity", "tune-base", (v) => v.toFixed(1)],
-    ["lightStrength", "tune-strength", (v) => v.toFixed(2)],
-    ["fadeStart", "tune-fade-start", (v) => v.toFixed(2)],
-    ["fadeEnd", "tune-fade-end", (v) => v.toFixed(2)],
-  ];
-  const switches: [keyof typeof shaftTuning, HTMLInputElement][] = [
-    ["gridShade", $("tune-grid") as HTMLInputElement],
-    ["evenWidth", $("tune-even") as HTMLInputElement],
-  ];
-  const show = () => {
-    for (const [key, id, text] of rows) {
-      ($(id) as HTMLInputElement).value = String(shaftTuning[key].value);
-      $(`${id}-out`).textContent = text(shaftTuning[key].value);
-    }
-    for (const [key, box] of switches) {
-      box.checked = shaftTuning[key].value > 0.5;
-      $(`${box.id}-out`).textContent = box.checked ? "on" : "off";
-    }
-    requestDraw();
-  };
-  for (const [key, id] of rows)
-    $(id).addEventListener("input", () => {
-      shaftTuning[key].value = Math.min(key === "shaftHeight" ? SHAFT_DEPTH : Infinity, Number(($(id) as HTMLInputElement).value));
-      // Fade from never passes Gone at: moving one past the other pushes it along.
-      if (key === "fadeStart") shaftTuning.fadeEnd.value = Math.max(shaftTuning.fadeEnd.value, shaftTuning.fadeStart.value);
-      if (key === "fadeEnd") shaftTuning.fadeStart.value = Math.min(shaftTuning.fadeStart.value, shaftTuning.fadeEnd.value);
-      show();
-    });
-  for (const [key, box] of switches)
-    box.addEventListener("change", () => {
-      shaftTuning[key].value = box.checked ? 1 : 0;
-      show();
-    });
-  $("shaft-tune-reset").addEventListener("click", () => {
-    for (const [key, v] of Object.entries(SHAFT_TUNING_DEFAULTS)) shaftTuning[key as keyof typeof shaftTuning].value = v;
-    show();
-  });
-  const fold = $("shaft-tune-fold");
-  fold.addEventListener("click", () => {
-    const open = fold.getAttribute("aria-expanded") !== "true";
-    fold.setAttribute("aria-expanded", String(open));
-    $("shaft-tune-rows").hidden = !open;
-    placeShaftTuning();
-  });
-  show();
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeShaftTuning).observe($("scene"));
-  addEventListener("resize", placeShaftTuning);
-  visualViewport?.addEventListener("resize", placeShaftTuning);
-  visualViewport?.addEventListener("scroll", placeShaftTuning);
-}
-
 const SCENE_HEIGHT_KEY = "xcube-lab-scene-height";
 const MIN_SCENE_HEIGHT = 140;
 
@@ -1336,18 +1292,6 @@ function setupSceneResize() {
   grip.addEventListener("pointercancel", end);
 }
 
-/** Puts the Light settings just under the 3D view, as wide as it, so both show at once on a phone. */
-function placeShaftTuning() {
-  const tune = document.getElementById("shaft-tune");
-  if (!tune || tune.hidden) return;
-  const view = $("scene").getBoundingClientRect();
-  tune.style.left = `${view.left}px`;
-  tune.style.width = `${view.width}px`;
-  // Kept on screen: where the view reaches the bottom, the panel moves up over it.
-  const bottom = visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight;
-  tune.style.top = `${Math.max(4, Math.min(view.bottom + 4, bottom - tune.offsetHeight - 4))}px`;
-}
-
 /** Whether the 3D view draws glow: the placement editor keeps its own switch. */
 function glow3dOn() {
   return edit?.placement?.glow ?? glowOn["3d"];
@@ -1377,14 +1321,6 @@ function applyGlowSettings() {
   const draft = edit?.placement;
   const enabled3d = glow3dOn();
   ($("glow") as HTMLInputElement).checked = draft ? enabled3d : enabled3d && glowOn.flat;
-  const tune = document.getElementById("shaft-tune");
-  if (tune) tune.hidden = !(enabled3d && lightSettingsShown);
-  const settings = document.getElementById("light-settings") as HTMLInputElement | null;
-  if (settings) {
-    settings.checked = lightSettingsShown;
-    settings.closest("label")!.hidden = !enabled3d;
-  }
-  placeShaftTuning();
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
@@ -3918,7 +3854,6 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       zoom: camera.zoom,
-      lightSettings: Object.fromEntries(Object.entries(shaftTuning).map(([k, u]) => [k, u.value])),
       // Settings the Debug panel has changed from their defaults (never put back).
       tuning: Object.keys(changedTunables()).length ? changedTunables() : undefined,
       solving,
@@ -4831,12 +4766,6 @@ function bindUI() {
     } else glowOn["3d"] = glowOn.flat = glow.checked;
     applyGlowSettings();
   });
-  const settings = $("light-settings") as HTMLInputElement;
-  settings.addEventListener("change", () => {
-    lightSettingsShown = settings.checked;
-    applyGlowSettings();
-  });
-  setupShaftTuning();
   setupSceneResize();
   $("save").addEventListener("click", () => {
     const n = $("save-name") as HTMLInputElement;

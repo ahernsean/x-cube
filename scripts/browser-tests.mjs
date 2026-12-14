@@ -429,7 +429,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 5 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 4 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -2911,7 +2911,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow light-settings shade shadows gloss" && layout.oneColumn && layout.reachable,
+    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
       `all six switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
@@ -3080,28 +3080,28 @@ labTest("glow light: the flat view shows the light's ramp only at rest, not whil
   check((await probe("effects")).flatGlowDrawn, "once the turn ends, the glow is back");
 }, { motion: true });
 
-labTest("glow light: the temporary Light settings panel shows just under the 3D view when its switch is on, and its sliders change the light", async ({ page, check, probe, flip, settle }) => {
-  check(await page.$eval("#shaft-tune", (e) => e.hidden), "no Light settings until asked for");
-  await flip("light-settings", true);
+// Moves a Debug panel slider, as a finger on it does, and reads one back.
+const slideTunable = (page, key, v) => page.$eval(`[data-tune="${key}"] input`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+const tunableValue = (page, key) => page.$eval(`[data-tune="${key}"] input`, (e) => e.valueAsNumber);
+
+labTest("glow light: the light's settings are in the Debug panel, and its sliders change the light", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
   await settle();
-  const boxes = await page.evaluate(() => [document.getElementById("scene"), document.getElementById("shaft-tune")].map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }));
-  const [view, panel] = boxes;
-  const under = panel.top >= view.bottom && panel.top - view.bottom < 12 && Math.abs(panel.left - view.left) < 1 && Math.abs(panel.right - view.right) < 1;
-  const height = await page.evaluate(() => innerHeight);
-  check(!(await page.$eval("#shaft-tune", (e) => e.hidden)) && under && panel.bottom <= height, `the panel shows just under the 3D view, as wide as it, on screen (${JSON.stringify({ boxes, height })})`);
-  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
-  await set("tune-height", 0.2);
+  const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
+  const keys = ["height", "atSticker", "overall", "fadeFrom", "goneAt", "gridShade", "evenWidth"].map((k) => `glow.${k}`);
+  check(keys.every((k) => rows.includes(k)), `the Debug panel lists the light's settings (${rows.join(", ")})`);
+  await slideTunable(page, "glow.height", 0.2);
   const low = (await probe("glowLightPixels")).changed;
-  await set("tune-height", 1.4);
+  await slideTunable(page, "glow.height", 1.4);
   const high = (await probe("glowLightPixels")).changed;
   check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
-  await set("tune-strength", 0);
+  await slideTunable(page, "glow.overall", 0);
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
-  const settings = JSON.parse(await probe("debugInfo")).lightSettings;
-  check(settings?.shaftHeight === 1.4 && settings.lightStrength === 0, `debug info reports the settings (${JSON.stringify(settings)})`);
-  await flip("glow", false);
-  await settle();
-  check(await page.$eval("#shaft-tune", (e) => e.hidden) && await page.$eval("#light-settings", (e) => e.closest("label").hidden), "the panel and its switch go with Edge glow");
+  const tuning = JSON.parse(await probe("debugInfo")).tuning;
+  check(tuning?.["glow.height"] === 1.4 && tuning["glow.overall"] === 0, `debug info reports the settings changed (${JSON.stringify(tuning)})`);
+  check(await page.$$eval("#render-pop input[type=checkbox]", (els) => els.map((e) => e.id).join()) === "glow,shade,shadows,gloss", "the Display panel has no Light settings switch");
 });
 
 labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera, and the fade sliders stay in order", async ({ page, check, probe, flip, settle }) => {
@@ -3113,17 +3113,17 @@ labTest("glow light: a sticker's light fades as a whole, by how its middle faces
   const info = JSON.parse(await probe("debugInfo"));
   info.view = [0.61447, -0.34774, -0.34573, 0.61804];
   await probe("restoreDebug", JSON.stringify(info)); await settle();
-  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
-  const value = (id) => page.$eval(`#${id}`, (e) => Number(e.value));
-  await set("tune-fade-start", 0.2);
-  await set("tune-fade-end", 0.25);
+  const set = (key, v) => slideTunable(page, `glow.${key}`, v);
+  const value = (key) => tunableValue(page, `glow.${key}`);
+  await set("fadeFrom", 0.2);
+  await set("goneAt", 0.25);
   const all = (await probe("glowLightPixels")).changed;
-  await set("tune-fade-end", -0.24);
-  check(await value("tune-fade-start") === -0.24, "moving Gone at below Fade from pushes Fade from along");
+  await set("goneAt", -0.24);
+  check(await value("fadeFrom") === -0.24, "moving Gone at below Fade from pushes Fade from along");
   const cut = (await probe("glowLightPixels")).changed;
   check(all > 100 && cut === 0, `seen from above, a cutoff at -0.24 takes the side stickers' light whole (${all} pixels lit with the cutoff at 0.25, ${cut} at -0.24)`);
-  await set("tune-fade-start", 0.1);
-  check(await value("tune-fade-end") === 0.1, "moving Fade from past Gone at pushes Gone at along");
+  await set("fadeFrom", 0.1);
+  check(await value("goneAt") === 0.1, "moving Fade from past Gone at pushes Gone at along");
 });
 
 labTest("glow light: the Axis Cube's placement editor glows with the light, on its confirmed pieces and their copies alone", async ({ page, check, probe, settle }) => {
@@ -3176,14 +3176,13 @@ labTest("glow light: Even width makes a light taller as its sticker turns away, 
   const info = JSON.parse(await probe("debugInfo"));
   info.view = [0.27635, -0.0024, -0.00069, 0.96105];
   await probe("restoreDebug", JSON.stringify(info)); await settle();
-  const set = (id, v) => page.$eval(`#${id}`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input")); }, v);
-  await set("tune-height", 0.3);
-  check(await page.$eval("#tune-even", (e) => e.checked), "Even width is on by default");
+  await slideTunable(page, "glow.height", 0.3);
+  check(await tunableValue(page, "glow.evenWidth") === 1, "Even width is on (1) by default");
   const even = (await probe("glowLightPixels")).changed;
-  await flip("tune-even", false);
+  await slideTunable(page, "glow.evenWidth", 0);
   const plain = (await probe("glowLightPixels")).changed;
   check(even > plain * 1.1, `with Even width the lights cover more (${even} pixels, ${plain} without)`);
-  check(JSON.parse(await probe("debugInfo")).lightSettings?.evenWidth === 0, "debug info reports Even width");
+  check(JSON.parse(await probe("debugInfo")).tuning?.["glow.evenWidth"] === 0, "debug info reports Even width");
 });
 
 labTest("glow light: a light's corners are rounded as its sticker's, so a pointed sticker's light has no spike", async ({ page, check, probe, flip, settle }) => {
@@ -3200,16 +3199,6 @@ labTest("glow light: a light's corners are rounded as its sticker's, so a pointe
   await probe("squareShaftCorners", false);
   check(round > 200 && square > round * 1.02, `rounded corners light less than square ones (${round} pixels, ${square} square)`);
 });
-
-labTest("glow light: the Light settings panel stays on screen when the 3D view reaches the bottom", async ({ page, check, flip, settle }) => {
-  await flip("light-settings", true);
-  await settle();
-  const box = () => page.evaluate(() => { const r = document.getElementById("shaft-tune").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: innerHeight }; });
-  const b = await box();
-  check(b.top >= 0 && b.bottom <= b.height, `the panel is on screen (${JSON.stringify(b)})`);
-  const rows = await page.$eval("#shaft-tune-rows", (e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
-  check(rows === 6, `a wide panel puts two settings on a row (${rows} columns)`);
-}, { context: { viewport: { width: 1180, height: 700 } } });
 
 labTest("view: dragging the grip under the 3D view changes its height, kept on the device; a double tap puts it back", async ({ page, check, settle }) => {
   const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
