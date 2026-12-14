@@ -1147,11 +1147,10 @@ labTest("axis: the glow follows angled faces and turns", async ({ page, check, p
   const solved = await probe("axisDrawnFrame");
   const solvedGlow = await probe("axisDrawnFrame", true);
   const initial = await probe("glowStats");
-  check(initial.total === 132 && initial.shown > 0 && initial.joints > 0, `angled sticker edges make bands and joined corners (${JSON.stringify(initial)})`);
+  check(initial.total === 132 && initial.shown > 0, `angled sticker edges make bands (${JSON.stringify(initial)})`);
   const paint = await probe("glowPaintTrial", "P");
   check(paint.painted && paint.blank && paint.focus && paint.other, `paint, unpainted stickers and the step focus use the piece's sticker index (${JSON.stringify(paint)})`);
   check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its edge glow (${changed(solved, solvedGlow)} pixels)`);
-  check((await probe("glowRestError")) === 0, "the glow at the start of every turn matches the rest position");
   await page.locator('[data-tab="turn"]').click();
   await play("R");
   const partial = await probe("glowBand", "B", 2, 0);
@@ -1164,21 +1163,14 @@ labTest("axis: the glow follows angled faces and turns", async ({ page, check, p
   const turned = await probe("axisDrawnFrame");
   const turnedGlow = await probe("axisDrawnFrame", true);
   check(changed(turned, turnedGlow) > 20 && changed(solvedGlow, turnedGlow) > 500, "the turned position draws glow beside its pieces");
-  check((await probe("glowRestError")) === 0, "the shuffled glow also matches the start of every turn");
-  const beforeTurn = await probe("glowSnapshot");
-  await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
-  await page.fill("#alg", "R"); await page.click("#load"); await page.click("#fwd");
-  await page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done !== null && t.done > .2 && t.done < .9; });
-  const during = await probe("glowSnapshot");
-  check(during.some((v, i) => v !== beforeTurn[i]), "bands and joints respond while a layer turns");
-  await settle();
+  await play("R");
   const afterTurn = await probe("axisDrawnFrame");
   const afterTurnGlow = await probe("axisDrawnFrame", true);
   await flip("glow", false);
   await settle();
   const hidden = await probe("axisDrawnFrame", true);
   check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Edge glow off clears the light");
-}, { url: hostedUrl, motion: true });
+}, { url: hostedUrl });
 
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
@@ -1700,8 +1692,8 @@ labTest("busy: enabling Shading after loading with it off gives the first draw a
 }, {
   url: hostedUrl,
   expand: false,
-  // With the bands: the light reads the occupied field too, so it is built at load.
-  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}'); localStorage.setItem("xcube-lab-glow-bands", "1")`,
+  // With Edge glow off too: the light reads the occupied field, so with it on the field is built at load.
+  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}'); localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
 });
 
 for (const startup of ["xcube", "axis"]) {
@@ -3220,37 +3212,6 @@ labTest("edge glow: in the flat view a band fades out at its ends", async ({ che
   const [flatMid, flatEnd] = await probe("glowAt", "Rx.UB", "U", [[["U", 0.47], ["B", 0.6]], [["U", 0.47], ["R", 0.45], ["B", 0.6]]]);
   check(flatEnd < 0.3 * flatMid, `a flat view band fades out at its end (${fmt([flatMid, flatEnd])})`);
 });
-
-labTest("edge glow: follows the pieces while a layer turns, from where they are right now", async ({ page, check, probe, swipe, settle }) => {
-  // Solved, the front extension's bottom middle piece (Fx.D) has Fx.DR against its right
-  // face, so no glow lies in that face's plane, and the glow under its front face ends
-  // there. Part-way through R that face is exposed: its plane carries the yellow glow, and
-  // the front glow's end opens to go around the corner. Turned back, both are as before.
-  const band = async () => ({ side: await probe("glowBand", "Fx.D", "R", "D"), front: await probe("glowBand", "Fx.D", "F", "D") });
-  const fire = (steps) =>
-    page.evaluate((steps) => {
-      const c = document.getElementById("scene");
-      for (const [type, x, y] of steps) c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
-    }, steps);
-  const show = (b) => `side ${b.side.shown ? "shown" : "hidden"}, front ends ${b.front.open}`;
-  const rest = await band();
-  const at = await probe("sticker", "Fx.R", "F");
-  const [down, ...moves] = drag(at, 0, -30).slice(0, -1);
-  await fire([down, ...moves]);
-  const turning = await band();
-  await fire([...moves.reverse().slice(1), ["pointermove", at.x, at.y]]);
-  const back = await band();
-  await fire([["pointerup", at.x, at.y]]);
-  await settle();
-  check(!rest.side.shown && rest.front.open === 0 && turning.side.shown && turning.front.open !== 0 && !back.side.shown && back.front.open === 0, `a face uncovered by a turning layer glows during the turn, not only after it (at rest: ${show(rest)}; part-way through R: ${show(turning)}; turned back: ${show(back)})`);
-  check((await probe("turns")) === "", `turning the layer back leaves no turn (got "${await probe("turns")}")`);
-
-  await swipe(at, 0, -70);
-  const after = await band();
-  check((await probe("turns")) === "R" && after.side.shown && after.front.open !== 0, `after R the face stays exposed and glows (${show(after)})`);
-  const restError = await probe("glowRestError");
-  check(restError === 0, `the glow at the start of every turn matches the glow at rest (${restError} bands differ)`);
-}, { motion: true });
 
 labTest("edge glow: the Flat probe sees bands on multiple faces before and after a turn", async ({ page, check, probe, play }) => {
   const samples = async (position) => {

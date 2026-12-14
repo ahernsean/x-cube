@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { DIRS, dirIndex } from "../src/core/geometry.ts";
-import { convexFaces, cross, dot, subtract } from "../src/core/polyhedron.ts";
+import { DIRS } from "../src/core/geometry.ts";
+import { cross, dot, subtract } from "../src/core/polyhedron.ts";
 import { AXIS_CUBE, CUBE3, XCUBE } from "../src/core/puzzle.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../src/core/glow-geometry.ts";
 import { exposedFaces, exposedRanges, exposedSamples } from "../src/core/glow-exposure.ts";
@@ -9,17 +9,15 @@ import { isExposed } from "../src/core/analyze.ts";
 import { ROT_DIR } from "../src/core/geometry.ts";
 import { State, applyTurn } from "../src/core/puzzle.ts";
 import * as THREE from "three";
-import { fitGlowRadius, makeGlowMeshes } from "../src/web/glow-mesh.ts";
+import { makeGlowBand } from "../src/web/glow-mesh.ts";
 
 test("glow: cube sticker edges reproduce the original band frames", () => {
   for (const puzzle of [XCUBE, CUBE3]) for (const piece of puzzle.pieces) {
     const edges = glowEdges(piece.faces);
     const expected = piece.faces.reduce((n, face) => n + (face.sticker ? 4 : 0), 0);
     assert.equal(edges.length, expected);
-    for (const { a, b, lo, hi, start, end } of edges) {
+    for (const { a, b, start, end } of edges) {
       const x = cross(DIRS[b], DIRS[a]);
-      assert.equal(lo, dirIndex([-x[0], -x[1], -x[2]]));
-      assert.equal(hi, dirIndex(x));
       assert.ok(Math.abs(dot(subtract(end, start), x) - 1) < 1e-8);
       for (const p of [start, end]) {
         assert.ok(Math.abs(dot(p, DIRS[a]) - .5) < 1e-8);
@@ -46,13 +44,12 @@ test("glow: geometric face exposure agrees with cube neighbors at rest", () => {
   }
 });
 
-test("glow: axis sticker edges have adjacent faces and joined ends", () => {
+test("glow: axis sticker edges have adjacent faces, and their samples sit just inside them", () => {
   for (const piece of AXIS_CUBE.pieces) {
     const edges = glowEdges(piece.faces);
     assert.equal(edges.length, piece.faces.reduce((n, f) => n + (f.sticker ? f.vertices.length : 0), 0));
     for (const edge of edges) {
-      assert.ok(edge.lo >= 0 && edge.hi >= 0);
-      for (const neighbor of [edge.lo, edge.hi]) assert.ok(edges.some((other) => other.b === edge.b && other.a === neighbor));
+      assert.ok(edge.a >= 0 && edge.a !== edge.b);
       const axis = subtract(edge.end, edge.start), length2 = dot(axis, axis);
       for (const sample of glowEdgeSamples(piece.faces, edge)) {
         assert.ok(Math.abs(dot(subtract(sample.point, edge.start), axis) / length2 - GLOW_EDGE_INSET / 2) < 1e-8);
@@ -146,63 +143,30 @@ test("glow: geometric exposure matches the cube turn rule", () => {
   }
 });
 
-test("glow: generated cube bands and joints match their original geometry", () => {
+test("glow: a band lies in the plane beside its sticker, along the whole edge, from under the sticker to past it", () => {
+  const look = { depthInset: .03, startInset: .14, width: .56 };
   for (const piece of CUBE3.pieces) for (const edge of glowEdges(piece.faces)) {
-    const { band, joint } = makeGlowMeshes(THREE, piece.faces, edge, { depthInset: .03, startInset: .14, width: .56, radius: .25 });
+    const band = makeGlowBand(THREE, piece.faces, edge, look);
     const a = new THREE.Vector3(...DIRS[edge.a]), b = new THREE.Vector3(...DIRS[edge.b]);
     const x = new THREE.Vector3().crossVectors(b, a);
-    const pos = band.getAttribute("position"), open = band.getAttribute("openPosition");
-    for (let i = 0; i < 8; i++) {
-      const p = new THREE.Vector3().fromBufferAttribute(pos, i), q = new THREE.Vector3().fromBufferAttribute(open, i);
+    const pos = band.getAttribute("position"), uv = band.getAttribute("uv");
+    for (let i = 0; i < 4; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i);
       assert.ok(Math.abs(p.dot(a) - .47) < 1e-6);
-      assert.ok(Math.abs(p.dot(b) - (i < 4 ? .36 : .92)) < 1e-6);
-      assert.ok(Math.abs(p.dot(x) - [-.5, -.22, .22, .5][i % 4]) < 1e-6);
-      assert.ok(Math.abs(q.dot(x) - [-.22, -.22, .22, .22][i % 4]) < 1e-6);
+      assert.ok(Math.abs(p.dot(b) - (i < 2 ? .36 : .92)) < 1e-6);
+      assert.ok(Math.abs(p.dot(x) - (i % 2 ? .5 : -.5)) < 1e-6);
+      assert.deepEqual([uv.getX(i), uv.getY(i)], [i % 2, i >> 1]);
     }
-    const jp = joint.getAttribute("position");
-    for (let i = 0; i < jp.count; i++) {
-      const p = new THREE.Vector3().fromBufferAttribute(jp, i);
-      const t = Math.floor(i / 2) * Math.PI / 24;
-      assert.ok(Math.abs(p.dot(a) - (.22 + .25 * Math.cos(t))) < 1e-6);
-      assert.ok(Math.abs(p.dot(x) - (.22 + .25 * Math.sin(t))) < 1e-6);
-    }
-    band.dispose(); joint.dispose();
+    band.dispose();
   }
-});
-
-test("glow: angled joints meet both band planes without crossing their ends", () => {
   for (const piece of AXIS_CUBE.pieces) for (const edge of glowEdges(piece.faces)) {
-    const look = { depthInset: .03, startInset: .14, width: .56, radius: .25 * .075 / .07 };
-    look.radius = fitGlowRadius(THREE, piece.faces, glowEdges(piece.faces).filter((other) => other.b === edge.b), look);
-    const { band, joint } = makeGlowMeshes(THREE, piece.faces, edge, look);
-    const a = new THREE.Vector3(...piece.faces[edge.a].normal), c = new THREE.Vector3(...piece.faces[edge.hi].normal);
-    const vertex = new THREE.Vector3(...edge.end), jp = joint.getAttribute("position"), uv = band.getAttribute("uv");
-    for (let row = 0; row < 2; row++) {
-      const first = new THREE.Vector3().fromBufferAttribute(jp, row), last = new THREE.Vector3().fromBufferAttribute(jp, jp.count - 2 + row);
-      assert.ok(Math.abs(first.dot(a) - (vertex.dot(a) - .03)) < 1e-6);
-      assert.ok(Math.abs(last.dot(c) - (vertex.dot(c) - .03)) < 1e-6);
-      assert.ok(uv.getX(row * 4 + 1) <= uv.getX(row * 4 + 2));
+    const band = makeGlowBand(THREE, piece.faces, edge, look), pos = band.getAttribute("position");
+    const a = new THREE.Vector3(...piece.faces[edge.a].normal), along = new THREE.Vector3(...subtract(edge.end, edge.start));
+    for (let i = 0; i < 4; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i), end = new THREE.Vector3(...(i % 2 ? edge.end : edge.start));
+      assert.ok(Math.abs(p.dot(a) - (end.dot(a) - .03)) < 1e-6, "in face a's plane, inset");
+      assert.ok(Math.abs(p.clone().sub(end).dot(along)) < 1e-6, "level with its end of the edge");
     }
-    band.dispose(); joint.dispose();
-  }
-});
-
-test("glow: rounded joints meet faces at acute and obtuse angles", () => {
-  for (const angle of [Math.PI / 3, 2 * Math.PI / 3, 3 * Math.PI / 4]) {
-    const a = [1, 0, 0] as const, c = [Math.cos(angle), Math.sin(angle), 0] as const, b = [0, 0, 1] as const;
-    const planes = [a, [-a[0], -a[1], -a[2]] as const, c, [-c[0], -c[1], -c[2]] as const, b, [0, 0, -1] as const].map((normal) => ({ normal, offset: .5 }));
-    const faces = convexFaces(planes).map(({ plane, vertices }) => ({ normal: planes[plane].normal, vertices, sticker: plane === 4 ? { index: 0, color: "W" as const } : null }));
-    const edges = glowEdges(faces), look = { depthInset: .03, startInset: .14, width: .56, radius: .25 };
-    look.radius = fitGlowRadius(THREE, faces, edges, look);
-    for (const edge of edges) {
-      const { band, joint } = makeGlowMeshes(THREE, faces, edge, look);
-      const first = new THREE.Vector3().fromBufferAttribute(joint.getAttribute("position"), 0);
-      const last = new THREE.Vector3().fromBufferAttribute(joint.getAttribute("position"), 24);
-      const point = new THREE.Vector3(...edge.end);
-      const n1 = new THREE.Vector3(...faces[edge.a].normal), n2 = new THREE.Vector3(...faces[edge.hi].normal);
-      assert.ok(Math.abs(first.dot(n1) - point.dot(n1) + .03) < 1e-6);
-      assert.ok(Math.abs(last.dot(n2) - point.dot(n2) + .03) < 1e-6);
-      band.dispose(); joint.dispose();
-    }
+    band.dispose();
   }
 });

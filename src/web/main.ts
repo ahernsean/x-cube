@@ -15,7 +15,7 @@ import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
-import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
+import { makeGlowBand } from "./glow-mesh.ts";
 import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial } from "./glow-shaft.ts";
 import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
@@ -384,13 +384,11 @@ function initScene(canvas: HTMLCanvasElement) {
   // Stickers sit on the flat part of each face, with rounded corners.
   const mats = new Map<Color, any>();
   const dark = getComputedStyle(document.documentElement).getPropertyValue("--unstickered").trim() || "#2b2f2e";
-  glowTextures = { band: makeGlowTexture(), ramp: makeFlatLightTexture() };
-  glowMap.value = glowTextures.band;
-  const glowMats = new Map<string, any>();
-  const glowMatFor = (c: Color, open: number) => {
-    const key = `${c}/${open}`;
-    if (!glowMats.has(key)) glowMats.set(key, makeGlowMaterial(new THREE.Color(STICKER[c]), open));
-    return glowMats.get(key);
+  glowMap.value = makeFlatLightTexture();
+  const glowMats = new Map<Color, any>();
+  const glowMatFor = (c: Color) => {
+    if (!glowMats.has(c)) glowMats.set(c, makeGlowMaterial(new THREE.Color(STICKER[c])));
+    return glowMats.get(c);
   };
   // Flat-view backing: a dark body just inside each piece's cell, so the gaps between
   // tiles read as black plastic, as on the puzzle, rather than as the light background.
@@ -414,10 +412,10 @@ function initScene(canvas: HTMLCanvasElement) {
     }
     return materials.get(c);
   };
-  paintMaterial = { sticker: (c) => matFor(c), tile: netMatFor, darkTile: netDarkMat, glow: (c: Color) => [0, 1, 2, 3].map((open) => glowMatFor(c, open)) };
+  paintMaterial = { sticker: (c) => matFor(c), tile: netMatFor, darkTile: netDarkMat, glow: glowMatFor };
   // Grays for the step guide: level 1 for pieces a step leaves alone, level 2 (darker)
   // for those it may leave anywhere, the same for every color.
-  const grayMats = new Map<string, { sticker: any; tile: any; glow: any[] }>();
+  const grayMats = new Map<string, { sticker: any; tile: any; glow: any }>();
   grayMaterial = (c: Color, level: 1 | 2) => {
     const key = `${c}/${level}`;
     if (!grayMats.has(key)) {
@@ -426,7 +424,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = volume.material(new THREE.MeshPhysicalMaterial({ color: gray, roughness: 1, metalness: 0, specularIntensity: 0 }));
-      grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: [0, 1, 2, 3].map((open) => makeGlowMaterial(gray, open)) });
+      grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: makeGlowMaterial(gray) });
     }
     return grayMats.get(key)!;
   };
@@ -495,13 +493,6 @@ function initScene(canvas: HTMLCanvasElement) {
     m.onBeforeRender = (_r: any, _s: any, _c: any, _g: any, mat: any) => setGlowRanges(m, mat);
     return m;
   };
-  const glowJoint = (material: any, geometry: any) => {
-    const m = new THREE.Mesh(geometry, material);
-    m.layers.set(GLOW3D_LAYER);
-    m.renderOrder = 2;
-    m.onBeforeRender = (_r: any, _s: any, _c: any, _g: any, mat: any) => setGlowRanges(m, mat);
-    return m;
-  };
   buildPieceMeshes = () => {
     volumePiecesReady = false;
     volume.clearPieces();
@@ -520,8 +511,7 @@ function initScene(canvas: HTMLCanvasElement) {
     probeSurfaces.length = 0;
     for (const list of [meshes, flatShadeFaces, glows, glowSamples, stickerMesh3d, tileMesh]) list.length = 0;
     const generated = new Map<string, any>();
-    const generatedGlow = new Map<string, ReturnType<typeof makeGlowMeshes>>();
-    const glowRadii = new Map<string, number>();
+    const generatedGlow = new Map<string, ReturnType<typeof makeGlowBand>>();
     for (const c of P.pieces) {
       const g = new THREE.Group();
       pivot.add(g);
@@ -575,44 +565,31 @@ function initScene(canvas: HTMLCanvasElement) {
           tiles.push({ mesh: m, d });
         }
       }
-      // Edge glow: for every pair of adjacent faces (a, b), a soft band lying in face a's
-      // plane, starting at the shared edge and fading outward, in face b's color. It is
-      // shown only when both faces are exposed, i.e. where face a steps down to something
-      // deeper or to empty space. Seen by the 3D view (layer 3) and the flat view (layer 4).
-      // Each end of the band reaches the piece face beside it (lo at -X, hi at +X); where
-      // that face is exposed too, the band in its plane carries the same glow around the
-      // corner, joined to this one by a rounded corner joint (made here for the hi end).
+      // The flat view's edge glow: for every pair of adjacent faces (a, b), a soft band
+      // lying in face a's plane, starting at the shared edge and fading outward, in face b's
+      // color. It is shown only when both faces are exposed, i.e. where face a steps down
+      // to something deeper or to empty space.
       const list: GlowBand[] = [];
       const samples: ExposureSample[] = [];
       const edges = glowEdges(c.faces);
       const faceKey = JSON.stringify(c.faces.map(({ normal, vertices }) => [normal, vertices]));
       for (const edge of edges) {
-        const { a, b, lo, hi } = edge;
+        const { a, b } = edge;
         // No glow for unstickered side faces: no glow at an edge means the face is black.
         const col = c.faces[b].sticker?.color;
         if (!col) continue;
-        const mats = [0, 1, 2, 3].map((open) => glowMatFor(col, open));
-        const glowKey = `${faceKey}/${a}/${b}/${lo}/${hi}`;
+        const mat = glowMatFor(col);
+        const glowKey = `${faceKey}/${a}/${b}`;
         let geometry = generatedGlow.get(glowKey);
         if (!geometry) {
-          const parameters = { depthInset: .5 - GLOW_DEPTH, startInset: .5 - GLOW_START, width: GLOW_WIDTH, radius: GLOW_ROUND * look.stickerRadius / .07 };
-          const radiusKey = `${faceKey}/${b}/${parameters.radius}`;
-          let radius = glowRadii.get(radiusKey);
-          if (radius === undefined) {
-            radius = fitGlowRadius(THREE, c.faces, edges.filter((candidate) => candidate.b === b), parameters);
-            glowRadii.set(radiusKey, radius);
-          }
-          geometry = makeGlowMeshes(THREE, c.faces, edge, { ...parameters, radius });
+          geometry = makeGlowBand(THREE, c.faces, edge, { depthInset: .5 - GLOW_DEPTH, startInset: .5 - GLOW_START, width: GLOW_WIDTH });
           generatedGlow.set(glowKey, geometry);
         }
-        const m = glowBand(mats[0], geometry.band);
+        const m = glowBand(mat, geometry);
         m.visible = false;
         g.add(m);
-        const corner = glowJoint(mats[0], geometry.joint);
-        corner.visible = false;
-        g.add(corner);
         samples.push(...glowEdgeSamples(c.faces, edge));
-        list.push({ mesh: m, a, b, lo, hi, loBand: -1, hiBand: -1, normal: c.faces[a].normal, stickerIndex: c.faces[b].sticker!.index, mats, corner });
+        list.push({ mesh: m, a, b, normal: c.faces[a].normal, stickerIndex: c.faces[b].sticker!.index, mat });
       }
       // The 3D view's glow: a light over each sticker, in the color its edge bands show now,
       // so the step guide's grays and the editor's paint carry over.
@@ -627,10 +604,6 @@ function initScene(canvas: HTMLCanvasElement) {
         m.userData.stickerIndex = face.sticker.index;
         lightFrom(m, () => list);
         g.add(m);
-      }
-      for (const gl of list) {
-        gl.loBand = list.findIndex((other) => other.a === gl.lo && other.b === gl.b);
-        gl.hiBand = list.findIndex((other) => other.a === gl.hi && other.b === gl.b);
       }
       glows[c.id] = list;
       glowSamples[c.id] = samples;
@@ -689,7 +662,7 @@ function initScene(canvas: HTMLCanvasElement) {
       } finally {
         tile.geometry.dispose();
       }
-      yield* compileShaderMesh(r, glowBand(glowMatFor(color, 0), example.mesh.geometry), flat, scene);
+      yield* compileShaderMesh(r, glowBand(glowMatFor(color), example.mesh.geometry), flat, scene);
     }
   }
 
@@ -766,17 +739,12 @@ function showGlow(bands: GlowBand[], exposed: ExposureRange[][]) {
       if (Math.min(b, d) > Math.max(a, c) + 1e-7) ranges.push([Math.max(a, c), Math.min(b, d)]);
     return ranges;
   });
-  const atEnd = (i: number, hi: boolean) => i >= 0 && open[i].some(([a, b]) => hi ? b >= 1 - 1e-7 : a <= 1e-7);
   for (let i = 0; i < bands.length; i++) {
     const gl = bands[i];
-    const connects = (neighbor: number, ownHi: boolean) => neighbor >= 0 && atEnd(i, ownHi) && atEnd(neighbor, bands[neighbor].hi === gl.a);
-    const lo = connects(gl.loBand, false), hi = connects(gl.hiBand, true);
     gl.mesh.visible = open[i].length > 0;
     const inset = GLOW_EDGE_INSET / 2;
     gl.mesh.userData.glowRanges = limitGlowRanges(open[i].map(([a, b]) => [a <= 0 ? 0 : inset + a * (1 - GLOW_EDGE_INSET), b >= 1 ? 1 : inset + b * (1 - GLOW_EDGE_INSET)]));
-    gl.mesh.material = (gl.paint ?? gl.mats)[(lo ? 1 : 0) | (hi ? 2 : 0)];
-    if (gl.corner.material !== (gl.paint ?? gl.mats)[0]) gl.corner.material = (gl.paint ?? gl.mats)[0];
-    gl.corner.visible = gl.mesh.visible && hi;
+    gl.mesh.material = gl.paint ?? gl.mat;
   }
 }
 
@@ -1053,33 +1021,9 @@ function shadeFlatDuringTurn(pose: TurnPose) {
   }
 }
 
-/**
- * Edge glow while a layer turns: each piece's bands, from the faces exposed where the
- * pieces are right now. At angle 0 this matches the glow at rest.
- */
-function glowDuringTurn(pose: TurnPose) {
-  const exposed = exposedRanges(pose.before, glowSamples, pose);
-  for (let id = 0; id < exposed.length; id++) if (exposed[id]) showGlow(glows[id], exposed[id]);
-}
-
-/** Glow and shading for a layer part-way through a turn. */
+/** Shading for a layer part-way through a turn. The flat view draws no glow while a layer turns. */
 function drawDuringTurn(pose: TurnPose) {
-  glowDuringTurn(pose);
   if (P.flatView) shadeFlatDuringTurn(pose);
-}
-
-/** How many glow bands differ from the rest glow at the start of a turn, over every turnable layer (should be 0). */
-function glowRestError() {
-  const bands = () => glows.flatMap((list) => (list ?? []).map((g) => `${g.mesh.visible}${g.corner.visible}${g.mesh.material.uuid}`));
-  const rest = bands();
-  let wrong = 0;
-  for (let def = 0; def < P.moves.length; def++) {
-    if (P.moves[def].kind === "rotation") continue;
-    glowDuringTurn({ def, angle: 0, before: app.current });
-    wrong += bands().filter((b, i) => b !== rest[i]).length;
-    syncMeshes(app.current);
-  }
-  return wrong;
 }
 
 /** Largest change live shading makes to a puzzle at rest, over every turnable layer (should be ~0). */
@@ -1108,7 +1052,6 @@ function applyShadingSettings() {
 
 // ------------------------------------------------------------------ edge glow
 
-const GLOW3D_LAYER = 3;
 const GLOWNET_LAYER = 4;
 const SHAFT_LAYER = 13; // the light, the 3D view's glow
 const shaftMaterials: any[] = [];
@@ -1131,22 +1074,16 @@ const BODY_RADIUS = 0.07; // rounding of piece edges
 const GLOW_DEPTH = 0.47;
 const GLOW_START = 0.36;
 const GLOW_WIDTH = 0.56;
-const GLOW_SOLID = (0.495 - GLOW_START) / GLOW_WIDTH; // fraction kept at full strength (to just past the edge)
-// This radius reproduces the grid puzzles' rounded joint. Other sticker radii scale it;
-// the builder reduces it where short edges would otherwise cross.
-const GLOW_ROUND = 0.25;
 const GLOW_TAPER = 0.22; // fraction of the band's length over which a closed end fades out
 const MAX_GLOW_RANGES = 8;
 /**
- * The flat view's glow: a ramp in place of the bands' falloff,
- * measured from the 3D view's light seen edge-on (the Front view of a solved X-Cube, the
+ * The flat view's glow across a band, measured from the 3D view's light seen edge-on (the Front view of a solved X-Cube, the
  * right extension's stickers): its opacity, flat to FROM pieces past the sticker's face
  * and gone by TO, in between a smoothstep (a straight line fitted five times worse).
  */
 const FLAT_LIGHT = { strength: 0.7, from: 0.1, to: 0.35 };
-/** The texture every glow material reads (one uniform, shared): the bands' falloff, or FLAT_LIGHT's ramp. */
+/** The texture every glow material reads (one uniform, shared): FLAT_LIGHT's ramp. */
 const glowMap: { value: any } = { value: null };
-let glowTextures: { band: any; ramp: any } | null = null;
 
 /** Keep shader uniforms bounded, joining the smallest covered gaps if necessary. */
 function limitGlowRanges(ranges: ExposureRange[]): ExposureRange[] {
@@ -1173,7 +1110,7 @@ function setGlowRanges(mesh: any, material: any) {
   material.uniformsNeedUpdate = true;
 }
 /** One glow band: faces a (its plane) and b (its color), the faces beside its two ends, and its material for each combination of open ends. */
-type GlowBand = { mesh: any; a: number; b: number; lo: number; hi: number; loBand: number; hiBand: number; normal: Vec3; stickerIndex: number; mats: any[]; corner: any; paint?: any[] };
+type GlowBand = { mesh: any; a: number; b: number; normal: Vec3; stickerIndex: number; mat: any; paint?: any };
 const glows: GlowBand[][] = [];
 const glowSamples: ExposureSample[][] = [];
 const GLOW_KEY = "xcube-lab-glow";
@@ -1191,37 +1128,22 @@ const glowOn = (() => {
  * face B points away from the viewer or is edge-on; if you can see face B, the surface
  * just bends there and there is nothing to mark. So the glow fades out as face B turns
  * toward the camera. For the flat view's orthographic cameras, face B is exactly
- * edge-on, so the glow shows fully.
- *
- * The band fades out along its length at each end, except at an open end (bit 0: the
- * -X end, bit 1: +X), where the band in the neighboring face's plane, showing the same
- * sticker, continues it around the corner. The two meet along the line where their
- * planes cross, and fade outward at the same rate, so the glow is unbroken. The flat
- * view sees that neighboring band exactly edge-on, so there it would not draw and every
- * end fades.
+ * edge-on, so the glow shows fully. The band fades out along its length at each end:
+ * the flat view sees only one side of a piece's corner.
  */
-function makeGlowMaterial(color: any, open: number) {
+function makeGlowMaterial(color: any) {
   return new THREE.ShaderMaterial({
-    uniforms: { map: glowMap, color: { value: color }, open: { value: new THREE.Vector2(open & 1, open >> 1) },
+    uniforms: { map: glowMap, color: { value: color },
       glowRangeCount: { value: 0 }, glowRanges: { value: Array.from({ length: MAX_GLOW_RANGES }, () => new THREE.Vector2()) } },
     transparent: true,
     depthWrite: false,
     vertexShader: `
-      uniform vec2 open;
-      attribute vec3 openPosition;
-      attribute vec2 openUv;
       attribute vec3 glowSide;
-      attribute float glowEnd;
       varying vec2 vUv;
       varying float vFade;
-      varying float vOrtho;
       void main() {
-        vOrtho = projectionMatrix[3][3] == 1.0 ? 1.0 : 0.0;
-        // An open end moves onto the joint's edge; the flat view keeps closed ends.
-        vec3 p = position;
         vUv = uv;
-        if (vOrtho < 0.5 && ((glowEnd == 1.0 && open.x > 0.5) || (glowEnd == 2.0 && open.y > 0.5))) { p = openPosition; vUv = openUv; }
-        vec4 world = modelMatrix * vec4(p, 1.0);
+        vec4 world = modelMatrix * vec4(position, 1.0);
         vec3 sideDir = normalize(mat3(modelMatrix) * glowSide);
         // Direction toward the viewer: constant for orthographic cameras.
         vec3 toViewer = projectionMatrix[3][3] == 1.0
@@ -1234,16 +1156,13 @@ function makeGlowMaterial(color: any, open: number) {
     fragmentShader: `
       uniform sampler2D map;
       uniform vec3 color;
-      uniform vec2 open;
       uniform int glowRangeCount;
       uniform vec2 glowRanges[${MAX_GLOW_RANGES}];
       varying vec2 vUv;
       varying float vFade;
-      varying float vOrtho;
       void main() {
-        vec2 o = vOrtho > 0.5 ? vec2(0.0) : open;
-        float lo = o.x > 0.5 ? 1.0 : smoothstep(0.0, ${GLOW_TAPER}, vUv.x);
-        float hi = o.y > 0.5 ? 1.0 : smoothstep(0.0, ${GLOW_TAPER}, 1.0 - vUv.x);
+        float lo = smoothstep(0.0, ${GLOW_TAPER}, vUv.x);
+        float hi = smoothstep(0.0, ${GLOW_TAPER}, 1.0 - vUv.x);
         float coverage = glowRangeCount == 0 ? 1.0 : 0.0;
         for (int i = 0; i < ${MAX_GLOW_RANGES}; i++) {
           if (i < glowRangeCount) {
@@ -1260,7 +1179,7 @@ function makeGlowMaterial(color: any, open: number) {
   });
 }
 
-/** FLAT_LIGHT's ramp across a band, as makeGlowTexture lays the bands' falloff out. */
+/** FLAT_LIGHT's ramp across a band: opaque at the bottom of the image (the band's edge under the sticker) to clear at the top. */
 function makeFlatLightTexture() {
   const H = 64;
   const c = document.createElement("canvas");
@@ -1277,26 +1196,6 @@ function makeFlatLightTexture() {
     img.data[y * 4] = img.data[y * 4 + 1] = img.data[y * 4 + 2] = 255;
     img.data[y * 4 + 3] = Math.round(strength * (1 - t * t * (3 - 2 * t)) * 255);
   }
-  ctx.putImageData(img, 0, 0);
-  return new THREE.CanvasTexture(c);
-}
-
-/** White band, opaque at the edge (bottom) fading upward. The ends taper in the shader. */
-function makeGlowTexture() {
-  const W = 4, H = 32;
-  const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext("2d")!;
-  const img = ctx.createImageData(W, H);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const v = 1 - y / (H - 1); // 0 at the edge (bottom of the image)
-      const a = v <= GLOW_SOLID ? 1 : Math.pow(1 - (v - GLOW_SOLID) / (1 - GLOW_SOLID), 1.8);
-      const i = (y * W + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-      img.data[i + 3] = Math.round(a * 235);
-    }
   ctx.putImageData(img, 0, 0);
   return new THREE.CanvasTexture(c);
 }
@@ -1462,20 +1361,6 @@ function lightFrom(mesh: any, bands: () => GlowBand[] | undefined) {
     if (shown) material.uniforms.color.value.copy(band.uniforms.color.value);
     material.uniformsNeedUpdate = true;
   };
-}
-
-/**
- * Draws with every glow material reading the flat view's ramp, then puts the bands'
- * falloff back for the 3D view. The two views share the bands' meshes and materials.
- */
-function withFlatGlow<T>(draw: () => T): T {
-  if (!glowTextures) return draw();
-  glowMap.value = glowTextures.ramp;
-  try {
-    return draw();
-  } finally {
-    glowMap.value = glowTextures.band;
-  }
 }
 
 function applyGlowSettings() {
@@ -2688,7 +2573,7 @@ function renderNetAnimation() {
     const restore = selectFlatFacing(cam, flat);
     const mask = cam.layers.mask;
     if (rampOff) cam.layers.disable(GLOWNET_LAYER);
-    withFlatGlow(() => netRenderer.render(scene, cam));
+    netRenderer.render(scene, cam);
     cam.layers.mask = mask;
     restore();
     calls += netRenderer.info.render.calls;
@@ -4937,7 +4822,7 @@ function bindUI() {
 /** Stickers by piece and sticker index. Flat tiles use grid directions. */
 const stickerMesh3d: any[][] = [];
 const tileMesh: any[] = [];
-let paintMaterial: { sticker: (c: Color) => any; tile: (c: Color) => any; darkTile: any; glow: (c: Color) => any[] } | null = null;
+let paintMaterial: { sticker: (c: Color) => any; tile: (c: Color) => any; darkTile: any; glow: (c: Color) => any } | null = null;
 let grayMaterial: ((c: Color, level: 1 | 2) => { sticker: any; tile: any; glow: any[] }) | null = null;
 
 interface PlacementEdit extends PlacementDraft {
@@ -5094,7 +4979,7 @@ function drawPlacements(draft: PlacementEdit) {
   clearPlacementCopies();
   placementProbeStart = probeSurfaces.length;
   for (const mesh of meshes) mesh.visible = false;
-  for (const bands of glows) for (const band of bands) band.mesh.visible = band.corner.visible = false;
+  for (const bands of glows) for (const band of bands) band.mesh.visible = false;
   // Keep the usual mesh in the confirmed spot when it also serves as a gray reference.
   const unmatched = [...P.slotPos.keys()].filter((s) => !draft.matched.has(s));
   const slots = [...draft.matched, ...unmatched];
@@ -5117,7 +5002,7 @@ function drawPlacements(draft: PlacementEdit) {
           copy.add(mesh);
           return mesh;
         };
-        placementGlows[s] = glows[id].map((band) => ({ ...band, mesh: clone(band.mesh), corner: clone(band.corner) }));
+        placementGlows[s] = glows[id].map((band) => ({ ...band, mesh: clone(band.mesh) }));
         for (const light of lightsOf(root)) {
           const mesh = light.clone(false);
           lightFrom(mesh, () => placementGlows[s]);
@@ -5166,7 +5051,7 @@ function drawPlacementGlow(draft: PlacementEdit) {
   // A gray piece is only a reference, so it has no light.
   for (const [s, root] of placementRoots.entries()) if (root) for (const light of lightsOf(root)) light.visible = draft.glow && draft.matched.has(s);
   if (!draft.glow) {
-    for (const bands of placementGlows) for (const band of bands ?? []) band.mesh.visible = band.corner.visible = false;
+    for (const bands of placementGlows) for (const band of bands ?? []) band.mesh.visible = false;
     return;
   }
   const exposed = exposedRangesBySlot(draft.position, glowSamples, draft.matched);
@@ -5625,8 +5510,8 @@ function drawEdit() {
     drawn.occ[t] = -1;
   }
   // A sticker not painted yet is an outline (placeOverlays) with nothing under it and no glow.
-  noGlow ??= [0, 1, 2, 3].map(() => new THREE.MeshBasicMaterial({ visible: false }));
-  const blank = { sticker: noGlow[0], tile: paintMaterial.darkTile, glow: noGlow };
+  noGlow ??= new THREE.MeshBasicMaterial({ visible: false });
+  const blank = { sticker: noGlow, tile: paintMaterial.darkTile, glow: noGlow };
   const over: [number, number, Color | typeof UNPAINTED][] = [];
   for (let i = 0; i < edit.view.length; i++) {
     const want = edit.view[i];
@@ -6888,7 +6773,7 @@ function drawGuide() {
           guideDimmed.push(mesh);
         }
         // Only the pieces the step applies to glow.
-        paintGlowSticker(c.id, d, noGlow ??= [0, 1, 2, 3].map(() => new THREE.MeshBasicMaterial({ visible: false })));
+        paintGlowSticker(c.id, d, noGlow ??= new THREE.MeshBasicMaterial({ visible: false }));
       });
     }
     if (within) {
@@ -7219,7 +7104,7 @@ function disposeTree(group: any) {
 }
 
 /** Glow materials that draw nothing, for pieces a step doesn't apply to (made on first use, once THREE is loaded). */
-let noGlow: any[] | null = null;
+let noGlow: any = null;
 
 /** The flying copies' loop, in milliseconds. */
 const GUIDE_LOOP = { TRAVEL: 2000, REST: 700, GAP: 300 };
@@ -8688,8 +8573,8 @@ function clearGlowPaint() {
   for (const list of glows) for (const gl of list ?? []) gl.paint = undefined;
 }
 
-function paintGlowSticker(id: number, index: number, materials: any[]) {
-  for (const gl of glows[id] ?? []) if (gl.stickerIndex === index) gl.paint = materials;
+function paintGlowSticker(id: number, index: number, material: any) {
+  for (const gl of glows[id] ?? []) if (gl.stickerIndex === index) gl.paint = material;
 }
 
 function renderEdit() {
@@ -8861,7 +8746,6 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     if (mode === "drawn" && layer === 0) drawPuzzleView(cam);
-    else if (flatLayer) withFlatGlow(() => renderer.render(scene, cam));
     else renderer.render(scene, cam);
     renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
   } finally {
@@ -9078,28 +8962,20 @@ function installProbe() {
     },
     glowStats: () => {
       const bands = glows.flatMap((list) => list ?? []);
-      return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };
+      return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length };
     },
-    glowSnapshot: () => glows.flatMap((bands) => (bands ?? []).map((g) => `${+g.mesh.visible}:${+g.corner.visible}:${g.mats.indexOf(g.mesh.material)}`)),
     /** Sample a single band's rendered opacity along its edge. */
     glowBandOpacity(slot: string, a: number, b: number, positions: number[]) {
       const id = app.current.occ[slotByName(slot)], band = glows[id].find((g) => g.a === a && g.b === b);
       if (!band?.mesh.visible) return null;
       scene.updateMatrixWorld(true);
       const hidden: any[] = [];
-      for (const list of glows) for (const gl of list ?? []) for (const mesh of [gl.mesh, gl.corner])
-        if (mesh !== band.mesh && mesh.visible) { hidden.push(mesh); mesh.visible = false; }
-      const geometry = band.mesh.geometry, attr = geometry.getAttribute("position"), openPos = geometry.getAttribute("openPosition");
-      const uv = geometry.getAttribute("uv"), openUv = geometry.getAttribute("openUv"), bits = band.mats.indexOf(band.mesh.material);
-      const localPoint = (t: number, row: number) => {
-        const points = Array.from({ length: 4 }, (_, col) => {
-          const i = row * 4 + col, cut = (col === 0 && (bits & 1)) || (col === 3 && (bits & 2));
-          return { u: (cut ? openUv : uv).getX(i), p: new THREE.Vector3().fromBufferAttribute(cut ? openPos : attr, i) };
-        });
-        for (let i = 0; i < 3; i++) if (t >= points[i].u && t <= points[i + 1].u && points[i + 1].u > points[i].u)
-          return points[i].p.lerp(points[i + 1].p, (t - points[i].u) / (points[i + 1].u - points[i].u));
-        return points[t < points[0].u ? 0 : 3].p;
-      };
+      for (const list of glows) for (const gl of list ?? [])
+        if (gl.mesh !== band.mesh && gl.mesh.visible) { hidden.push(gl.mesh); gl.mesh.visible = false; }
+      const attr = band.mesh.geometry.getAttribute("position");
+      // Two vertices to a row, at either end of the edge (makeGlowBand).
+      const localPoint = (t: number, row: number) =>
+        new THREE.Vector3().fromBufferAttribute(attr, row * 2).lerp(new THREE.Vector3().fromBufferAttribute(attr, row * 2 + 1), t);
       const point = (t: number) => band.mesh.localToWorld(localPoint(t, 0).lerp(localPoint(t, 1), .4));
       const center = point(.5), q = band.mesh.getWorldQuaternion(new THREE.Quaternion());
       const normal = new THREE.Vector3(...P.pieces[id].faces[a].normal).applyQuaternion(q);
@@ -9118,7 +8994,7 @@ function installProbe() {
       const id = glows.findIndex((bands) => bands?.length);
       const index = glows[id][0].stickerIndex;
       const own = () => glows[id].filter((g) => g.stickerIndex === index);
-      const invisible = noGlow ??= [0, 1, 2, 3].map(() => new THREE.MeshBasicMaterial({ visible: false }));
+      const invisible = noGlow ??= new THREE.MeshBasicMaterial({ visible: false });
       try {
         paintGlowSticker(id, index, paintMaterial!.glow(color));
         syncMeshes(app.current);
@@ -9485,9 +9361,9 @@ function installProbe() {
       const nc = netCams.find((c) => c.face === view)!;
       const cam = aimNetCam(nc, pivot.quaternion);
       const n = 400;
-      const own = new Set((glows[id] ?? []).flatMap((g) => [g.mesh, g.corner]));
+      const own = new Set((glows[id] ?? []).map((g) => g.mesh));
       const hidden: any[] = [];
-      for (const list of glows) for (const g of list ?? []) for (const m of [g.mesh, g.corner]) if (m.visible && !own.has(m)) (hidden.push(m), (m.visible = false));
+      for (const list of glows) for (const g of list ?? []) if (g.mesh.visible && !own.has(g.mesh)) (hidden.push(g.mesh), (g.mesh.visible = false));
       let img: Uint8Array;
       try {
         img = probeImage(cam, GLOWNET_LAYER, n, n, "drawn");
@@ -9505,7 +9381,6 @@ function installProbe() {
       });
     },
     shadeRestError,
-    glowRestError,
     /**
      * Whether the glow band lying in the plane of one face of the piece in slot, showing
      * the sticker of another, is drawn now (also part-way through a turn), and whether its
@@ -9516,7 +9391,7 @@ function installProbe() {
       const st = app.current;
       const local = (f: string | number) => typeof f === "number" ? f : ROT_DIR[ROT_INV[st.ori[s]] * 6 + COMPASS_FACES.indexOf(f)];
       const g = glows[st.occ[s]].find((g) => g.a === local(plane) && g.b === local(sticker));
-      return g ? { shown: g.mesh.visible, open: g.mats.indexOf(g.mesh.material) } : null;
+      return g ? { shown: g.mesh.visible } : null;
     },
     /**
      * Flat-view shading over every flat tile: how many tiles are shaded and how many have

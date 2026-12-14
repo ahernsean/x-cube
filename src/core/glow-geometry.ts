@@ -3,12 +3,10 @@ import type { ShapeFace } from "./piece-faces.ts";
 import { centroid, cross, dot, subtract } from "./polyhedron.ts";
 import type { ExposureSample } from "./glow-exposure.ts";
 
-/** A sticker edge and the two faces at its ends, in piece-local coordinates. */
+/** A sticker edge, in piece-local coordinates: the sticker's face b and the face a beside it. */
 export interface GlowEdge {
   a: number;
   b: number;
-  lo: number;
-  hi: number;
   start: Vec3;
   end: Vec3;
 }
@@ -35,7 +33,7 @@ export function glowEdgeSamples(faces: readonly ShapeFace[], edge: GlowEdge): [E
   return [sample(edge.a), sample(edge.b)];
 }
 
-/** Find each edge of each sticker, including the faces that meet at its ends. */
+/** Find each edge of each sticker. */
 export function glowEdges(faces: readonly ShapeFace[]): GlowEdge[] {
   const result: GlowEdge[] = [];
   faces.forEach((face, b) => {
@@ -46,8 +44,7 @@ export function glowEdges(faces: readonly ShapeFace[]): GlowEdge[] {
       if (a < 0) throw new Error("sticker edge has no adjacent face");
       const x = cross(face.normal, faces[a].normal);
       const [start, end] = dot(subtract(q, p), x) >= 0 ? [p, q] : [q, p];
-      const atEnd = (v: Vec3) => faces.findIndex((f, j) => j !== a && j !== b && hasPoint(f, v) && f.vertices.some((w) => !samePoint(w, v) && hasPoint(face, w)));
-      result.push({ a, b, lo: atEnd(start), hi: atEnd(end), start, end });
+      result.push({ a, b, start, end });
     }
   });
   return result.sort((x, y) => x.a - y.a || x.b - y.b);

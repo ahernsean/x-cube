@@ -376,7 +376,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
-  during a turn; `src/web/glow-mesh.ts`: their bands and rounded joints in three.js.
+  (also part-way through a turn); `src/web/glow-mesh.ts`: the flat view's bands in three.js.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
@@ -706,9 +706,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). Not
   kept on the device; debug info reports them (`lightSettings`). It takes each sticker's color from its edge bands'
   material, so the step guide's grays and the editor's paint carry over. The flat view's
-  glow is the bands' geometry with the light's profile in
-  place of their falloff (`FLAT_LIGHT`; every glow material reads one shared texture,
-  `glowMap`, set to the ramp while the flat view draws, `withFlatGlow`): measured from the 3D view's light at
+  glow is the bands with the light's profile across them (`FLAT_LIGHT`; every glow
+  material reads one shared texture, `glowMap`): measured from the 3D view's light at
   the defaults, seen edge-on (Front view, solved X-Cube, the right extension's stickers), it
   is 0.7 opaque to 0.1 of a piece past the sticker's face, then a smoothstep to nothing at
   0.35 (a straight line fitted five times worse). Seen straight on, every hidden sticker in
