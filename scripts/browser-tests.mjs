@@ -2333,7 +2333,7 @@ labTest(
     const first = await tip();
     check(first.keyLit && first.keyBg !== restBg, `the key itself is highlighted from the moment the finger touches it (${restBg} → ${first.keyBg})`);
     check(first.shown && first.text === "U" && !first.inverted && first.above && first.inside && first.centered, `a finger on U shows U above the button (${JSON.stringify(first)})`);
-    await page.waitForTimeout(700);
+    await page.waitForFunction(() => document.getElementById("press-tip").classList.contains("inverted"), null, { timeout: 5000 });
     const held = await tip();
     check(held.shown && held.text === "U'" && held.inverted, `held, it shows U' in the highlight (${JSON.stringify(held)})`);
     await press("pointerup");
