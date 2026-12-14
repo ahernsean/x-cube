@@ -17,8 +17,10 @@ jobs:
     name: Delete the test site
     runs-on: ubuntu-latest
     permissions: {}
+    # The same group as cloudflare-publish.yml's for this pull request, so this
+    # waits for a publish already running, and then deletes what it published.
     concurrency:
-      group: cloudflare-test-site-cleanup-${{ github.event.pull_request.number }}
+      group: cloudflare-test-site-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     steps:
       - name: Delete the pull request's deployments
