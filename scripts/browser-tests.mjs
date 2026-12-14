@@ -968,6 +968,8 @@ labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a
   s = await state();
   check(Object.values(s).every((x) => !x.open), "a second tap folds it");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
+  const starts = await page.$$eval('#tune-list [data-tune^="light."] input[type="range"]', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+  check(starts.length === 3 && new Set(starts).size === 1, `within a group the sliders line up, whatever the length of each name (${starts.join(", ")})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
 labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D view's frame rate over it", async ({ page, check, probe, settle }) => {

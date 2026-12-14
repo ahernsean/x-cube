@@ -3748,7 +3748,9 @@ function setupDebugPanel() {
         const head = document.createElement("div");
         head.className = "tune-group";
         head.textContent = group;
-        list.append(head);
+        const groupRows = document.createElement("div");
+        groupRows.className = "tune-rows";
+        list.append(head, groupRows);
         for (const t of all.filter((x) => x.group === group)) {
           const row = document.createElement("div");
           row.className = "tune-row";
@@ -3781,7 +3783,7 @@ function setupDebugPanel() {
           out.className = "tune-value";
           out.addEventListener("click", () => setTunable(t.key, t.default));
           row.append(name, control, out, help);
-          list.append(row);
+          groupRows.append(row);
           rows.set(t.key, { control, out });
         }
       }
