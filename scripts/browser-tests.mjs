@@ -1316,11 +1316,11 @@ labTest("axis: the glow follows angled faces and turns", async ({ page, check, p
   check(initial.total === 132 && initial.shown > 0, `angled sticker edges make bands (${JSON.stringify(initial)})`);
   const paint = await probe("glowPaintTrial", "P");
   check(paint.painted && paint.blank && paint.focus && paint.other, `paint, unpainted stickers and the step focus use the piece's sticker index (${JSON.stringify(paint)})`);
-  check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its edge glow (${changed(solved, solvedGlow)} pixels)`);
+  check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its glow (${changed(solved, solvedGlow)} pixels)`);
   await page.locator('[data-tab="turn"]').click();
   await play("R");
   const partial = await probe("glowBand", "B", 2, 0);
-  check(partial?.shown, `the exposed sticker edge glows beside a partially covered face (${JSON.stringify(partial)})`);
+  check(partial?.shown, `the exposed sticker glows beside a partially covered face (${JSON.stringify(partial)})`);
   const exposedEnd = await probe("glowBand", "UB", 2, 0);
   check(exposedEnd?.shown, `an exposed edge end glows even when its midpoint is covered (${JSON.stringify(exposedEnd)})`);
   const partialOpacity = await probe("glowBandOpacity", "D", 2, 1, [.25, .57]);
@@ -1335,7 +1335,7 @@ labTest("axis: the glow follows angled faces and turns", async ({ page, check, p
   await flip("glow", false);
   await settle();
   const hidden = await probe("axisDrawnFrame", true);
-  check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Edge glow off clears the light");
+  check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Glow off clears the light");
 }, { url: hostedUrl });
 
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
@@ -1858,7 +1858,7 @@ labTest("busy: enabling Shading after loading with it off gives the first draw a
 }, {
   url: hostedUrl,
   expand: false,
-  // With Edge glow off too: the light reads the occupied field, so with it on the field is built at load.
+  // With Glow off too: the light reads the occupied field, so with it on the field is built at load.
   initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}'); localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
 });
 
@@ -1889,7 +1889,7 @@ for (const startup of ["xcube", "axis"]) {
       check(await unchanged(), `Shading ${enabled ? "on" : "off"} uses the warmed programs`);
     }
     await flip("glow", true);
-    check(await unchanged(), "enabling Edge glow uses the warmed programs");
+    check(await unchanged(), "enabling Glow uses the warmed programs");
     const debug = JSON.parse(await probe("debugInfo")).shaderWarmup;
     check(debug.finishedMs > 0 && debug.longestSliceMs >= 0 && debug.firstFrameMs[startup] > 0, "Copy debug info includes warm-up and first-frame times");
   }, {
@@ -3134,9 +3134,9 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
   });
 }
 
-// ---- The effect switches, edge glow and shading.
+// ---- The effect switches, glow and shading.
 
-labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
+labTest("effects: Gloss, Glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
   // The Gloss switch turns the sticker film off and on without errors.
   await flip("gloss", false);
   await flip("gloss", true);
@@ -3152,7 +3152,7 @@ labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and t
   for (const id of ["glow", "shade", "shadows"]) await flip(id, true);
   const on = await effects();
   for (const [i, id] of ["glow", "shade", "shadows"].entries()) await flip(id, initial[i]);
-  check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Edge glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
+  check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
 });
 
 labTest("glow light: the 3D view's glow is each hidden sticker's light", async ({ page, check, probe }) => {
@@ -3326,14 +3326,14 @@ labTest("glow light: a light's corners are rounded as its sticker's, so a pointe
   check(round > 200 && square > round * 1.02, `rounded corners light less than square ones (${round} pixels, ${square} square)`);
 });
 
-labTest("edge glow: in the flat view a band fades out at its ends", async ({ check, probe }) => {
+labTest("glow: in the flat view a band fades out at its ends", async ({ check, probe }) => {
   // The flat view sees only one side of a piece's corner, so a band there fades out at its
   // end even where, around the corner, another face is open.
   const [flatMid, flatEnd] = await probe("glowAt", "Rx.UB", "U", [[["U", 0.47], ["B", 0.6]], [["U", 0.47], ["R", 0.45], ["B", 0.6]]]);
   check(flatEnd < 0.3 * flatMid, `a flat view band fades out at its end (${fmt([flatMid, flatEnd])})`);
 });
 
-labTest("edge glow: the Flat probe sees bands on multiple faces before and after a turn", async ({ page, check, probe, play }) => {
+labTest("glow: the Flat probe sees bands on multiple faces before and after a turn", async ({ page, check, probe, play }) => {
   const samples = async (position) => {
     const cases = [
       ["U", "Lx.UB", "L"], ["F", "Lx.DF", "L"],
@@ -3351,7 +3351,7 @@ labTest("edge glow: the Flat probe sees bands on multiple faces before and after
   await samples("turned");
 });
 
-labTest("edge glow: the drawn Flat view shows bands on every face", async ({ page, check, play, settle, flip }) => {
+labTest("glow: the drawn Flat view shows bands on every face", async ({ page, check, play, settle, flip }) => {
   const counts = async () => {
     const canvas = page.locator("#net-canvas");
     const on = (await canvas.screenshot()).toString("base64");
@@ -3449,7 +3449,7 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   const glow = page.locator("#glow");
   const display = page.locator("#render-btn");
   const savedGlow = () => page.evaluate(() => JSON.parse(localStorage.getItem("xcube-lab-glow"))["3d"]);
-  check(await glow.isChecked() && await savedGlow(), "the saved Edge glow setting starts on");
+  check(await glow.isChecked() && await savedGlow(), "the saved Glow setting starts on");
   await page.click("#edit-start");
   check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && await savedGlow(),
     "entering Edit puzzle switches off glow without changing the saved setting");
@@ -3769,10 +3769,10 @@ labTest("color editing: painting stickers, the validity line, Done and Cancel", 
   await paint("R", "Fx.U", "F");
   const half = { line: await editLine(), off: await doneOff(), drawn: (await probe("at3d", ...Object.values(await probe("sticker", "Fx.U", "F"))))?.color };
   check(/^Not valid: Two extension edges are white and red, but there can be only one like that\. On one of these, the red sticker should probably be green\. Show Hide$/.test(half.line) && half.off && half.drawn === "R", `painting one edge like another is not valid, Done is off, and the paint shows ("${half.line}")`);
-  // The edge glow around a painted sticker shows the paint too (the glow is the only sign
+  // The glow around a painted sticker shows the paint too (the glow is the only sign
   // of a sticker's color where that face is hidden).
   const paintedGlow = (await probe("glowColors", "Fx.U", "F")).join();
-  check(paintedGlow === "R", `the edge glow of a painted sticker takes the paint (${paintedGlow})`);
+  check(paintedGlow === "R", `the glow of a painted sticker takes the paint (${paintedGlow})`);
   // A problem puts a purple halo on the pieces it names by itself, in the 3D view and
   // on the flat view's faces where they show, without moving the view. In the 3D view it
   // is an outline around a piece that can be seen; one behind the puzzle draws nothing
@@ -5229,7 +5229,7 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
   check(await page.evaluate(() => {
     const p = window.xcubeProbe, withoutGlow = p.drawnLight(false);
     return p.effects().glow3d && p.drawnLight(true).every((pixel, i) => pixel === withoutGlow[i]);
-  }), "the gray puzzle in Lost? has no glow even with Edge glow on");
+  }), "the gray puzzle in Lost? has no glow even with Glow on");
   const inert = await page.evaluate(() => ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo"].every((id) => document.getElementById(id).inert));
   check(inert, "the turn list, the tabs, the other panels and Undo are set aside");
   const turnedBefore = await probe("debugInfo");

@@ -387,7 +387,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 ## X-Cube Lab vocabulary
 
 - **3D view background:** in light mode a gray gradient (`--stage`), a step darker than
-  white so a white sticker's edge glow shows against it.
+  white so a white sticker's glow shows against it.
 - **3D view:** three.js r186, loaded as ES modules through an import map and a shim that
   exposes a global `THREE`. Color management is off and output is linear, to keep the
   original look; light intensities are scaled by pi for newer three.js light units.
@@ -404,7 +404,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
   Home aligns with the turn axes, so the purple and white center is up when solved.
   Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
-  pixels for edge glow. Labels and corner controls can overlap the puzzle. Pinch changes
+  pixels for glow. Labels and corner controls can overlap the puzzle. Pinch changes
   `camera.zoom` from 0.5 to 6 without moving the camera (6 so the owner can look closely at the drawing); Home and edge labels keep it.
   Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
@@ -545,10 +545,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   A puzzle change shows it, and so does the page opening (on the puzzle it remembers): the
   first drawing of a puzzle prepares its materials, which for
   the Axis Cube took about a second in a desktop browser and a few on an iPhone.
-  Shadows, Gloss and turning Edge glow on also use the notice for first-use work.
+  Shadows, Gloss and turning Glow on also use the notice for first-use work.
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
-- **Display panel:** the ◐ in the 3D view's corner opens the Edge glow,
+- **Display panel:** the ◐ in the 3D view's corner opens the Glow,
   Shading, Shadows and Gloss switches in a single column, over the view and over the edge labels. Keep
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
@@ -684,7 +684,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   fits inside the solved shell. The CLI status line reports the shape name,
   adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
   The CLI's `encode` command reports whether the puzzle is in its home shape.
-- **Edge glow:** the Display panel's switch for the glow of stickers that face away. In
+- **Glow:** the Display panel's switch for the glow of stickers that face away. In
   the 3D view it is the light from each hidden sticker (below). In the flat view it is a
   soft band at a depth discontinuity, in the color of the sticker around the edge, with the
   light's profile (below). No glow means that side has no sticker. A band shows only where
@@ -781,7 +781,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
     in view, or favors a short rotation that keeps the last matched piece visible.
     It uses 750 ms per quarter rotation and respects reduced motion. The axis pills
     and Hold line name confirmed centers. Unmatched axes have neutral pills that
-    still turn the view. Edit switches **Edge glow** off temporarily. The Display switch
+    still turn the view. Edit switches **Glow** off temporarily. The Display switch
     can turn it on for confirmed pieces, and Done and Cancel restore the person's
     saved setting. Gray pieces have no glow.
     Piece names use the colors and where the piece sits in the mechanism (center, edge,
@@ -857,7 +857,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
     core face bared again shows the color it had, and a piece put back the color it had
     (the owner's choice, after the white and yellow carried out made a play-tester's edit
     unfixable). A sticker not painted yet (`UNPAINTED`) fits any color
-    and is drawn as a dashed outline on the plastic, with no edge glow; the line counts
+    and is drawn as a dashed outline on the plastic, with no glow; the line counts
     them ("6 stickers have no color yet", with a halo on their pieces), and Done waits
     for them. Where a piece's stickers are follows from the shape around it alone
     (`draftColors`), so a sticker can be painted while the shape is still wrong. A core
@@ -869,7 +869,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
     `Draft.faces`, kept in debug info). Until
     every center is painted, the center arrangement isn't checked.
   - **Painting:** pick a color, then tap stickers; a tap on a sticker that already shows the
-    picked color clears it (no color yet). A painted sticker's edge glow takes the
+    picked color clears it (no color yet). A painted sticker's glow takes the
     paint too. Each paint is refit to pieces
   (`fitColors` in `src/core/edit.ts`), and a line says "Valid", or "Not valid:" with what's
   wrong: no piece of that kind can have a color ("An X-face corner must be ...", or, on a
@@ -1026,7 +1026,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   where it belongs (stickers and flat-view tiles; one gray for every color at each
   level, so a gray white can't be taken for a white). **Full color**, a small switch beside
   the counts and kept on the device, turns the grays off: every piece keeps its colors
-  and its edge glow, for someone who wants to match the screen to the puzzle in hand
+  and its glow, for someone who wants to match the screen to the puzzle in hand
   rather than see what a step is for; the paths stay. Before the step's first turn, **paths** in the 3D view
   show where each piece it moves will go and how it will be turned: a path follows one of
   the piece's stickers, in that sticker's color with a dark casing, leaving the sticker and
@@ -1102,7 +1102,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   stickers as they are and arrives showing them as they will be), rests where it
   arrives, vanishes, and after a short gap the loop starts again; none of this moves
   where the device asks for reduced motion. Only the pieces the step applies to have
-  edge glow. The ⓘ beside the 3D view explains how to read the paths.
+  glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second
   drawing that passes only behind what is already drawn, without the path's dark
   casing), so a path on the far side can't be taken for one on the near side.
@@ -1244,7 +1244,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   is drawn where: the screen position of a sticker's center, and, for a point of the 3D
   view or a cell of the flat view, the slot, face and color drawn there (the slot and face
   from the piece's mesh, so a misdrawn piece shows up), and the stickers the model
-  turns toward the camera that are not drawn, and how strong one piece's edge glow is at
+  turns toward the camera that are not drawn, and how strong one piece's glow is at
   a point in either view. It draws into its own offscreen buffer (an
   ID pass and a plain-color pass), so the views don't change. Its fault methods misdraw
   pieces on purpose, so a test can check that the drawing checks catch them. It also

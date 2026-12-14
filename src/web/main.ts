@@ -575,7 +575,7 @@ function initScene(canvas: HTMLCanvasElement) {
           tiles.push({ mesh: m, d });
         }
       }
-      // The flat view's edge glow: for every pair of adjacent faces (a, b), a soft band
+      // The flat view's glow: for every pair of adjacent faces (a, b), a soft band
       // lying in face a's plane, starting at the shared edge and fading outward, in face b's
       // color. It is shown only when both faces are exposed, i.e. where face a steps down
       // to something deeper or to empty space.
@@ -1060,7 +1060,7 @@ function applyShadingSettings() {
   }
 }
 
-// ------------------------------------------------------------------ edge glow
+// ------------------------------------------------------------------ glow
 
 const GLOWNET_LAYER = 4;
 const SHAFT_LAYER = 13; // the light, the 3D view's glow
@@ -2413,7 +2413,7 @@ function finishAnim() {
 //
 // The flat view is drawn by six orthographic cameras looking at the same scene, one per
 // face, laid over the flat-view boxes. They see the unlit face planes (layer 2) and,
-// when enabled, the edge glow (layer 4). Because it is the same scene, it animates.
+// when enabled, the glow (layer 4). Because it is the same scene, it animates.
 
 const NET_LAYER = 2;
 let netRenderer: any = null;
@@ -4803,7 +4803,7 @@ function bindUI() {
   });
   const glow = $("glow") as HTMLInputElement;
   glow.addEventListener("change", () => {
-    if (glow.checked) showBusy("Updating edge glow…");
+    if (glow.checked) showBusy("Updating the glow…");
     if (edit?.placement) {
       edit.placement.glow = glow.checked;
       drawPlacementGlow(edit.placement);
@@ -5745,7 +5745,7 @@ function solveOptions(st: State): PlanOptions {
 }
 
 const GUIDE_COLOR_KEY = "xcube.guideFullColor";
-/** Full color: a step grays nothing, and every piece keeps its edge glow. Kept on this device. */
+/** Full color: a step grays nothing, and every piece keeps its glow. Kept on this device. */
 let guideFullColor = (() => {
   try {
     return localStorage.getItem(GUIDE_COLOR_KEY) === "1";
@@ -9425,7 +9425,7 @@ function installProbe() {
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     },
     /**
-     * The edge glow of the piece in slot alone, as drawn by a face's flat-view camera
+     * The glow of the piece in slot alone, as drawn by a face's flat-view camera
      * (view "U", "F", ...): its opacity (0-1) at the point offset from the slot's center
      * by each [face, distance], in the puzzle's frame.
      */
