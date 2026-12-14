@@ -124,6 +124,13 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .tune-row select { width: 100%; min-width: 0; font-size: 16px; }
 .tune-value { font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
 .tune-value.changed { color: var(--accent); cursor: pointer; }
+/* A setting's name with its ⓘ, and what it does, unfolded under the row by the ⓘ. */
+.tune-name { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.tune-info { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.tune-info .ico { width: 17px; height: 17px; }
+.tune-info[aria-expanded="true"] { color: var(--accent); }
+.tune-help { grid-column: 1 / -1; margin: 0 0 6px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.tune-help[hidden] { display: none; }
 .tune-actions { display: flex; gap: 8px; margin-top: 10px; }
 /* The saved copies of debug info: a clock beside Paste, opening a short list by time. */
 .debug-history { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; vertical-align: middle; line-height: 0; }
@@ -774,7 +781,7 @@ details[open] summary { margin-bottom: 8px; }
 
     <section class="panel" data-sec="debug" id="panel-debug" role="tabpanel" hidden>
       <h2>Debug</h2>
-      <p class="hint">Tunable settings. Tap a value to reset it to its default.</p>
+      <p class="hint">Tunable settings. Tap ⓘ for what one does, and a changed value to reset it to its default.</p>
       <div class="tune-list" id="tune-list"></div>
       <p class="hint" id="tune-empty" hidden>Nothing to tune right now.</p>
       <div class="tune-actions"><button class="btn small" id="tune-copy" disabled>Copy changes</button><button class="btn small" id="tune-reset" disabled>Reset all</button></div>

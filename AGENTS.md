@@ -600,7 +600,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   they differ; the menu shows the value, so its readout is only a ↺ while it is changed).
   Code reads the setting's
   `value`, or hands the setting itself to three.js as a uniform, or gives an `onChange`
-  for what must be redone. Under the heading, "Tunable settings. Tap a value to reset it to its default."
+  for what must be redone. Every setting says what it does (`help`, required: the typecheck
+  and `tunable` refuse one without it), and an ⓘ beside its name unfolds that under its row,
+  one at a time (the owner forgot what some settings did; an unfolding line suits a phone
+  better than a floating panel). Under the heading, "Tunable settings. Tap ⓘ for what one
+  does, and a changed value to reset it to its default."
   A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones
   as JSON, to hand to an agent to make them the defaults. The values are never kept: the
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports

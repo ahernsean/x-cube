@@ -312,7 +312,8 @@ function initScene(canvas: HTMLCanvasElement) {
   // Neutral) is designed to keep material colors faithful.
   if (THREE.NeutralToneMapping !== undefined) {
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = tunable("light.exposure", { label: "Exposure", group: "Lighting", default: LIGHT.exposure, min: 0.5, max: 2, step: 0.01, onChange: (v) => {
+    renderer.toneMappingExposure = tunable("light.exposure", { label: "Exposure", group: "Lighting", default: LIGHT.exposure, min: 0.5, max: 2, step: 0.01,
+      help: "How bright the whole 3D view is: it scales all the light before tone mapping softens the brightest parts.", onChange: (v) => {
       renderer.toneMappingExposure = v;
       requestDraw();
     } }).value;
@@ -320,7 +321,8 @@ function initScene(canvas: HTMLCanvasElement) {
   // Lighting: a soft studio room environment (prefiltered for rough reflections) gives
   // most of the light and the reflections in the glossy plastic; one key light gives
   // the corner glints and the (soft) shadows.
-  const key = new THREE.DirectionalLight(0xffffff, tunable("light.key", { label: "Key light", group: "Lighting", default: LIGHT.key, min: 0, max: 1.5, step: 0.01, onChange: (v) => {
+  const key = new THREE.DirectionalLight(0xffffff, tunable("light.key", { label: "Key light", group: "Lighting", default: LIGHT.key, min: 0, max: 1.5, step: 0.01,
+    help: "The one light from above and in front, which gives the corner glints and the shadows.", onChange: (v) => {
     key.intensity = v * L;
     requestDraw();
   } }).value * L);
@@ -382,7 +384,8 @@ function initScene(canvas: HTMLCanvasElement) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
-      scene.environmentIntensity = tunable("light.env", { label: "Room light", group: "Lighting", default: LIGHT.env, min: 0, max: 1.5, step: 0.01, onChange: (v) => {
+      scene.environmentIntensity = tunable("light.env", { label: "Room light", group: "Lighting", default: LIGHT.env, min: 0, max: 1.5, step: 0.01,
+        help: "The soft light of the room around the puzzle, which gives most of the light and the reflections in the plastic.", onChange: (v) => {
         scene.environmentIntensity = v;
         requestDraw();
       } }).value;
@@ -1695,7 +1698,9 @@ function drawShaftDepth(cam: any) {
  */
 const frameRate = new FrameRate();
 let fpsTimer = 0;
-const fpsShown = tunable("debug.fps", { label: "FPS", group: "Drawing", default: false, onChange: (on) => showFps(on) });
+const fpsShown = tunable("debug.fps", { label: "FPS", group: "Drawing", default: false,
+  help: "Shows over the 3D view how fast it draws while something moves: frames a second, and the longest wait between two. Green is good, yellow questionable, red bad. It reads Idle when nothing moves.",
+  onChange: (on) => showFps(on) });
 function showFps(on: boolean) {
   const out = $("fps");
   out.hidden = !on;
@@ -3671,6 +3676,8 @@ function setupTabs() {
  * switch is on (kept on the device). The values themselves are never kept.
  */
 const DEBUG_PANEL_KEY = "xcube-lab-debug-panel";
+/** The ⓘ the Lab's other info buttons draw. */
+const INFO_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="7.4" r="1.3" fill="currentColor"/><path d="M12 10.6v6.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 function setupDebugPanel() {
   const on = $("debug-panel-on") as HTMLInputElement;
   const tab = document.querySelector<HTMLElement>('[role="tab"][data-tab="debug"]')!;
@@ -3724,6 +3731,13 @@ function setupDebugPanel() {
     } else if (control.type === "checkbox") control.checked = t.value as boolean;
     else if (control.valueAsNumber !== t.value) control.value = String(t.value);
   };
+  // One explanation unfolded at a time, under its row; null folds them all.
+  const showTuneHelp = (shown: HTMLElement | null) => {
+    for (const help of list.querySelectorAll<HTMLElement>(".tune-help")) {
+      help.hidden = help !== shown;
+      list.querySelector(`[aria-controls="${help.id}"]`)!.setAttribute("aria-expanded", String(help === shown));
+    }
+  };
   const sync = () => {
     const all = tunables();
     if (all.some((t) => !rows.has(t.key))) {
@@ -3743,12 +3757,30 @@ function setupDebugPanel() {
           const label = document.createElement("label");
           label.textContent = t.label;
           const control = controlFor(t);
-          control.id = label.htmlFor = `tune-${t.key.replace(/\W/g, "-")}`;
+          const id = `tune-${t.key.replace(/\W/g, "-")}`;
+          control.id = label.htmlFor = id;
+          // The ⓘ sits beside the name, not inside its label, where a tap would also flip a switch.
+          const name = document.createElement("div");
+          name.className = "tune-name";
+          const info = document.createElement("button");
+          info.type = "button";
+          info.className = "tune-info";
+          info.innerHTML = INFO_ICON;
+          info.setAttribute("aria-label", `What ${t.label} does`);
+          info.setAttribute("aria-expanded", "false");
+          info.setAttribute("aria-controls", `${id}-help`);
+          name.append(label, info);
+          const help = document.createElement("p");
+          help.className = "tune-help";
+          help.id = `${id}-help`;
+          help.textContent = t.help;
+          help.hidden = true;
+          info.addEventListener("click", () => showTuneHelp(help.hidden ? help : null));
           const out = document.createElement("button");
           out.type = "button";
           out.className = "tune-value";
           out.addEventListener("click", () => setTunable(t.key, t.default));
-          row.append(label, control, out);
+          row.append(name, control, out, help);
           list.append(row);
           rows.set(t.key, { control, out });
         }

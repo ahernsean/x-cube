@@ -921,8 +921,8 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
 });
 
 labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a menu, each reset by a tap", async ({ page, check, probe }) => {
-  await probe("declareTunable", "test.switch", { label: "A switch", group: "Kinds", default: true });
-  await probe("declareTunable", "test.menu", { label: "A menu", group: "Kinds", default: "neutral", options: ["neutral", { value: "aces", label: "ACES filmic" }] });
+  await probe("declareTunable", "test.switch", { label: "A switch", group: "Kinds", help: "A test setting.", default: true });
+  await probe("declareTunable", "test.menu", { label: "A menu", group: "Kinds", help: "A test setting.", default: "neutral", options: ["neutral", { value: "aces", label: "ACES filmic" }] });
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
   await page.keyboard.press("Escape");
@@ -945,6 +945,28 @@ labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a me
   sw = await row("test.switch");
   menu = await row("test.menu");
   check(sw.checked && !sw.changed && menu.value === "neutral" && !menu.changed, `a tap on a changed value puts it back (${JSON.stringify({ sw, menu })})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
+}, { context: { viewport: { width: 390, height: 844 } } });
+
+labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((r) => ({ key: r.dataset.tune, info: !!r.querySelector(".tune-info"), help: r.querySelector(".tune-help")?.textContent ?? "", hidden: r.querySelector(".tune-help")?.hidden })));
+  check(rows.length >= 4 && rows.every((r) => r.info && r.help.length > 20 && r.hidden), `every setting has an ⓘ and an explanation, folded (${JSON.stringify(rows.map((r) => [r.key, r.help.length]))})`);
+  const state = () => page.$$eval("#tune-list .tune-row", (els) => Object.fromEntries(els.map((r) => [r.dataset.tune, { open: !r.querySelector(".tune-help").hidden, expanded: r.querySelector(".tune-info").getAttribute("aria-expanded") }])));
+  await page.click('[data-tune="light.exposure"] .tune-info');
+  let s = await state();
+  check(s["light.exposure"].open && s["light.exposure"].expanded === "true" && Object.values(s).filter((x) => x.open).length === 1, `a tap on Exposure's ⓘ unfolds its explanation alone (${JSON.stringify(s)})`);
+  const box = await page.$eval('[data-tune="light.exposure"] .tune-help', (e) => { const h = e.getBoundingClientRect(), r = e.closest(".tune-row").querySelector("input").getBoundingClientRect(); return { below: h.top >= r.bottom - 1, width: h.width }; });
+  check(box.below && box.width > 200, `it unfolds under the row, across it (${JSON.stringify(box)})`);
+  await page.click('[data-tune="debug.fps"] .tune-info');
+  s = await state();
+  check(s["debug.fps"].open && !s["light.exposure"].open && s["light.exposure"].expanded === "false", `opening another folds the first (${JSON.stringify(s)})`);
+  check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "the ⓘ beside a switch doesn't flip it");
+  await page.click('[data-tune="debug.fps"] .tune-info');
+  s = await state();
+  check(Object.values(s).every((x) => !x.open), "a second tap folds it");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
