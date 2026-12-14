@@ -21,6 +21,7 @@ import { PuzzleReflections } from "./puzzle-reflections.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
+import { changedTunables, onTunables, resetTunables, setTunable, stepDigits, tunable, tunables } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
 declare const THREE: any;
@@ -141,7 +142,7 @@ function reduceMotionView() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 /** Light levels (tuned by comparing renders; yellow must stay distinct from white). */
-const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coat: 0.5, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, filmNormal: 0.09, exposure: 1.15, shadowSoft: 12 };
+const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, exposure: 1.15, shadowSoft: 12 };
 let keyLight: any = null;
 let prepareEnvironment: (() => void) | undefined;
 /** What the step guide's flying copies are made of: the puzzle's own body and sticker shapes and materials. */
@@ -189,6 +190,16 @@ let localReflectionsOn = (() => {
 /** Sticker materials, so the display switches can change them in place. */
 const stickerMats: any[] = [];
 let filmTex: { normal: any; rough: any } | null = null;
+const bumpStrength = tunable("reflection.bumpStrength", {
+  label: "Bump strength", group: "Reflections", default: 0.09, min: 0, max: 0.25, step: 0.01,
+  onChange: (value) => {
+    for (const material of stickerMats) material.clearcoatNormalScale.setScalar(value);
+  },
+});
+const bumpFrequency = tunable("reflection.bumpFrequency", {
+  label: "Bump frequency", group: "Reflections", default: 3, min: 1, max: 6, step: 0.25,
+  onChange: (value) => filmTex?.normal.repeat.setScalar(value),
+});
 
 /**
  * The look of a laminated sticker: a thin clear film over the color, with fine crinkles,
@@ -260,7 +271,7 @@ function makeFilmTexture() {
     px[i * 4 + 3] = 255;
   });
   // Repeat the surface detail more tightly without rescaling the patches of gloss.
-  normal.repeat.set(3, 3);
+  normal.repeat.setScalar(bumpFrequency.value);
   const rough = toTexture((i, _x, _y, px) => {
     const r = Math.min(1, 0.08 + 0.22 * patches[i] + 0.3 * nick[i]);
     px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = Math.round(r * 255);
@@ -277,7 +288,7 @@ function setStickerGloss(m: any) {
   m.clearcoatRoughness = 1;
   m.clearcoatRoughnessMap = glossOn ? filmTex!.rough : null;
   m.clearcoatNormalMap = glossOn && bumpMapOn ? filmTex!.normal : null;
-  m.clearcoatNormalScale = new THREE.Vector2(LIGHT.filmNormal, LIGHT.filmNormal);
+  m.clearcoatNormalScale.setScalar(bumpStrength.value);
   m.needsUpdate = true;
 }
 
@@ -331,12 +342,18 @@ function initScene(canvas: HTMLCanvasElement) {
   // Neutral) is designed to keep material colors faithful.
   if (THREE.NeutralToneMapping !== undefined) {
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = LIGHT.exposure;
+    renderer.toneMappingExposure = tunable("light.exposure", { label: "Exposure", group: "Lighting", default: LIGHT.exposure, min: 0.5, max: 2, step: 0.01, onChange: (v) => {
+      renderer.toneMappingExposure = v;
+      requestDraw();
+    } }).value;
   }
   // Lighting: a soft studio room environment (prefiltered for rough reflections) gives
   // most of the light and the reflections in the glossy plastic; one key light gives
   // the corner glints and the (soft) shadows.
-  const key = new THREE.DirectionalLight(0xffffff, LIGHT.key * L);
+  const key = new THREE.DirectionalLight(0xffffff, tunable("light.key", { label: "Key light", group: "Lighting", default: LIGHT.key, min: 0, max: 1.5, step: 0.01, onChange: (v) => {
+    key.intensity = v * L;
+    requestDraw();
+  } }).value * L);
   key.position.set(4, 9, 7);
   // Shadows: the key light's shadow map covers the whole lattice. The lights stay fixed
   // while the puzzle turns, so shadows move correctly as you tumble the view.
@@ -373,13 +390,19 @@ function initScene(canvas: HTMLCanvasElement) {
   // Glossy molded plastic. Physically based plastic reflects only ~4% at its surface,
   // which makes the corner glints too faint to see; boosting the specular reflectance
   // (and a smooth clear coat) brings back small bright glints on the rounded corners.
+  const plasticCoat = tunable("reflection.plasticCoat", {
+    label: "Plastic coat", group: "Reflections", default: 0.5, min: 0.1, max: 1, step: 0.05,
+    onChange: (value) => {
+      bodyMat.clearcoat = gridBodyMat.clearcoat = polygonBodyMat.clearcoat = value;
+    },
+  });
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: 0x575c61,
     roughness: LIGHT.plasticRough,
     metalness: 0,
     specularIntensity: 1,
     specularColor: new THREE.Color(LIGHT.plasticSpec, LIGHT.plasticSpec, LIGHT.plasticSpec),
-    clearcoat: LIGHT.coat,
+    clearcoat: plasticCoat.value,
     clearcoatRoughness: LIGHT.coatRough,
   });
   // Give the plastic its own (dimmer) copy of the room: with the boosted reflectance, the
@@ -397,7 +420,10 @@ function initScene(canvas: HTMLCanvasElement) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
-      scene.environmentIntensity = LIGHT.env;
+      scene.environmentIntensity = tunable("light.env", { label: "Room light", group: "Lighting", default: LIGHT.env, min: 0, max: 1.5, step: 0.01, onChange: (v) => {
+        scene.environmentIntensity = v;
+        requestDraw();
+      } }).value;
       gridBodyMat.envMap = polygonBodyMat.envMap = env;
       pmrem.dispose();
       prepareEnvironment = undefined;
@@ -3576,6 +3602,102 @@ function setupTabs() {
   });
 }
 
+/**
+ * The Debug panel: every setting declared with `tunable` (tuning.ts), as a slider, for
+ * tuning by eye; a peer of the other panels, shown only while the ⓘ panel's Debug panel
+ * switch is on (kept on the device). The values themselves are never kept.
+ */
+const DEBUG_PANEL_KEY = "xcube-lab-debug-panel";
+function setupDebugPanel() {
+  const on = $("debug-panel-on") as HTMLInputElement;
+  const tab = document.querySelector<HTMLElement>('[role="tab"][data-tab="debug"]')!;
+  const panel = $("panel-debug"), list = $("tune-list");
+  const show = (shown: boolean, pick: boolean) => {
+    on.checked = shown;
+    panel.hidden = tab.hidden = !shown;
+    refreshTabs();
+    if (shown && pick) showTab("debug");
+  };
+  let kept = false;
+  try {
+    kept = localStorage.getItem(DEBUG_PANEL_KEY) === "1";
+  } catch {
+    /* storage unavailable */
+  }
+  show(kept, false);
+  on.addEventListener("change", () => {
+    try {
+      localStorage.setItem(DEBUG_PANEL_KEY, on.checked ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+    show(on.checked, true);
+  });
+  // One row a setting, under its group's name; built again when a setting is declared, and
+  // brought up to date when a value changes.
+  const rows = new Map<string, { input: HTMLInputElement; out: HTMLButtonElement }>();
+  const sync = () => {
+    const all = tunables();
+    if (all.some((t) => !rows.has(t.key))) {
+      list.replaceChildren();
+      rows.clear();
+      const groups = [...new Set(all.map((t) => t.group))];
+      for (const group of groups) {
+        const head = document.createElement("div");
+        head.className = "tune-group";
+        head.textContent = group;
+        list.append(head);
+        for (const t of all.filter((x) => x.group === group)) {
+          const row = document.createElement("div");
+          row.className = "tune-row";
+          row.dataset.tune = t.key;
+          const label = document.createElement("label");
+          label.textContent = t.label;
+          const input = document.createElement("input");
+          input.type = "range";
+          input.id = label.htmlFor = `tune-${t.key.replace(/\W/g, "-")}`;
+          Object.assign(input, { min: String(t.min), max: String(t.max), step: String(t.step) });
+          input.addEventListener("input", () => setTunable(t.key, Number(input.value)));
+          const out = document.createElement("button");
+          out.type = "button";
+          out.className = "tune-value";
+          out.addEventListener("click", () => setTunable(t.key, t.default));
+          row.append(label, input, out);
+          list.append(row);
+          rows.set(t.key, { input, out });
+        }
+      }
+    }
+    for (const t of all) {
+      const { input, out } = rows.get(t.key)!;
+      const changed = t.value !== t.default;
+      if (input.valueAsNumber !== t.value) input.value = String(t.value);
+      out.textContent = t.value.toFixed(stepDigits(t.step));
+      out.classList.toggle("changed", changed);
+      out.disabled = !changed;
+      out.title = changed ? `Reset to its default, ${t.default.toFixed(stepDigits(t.step))}` : "Its default";
+    }
+    const changed = Object.keys(changedTunables()).length > 0;
+    ($("tune-copy") as HTMLButtonElement).disabled = ($("tune-reset") as HTMLButtonElement).disabled = !changed;
+    $("tune-empty").hidden = all.length > 0;
+  };
+  onTunables(() => {
+    sync();
+    requestDraw();
+  });
+  sync();
+  $("tune-reset").addEventListener("click", () => resetTunables());
+  $("tune-copy").addEventListener("click", async () => {
+    const text = JSON.stringify(changedTunables(), null, 1);
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage("Changes copied", "ok");
+    } catch {
+      setMessage(`Copy these changes by hand: ${text}`, "info");
+    }
+  });
+}
+
 const SEC_KEY = "xcube-lab-collapsed";
 function setupCollapsibles() {
   let closed: string[] = [];
@@ -3697,6 +3819,8 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       zoom: camera.zoom,
+      // Settings the Debug panel has changed from their defaults (never put back).
+      tuning: Object.keys(changedTunables()).length ? changedTunables() : undefined,
       solving,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
@@ -4451,6 +4575,8 @@ function bindUI() {
       render();
     });
   setupCollapsibles();
+  // The Debug tab is shown or hidden first, so the tab kept on the device can be it.
+  setupDebugPanel();
   setupTabs();
   document.addEventListener("click", async (e) => {
     const t = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
@@ -8825,6 +8951,8 @@ function installProbe() {
     },
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
+    /** The 3D view's exposure and its two lights' strengths, as the Debug panel's Lighting settings set them. */
+    lighting: () => ({ exposure: renderer.toneMappingExposure, key: keyLight ? keyLight.intensity / ("useLegacyLights" in renderer ? 1 : Math.PI) : null, env: scene.environmentIntensity }),
     axisDrawnFrame: probeDrawnLight,
     reflectionTiming: () => ({ ...puzzleReflections.timing }),
     reflectionEnabled(enabled: boolean) {
