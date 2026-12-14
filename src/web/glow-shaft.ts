@@ -23,13 +23,13 @@ import type { ShapeFace } from "../core/piece-faces.ts";
 export const SHAFT_DEPTH = 1.5;
 
 /**
- * Settings shared by every shaft, set by the Lab's temporary tuning panel: how far the
- * light reaches (piece widths, at most SHAFT_DEPTH), how dense the haze is at the sticker,
+ * Settings shared by every shaft, set in the Debug panel: how wide a light shows past the
+ * puzzle's edge (piece widths; a light stands taller as its sticker turns away, to show
+ * that wide from any angle, at most SHAFT_DEPTH), how dense the haze is at the sticker,
  * the most the light can cover what is behind it (0 to 1), and how the light fades as the sticker
  * turns toward the viewer: full while the sticker's facing toward the camera (the dot
  * product of its normal and the direction to the camera) is at most fadeStart, and none
- * from fadeEnd on; with evenWidth 1 (a switch, on), how far the light reaches grows as the sticker
- * turns away, so it shows about shaftHeight wide past the puzzle's edge from any angle.
+ * from fadeEnd on.
  */
 export interface ShaftTuning {
   shaftHeight: { value: number };
@@ -37,9 +37,8 @@ export interface ShaftTuning {
   lightStrength: { value: number };
   fadeStart: { value: number };
   fadeEnd: { value: number };
-  evenWidth: { value: number };
 }
-export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.38, baseDensity: 17, lightStrength: 0.76, fadeStart: -0.3, fadeEnd: 0.3, evenWidth: true };
+export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.38, baseDensity: 17, lightStrength: 0.76, fadeStart: -0.3, fadeEnd: 0.3 };
 /** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */
 const SHAFT_DEPTH_SOFT = 0.02;
 const MAX_SIDES = 8;
@@ -187,7 +186,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, view: Shaft
       uniform mat4 projectionMatrix;
       uniform sampler2D sceneDepth;
       uniform vec2 sceneSize;
-      uniform float shaftHeight, baseDensity, lightStrength, fadeStart, fadeEnd, evenWidth;
+      uniform float shaftHeight, baseDensity, lightStrength, fadeStart, fadeEnd;
       uniform vec4 planes[${MAX_SIDES + 2}];
       uniform int planeCount;
       uniform vec4 cornerChord[${MAX_SIDES}], cornerArc[${MAX_SIDES}];
@@ -229,10 +228,9 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, view: Shaft
         float facing = dot(shaftNormal, normalize(vCamera - shaftCenter));
         float fade = (1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), facing)) * strength;
         if (fade < 0.003) discard;
-        // With evenWidth on, a sticker turned away from the viewer has a taller light: seen at
-        // an angle, a light h tall stands out sqrt(1 - facing^2) h past the puzzle's edge, so
-        // every sticker's light shows about shaftHeight wide, as the edge bands' do.
-        float reach = evenWidth > 0.5 ? min(shaftHeight * inversesqrt(max(1.0 - facing * facing, 1e-6)), ${SHAFT_DEPTH.toFixed(2)}) : shaftHeight;
+        // Seen at an angle, a light h tall stands out sqrt(1 - facing^2) h past the puzzle's
+        // edge, so a light is that much taller, and every sticker's shows about shaftHeight wide.
+        float reach = min(shaftHeight * inversesqrt(max(1.0 - facing * facing, 1e-6)), ${SHAFT_DEPTH.toFixed(2)});
         vec3 ray = -toward;
         // The mesh is SHAFT_DEPTH tall; the light reaches as far as reach. A line of sight that
         // starts above that enters the light where it crosses that height, if it does.
