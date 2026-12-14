@@ -429,7 +429,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 6 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 5 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -1140,7 +1140,7 @@ labTest("axis: rounded pieces carry all their stickers and shading darkens reces
   check(on.every((p, i) => Math.abs(p - restored[i]) < 3), "re-enabling Shading restores the same contact shadows");
 }, { url: hostedUrl });
 
-labTest("axis: edge glow bands follow angled faces and turns", async ({ page, check, probe, play, settle, flip }) => {
+labTest("axis: the glow follows angled faces and turns", async ({ page, check, probe, play, settle, flip }) => {
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
   const changed = (a, b) => a.filter((p, i) => Math.abs(p - b[i]) > 16).length;
@@ -1148,8 +1148,6 @@ labTest("axis: edge glow bands follow angled faces and turns", async ({ page, ch
   const solvedGlow = await probe("axisDrawnFrame", true);
   const initial = await probe("glowStats");
   check(initial.total === 132 && initial.shown > 0 && initial.joints > 0, `angled sticker edges make bands and joined corners (${JSON.stringify(initial)})`);
-  const facing = await probe("glowFacing");
-  check(facing && facing.away > 1000 && facing.toward < facing.away * .05, `a band appears when its sticker faces away and fades when it faces the viewer (${JSON.stringify(facing)})`);
   const paint = await probe("glowPaintTrial", "P");
   check(paint.painted && paint.blank && paint.focus && paint.other, `paint, unpainted stickers and the step focus use the piece's sticker index (${JSON.stringify(paint)})`);
   check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its edge glow (${changed(solved, solvedGlow)} pixels)`);
@@ -1179,7 +1177,7 @@ labTest("axis: edge glow bands follow angled faces and turns", async ({ page, ch
   await flip("glow", false);
   await settle();
   const hidden = await probe("axisDrawnFrame", true);
-  check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Edge glow off clears the bands");
+  check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Edge glow off clears the light");
 }, { url: hostedUrl, motion: true });
 
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
@@ -2873,7 +2871,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow glow-light light-settings shade shadows gloss" && layout.oneColumn && layout.reachable,
+    check(layout.switches === "glow light-settings shade shadows gloss" && layout.oneColumn && layout.reachable,
       `all six switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
@@ -2999,9 +2997,9 @@ labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and t
   check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Edge glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
 });
 
-labTest("glow light: the 3D view's glow is each hidden sticker's light by default, and the switch's choice of the bands is kept", async ({ page, check, probe, flip, settle }) => {
+labTest("glow light: the 3D view's glow is each hidden sticker's light", async ({ page, check, probe }) => {
   const on = await probe("effects");
-  check(on.glowLight && !on.glowBands && on.glow3d && on.glowFlat, `the light, not the bands, is the 3D view's glow by default (${JSON.stringify(on)})`);
+  check(on.glow3d && on.glowFlat && !(await page.$("#glow-light")), `the light is the 3D view's glow, with no other to switch to (${JSON.stringify(on)})`);
   const { changed, colored, depth } = await probe("glowLightPixels");
   check(changed > 200 && colored > 0.5 * changed, `the light colors the view around the puzzle (${colored} of ${changed} pixels changed take a sticker's hue)`);
   // The light ends each line of sight at the nearest piece, read from a depth image of the
@@ -3011,20 +3009,9 @@ labTest("glow light: the 3D view's glow is each hidden sticker's light by defaul
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const drawn = await probe("shaftDepthSize");
   check(drawn.depth?.join() === drawn.view.join(), `the pieces' depth is drawn at the size of the 3D view (${JSON.stringify(drawn)})`);
-  await flip("glow-light", false);
-  await settle();
-  const off = await probe("effects");
-  check(off.glowBands && !off.glowLight && off.glowFlat, `switched off, the 3D view draws the edge bands (${JSON.stringify(off)})`);
-  await page.reload();
-  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
-  check(!(await page.$eval("#glow-light", (b) => b.checked)) && (await probe("effects")).glowBands, "the bands, once chosen, are kept on the device");
-  await flip("glow-light", true);
-  await page.reload();
-  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
-  check(await page.$eval("#glow-light", (b) => b.checked) && (await probe("effects")).glowLight, "and so is going back to the light");
 });
 
-labTest("glow light: the flat view's glow is the light's ramp, measured from the 3D view, whichever glow the 3D view draws", async ({ check, probe, flip, settle }) => {
+labTest("glow light: the flat view's glow is the light's ramp, measured from the 3D view", async ({ check, probe }) => {
   // Rx.UB's back sticker, seen from above: its glow lies in the up face's plane, past the back face.
   const past = [0.05, 0.2, 0.3, 0.4];
   const at = () => probe("glowAt", "Rx.UB", "U", past.map((d) => [["U", 0.47], ["B", 0.5 + d]]));
@@ -3033,14 +3020,6 @@ labTest("glow light: the flat view's glow is the light's ramp, measured from the
   const near = (got) => got.every((a, i) => Math.abs(a - want[i]) < 0.06);
   const light = await at();
   check(near(light), `the flat view's glow follows the ramp (${fmt(light)}, want ${fmt(want)})`);
-  await flip("glow-light", false);
-  await settle();
-  const bands = await at();
-  check(near(bands), `with the 3D view drawing the bands, the flat view keeps the ramp (${fmt(bands)})`);
-  // The two views share the bands' materials: the 3D view's bands keep their own falloff,
-  // which is about 0.3 opaque where the ramp is about 0.45.
-  const [band3d] = await probe("glowAt", "Rx.UB", "3d", [[["U", 0.47], ["B", 0.7]]]);
-  check(band3d < 0.38, `the 3D view's bands keep their falloff (${band3d.toFixed(2)} at 0.2 past the face)`);
 });
 
 labTest("glow light: the flat view shows the light's ramp only at rest, not while a layer turns", async ({ page, check, probe, flip, settle }) => {
@@ -3059,12 +3038,6 @@ labTest("glow light: the flat view shows the light's ramp only at rest, not whil
   await settle();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   check((await probe("effects")).flatGlowDrawn, "once the turn ends, the glow is back");
-  await flip("glow-light", false);
-  await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
-  await page.evaluate(() => document.querySelector('[data-move="R"]').click());
-  await midTurn();
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  check(!(await probe("effects")).flatGlowDrawn, "with the 3D view drawing the bands, the flat view still draws none while a layer turns");
 }, { motion: true });
 
 labTest("glow light: the temporary Light settings panel shows just under the 3D view when its switch is on, and its sliders change the light", async ({ page, check, probe, flip, settle }) => {
@@ -3086,13 +3059,12 @@ labTest("glow light: the temporary Light settings panel shows just under the 3D 
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
   const settings = JSON.parse(await probe("debugInfo")).lightSettings;
   check(settings?.shaftHeight === 1.4 && settings.lightStrength === 0, `debug info reports the settings (${JSON.stringify(settings)})`);
-  await flip("glow-light", false);
+  await flip("glow", false);
   await settle();
-  check(await page.$eval("#shaft-tune", (e) => e.hidden) && await page.$eval("#light-settings", (e) => e.closest("label").hidden), "the panel and its switch go with the light");
+  check(await page.$eval("#shaft-tune", (e) => e.hidden) && await page.$eval("#light-settings", (e) => e.closest("label").hidden), "the panel and its switch go with Edge glow");
 });
 
 labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera, and the fade sliders stay in order", async ({ page, check, probe, flip, settle }) => {
-  await flip("glow-light", true);
   await settle();
   // From straight above, the side stickers are nearly edge-on: their middles face the
   // camera by about -0.2, and the far ends of their lights by less. A cutoff at -0.24
@@ -3124,7 +3096,7 @@ labTest("glow light: the Axis Cube's placement editor glows with the light, on i
   await page.locator("#render-btn").click();
   await settle();
   const fx = await probe("effects");
-  check(fx.glowLight && !fx.glowBands, `glow in the placement editor is the light (${JSON.stringify(fx)})`);
+  check(fx.glow3d, `the placement editor glows, with the light (${JSON.stringify(fx)})`);
   const gray = await probe("glowLightPixels");
   check(gray.changed === 0 && !(await probe("placementGlowSlots")).length, `with every piece gray, nothing has a light (${gray.changed} pixels lit)`);
   // Two spots confirmed, and a third given the first one's piece: drawn as a copy of it.
@@ -3158,7 +3130,6 @@ labTest("glow light: the Axis Cube's placement editor glows with the light, on i
 });
 
 labTest("glow light: Even width makes a light taller as its sticker turns away, so each shows about Height wide", async ({ page, check, probe, flip, settle }) => {
-  await flip("glow-light", true);
   await settle();
   // From in front and a little above, the back stickers face well away (about -0.85) and
   // the side stickers nearly edge-on: Even width grows the back's light much more.
@@ -3176,7 +3147,6 @@ labTest("glow light: Even width makes a light taller as its sticker turns away, 
 });
 
 labTest("glow light: a light's corners are rounded as its sticker's, so a pointed sticker's light has no spike", async ({ page, check, probe, flip, settle }) => {
-  await flip("glow-light", true);
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
   // A scramble and a view in which pointed stickers face away with their points toward the
@@ -3244,31 +3214,11 @@ labTest("view: dragging the grip under the 3D view changes its height, kept on t
   check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
-labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {
-  // Solved, from the Home view, Rx.UB shows its U and R faces and hides its blue B sticker.
-  // Along the rounded corner the glow is about as strong as along either edge (no gap, and
-  // no brighter seam where pieces meet), and it does not reach the square corner the two
-  // bands would make if they met in a sharp fold. Rx.B, below it, has no exposed face
-  // beside the R-B edge's ends, so its glow fades out at the corner. The flat view sees
-  // only one side of a corner, so there it fades out too.
-  const glowAt = (slot, view, pts) => probe("glowAt", slot, view, pts);
-  const { depth, round } = await probe("glowShape");
-  const arc = [0, 22.5, 45, 67.5, 90].map((deg) => (deg * Math.PI) / 180);
-  const wrap = [];
-  for (const out of [0.55, 0.65]) {
-    const [u, r, square, ...corner] = await glowAt("Rx.UB", "3d", [
-      [["U", depth], ["B", out]],
-      [["R", depth], ["B", out]],
-      [["U", 0.5], ["R", 0.5], ["B", out]],
-      ...arc.map((t) => [["U", depth - round + round * Math.cos(t)], ["R", depth - round + round * Math.sin(t)], ["B", out]]),
-    ]);
-    const ok = Math.min(...corner) >= 0.6 * Math.min(u, r) && Math.max(...corner) <= 1.25 * Math.max(u, r) && square < 0.35 * Math.min(u, r);
-    wrap.push({ out, edges: [u, r], corner, square, ok });
-  }
-  check(wrap.every((w) => w.ok), `edge glow wraps around a piece's corner, rounded, without a gap or seam (${wrap.map((w) => `${w.out}: edges ${fmt(w.edges)}, around the corner ${fmt(w.corner)}, square corner ${w.square.toFixed(2)}`).join("; ")})`);
-  const [closedMid, closedEnd] = await glowAt("Rx.B", "3d", [[["R", 0.47], ["B", 0.55]], [["R", 0.47], ["U", 0.45], ["B", 0.55]]]);
-  const [flatMid, flatEnd] = await glowAt("Rx.UB", "U", [[["U", 0.47], ["B", 0.6]], [["U", 0.47], ["R", 0.45], ["B", 0.6]]]);
-  check(closedEnd < 0.3 * closedMid && flatEnd < 0.3 * flatMid, `edge glow fades out at a corner with no glow around it (3D ${fmt([closedMid, closedEnd])}), and in the flat view (${fmt([flatMid, flatEnd])})`);
+labTest("edge glow: in the flat view a band fades out at its ends", async ({ check, probe }) => {
+  // The flat view sees only one side of a piece's corner, so a band there fades out at its
+  // end even where, around the corner, another face is open.
+  const [flatMid, flatEnd] = await probe("glowAt", "Rx.UB", "U", [[["U", 0.47], ["B", 0.6]], [["U", 0.47], ["R", 0.45], ["B", 0.6]]]);
+  check(flatEnd < 0.3 * flatMid, `a flat view band fades out at its end (${fmt([flatMid, flatEnd])})`);
 });
 
 labTest("edge glow: follows the pieces while a layer turns, from where they are right now", async ({ page, check, probe, swipe, settle }) => {
