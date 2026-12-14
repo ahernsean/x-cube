@@ -762,7 +762,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,
   and its own dimmer copy of the environment so faces don't mirror the room. Neutral tone
-  mapping (exposure 1.15) compresses bright values instead of clipping them, which keeps
+  mapping (exposure 1.33) compresses bright values instead of clipping them, which keeps
   well-lit yellow distinct from white; stickers have a reduced sheen for the same reason.
 - **Gloss:** the stickers' laminated film, as a clear coat over the color. Its surface
   comes from a small texture generated in code (broad soft crinkles, tiny nicks and

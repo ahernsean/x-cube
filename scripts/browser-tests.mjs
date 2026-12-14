@@ -896,11 +896,11 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
     return { focused: document.activeElement === input, value: input.valueAsNumber };
   });
   light = await probe("lighting");
-  check(focusedReset.focused && near(focusedReset.value, 1.15) && near(light.exposure, 1.15) && near(light.key, 0.8),
+  check(focusedReset.focused && near(focusedReset.value, 1.33) && near(light.exposure, 1.33) && near(light.key, 0.8),
     `reset moves the slider thumb and restores the light while the slider has focus (${JSON.stringify(focusedReset)})`);
   await page.$eval("#tune-reset", (el) => el.click());
   light = await probe("lighting");
-  check(near(light.key, 0.45) && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(light)})`);
+  check(near(light.key, 0.78) && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(light)})`);
   await slide("light.exposure", 1.6);
   await page.click('[data-tab="debug"]');
   await page.reload();
@@ -910,7 +910,7 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(s2.tab && s2.panel && await page.$eval("#debug-panel-on", (e) => e.checked), "the switch is kept on the device");
   const sel = await page.$eval('#tabs [aria-selected="true"]', (t) => t.dataset.tab);
   check(sel === "debug", `its tab, selected, is the one shown after a reload, as any panel's is (${sel})`);
-  check(near(light.exposure, 1.15), `a value is not: the Lab opens at the defaults (${JSON.stringify(light)})`);
+  check(near(light.exposure, 1.33), `a value is not: the Lab opens at the defaults (${JSON.stringify(light)})`);
   check(!(await page.evaluate(() => "tuning" in JSON.parse(window.xcubeProbe.debugInfo()))), "with nothing changed, debug info has no tuning");
 });
 
