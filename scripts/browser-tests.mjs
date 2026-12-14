@@ -3375,7 +3375,12 @@ labTest("reflections: a grazing piece gradually obscures the sticker behind it",
 }, { url: hostedUrl, expand: false });
 
 labTest("reflections: faster motion restores full resolution while guide arrows keep moving", async ({ page, probe, check, settle }) => {
-  await probe("motionResolutionEnabled", true);
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  const switcher = page.locator('[data-tune="debug.fasterMotion"] input');
+  check(await switcher.isVisible(), "Faster motion has its own Debug switch");
+  await switcher.check();
+  await page.click("#info-btn");
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1",
     base: "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL",

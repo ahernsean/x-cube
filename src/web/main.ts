@@ -1706,10 +1706,25 @@ const frameRate = document.getElementById("frame-rate");
 let lastFrameRateDraw = 0;
 let frameRateStart = 0;
 let frameRateCount = 0;
-// Opt-in on the test site. Return to the full display resolution after a zoomed-in move.
-let testMotionResolution = frameRate?.hasAttribute("data-motion-resolution") ?? false;
+// Lower the backing resolution during zoomed-in motion, then restore it at rest.
+const fasterMotionSpec = {
+  label: "Faster motion", group: "Drawing", default: new URLSearchParams(location.search).has("motion-resolution"),
+  help: "Lower the 3D view's resolution while the puzzle moves close up, then restore it at rest.",
+  onChange: (enabled: boolean) => setMotionResolution(enabled),
+};
+const fasterMotion = tunable("debug.fasterMotion", fasterMotionSpec);
+let fasterMotionOn = fasterMotion.value;
 let lastViewMotion = -Infinity;
 let viewWasMoving = false;
+
+function setMotionResolution(enabled: boolean) {
+  fasterMotionOn = enabled;
+  lastViewMotion = -Infinity;
+  viewWasMoving = false;
+  const full = Math.min(window.devicePixelRatio || 1, 2);
+  if (!enabled && renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
+  requestDraw();
+}
 
 function puzzleIsMoving() {
   return !!(tween || zoomTween || ((anim || queue.length) && pausedAt === null) || settle || live || shapeAnim);
@@ -1726,7 +1741,7 @@ function frame(now?: number) {
     return;
   }
   view3dSection ??= document.querySelector<HTMLElement>("[data-sec=view3d]");
-  const wasMoving = testMotionResolution && puzzleIsMoving();
+  const wasMoving = fasterMotionOn && puzzleIsMoving();
   if (tween) {
     const t = tween.ms ? Math.min(1, (performance.now() - tween.start) / tween.ms) : 1;
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -1772,7 +1787,7 @@ function frame(now?: number) {
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
   const viewChanged = viewKey !== drawnViewKey;
-  if (testMotionResolution && now !== undefined) {
+  if (fasterMotionOn && now !== undefined) {
     const viewMoving = wasMoving || puzzleMoving || (drawingPointers.size > 0 && viewChanged);
     if (viewMoving || viewWasMoving) lastViewMotion = now;
     viewWasMoving = viewMoving;
@@ -9058,12 +9073,7 @@ function installProbe() {
       requestDraw();
     },
     motionResolutionEnabled(enabled: boolean) {
-      testMotionResolution = enabled;
-      lastViewMotion = -Infinity;
-      viewWasMoving = false;
-      const full = Math.min(window.devicePixelRatio || 1, 2);
-      if (!enabled && renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
-      requestDraw();
+      setTunable("debug.fasterMotion", enabled);
     },
     /** Sample the clear coat at one pose, with an optional source sticker shown in guide gray. */
     reflectionFrame(mode: 0 | 1 | 2 | null, w: number, h: number, gray?: [string, number]) {
