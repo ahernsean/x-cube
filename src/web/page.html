@@ -75,7 +75,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .puzzle-choice .puzzle-icon { font-size: 20px; line-height: 1; filter: grayscale(1); pointer-events: none; }
 .puzzle-choice select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 .puzzle-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.btn.edit-btn[hidden], #guide[hidden], #panel-flat[hidden], #tabs button[hidden], #render-pop label[hidden] { display: none; }
+.btn.edit-btn[hidden], #guide[hidden], #panel-flat[hidden], #panel-debug[hidden], #tabs button[hidden], #render-pop label[hidden] { display: none; }
 .hold.axis-hold { white-space: normal; }
 .axis-hold #hold-sides > span { white-space: nowrap; }
 .hold { margin: 0; font-size: 13px; min-width: 0; flex: 1 1 auto; }
@@ -115,6 +115,13 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .ui-name { font-weight: 700; color: var(--ink); white-space: nowrap; }
 .message .ui-name { color: inherit; }
 .info-debug { border-top: 1px solid var(--line); padding-top: 6px; font-size: 12px; }
+.debug-panel-on { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.tune-group { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
+.tune-row { display: grid; grid-template-columns: minmax(5.5em, max-content) 1fr 3.6em; gap: 8px; align-items: center; font-size: 13px; }
+.tune-row input[type="range"] { width: 100%; min-width: 0; }
+.tune-value { font: 13px ui-monospace, monospace; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
+.tune-value.changed { color: var(--accent); cursor: pointer; }
+.tune-actions { display: flex; gap: 8px; margin-top: 10px; }
 /* The saved copies of debug info: a clock beside Paste, opening a short list by time. */
 .debug-history { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; vertical-align: middle; line-height: 0; }
 .debug-history svg { width: 18px; height: 18px; }
@@ -569,6 +576,7 @@ details[open] summary { margin-bottom: 8px; }
       <div class="pop near-top" id="info-pop" hidden>
         <div class="info-text" id="info-text"></div>
         <p class="hint info-debug"><button class="link-btn" id="copy-debug" title="Copies what the Lab is showing and doing, as text, to paste for the developer">Copy debug info</button> · <button class="link-btn" id="paste-debug" title="Puts back what copied debug info shows, even an edit that isn't valid">Paste debug info</button> <button class="debug-history" id="debug-history" aria-label="Saved debug info" title="Puts back a copy saved by Copy debug info" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button> <button class="debug-clear" id="debug-clear" aria-label="Clear saved debug info" title="Clear all saved debug info" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ask">Clear?</span></button></p>
+        <label class="keep debug-panel-on" for="debug-panel-on"><input type="checkbox" id="debug-panel-on"> Debug panel</label>
         <textarea class="debug-text" id="debug-text" readonly hidden aria-label="Debug info"></textarea>
         <div class="debug-list" id="debug-list" role="menu" aria-label="Saved debug info" hidden></div>
       </div>
@@ -643,7 +651,7 @@ details[open] summary { margin-bottom: 8px; }
   </div>
 
   <div class="tabs" id="tabs" role="tablist" aria-label="Panels">
-    <button role="tab" data-tab="start" aria-controls="panel-start">Start</button><button role="tab" data-tab="turn" aria-controls="panel-turn">Turn</button><button role="tab" data-tab="algs" aria-controls="panel-algs">Algorithms</button><button role="tab" data-tab="solve" aria-controls="guide">Solve</button><button role="tab" data-tab="flat" aria-controls="panel-flat">Flat</button>
+    <button role="tab" data-tab="start" aria-controls="panel-start">Start</button><button role="tab" data-tab="turn" aria-controls="panel-turn">Turn</button><button role="tab" data-tab="algs" aria-controls="panel-algs">Algorithms</button><button role="tab" data-tab="solve" aria-controls="guide">Solve</button><button role="tab" data-tab="flat" aria-controls="panel-flat">Flat</button><button role="tab" data-tab="debug" aria-controls="panel-debug" hidden>Debug</button>
   </div>
 
   <div class="stack" id="stack-col">
@@ -735,6 +743,14 @@ details[open] summary { margin-bottom: 8px; }
         </div>
       </div>
       <div class="net-wrap"><div class="net" id="net"></div><canvas id="net-canvas" class="net-canvas" aria-hidden="true"></canvas></div>
+    </section>
+
+    <section class="panel" data-sec="debug" id="panel-debug" role="tabpanel" hidden>
+      <h2>Debug</h2>
+      <p class="hint">Tunable settings. Tap a value to reset it to its default.</p>
+      <div class="tune-list" id="tune-list"></div>
+      <p class="hint" id="tune-empty" hidden>Nothing to tune right now.</p>
+      <div class="tune-actions"><button class="btn small" id="tune-copy" disabled>Copy changes</button><button class="btn small" id="tune-reset" disabled>Reset all</button></div>
     </section>
 
   </div>
