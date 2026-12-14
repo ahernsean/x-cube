@@ -967,7 +967,7 @@ labTest("drawing: the flat view is drawn only while it is on screen", async ({ p
   await page.waitForFunction((before) => window.xcubeProbe.drawCount().flat > before, before);
   const shown = (await probe("drawCount")).flat - before;
   check(shown > 0, `once the Flat panel shows, it is drawn (${shown} frames)`);
-  // Each of the six cameras draws only the squares and glow bands facing it. Drawing all
+  // Each of the six cameras draws only the squares and stickers' glow facing it. Drawing all
   // 372 squares (62 pieces, six faces each) for each camera took 2,232 calls by itself.
   // A piece's plastic has two segments across each rounded edge: 5 by 5 on each side.
   const tris = await probe("bodyTriangles");
@@ -1322,17 +1322,17 @@ labTest("axis: the glow follows angled faces and turns", async ({ page, check, p
   const solved = await probe("axisDrawnFrame");
   const solvedGlow = await probe("axisDrawnFrame", true);
   const initial = await probe("glowStats");
-  check(initial.total === 132 && initial.shown > 0, `angled sticker edges make bands (${JSON.stringify(initial)})`);
+  check(initial.total === 132 && initial.shown > 0, `angled sticker edges have glow (${JSON.stringify(initial)})`);
   const paint = await probe("glowPaintTrial", "P");
   check(paint.painted && paint.blank && paint.focus && paint.other, `paint, unpainted stickers and the step focus use the piece's sticker index (${JSON.stringify(paint)})`);
   check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its glow (${changed(solved, solvedGlow)} pixels)`);
   await page.locator('[data-tab="turn"]').click();
   await play("R");
-  const partial = await probe("glowBand", "B", 2, 0);
+  const partial = await probe("stickerGlow", "B", 2, 0);
   check(partial?.shown, `the exposed sticker glows beside a partially covered face (${JSON.stringify(partial)})`);
-  const exposedEnd = await probe("glowBand", "UB", 2, 0);
+  const exposedEnd = await probe("stickerGlow", "UB", 2, 0);
   check(exposedEnd?.shown, `an exposed edge end glows even when its midpoint is covered (${JSON.stringify(exposedEnd)})`);
-  const partialOpacity = await probe("glowBandOpacity", "D", 2, 1, [.25, .57]);
+  const partialOpacity = await probe("stickerGlowOpacity", "D", 2, 1, [.25, .57]);
   check(partialOpacity && partialOpacity[0] < .05 && partialOpacity[1] > .1, `the covered part of the edge has no glow, while its exposed end glows (${JSON.stringify(partialOpacity)})`);
   await play("R U F' M2");
   const turned = await probe("axisDrawnFrame");
@@ -3313,14 +3313,14 @@ labTest("glow light: a light's corners are rounded as its sticker's, so a pointe
   check(round > 200 && square > round * 1.02, `rounded corners light less than square ones (${round} pixels, ${square} square)`);
 });
 
-labTest("glow: in the flat view a band fades out at its ends", async ({ check, probe }) => {
-  // The flat view sees only one side of a piece's corner, so a band there fades out at its
+labTest("glow: in the flat view a sticker's glow fades out at its ends", async ({ check, probe }) => {
+  // The flat view sees only one side of a piece's corner, so its glow there fades out at its
   // end even where, around the corner, another face is open.
   const [flatMid, flatEnd] = await probe("glowAt", "Rx.UB", "U", [[["U", 0.47], ["B", 0.6]], [["U", 0.47], ["R", 0.45], ["B", 0.6]]]);
-  check(flatEnd < 0.3 * flatMid, `a flat view band fades out at its end (${fmt([flatMid, flatEnd])})`);
+  check(flatEnd < 0.3 * flatMid, `a sticker's flat view glow fades out at its end (${fmt([flatMid, flatEnd])})`);
 });
 
-labTest("glow: the Flat probe sees bands on multiple faces before and after a turn", async ({ page, check, probe, play }) => {
+labTest("glow: the Flat probe sees glow on multiple faces before and after a turn", async ({ page, check, probe, play }) => {
   const samples = async (position) => {
     const cases = [
       ["U", "Lx.UB", "L"], ["F", "Lx.DF", "L"],
@@ -3331,14 +3331,14 @@ labTest("glow: the Flat probe sees bands on multiple faces before and after a tu
       const [alpha] = await probe("glowAt", slot, face, [[[face, .47], [side, .55]]]);
       readings.push([face, alpha]);
     }
-    check(readings.every(([, alpha]) => alpha > .1), `${position}: Flat bands show on U, F, R and D (${JSON.stringify(readings)})`);
+    check(readings.every(([, alpha]) => alpha > .1), `${position}: Flat glow shows on U, F, R and D (${JSON.stringify(readings)})`);
   };
   await samples("solved");
   await page.locator('[data-tab="turn"]').click(); await play("R");
   await samples("turned");
 });
 
-labTest("glow: the drawn Flat view shows bands on every face", async ({ page, check, play, settle, flip }) => {
+labTest("glow: the drawn Flat view shows glow on every face", async ({ page, check, play, settle, flip }) => {
   const counts = async () => {
     const canvas = page.locator("#net-canvas");
     const on = (await canvas.screenshot()).toString("base64");
@@ -5150,12 +5150,12 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
     await settle();
   }
   const gray = await probe("guide");
-  check(!gray.fullColor && gray.gray + gray.darkGray > 0 && gray.otherNoGlow > 0, `to begin with the step grays pieces and takes their glow (${gray.gray} + ${gray.darkGray} gray, ${gray.otherNoGlow} bands off)`);
+  check(!gray.fullColor && gray.gray + gray.darkGray > 0 && gray.otherNoGlow > 0, `to begin with the step grays pieces and takes their glow (${gray.gray} + ${gray.darkGray} gray, ${gray.otherNoGlow} glows off)`);
   await page.click("#guide-colors");
   await settle();
   const full = await probe("guide");
   const pressed = await page.$eval("#guide-colors", (b) => b.getAttribute("aria-pressed") === "true" && b.classList.contains("sel"));
-  check(full.fullColor && pressed && full.gray + full.darkGray === 0 && full.otherNoGlow === 0, `Full color: nothing is gray and no glow is off (${full.gray} + ${full.darkGray} gray, ${full.otherNoGlow} bands off)`);
+  check(full.fullColor && pressed && full.gray + full.darkGray === 0 && full.otherNoGlow === 0, `Full color: nothing is gray and no glow is off (${full.gray} + ${full.darkGray} gray, ${full.otherNoGlow} glows off)`);
   check(full.arrows === gray.arrows && full.arrows > 0, `the paths stay (${full.arrows} of ${gray.arrows})`);
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   check(fits, "the page is no wider than the screen");

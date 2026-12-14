@@ -377,7 +377,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
-  at rest; `src/web/glow-mesh.ts`: the flat view's bands in three.js.
+  at rest; `src/web/glow-mesh.ts`: the flat view's sticker glow in three.js.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
@@ -668,7 +668,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   It is drawn only while some of it is on screen (`netOnScreen`, an IntersectionObserver):
   on a phone the Flat panel keeps its size beside the others in the carousel, and drawing it
   there was nine tenths of the Lab's drawing. Each of its six cameras draws only the
-  squares and glow bands that face it.
+  squares and sticker glow that face it.
 - **State code** (a disclosure in Saved states): one single-line field, with Copy and Load
   beside the heading. It shows the current position's code as a read-out (no fill), drawn
   over the field at the size that fits it on one line, measured (13px at most, about 9.5px on an iPhone);
@@ -692,12 +692,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
   The CLI's `encode` command reports whether the puzzle is in its home shape.
 - **Glow:** the Display panel's switch for the glow of stickers that face away. In
-  the 3D view it is the light from each hidden sticker (below). In the flat view it is a
-  soft band at a depth discontinuity, in the color of the sticker around the edge, with the
-  light's profile (below). No glow means that side has no sticker. A band shows only where
-  the side face points away from the viewer or is edge-on, and fades out at its ends, since
-  the flat view sees only one side of a corner. The bands are built from each piece's faces
-  and edges for every puzzle.
+  the 3D view it is the light from each hidden sticker (below). In the flat view it is
+  each sticker's glow along its edges (`StickerGlow`), soft, at a depth discontinuity, in
+  the sticker's color, with the light's profile (below). No glow means that side has no
+  sticker. A sticker's glow along an edge shows only where the side face points away from
+  the viewer or is edge-on, and fades out at its ends, since the flat view sees only one
+  side of a corner. It is built from each piece's faces and edges for every puzzle.
 - **Light** (`src/web/glow-shaft.ts`), the 3D view's glow: light from each hidden sticker,
   a shaft standing on the sticker's outline with
   sides straight out from it (no widening: the owner wants the gaps between stickers to
@@ -729,14 +729,14 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   other pushes it along). A light h tall seen at an
   angle stands out about sqrt(1 - facing^2) h past the puzzle's edge, so the
   shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
-  `SHAFT_DEPTH`) and every light shows about Height wide, as the edge bands do; with a
+  `SHAFT_DEPTH`) and every light shows about Height wide, as the edge glow it replaced did; with a
   fixed height, the back's blue light from in front and above, seen nearly end-on, was a sliver
-  unless the sides' lights grew 1.5 times as wide as the bands. The defaults, Height 0.38,
+  unless the sides' lights grew 1.5 times as wide as that edge glow. The defaults, Height 0.38,
   At the sticker 17, Overall 0.76, are the owner's, set by eye on an iPad from several views,
-  starting from the closest of 245 settings to the bands from in front and above (Height 0.25,
-  At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). It takes each sticker's color from its edge bands'
+  starting from the closest of 245 settings to that edge glow from in front and above (Height 0.25,
+  At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). It takes each sticker's color from its flat glow's
   material, so the step guide's grays and the editor's paint carry over. The flat view's
-  glow is the bands with the light's profile across them (`FLAT_LIGHT`; every glow
+  glow has the light's profile across it (`FLAT_LIGHT`; every glow
   material reads one shared texture, `glowMap`): measured from the 3D view's light at
   the defaults, seen edge-on (Front view, solved X-Cube, the right extension's stickers), it
   is 0.7 opaque to 0.1 of a piece past the sticker's face, then a smoothstep to nothing at
@@ -1262,7 +1262,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the brightest part of a white sticker clipped to 255 where the screen showed a gradient. Its fault methods misdraw
   pieces on purpose, so a test can check that the drawing checks catch them. It also
   reports what the effect switches control, how far the shading computed during a turn
-  is, at its start, from the shading at rest, and whether one glow band is drawn right now.
+  is, at its start, from the shading at rest, and whether one sticker's glow along an edge is drawn right now.
   Gestures read event timestamps, not handler time, so a slow frame can't change what a
   gesture means.
 

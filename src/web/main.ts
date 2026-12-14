@@ -15,7 +15,7 @@ import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
-import { makeGlowBand } from "./glow-mesh.ts";
+import { makeStickerGlow } from "./glow-mesh.ts";
 import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial } from "./glow-shaft.ts";
 import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
@@ -496,7 +496,7 @@ function initScene(canvas: HTMLCanvasElement) {
     mesh.receiveShadow = true;
     return mesh;
   };
-  const glowBand = (material: any, geometry: any) => {
+  const glowMesh = (material: any, geometry: any) => {
     const m = new THREE.Mesh(geometry, material);
     m.layers.set(GLOWNET_LAYER);
     m.renderOrder = 2;
@@ -521,7 +521,7 @@ function initScene(canvas: HTMLCanvasElement) {
     probeSurfaces.length = 0;
     for (const list of [meshes, flatShadeFaces, glows, glowSamples, stickerMesh3d, tileMesh]) list.length = 0;
     const generated = new Map<string, any>();
-    const generatedGlow = new Map<string, ReturnType<typeof makeGlowBand>>();
+    const generatedGlow = new Map<string, ReturnType<typeof makeStickerGlow>>();
     for (const c of P.pieces) {
       const g = new THREE.Group();
       pivot.add(g);
@@ -575,11 +575,11 @@ function initScene(canvas: HTMLCanvasElement) {
           tiles.push({ mesh: m, d });
         }
       }
-      // The flat view's glow: for every pair of adjacent faces (a, b), a soft band
+      // The flat view's glow: for every pair of adjacent faces (a, b), a soft glow
       // lying in face a's plane, starting at the shared edge and fading outward, in face b's
       // color. It is shown only when both faces are exposed, i.e. where face a steps down
       // to something deeper or to empty space.
-      const list: GlowBand[] = [];
+      const list: StickerGlow[] = [];
       const samples: ExposureSample[] = [];
       const edges = glowEdges(c.faces);
       const faceKey = JSON.stringify(c.faces.map(({ normal, vertices }) => [normal, vertices]));
@@ -592,16 +592,16 @@ function initScene(canvas: HTMLCanvasElement) {
         const glowKey = `${faceKey}/${a}/${b}`;
         let geometry = generatedGlow.get(glowKey);
         if (!geometry) {
-          geometry = makeGlowBand(THREE, c.faces, edge, { depthInset: .5 - GLOW_DEPTH, startInset: .5 - GLOW_START, width: GLOW_WIDTH });
+          geometry = makeStickerGlow(THREE, c.faces, edge, { depthInset: .5 - GLOW_DEPTH, startInset: .5 - GLOW_START, width: GLOW_WIDTH });
           generatedGlow.set(glowKey, geometry);
         }
-        const m = glowBand(mat, geometry);
+        const m = glowMesh(mat, geometry);
         m.visible = false;
         g.add(m);
         samples.push(...glowEdgeSamples(c.faces, edge));
         list.push({ mesh: m, a, b, normal: c.faces[a].normal, stickerIndex: c.faces[b].sticker!.index, mat });
       }
-      // The 3D view's glow: a light over each sticker, in the color its edge bands show now,
+      // The 3D view's glow: a light over each sticker, in the color its flat glow shows now,
       // so the step guide's grays and the editor's paint carry over.
       for (const face of faces) {
         if (!face.sticker) continue;
@@ -627,7 +627,7 @@ function initScene(canvas: HTMLCanvasElement) {
     const flat = netCams[0].cam.clone();
     flat.layers.enable(GLOWNET_LAYER);
     const puzzles = PUZZLES.filter((puzzle) => puzzle !== P).concat(P);
-    const example = glows.find((bands) => bands?.length)![0];
+    const example = glows.find((list) => list?.length)![0];
     for (const puzzle of puzzles) {
       const grid = puzzle.gridFaces;
       const piece = puzzle.pieces.find((p) => p.faces.some((f) => f.sticker))!;
@@ -672,7 +672,7 @@ function initScene(canvas: HTMLCanvasElement) {
       } finally {
         tile.geometry.dispose();
       }
-      yield* compileShaderMesh(r, glowBand(glowMatFor(color), example.mesh.geometry), flat, scene);
+      yield* compileShaderMesh(r, glowMesh(glowMatFor(color), example.mesh.geometry), flat, scene);
     }
   }
 
@@ -741,16 +741,16 @@ function syncMeshes(st: State) {
   }
 }
 
-/** Shows each band where its two faces are exposed beside their shared edge. */
-function showGlow(bands: GlowBand[], exposed: ExposureRange[][]) {
-  const open = bands.map((_, i) => {
+/** Shows each sticker's glow along an edge where its two faces are exposed beside that edge. */
+function showGlow(list: StickerGlow[], exposed: ExposureRange[][]) {
+  const open = list.map((_, i) => {
     const ranges: ExposureRange[] = [];
     for (const [a, b] of exposed[i * 2]) for (const [c, d] of exposed[i * 2 + 1])
       if (Math.min(b, d) > Math.max(a, c) + 1e-7) ranges.push([Math.max(a, c), Math.min(b, d)]);
     return ranges;
   });
-  for (let i = 0; i < bands.length; i++) {
-    const gl = bands[i];
+  for (let i = 0; i < list.length; i++) {
+    const gl = list[i];
     gl.mesh.visible = open[i].length > 0;
     const inset = GLOW_EDGE_INSET / 2;
     gl.mesh.userData.glowRanges = limitGlowRanges(open[i].map(([a, b]) => [a <= 0 ? 0 : inset + a * (1 - GLOW_EDGE_INSET), b >= 1 ? 1 : inset + b * (1 - GLOW_EDGE_INSET)]));
@@ -1091,16 +1091,16 @@ const HALO_LAYER = 5; // the editor's highlight in the 3D view
 const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
 const HALO_ARROW_LAYER = 12; // the arrow to haloed pieces behind the puzzle, 3D view only
 const BODY_RADIUS = 0.07; // rounding of piece edges
-// The glow band lies just below the face's surface (GLOW_DEPTH) and starts under the
+// A sticker's glow lies just below the face's surface (GLOW_DEPTH) and starts under the
 // piece (GLOW_START), so the piece hides its inner part and the glow appears to
 // come from right under the piece's edge from any viewing angle, with no gap.
 const GLOW_DEPTH = 0.47;
 const GLOW_START = 0.36;
 const GLOW_WIDTH = 0.56;
-const GLOW_TAPER = 0.22; // fraction of the band's length over which a closed end fades out
+const GLOW_TAPER = 0.22; // fraction of the glow's length over which a closed end fades out
 const MAX_GLOW_RANGES = 8;
 /**
- * The flat view's glow across a band, measured from the 3D view's light seen edge-on (the Front view of a solved X-Cube, the
+ * The flat view's glow across an edge, measured from the 3D view's light seen edge-on (the Front view of a solved X-Cube, the
  * right extension's stickers): its opacity, flat to FROM pieces past the sticker's face
  * and gone by TO, in between a smoothstep (a straight line fitted five times worse).
  */
@@ -1120,7 +1120,7 @@ function limitGlowRanges(ranges: ExposureRange[]): ExposureRange[] {
   return out;
 }
 
-/** Materials are shared by color; give each band its own uncovered ranges at draw time. */
+/** Materials are shared by color; give each sticker glow its own uncovered ranges at draw time. */
 function setGlowRanges(mesh: any, material: any) {
   const uniforms = material.uniforms;
   if (!uniforms?.glowRangeCount) return;
@@ -1132,9 +1132,9 @@ function setGlowRanges(mesh: any, material: any) {
   if (!full) ranges.forEach(([lo, hi], i) => uniforms.glowRanges.value[i].set(lo, hi));
   material.uniformsNeedUpdate = true;
 }
-/** One glow band: faces a (its plane) and b (its color), the faces beside its two ends, and its material for each combination of open ends. */
-type GlowBand = { mesh: any; a: number; b: number; normal: Vec3; stickerIndex: number; mat: any; paint?: any };
-const glows: GlowBand[][] = [];
+/** A sticker's glow along one edge in the flat view: faces a (its plane) and b (its color), and its material. */
+type StickerGlow = { mesh: any; a: number; b: number; normal: Vec3; stickerIndex: number; mat: any; paint?: any };
+const glows: StickerGlow[][] = [];
 const glowSamples: ExposureSample[][] = [];
 const GLOW_KEY = "xcube-lab-glow";
 const glowOn = (() => {
@@ -1146,12 +1146,12 @@ const glowOn = (() => {
 })();
 
 /**
- * Glow material. The band lies in face A's plane and carries face B's normal in
+ * Glow material. The glow lies in face A's plane and carries face B's normal in
  * glowSide. The edge is a depth discontinuity only when
  * face B points away from the viewer or is edge-on; if you can see face B, the surface
  * just bends there and there is nothing to mark. So the glow fades out as face B turns
  * toward the camera. For the flat view's orthographic cameras, face B is exactly
- * edge-on, so the glow shows fully. The band fades out along its length at each end:
+ * edge-on, so the glow shows fully. It fades out along its length at each end:
  * the flat view sees only one side of a piece's corner.
  */
 function makeGlowMaterial(color: any) {
@@ -1202,7 +1202,7 @@ function makeGlowMaterial(color: any) {
   });
 }
 
-/** FLAT_LIGHT's ramp across a band: opaque at the bottom of the image (the band's edge under the sticker) to clear at the top. */
+/** FLAT_LIGHT's ramp across a sticker's glow: opaque at the bottom of the image (its edge under the sticker) to clear at the top. */
 function makeFlatLightTexture() {
   const H = 64;
   const c = document.createElement("canvas");
@@ -1212,7 +1212,7 @@ function makeFlatLightTexture() {
   const img = ctx.createImageData(1, H);
   const { strength, from, to } = FLAT_LIGHT;
   for (let y = 0; y < H; y++) {
-    // The band starts GLOW_START inside the piece's face and is GLOW_WIDTH wide; d is how far
+    // The glow starts GLOW_START inside the piece's face and is GLOW_WIDTH wide; d is how far
     // past the face of the sticker it shows.
     const d = (1 - y / (H - 1)) * GLOW_WIDTH - (0.5 - GLOW_START);
     const t = Math.min(1, Math.max(0, (d - from) / (to - from)));
@@ -1232,18 +1232,18 @@ function glow3dOn() {
 const lightsOf = (root: any): any[] => root.children.filter((m: any) => m.layers.isEnabled(SHAFT_LAYER));
 
 /**
- * Gives a sticker's light the color its edge bands show now, so the step guide's grays and
- * the editor's paint carry over: `bands` are the bands of the piece the light stands on
+ * Gives a sticker's light the color its flat glow shows now, so the step guide's grays and
+ * the editor's paint carry over: `stickerGlows` gives the glow of the piece the light stands on
  * (a placement copy's own). A material shared by a piece and its copies is set again for
  * each.
  */
-function lightFrom(mesh: any, bands: () => GlowBand[] | undefined) {
+function lightFrom(mesh: any, stickerGlows: () => StickerGlow[] | undefined) {
   const material = mesh.material, index = mesh.userData.stickerIndex;
   mesh.onBeforeRender = () => {
-    const band = bands()?.find((gl) => gl.stickerIndex === index)?.mesh.material;
-    const shown = !!band?.visible && !!band.uniforms?.color;
+    const glow = stickerGlows()?.find((gl) => gl.stickerIndex === index)?.mesh.material;
+    const shown = !!glow?.visible && !!glow.uniforms?.color;
     material.uniforms.strength.value = shown ? 1 : 0;
-    if (shown) material.uniforms.color.value.copy(band.uniforms.color.value);
+    if (shown) material.uniforms.color.value.copy(glow.uniforms.color.value);
     material.uniformsNeedUpdate = true;
   };
 }
@@ -2510,7 +2510,7 @@ function renderNetAnimation() {
   netRenderer.setViewport(0, 0, w, h);
   netRenderer.clear();
   const q = pivot.quaternion;
-  // Each camera draws only the squares, and the glow bands, that face it: the others face
+  // Each camera draws only the squares, and the stickers' glow, that face it: the others face
   // away from it, and would only be thrown out after the work of drawing them.
   const flat = flatFacingMeshes();
   // The flat view's glow is the light's ramp, shown only at rest: it stands for light seen
@@ -5018,7 +5018,7 @@ function drawPlacementCards() {
 // The unconfirmed shape stays in place as a reference. A draft can use a piece in
 // several spots at once, so those spots share geometry but each needs its own mesh pose.
 const placementRoots: any[] = [];
-const placementGlows: GlowBand[][] = [];
+const placementGlows: StickerGlow[][] = [];
 const placementCopies: { id: number; mesh: any }[] = [];
 let placementProbeStart = 0;
 const isPieceMesh = (mesh: any) => meshes.includes(mesh) || placementRoots.includes(mesh);
@@ -5050,7 +5050,7 @@ function drawPlacements(draft: PlacementEdit) {
   clearPlacementCopies();
   placementProbeStart = probeSurfaces.length;
   for (const mesh of meshes) mesh.visible = false;
-  for (const bands of glows) for (const band of bands) band.mesh.visible = false;
+  for (const list of glows) for (const gl of list) gl.mesh.visible = false;
   // Keep the usual mesh in the confirmed spot when it also serves as a gray reference.
   const unmatched = [...P.slotPos.keys()].filter((s) => !draft.matched.has(s));
   const slots = [...draft.matched, ...unmatched];
@@ -5073,7 +5073,7 @@ function drawPlacements(draft: PlacementEdit) {
           copy.add(mesh);
           return mesh;
         };
-        placementGlows[s] = glows[id].map((band) => ({ ...band, mesh: clone(band.mesh) }));
+        placementGlows[s] = glows[id].map((gl) => ({ ...gl, mesh: clone(gl.mesh) }));
         for (const light of lightsOf(root)) {
           const mesh = light.clone(false);
           lightFrom(mesh, () => placementGlows[s]);
@@ -5122,7 +5122,7 @@ function drawPlacementGlow(draft: PlacementEdit) {
   // A gray piece is only a reference, so it has no light.
   for (const [s, root] of placementRoots.entries()) if (root) for (const light of lightsOf(root)) light.visible = draft.glow && draft.matched.has(s);
   if (!draft.glow) {
-    for (const bands of placementGlows) for (const band of bands ?? []) band.mesh.visible = false;
+    for (const list of placementGlows) for (const gl of list ?? []) gl.mesh.visible = false;
     return;
   }
   const exposed = exposedRangesBySlot(draft.position, glowSamples, draft.matched);
@@ -5616,7 +5616,7 @@ function drawEdit() {
       mesh.material = mat;
       edit.painted.push(mesh);
     }
-    // The glow bands around the edge show this sticker's color too.
+    // The sticker's glow shows its color too.
     paintGlowSticker(id, local, look.glow);
   }
   placeOverlays(over);
@@ -8639,7 +8639,7 @@ function updateHighlight() {
   edit.marks = edit.highlight ? (problem?.marks ?? []) : [];
 }
 
-/** Returns every glow band to its own sticker's color. */
+/** Returns every sticker's glow to its own sticker's color. */
 function clearGlowPaint() {
   for (const list of glows) for (const gl of list ?? []) gl.paint = undefined;
 }
@@ -9048,23 +9048,23 @@ function installProbe() {
       return placementRoots.flatMap((root, slot) => lightsOf(root).some((mesh: any) => mesh.visible) ? [P.slotName(slot)] : []);
     },
     glowStats: () => {
-      const bands = glows.flatMap((list) => list ?? []);
-      return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length };
+      const all = glows.flatMap((list) => list ?? []);
+      return { total: all.length, shown: all.filter((g) => g.mesh.visible).length };
     },
-    /** Sample a single band's rendered opacity along its edge. */
-    glowBandOpacity(slot: string, a: number, b: number, positions: number[]) {
-      const id = app.current.occ[slotByName(slot)], band = glows[id].find((g) => g.a === a && g.b === b);
-      if (!band?.mesh.visible) return null;
+    /** Sample one sticker glow's rendered opacity along its edge. */
+    stickerGlowOpacity(slot: string, a: number, b: number, positions: number[]) {
+      const id = app.current.occ[slotByName(slot)], glow = glows[id].find((g) => g.a === a && g.b === b);
+      if (!glow?.mesh.visible) return null;
       scene.updateMatrixWorld(true);
       const hidden: any[] = [];
       for (const list of glows) for (const gl of list ?? [])
-        if (gl.mesh !== band.mesh && gl.mesh.visible) { hidden.push(gl.mesh); gl.mesh.visible = false; }
-      const attr = band.mesh.geometry.getAttribute("position");
-      // Two vertices to a row, at either end of the edge (makeGlowBand).
+        if (gl.mesh !== glow.mesh && gl.mesh.visible) { hidden.push(gl.mesh); gl.mesh.visible = false; }
+      const attr = glow.mesh.geometry.getAttribute("position");
+      // Two vertices to a row, at either end of the edge (makeStickerGlow).
       const localPoint = (t: number, row: number) =>
         new THREE.Vector3().fromBufferAttribute(attr, row * 2).lerp(new THREE.Vector3().fromBufferAttribute(attr, row * 2 + 1), t);
-      const point = (t: number) => band.mesh.localToWorld(localPoint(t, 0).lerp(localPoint(t, 1), .4));
-      const center = point(.5), q = band.mesh.getWorldQuaternion(new THREE.Quaternion());
+      const point = (t: number) => glow.mesh.localToWorld(localPoint(t, 0).lerp(localPoint(t, 1), .4));
+      const center = point(.5), q = glow.mesh.getWorldQuaternion(new THREE.Quaternion());
       const normal = new THREE.Vector3(...P.pieces[id].faces[a].normal).applyQuaternion(q);
       const side = new THREE.Vector3(...P.pieces[id].faces[b].normal).applyQuaternion(q);
       const dir = normal.clone().addScaledVector(side, -normal.dot(side)).normalize().addScaledVector(side, -.4).normalize();
@@ -9078,7 +9078,7 @@ function installProbe() {
       } finally { for (const mesh of hidden) mesh.visible = true; }
     },
     glowPaintTrial(color: Color) {
-      const id = glows.findIndex((bands) => bands?.length);
+      const id = glows.findIndex((list) => list?.length);
       const index = glows[id][0].stickerIndex;
       const own = () => glows[id].filter((g) => g.stickerIndex === index);
       const invisible = noGlow ??= new THREE.MeshBasicMaterial({ visible: false });
@@ -9094,7 +9094,7 @@ function installProbe() {
           for (const face of piece.faces) if (face.sticker) paintGlowSticker(piece.id, face.sticker.index, invisible);
         syncMeshes(app.current);
         const focus = glows[id].every((g) => g.mesh.material.visible);
-        const other = glows.flatMap((bands, piece) => piece === id ? [] : bands ?? []).every((g) => !g.mesh.material.visible);
+        const other = glows.flatMap((list, piece) => piece === id ? [] : list ?? []).every((g) => !g.mesh.material.visible);
         return { painted, blank, focus, other };
       } finally { clearGlowPaint(); syncMeshes(app.current); }
     },
@@ -9156,7 +9156,7 @@ function installProbe() {
         mode: activeSolve?.mode ?? solveOptions(app.current).mode,
         fullColor: guideFullColor,
         runners: guideArrows?.visible ? guideArrows.userData.runners.length : 0,
-        /** Glow bands of the pieces the step doesn't apply to that are drawn, and that are not; and of those it does apply to that are drawn. */
+        /** Sticker glows of the pieces the step doesn't apply to that are drawn, and that are not; and of those it does apply to that are drawn. */
         otherGlow: P.pieces.filter((c) => !guide!.focus.has(c.id)).flatMap((c) => glows[c.id] ?? []).reduce((n, gl) => n + (gl.paint && gl.paint === noGlow ? 0 : 1), 0),
         otherNoGlow: P.pieces.filter((c) => !guide!.focus.has(c.id)).flatMap((c) => glows[c.id] ?? []).reduce((n, gl) => n + (gl.paint && gl.paint === noGlow ? 1 : 0), 0),
         focusGlow: [...guide.focus].flatMap((id) => glows[id] ?? []).reduce((n, gl) => n + (gl.paint ? 0 : 1), 0),
@@ -9432,7 +9432,7 @@ function installProbe() {
      * (view "U", "F", ...): its opacity (0-1) at the point offset from the slot's center
      * by each [face, distance], in the puzzle's frame.
      */
-    /** The colors of the bands around a sticker. */
+    /** The colors of the glow around a sticker. */
     glowColors(slot: string, face: string) {
       const s = slotByName(slot);
       const byHex = new Map(Object.entries(STICKER).map(([c, h]) => [h, c]));
@@ -9469,10 +9469,10 @@ function installProbe() {
     },
     shadeRestError,
     /**
-     * Whether the glow band lying in the plane of one face of the piece in slot, showing
-     * the sticker of another, is drawn now; faces as they are in the position shown at rest.
+     * Whether the glow lying in the plane of one face of the piece in slot, showing the
+     * sticker of another, is drawn now; faces as they are in the position shown at rest.
      */
-    glowBand(slot: string, plane: string | number, sticker: string | number) {
+    stickerGlow(slot: string, plane: string | number, sticker: string | number) {
       const s = slotByName(slot);
       const st = app.current;
       const local = (f: string | number) => typeof f === "number" ? f : ROT_DIR[ROT_INV[st.ori[s]] * 6 + COMPASS_FACES.indexOf(f)];

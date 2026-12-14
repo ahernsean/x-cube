@@ -9,14 +9,14 @@ import { isExposed } from "../src/core/analyze.ts";
 import { ROT_DIR } from "../src/core/geometry.ts";
 import { State, applyTurn } from "../src/core/puzzle.ts";
 import * as THREE from "three";
+import { makeStickerGlow } from "../src/web/glow-mesh.ts";
 
 /** Whether each sample has any uncovered portion. */
 const exposedSamples = (st: State, samples: ExposureSamples) => exposedRanges(st, samples).map((list) => list?.map((ranges) => ranges.length > 0));
 /** Whether each face's middle, just beyond the piece, is outside every other solid. */
 const exposedFaces = (st: State) => exposedSamples(st, st.puzzle.pieces.map((piece) => piece.faces.map((face, index) => ({ face: index, point: centroid(face.vertices) }))));
-import { makeGlowBand } from "../src/web/glow-mesh.ts";
 
-test("glow: cube sticker edges reproduce the original band frames", () => {
+test("glow: cube sticker edges run along each sticker's square outline", () => {
   for (const puzzle of [XCUBE, CUBE3]) for (const piece of puzzle.pieces) {
     const edges = glowEdges(piece.faces);
     const expected = piece.faces.reduce((n, face) => n + (face.sticker ? 4 : 0), 0);
@@ -93,18 +93,18 @@ test("glow: an exposed end is found even when the edge midpoint is covered", () 
   assert.equal(exposedSamples(st, samples)[id][0], false);
 });
 
-test("glow: a piece without colored stickers has no bands", () => {
+test("glow: a piece without colored stickers has no glow", () => {
   for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) for (const piece of puzzle.pieces)
     assert.deepEqual(glowEdges(piece.faces.map((face) => ({ ...face, sticker: null }))), []);
 });
 
-test("glow: a band lies in the plane beside its sticker, along the whole edge, from under the sticker to past it", () => {
+test("glow: a sticker's glow lies in the plane beside it, along the whole edge, from under the sticker to past it", () => {
   const look = { depthInset: .03, startInset: .14, width: .56 };
   for (const piece of CUBE3.pieces) for (const edge of glowEdges(piece.faces)) {
-    const band = makeGlowBand(THREE, piece.faces, edge, look);
+    const glow = makeStickerGlow(THREE, piece.faces, edge, look);
     const a = new THREE.Vector3(...DIRS[edge.a]), b = new THREE.Vector3(...DIRS[edge.b]);
     const x = new THREE.Vector3().crossVectors(b, a);
-    const pos = band.getAttribute("position"), uv = band.getAttribute("uv");
+    const pos = glow.getAttribute("position"), uv = glow.getAttribute("uv");
     for (let i = 0; i < 4; i++) {
       const p = new THREE.Vector3().fromBufferAttribute(pos, i);
       assert.ok(Math.abs(p.dot(a) - .47) < 1e-6);
@@ -112,16 +112,16 @@ test("glow: a band lies in the plane beside its sticker, along the whole edge, f
       assert.ok(Math.abs(p.dot(x) - (i % 2 ? .5 : -.5)) < 1e-6);
       assert.deepEqual([uv.getX(i), uv.getY(i)], [i % 2, i >> 1]);
     }
-    band.dispose();
+    glow.dispose();
   }
   for (const piece of AXIS_CUBE.pieces) for (const edge of glowEdges(piece.faces)) {
-    const band = makeGlowBand(THREE, piece.faces, edge, look), pos = band.getAttribute("position");
+    const glow = makeStickerGlow(THREE, piece.faces, edge, look), pos = glow.getAttribute("position");
     const a = new THREE.Vector3(...piece.faces[edge.a].normal), along = new THREE.Vector3(...subtract(edge.end, edge.start));
     for (let i = 0; i < 4; i++) {
       const p = new THREE.Vector3().fromBufferAttribute(pos, i), end = new THREE.Vector3(...(i % 2 ? edge.end : edge.start));
       assert.ok(Math.abs(p.dot(a) - (end.dot(a) - .03)) < 1e-6, "in face a's plane, inset");
       assert.ok(Math.abs(p.clone().sub(end).dot(along)) < 1e-6, "level with its end of the edge");
     }
-    band.dispose();
+    glow.dispose();
   }
 });
