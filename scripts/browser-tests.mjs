@@ -3350,7 +3350,7 @@ labTest("reflections: the Display switch disables local reflections on both mate
     "the default coat reflects the puzzle on stickers and plastic");
 
   await page.getByRole("button", { name: "Display options" }).click();
-  const toggle = page.getByRole("checkbox", { name: "Local reflections" });
+  const toggle = page.getByRole("checkbox", { name: "Reflections", exact: true });
   await toggle.uncheck();
   await settle();
   check(same(await sticker(null), stickerStudio) && same(await plastic(null), plasticStudio),
