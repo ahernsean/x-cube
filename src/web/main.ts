@@ -1268,9 +1268,20 @@ function applyGlowSettings() {
 const SCENE_HEIGHT_KEY = "xcube-lab-scene-height";
 const MIN_SCENE_HEIGHT = 140;
 
-/** Sets the 3D view's height in CSS pixels, within the screen, or with null puts back the layout's own. */
+/** The height the person dragged the 3D view to, before it is fitted to the screen; null for the layout's own. */
+let sceneHeightWanted: number | null = null;
+
+/**
+ * Sets the 3D view's height in CSS pixels, or with null puts back the layout's own. It is
+ * kept within the screen, with 80 pixels below it for a finger to scroll the page by (the
+ * view itself takes every touch), and fitted again when the screen changes size, so a
+ * phone turned on its side keeps its grip in reach and turned back gets the height again.
+ * While it is set, a phone's page may scroll to the controls it pushes down.
+ */
 function setSceneHeight(px: number | null) {
   const scene = $("scene");
+  sceneHeightWanted = px;
+  document.documentElement.classList.toggle("scene-sized", px != null);
   if (px == null) scene.style.removeProperty("height");
   else scene.style.setProperty("height", `${Math.round(Math.max(MIN_SCENE_HEIGHT, Math.min(innerHeight - 80, px)))}px`, "important");
   // Resized now, before the next frame draws: resized after it, by the ResizeObserver, the
@@ -1330,6 +1341,9 @@ function setupSceneResize() {
   };
   grip.addEventListener("pointerup", end);
   grip.addEventListener("pointercancel", end);
+  window.addEventListener("resize", () => {
+    if (sceneHeightWanted != null && !drag) setSceneHeight(sceneHeightWanted);
+  });
 }
 
 function resize() {

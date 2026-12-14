@@ -1013,6 +1013,49 @@ labTest("view: dragging the grip under the 3D view changes its height, kept on t
   check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("view: a 3D view dragged tall lets the page scroll to the controls under it, and fits the screen again when it turns", async ({ page, check, settle }) => {
+  const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
+  const layout = () => page.evaluate(() => {
+    const tabs = document.querySelector(".tabs").getBoundingClientRect(), stack = document.getElementById("stack-col").getBoundingClientRect();
+    const panel = document.getElementById("panel-start");
+    return { scroll: document.documentElement.scrollHeight, h: innerHeight, tabsBottom: tabs.bottom, stackTop: stack.top, stackBottom: stack.bottom, stackH: stack.height, panelH: panel.clientHeight };
+  });
+  const usual = await layout();
+  check(usual.scroll <= usual.h, `the page doesn't scroll at the usual height (${usual.scroll} for ${usual.h})`);
+  const grip = await page.locator("#scene-size").boundingBox();
+  const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x, y + 30, { steps: 3 }); await page.mouse.up();
+  await settle();
+  const little = await layout();
+  check(little.scroll <= little.h && Math.abs(little.stackBottom - usual.stackBottom) < 2, `a little taller, everything still fits and the panels fill the rest (${little.scroll} for ${little.h}, panels end at ${little.stackBottom}, ${usual.stackBottom} before)`);
+  await page.mouse.move(x, y + 30); await page.mouse.down();
+  await page.mouse.move(x, y + 600, { steps: 6 }); await page.mouse.up();
+  await settle();
+  const tall = await height();
+  check(tall > 700 && tall <= 844 - 80 + 1, `the view is as tall as the screen allows, 80 pixels short of it (${tall})`);
+  const below = await layout();
+  check(below.tabsBottom > below.h && below.scroll > below.h, `the tabs are pushed below the screen and the page can scroll (${below.tabsBottom}, ${below.scroll} for ${below.h})`);
+  check(below.stackH >= 0.4 * 844 - 1 && Math.abs(below.panelH - below.stackH) < 12, `the panels keep room to be used (${below.stackH}, panel ${below.panelH})`);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const scrolled = await layout();
+  check(scrolled.stackBottom <= scrolled.h + 1 && scrolled.stackTop >= 0, `scrolled down, the panels show whole (${scrolled.stackTop} to ${scrolled.stackBottom} of ${scrolled.h})`);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.setViewportSize({ width: 844, height: 390 });
+  await settle();
+  const side = await height();
+  const gripSide = await page.locator("#scene-size").boundingBox();
+  check(side <= 390 - 80 + 1 && gripSide.y + gripSide.height <= 390, `turned on its side, the view fits again, its grip in reach (${side}, grip at ${gripSide.y})`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle();
+  check(Math.abs(await height() - tall) < 2, `turned back, the view has the height it was dragged to (${await height()})`);
+  const g = await page.locator("#scene-size").boundingBox();
+  await page.mouse.dblclick(g.x + g.width / 2, g.y + g.height / 2);
+  await settle();
+  const back = await layout();
+  check(back.scroll <= back.h, `with the usual height back, the page doesn't scroll (${back.scroll} for ${back.h})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("drawing: a misdrawn piece is caught in both views", async ({ page, check, sweep3d, sweepFlat }) => {
   // Draw two pieces in each other's places, and turn another a quarter turn, and both
   // views must report exactly those pieces.

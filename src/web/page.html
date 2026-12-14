@@ -534,6 +534,11 @@ details[open] summary { margin-bottom: 8px; }
   .stack::-webkit-scrollbar { display: none; }
   .stack > .panel { position: relative; flex: 0 0 100%; padding: 10px; overflow-y: auto; overscroll-behavior-y: contain; scroll-snap-align: start; scroll-snap-stop: always; margin-bottom: 4px; }
   /* The tab row names the panel, so the panels' own headings step aside. */
+  /* With the 3D view's height dragged, the page scrolls to whatever it pushes off the
+     bottom, and the panels keep room to be used. */
+  :root.scene-sized { height: auto; min-height: 100dvh; overflow-y: auto; }
+  :root.scene-sized body { height: auto; min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow: visible; }
+  :root.scene-sized .stack { flex: 1 1 0; min-height: 40dvh; }
   .stack > .panel > h2, .stack .turn-head h2, .stack .view-head h2, .stack .row > h2 { display: none; }
   .stack .row:has(> h2) { justify-content: flex-end !important; }
   .guide-btns .btn { min-height: 36px; }

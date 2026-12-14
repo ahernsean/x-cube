@@ -553,7 +553,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
-- **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
+- **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls
+  (unless the 3D view's height has been dragged, below). The
   root is padded by the safe-area insets (as the artifact host's skeleton also pads it; in
   the Claude app the top inset covers the app's own bar too) and the body fills the rest,
   so each inset is counted once. Vertical space is the scarce thing: an
@@ -561,7 +562,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   top, the 3D view (32% of the screen's height, with only the edge labels and the corner
   buttons over it; a grip on its bottom edge, `#scene-size`, drags its height on any
   screen, kept on the device as `xcube-lab-scene-height`, and a double tap on the grip
-  puts back the layout's own height), one row with Home (the other view buttons are left out: a tap on an
+  puts back the layout's own height; it stops 80 pixels short of the screen's height, room
+  for a finger to scroll the page, since the view takes every touch, and is fitted again
+  when the screen changes size, so a phone turned on its side keeps the grip in reach and
+  turned back gets the dragged height again; while it is set (`scene-sized` on the root),
+  the page scrolls to whatever it pushes off the bottom, the owner's choice, and the panels
+  keep at least 40% of the screen's height), one row with Home (the other view buttons are left out: a tap on an
   edge label does the same) and the hold line, and the
   **playback strip**: the turn list on one row that scrolls sideways (kept so the current
   turn and the next two things after it show), the playback buttons with the counter beside
