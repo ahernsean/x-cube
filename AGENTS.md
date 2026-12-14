@@ -383,6 +383,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
   https://ahernsean.github.io/x-cube/ by `.github/workflows/pages.yml` on every change to
   `main`).
+- **Test site for each pull request:** `cloudflare-preview.yml` builds `dist/index.html` on
+  the pull request, with no secrets, and `cloudflare-publish.yml` (run from `main`)
+  publishes it to Cloudflare Pages on branch `pr-<number>`, at
+  `https://pr-<number>.ahernsean-x-cube-test.pages.dev`. The link shows on the pull request
+  as a "Test site" status in its checks, a comment updated on each push, and an annotation
+  on the build's check. `cloudflare-cleanup.yml` deletes the branch's deployments when the
+  pull request closes.
 
 ## X-Cube Lab vocabulary
 
