@@ -1041,12 +1041,16 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
   const scrolled = await layout();
   check(scrolled.stackBottom <= scrolled.h + 1 && scrolled.stackTop >= 0, `scrolled down, the panels show whole (${scrolled.stackTop} to ${scrolled.stackBottom} of ${scrolled.h})`);
   await page.evaluate(() => scrollTo(0, 0));
+  // The browser sends its resize event at its next frame, which a busy machine may draw late.
+  const fitted = (most) => page.waitForFunction((most) => document.getElementById("scene").getBoundingClientRect().height <= most, most, { timeout: 5000 }).catch(() => {});
   await page.setViewportSize({ width: 844, height: 390 });
+  await fitted(390 - 80 + 1);
   await settle();
   const side = await height();
   const gripSide = await page.locator("#scene-size").boundingBox();
   check(side <= 390 - 80 + 1 && gripSide.y + gripSide.height <= 390, `turned on its side, the view fits again, its grip in reach (${side}, grip at ${gripSide.y})`);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction((tall) => Math.abs(document.getElementById("scene").getBoundingClientRect().height - tall) < 2, tall, { timeout: 5000 }).catch(() => {});
   await settle();
   check(Math.abs(await height() - tall) < 2, `turned back, the view has the height it was dragged to (${await height()})`);
   const g = await page.locator("#scene-size").boundingBox();
