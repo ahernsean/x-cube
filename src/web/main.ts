@@ -4027,6 +4027,8 @@ const TAB_KEY = "xcube-lab-tab";
 /** Brings a panel into view by its tab's name (set up by setupTabs). */
 let showTab: (name: string) => void = () => {};
 let refreshTabs = () => {};
+/** Hides or shows panels (`change`) without moving the panel being looked at (set up by setupTabs). */
+let keepPanelInView = (change: () => void) => change();
 
 function setupTabs() {
   const stack = $("stack-col");
@@ -4070,6 +4072,25 @@ function setupTabs() {
   refreshTabs = () => {
     const selected = tabs.find((t) => t.getAttribute("aria-selected") === "true");
     if (selected?.hidden) show(tabs[0], false);
+  };
+  // A puzzle without a flat view or a solver hides those panels. On a phone the row of
+  // panels keeps its scroll offset, which then shows another panel (iOS doesn't snap back
+  // to the one it showed), so the selected one is shown again. On a wide screen the page
+  // gets shorter or longer above the panel in view, so the page scrolls by as much.
+  keepPanelInView = (change) => {
+    if (!WIDE.matches) {
+      change();
+      const selected = tabs.find((t) => t.getAttribute("aria-selected") === "true");
+      show(selected && !selected.hidden ? selected : visibleTabs()[0], false);
+      return;
+    }
+    // The panel looked at: of those that stay, the one nearest the middle of the screen.
+    const middle = innerHeight / 2;
+    const away = (r: DOMRect) => (r.top > middle ? r.top - middle : r.bottom < middle ? middle - r.bottom : 0);
+    const before = [...stack.querySelectorAll<HTMLElement>(".panel")].filter((p) => !p.hidden).map((p) => ({ p, r: p.getBoundingClientRect() }));
+    change();
+    const anchor = before.filter(({ p }) => !p.hidden).sort((a, b) => away(a.r) - away(b.r))[0];
+    if (anchor) window.scrollBy(0, anchor.p.getBoundingClientRect().top - anchor.r.top);
   };
   for (const t of tabs) t.addEventListener("click", () => show(t, true));
   // A swipe across the panels: the tab of the panel nearest in view is marked at once, as
@@ -5031,13 +5052,14 @@ function updatePuzzleControls() {
   }
   $("hold").classList.toggle("axis-hold", P.centerLabels === "two-color");
   $("edit-start").hidden = !EDITOR_RULES.has(P);
-  for (const id of ["guide", "panel-flat"]) {
-    const hidden = id === "guide" ? !METHODS.has(P) : !P.flatView;
-    $(id).hidden = hidden;
-    document.querySelector<HTMLElement>(`[aria-controls="${id}"][role="tab"]`)!.hidden = hidden;
-  }
+  keepPanelInView(() => {
+    for (const id of ["guide", "panel-flat"]) {
+      const hidden = id === "guide" ? !METHODS.has(P) : !P.flatView;
+      $(id).hidden = hidden;
+      document.querySelector<HTMLElement>(`[aria-controls="${id}"][role="tab"]`)!.hidden = hidden;
+    }
+  });
   $("render-pop").title = P.flatView ? "Applies to the 3D view and the flat view" : "Applies to the 3D view";
-  refreshTabs();
   ($("puzzle-picker") as HTMLSelectElement).value = P.id;
   $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
   $("face-turn-label").textContent = outerTurns ? "Inner" : "Faces";

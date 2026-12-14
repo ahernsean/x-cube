@@ -524,6 +524,33 @@ labTest(
   { expand: false },
 );
 
+for (const [layout, viewport] of [["a phone", { width: 390, height: 844 }], ["a wide screen", { width: 1366, height: 972 }]]) {
+  labTest(`layout: on ${layout}, a puzzle that hides panels before the one in view leaves that one in view`, async ({ page, check }) => {
+    await page.click("#info-btn");
+    await page.click("#debug-panel-on");
+    await page.keyboard.press("Escape");
+    if (viewport.width < 900) await page.click('[data-tab="debug"]');
+    else await page.$eval("#panel-debug", (e) => e.scrollIntoView());
+    await page.waitForTimeout(300);
+    // The Debug panel's place: on a phone, its left against the row's; on a wide screen, its top.
+    const where = () => page.evaluate(() => {
+      const panel = document.getElementById("panel-debug").getBoundingClientRect();
+      const stack = document.getElementById("stack-col").getBoundingClientRect();
+      return { left: Math.round(panel.left - stack.left), top: Math.round(panel.top), tab: document.querySelector('#tabs [aria-selected="true"]')?.dataset.tab };
+    });
+    const before = await where();
+    for (const id of ["axis", "xcube"]) {
+      await page.selectOption("#puzzle-picker", id);
+      await page.waitForFunction(() => window.xcubeProbe.idle(), null, { timeout: 60000 });
+      await page.waitForTimeout(300);
+      const now = await where();
+      // On a phone the panels' row may move down as the hold line wraps: only its sideways scroll counts.
+      check(now.tab === before.tab && Math.abs(now.left - before.left) < 3 && (viewport.width < 900 || Math.abs(now.top - before.top) < 3),
+        `after the ${id === "axis" ? "Axis Cube, without the Solve and Flat panels" : "X-Cube, with them back"}, the Debug panel is where it was (${JSON.stringify(before)} → ${JSON.stringify(now)})`);
+    }
+  }, { context: { viewport } });
+}
+
 labTest(
   "layout: on a phone the page doesn't scroll; tabs, swipes and a slide along the tabs pick the panel; the 3D view stays put",
   async ({ page, check }) => {
