@@ -1006,11 +1006,16 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
     check(frames[0] === "As set" && frames.includes("Reflections off") && frames.includes("Every effect off") && !frames.includes("Glow off") && p.frames.every((f) => f.frame.ms > 0),
       `${p.puzzle}: whole frames as set and with each effect that is on switched off (${frames.join(", ")})`);
     check(["shadingUpdate", "reflectionUpdate", "draw"].every((part) => p.parts[part]?.ms >= 0), `${p.puzzle}: each part of a frame (${Object.keys(p.parts).join(", ")})`);
+    check(["Sticker reflections only", "Plastic reflections only", "Sticker reflections, one ray"].every((label) => frames.includes(label)),
+      `${p.puzzle}: the reflections in part, to tell their costs apart`);
+    const lists = p.reflectionLists;
+    check(lists && lists.plastic > 0 && lists.stickerNear >= 0 && lists.stickerAll >= lists.stickerNear, `${p.puzzle}: how many pieces the reflections check for a pixel (${JSON.stringify(lists)})`);
     const motion = p.motion.map((m) => `${m.motion} ${m.label}: ${m.gaps.frames}`);
     check(p.motion.length >= 8 && p.motion.every((m) => m.gaps.frames >= 2 && m.gaps.fps > 0) && p.motion.some((m) => m.motion === "rocking"),
       `${p.puzzle}: turns and the view rocking, played though the device asks for reduced motion, frame by frame (${motion.join("; ")})`);
     check(p.view.zoom === 1.5 && /^[A-Z]/.test(p.position), `${p.puzzle}: from the same position and zoom on every device (${p.view.zoom}, ${p.position})`);
   }
+  check(await probe("failedPrograms") === 0 && await probe("reflectionVariant") === "", "every variant of the reflections compiled, and the whole of them is drawn again after");
   const after = await state();
   check(JSON.stringify(after) === JSON.stringify(before), `everything is put back: the puzzle, its turns, the view, the zoom, the switches and the speed (${JSON.stringify(before)} → ${JSON.stringify(after)})`);
   const lines = await page.$$eval("#audit-result li", (els) => els.map((e) => e.textContent));
@@ -1023,7 +1028,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
   await page.click("#audit-copy");
   await page.waitForFunction(() => window.copied);
   const copied = JSON.parse(await page.evaluate(() => window.copied));
-  check(copied.lab === "x-cube timing 1" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
+  check(copied.lab === "x-cube timing 2" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true }));
   await page.click("#audit-copy");
   await page.waitForFunction(() => !document.getElementById("audit-text").hidden || /copied/.test(document.getElementById("audit-status").textContent));

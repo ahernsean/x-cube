@@ -7,8 +7,9 @@
  * - `parts`: one frame drawn piece by piece, the GPU waited for after each part, so each
  *   part's time is its own (the CPU work on the shading volume and the reflections, the
  *   glow light's depth pass, the full drawing, the flat view);
- * - `frames`: whole frames, waited for, with each Display effect switched off in turn and
- *   at lower drawing resolutions, so each one's share shows as the time it saves;
+ * - `frames`: whole frames, drawn a few at a time back to back and waited for, with each
+ *   Display effect switched off in turn, the reflections in part, and at lower drawing
+ *   resolutions, so each one's share shows as the time it saves;
  * - `motion`: quarter turns, and the view rocking back and forth, played on screen as
  *   usual, timed by the gaps between the frames drawn, as the FPS readout counts them.
  */
@@ -80,13 +81,15 @@ export interface PuzzleAudit {
   /** What the 3D view drew at: its size in CSS pixels, the resolution and the zoom. */
   view: { width: number; height: number; ratio: number; zoom: number };
   flatShown: boolean;
+  /** How many pieces the reflections' shader checks for a pixel, on average (puzzle-reflections.ts). */
+  reflectionLists?: { plastic: number; stickerNear: number; stickerAll: number };
   parts: Record<string, Spread>;
   frames: { label: string; frame: Spread }[];
   motion: { label: string; motion: Motion; gaps: FrameGaps }[];
 }
 
 export interface TimingAudit {
-  lab: "x-cube timing 1";
+  lab: "x-cube timing 2";
   at: string;
   device: { agent: string; touch: number; width: number; height: number; ratio: number; gpu: string | null };
   /** The Display switches as the person had them; each is timed off in turn from there. */

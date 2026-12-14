@@ -634,10 +634,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   copy by hand); with the shared database they are also kept with the debug info
   (`timingAudit`). It drives the Lab by itself, so nothing depends on a finger: for each
   puzzle, from the same position (`AUDIT_SCRAMBLE`), the Home view and zoom 1.5, it draws
-  whole frames, waiting for the GPU after each part (`parts`: the CPU's shading and
-  reflection updates, the glow light's depth pass, the drawing, the flat view), as set,
-  with each Display effect that is on switched off in turn, with all of them off, and at
-  lower resolutions; then it plays quarter turns and rocks the view back and forth, as
+  frames one at a time, waiting for the GPU after each part (`parts`: the CPU's shading and
+  reflection updates, the glow light's depth pass, the drawing, the flat view); then whole
+  frames, three at a time back to back with one wait (an iPhone's GPU slows its clock
+  between single frames, and a light frame timed as slow as a heavy one), as set, with
+  each Display effect that is on switched off in turn, with the reflections on stickers
+  only, on plastic only, and with one ray on stickers instead of five
+  (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
+  also gives how many pieces the reflections' shader checks for a pixel, on average
+  (`reflectionLists`). Then it plays quarter turns and rocks the view back and forth, as
   set, with Faster motion, with each costly effect off (Reflections, Shading, Glow), with
   all off and at a resolution of 1, timed by the gaps between frames drawn as the FPS
   readout counts them (turns play even where the device asks for reduced motion). It

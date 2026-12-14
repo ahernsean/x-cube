@@ -1821,7 +1821,14 @@ interface AuditPlan {
   ms: number;
 }
 const AUDIT_PLAN: AuditPlan = { puzzles: PUZZLES, frames: 9, turns: 4, rocks: 4, ms: 400 };
-const AUDIT_WARM_FRAMES = 2;
+const AUDIT_WARM_FRAMES = 2, AUDIT_BATCH = 3;
+/** Reflections in part, to tell their costs apart: what the shader leaves out or does less of. */
+const AUDIT_REFLECTION_PARTS: [string, Parameters<typeof puzzleReflections.setVariant>[0]][] = [
+  ["Sticker reflections only", { plastic: false }],
+  ["Plastic reflections only", { stickers: false }],
+  ["Sticker reflections, one ray", { stickerRays: 1 }],
+];
+const AUDIT_ALL_REFLECTIONS = { stickers: true, plastic: true, stickerRays: 5 as const };
 const auditPixel = new Uint8Array(4);
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
@@ -1841,19 +1848,21 @@ function setAuditSwitch(id: string, on: boolean) {
   if (input && input.checked !== on) input.click();
 }
 
-/** Draws one frame as a turning frame is drawn, waiting for the GPU after each part; its time in ms. */
-function auditFrame(parts?: Record<string, number[]>): number {
+/**
+ * Draws one frame as a turning frame is drawn. Given `parts`, it waits for the GPU after each
+ * part and adds the part's time in ms to it.
+ */
+function auditDraw(parts?: Record<string, number[]>) {
   volumeOcclusion.invalidate();
   puzzleReflections.invalidate();
   renderer.shadowMap.needsUpdate = true;
   prepareEnvironment?.();
-  waitForGpu(renderer);
-  const start = performance.now();
-  let t = start;
+  let t = performance.now();
   const part = (name: string) => {
+    if (!parts) return;
     waitForGpu(renderer);
     const now = performance.now();
-    if (parts) (parts[name] ??= []).push(now - t);
+    (parts[name] ??= []).push(now - t);
     t = now;
   };
   if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
@@ -1867,25 +1876,47 @@ function auditFrame(parts?: Record<string, number[]>): number {
   part("draw");
   if (netOnScreen && P.flatView) {
     renderNetAnimation();
-    if (netRenderer) waitForGpu(netRenderer);
+    if (parts && netRenderer) waitForGpu(netRenderer);
     part("flat");
   }
-  return performance.now() - start;
 }
 
 /** Draws frames that aren't timed, so materials a switch changed are ready before timing. */
 async function auditWarm() {
   for (let i = 0; i < AUDIT_WARM_FRAMES; i++) {
-    auditFrame();
+    auditDraw();
     await nextFrame();
   }
 }
 
-async function auditFrames(plan: AuditPlan, parts?: Record<string, number[]>) {
+/** Each part's time, over frames drawn one at a time. */
+async function auditParts(plan: AuditPlan) {
+  await auditWarm();
+  const parts: Record<string, number[]> = {};
+  for (let i = 0; i < plan.frames; i++) {
+    waitForGpu(renderer);
+    auditDraw(parts);
+    await nextFrame();
+  }
+  requestDraw();
+  return Object.fromEntries(Object.entries(parts).map(([part, times]) => [part, spread(times)]));
+}
+
+/**
+ * A whole frame's time: frames drawn AUDIT_BATCH at a time back to back, the GPU waited for
+ * once after each batch. A phone's GPU slows its clock while it waits between single frames,
+ * which made a light frame time as slow as a heavy one; kept busy, it runs as it does while
+ * the puzzle moves.
+ */
+async function auditFrames(plan: AuditPlan) {
   await auditWarm();
   const times: number[] = [];
   for (let i = 0; i < plan.frames; i++) {
-    times.push(auditFrame(parts));
+    waitForGpu(renderer);
+    const start = performance.now();
+    for (let k = 0; k < AUDIT_BATCH; k++) auditDraw();
+    waitForGpu(renderer);
+    times.push((performance.now() - start) / AUDIT_BATCH);
     await nextFrame();
   }
   requestDraw();
@@ -1936,7 +1967,7 @@ function auditRocking(plan: AuditPlan) {
 function auditSteps(on: string[], full: number) {
   const ratios = AUDIT_RATIOS.filter((r) => r < full).length;
   const motions = 2 + on.filter((id) => AUDIT_MOTION_EFFECTS.has(id)).length + 1 + (full > 1 ? 1 : 0);
-  return 1 + on.length + 1 + ratios + 2 * motions;
+  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length : 0) + 1 + ratios + 2 * motions;
 }
 
 async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
@@ -1977,7 +2008,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   const gl = renderer.getContext();
   const debugInfoExt = gl.getExtension("WEBGL_debug_renderer_info");
   const audit: TimingAudit = {
-    lab: "x-cube timing 1",
+    lab: "x-cube timing 2",
     at: new Date().toISOString(),
     device: {
       agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
@@ -2010,15 +2041,23 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
         parts: {}, frames: [], motion: [],
       };
       audit.puzzles.push(result);
-      const parts: Record<string, number[]> = {};
       await say(`${name}, each part of a frame`);
-      result.frames.push({ label: "As set", frame: await auditFrames(plan, parts) });
-      result.parts = Object.fromEntries(Object.entries(parts).map(([part, times]) => [part, spread(times)]));
+      result.parts = await auditParts(plan);
+      const { plastic, stickerNear, stickerAll } = puzzleReflections.lists;
+      if (effects["local-reflections"]) result.reflectionLists = { plastic: Math.round(plastic * 10) / 10, stickerNear: Math.round(stickerNear * 10) / 10, stickerAll: Math.round(stickerAll * 10) / 10 };
+      result.frames.push({ label: "As set", frame: await auditFrames(plan) });
       for (const [id, effect] of on) {
         await say(`${name}, ${effect} off`);
         setAuditSwitch(id, false);
         result.frames.push({ label: `${effect} off`, frame: await auditFrames(plan) });
         setAuditSwitch(id, true);
+        if (id !== "local-reflections") continue;
+        for (const [label, variant] of AUDIT_REFLECTION_PARTS) {
+          await say(`${name}, ${label.toLowerCase()}`);
+          puzzleReflections.setVariant(variant);
+          result.frames.push({ label, frame: await auditFrames(plan) });
+          puzzleReflections.setVariant(AUDIT_ALL_REFLECTIONS);
+        }
       }
       await say(`${name}, every effect off`);
       setAll(false);
@@ -2060,6 +2099,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   } finally {
     flushAnimations();
     tween = null;
+    puzzleReflections.setVariant(AUDIT_ALL_REFLECTIONS);
     atRatio(full);
     for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);
     speedMs = speedWas;
@@ -9598,6 +9638,9 @@ function installProbe() {
     runTimingAudit: (puzzles: string[], frames = 2, turns = 1, rocks = 1, ms = 60) =>
       runTimingAudit({ puzzles: PUZZLES.filter((p) => puzzles.includes(p.id)), frames, turns, rocks, ms }),
     timingAudit: () => lastAudit,
+    /** The variant of the reflections' shader drawn ("" for the whole of it), and the programs that failed to compile. */
+    reflectionVariant: () => puzzleReflections.variantKey,
+    failedPrograms: () => (renderer.info.programs ?? []).filter((program: any) => program.diagnostics && !program.diagnostics.runnable).length,
     reflectionEnabled(enabled: boolean) {
       puzzleReflections.setMode(enabled ? 1 : 0);
       requestDraw();

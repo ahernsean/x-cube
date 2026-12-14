@@ -266,6 +266,16 @@ export class PuzzleReflections {
   private vector: Three.Vector3;
   private color: Three.Color;
   readonly timing = { planes: 0, planeUpload: 0, volume: 0, volumeUpload: 0, updated: false };
+  /**
+   * How many pieces the shader checks, on average: for a pixel of a piece's plastic, and for
+   * a pixel of a sticker, in its blurred trace (`stickerNear`) and its sharp one (`stickerAll`).
+   */
+  readonly lists = { plastic: 0, stickerNear: 0, stickerAll: 0 };
+  /**
+   * Which reflections the shader draws, for the timing audit to tell their costs apart:
+   * on stickers, on plastic, and the number of rays in a sticker's blurred trace.
+   */
+  private variant = { stickers: true, plastic: true, stickerRays: 5 };
 
   constructor(three: typeof Three, enabled = true) {
     this.three = three;
@@ -285,6 +295,18 @@ export class PuzzleReflections {
 
   get mode() {
     return this.reflectionMode.value;
+  }
+
+  setVariant(variant: Partial<{ stickers: boolean; plastic: boolean; stickerRays: 1 | 5 }>) {
+    const next = { ...this.variant, ...variant };
+    if (JSON.stringify(next) === JSON.stringify(this.variant)) return;
+    this.variant = next;
+    for (const material of this.materials) material.needsUpdate = true;
+  }
+
+  get variantKey() {
+    const { stickers, plastic, stickerRays } = this.variant;
+    return stickers && plastic && stickerRays === 5 ? "" : `/${+stickers}${+plastic}${stickerRays}`;
   }
 
   setMode(mode: 0 | 1 | 2) {
@@ -386,7 +408,7 @@ export class PuzzleReflections {
     const previous = mat.onBeforeCompile;
     const key = mat.customProgramCacheKey();
     this.materials.add(mat);
-    mat.customProgramCacheKey = () => key + (this.mode ? "/local-clearcoat/" + surface : "/room-clearcoat");
+    mat.customProgramCacheKey = () => key + (this.mode ? "/local-clearcoat/" + surface + this.variantKey : "/room-clearcoat");
     mat.onBeforeCompile = (program, renderer) => {
       previous.call(mat, program, renderer);
       // Three.js fixes the coat's Fresnel reflectance at 4%. Set the coat's own IOR
@@ -402,7 +424,8 @@ material.clearcoatF0 = vec3(${faceOnReflectance(COAT_IOR).toFixed(8)});
         localPlanes: { value: this.texture }, localColor: { value: this.colorVolume },
         localFromWorld: this.fromWorld, localPieceCount: this.count, localReceiverCount: this.receivers, localReflectionMode: this.reflectionMode,
       });
-      if (!this.mode) return;
+      if (!this.mode || !this.variant[plastic ? "plastic" : "stickers"]) return;
+      const rays = this.variant.stickerRays;
       program.vertexShader = `
 uniform mat4 localFromWorld;
 attribute float localReflectionReceiver;
@@ -416,7 +439,9 @@ vLocalNormal = mat3(localFromModel) * normal;
 vLocalReceiver = localReflectionReceiver;
 `);
       program.fragmentShader = program.fragmentShader
-        .replace("void main() {", shader + "\nvoid main() {")
+        .replace("void main() {", (rays === 5 ? shader : shader
+          .replace("int rayCount = plastic ? 1 : 5;", `int rayCount = plastic ? 1 : ${rays};`)
+          .replace("tap *= 0.20 *", `tap *= ${(1 / rays).toFixed(2)} *`)) + "\nvoid main() {")
         .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
 #ifdef USE_CLEARCOAT
 vec4 local = vec4(0.0);
@@ -549,6 +574,7 @@ if (localReflectionMode == 2) {
     // Plastic checks nearby pieces first so those hits can shorten its longer ray.
     // Stickers still use the shorter list for the cone and cull by their flat plane.
     const receiverStart = this.pieces.length * 12;
+    const sizes = { pieces: 0, plastic: 0, stickers: 0, stickerNear: 0, stickerAll: 0 };
     for (const [id, piece] of this.pieces.entries()) {
       if (!piece.visible) continue;
       const at = id * 12;
@@ -569,6 +595,8 @@ if (localReflectionMode == 2) {
         }
       }
       for (const candidate of farther) entries.push(candidate);
+      sizes.pieces++;
+      sizes.plastic += nearby.size + farther.length;
       while (entries.length % 4 !== 0) entries.push(-1);
       entries[at + 7] = entries.length / 4;
       for (const [i, face] of piece.faces.entries()) {
@@ -581,6 +609,7 @@ if (localReflectionMode == 2) {
         // Keep near pieces first for the blurred trace. The mirror can see the
         // rest of the pieces in front of the plane, out to the back of the puzzle.
         const distant: number[] = [];
+        const nearStart = entries.length;
         for (const candidate of this.pieces) {
           if (candidate === piece || !candidate.visible) continue;
           const b = candidate.id * 12;
@@ -589,6 +618,9 @@ if (localReflectionMode == 2) {
           if (nearby.has(candidate)) entries.push(candidate.id);
           else distant.push(candidate.id);
         }
+        sizes.stickers++;
+        sizes.stickerNear += entries.length - nearStart;
+        sizes.stickerAll += entries.length - nearStart + distant.length;
         while (entries.length % 4 !== 0) entries.push(-1);
         entries[header + 2] = entries.length / 4;
         for (const candidate of distant) entries.push(candidate);
@@ -596,6 +628,9 @@ if (localReflectionMode == 2) {
         entries[header + 3] = entries.length / 4;
       }
     }
+    this.lists.plastic = sizes.plastic / Math.max(1, sizes.pieces);
+    this.lists.stickerNear = sizes.stickerNear / Math.max(1, sizes.stickers);
+    this.lists.stickerAll = sizes.stickerAll / Math.max(1, sizes.stickers);
     const height = Math.max(1, Math.ceil(entries.length / (WIDTH * 4)));
     if (this.texture.image.height < height) {
       this.texture.dispose();
