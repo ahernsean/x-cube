@@ -948,6 +948,27 @@ labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a me
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D view's frame rate over it", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const row = await page.$eval('[data-tune="debug.fps"]', (r) => ({ kind: r.dataset.kind, checked: r.querySelector("input").checked, label: r.textContent }));
+  check(row.kind === "switch" && !row.checked && row.label.includes("FPS"), `the panel has an FPS switch, off to begin with (${JSON.stringify(row)})`);
+  check(await page.$eval("#fps", (e) => e.hidden), "with it off there is no readout");
+  await page.click("#tune-debug-fps");
+  await page.locator('[data-tab="turn"]').click();
+  await page.evaluate(() => document.querySelector('.mv[data-move="R"]').click());
+  await page.waitForTimeout(150);
+  const moving = await page.$eval("#fps", (e) => ({ shown: !e.hidden, text: e.textContent }));
+  check(moving.shown && /^\d+ FPS/.test(moving.text) && !moving.text.startsWith("0 "), `while the puzzle turns it reads the frames drawn in the last second (${JSON.stringify(moving)})`);
+  await settle();
+  await page.waitForFunction(() => document.getElementById("fps").textContent === "Idle", null, { timeout: 3000 });
+  check(true, "at rest, with nothing drawn for a second, it reads Idle");
+  await page.locator('[data-tab="debug"]').click();
+  await page.click("#tune-debug-fps");
+  check(await page.$eval("#fps", (e) => e.hidden), "switched off, the readout goes");
+}, { motion: true, context: { viewport: { width: 390, height: 844 } } });
+
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
   // On a phone the Flat panel sits beside the others in the carousel, keeping its size, so
   // only whether it is in sight can tell it is hidden. A turn draws the views, so it is

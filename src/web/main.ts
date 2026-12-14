@@ -21,6 +21,7 @@ import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSa
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
+import { FrameRate, frameRateText } from "./frame-rate.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
@@ -1687,6 +1688,23 @@ function drawShaftDepth(cam: any) {
   shaftScene.sceneSize.value = size;
 }
 
+/**
+ * The Debug panel's FPS switch, there for good: a readout over the 3D view of the frames it
+ * drew in the last second (frame-rate.ts). Counting and the readout run only while it is on.
+ */
+const frameRate = new FrameRate();
+let fpsTimer = 0;
+const fpsShown = tunable("debug.fps", { label: "FPS", group: "Drawing", default: false, onChange: (on) => showFps(on) });
+function showFps(on: boolean) {
+  const out = $("fps");
+  out.hidden = !on;
+  clearInterval(fpsTimer);
+  if (!on) return;
+  const update = () => { out.textContent = frameRateText(frameRate.reading(performance.now())); };
+  update();
+  fpsTimer = window.setInterval(update, 250);
+}
+
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
   // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
@@ -1741,6 +1759,7 @@ function frame(now?: number) {
   const q = pivot.quaternion;
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
+  let drew = false;
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
     const why = [moving && "moving", arrowMoving && "arrow", drawRequested && `asked by ${drawRequestedBy}`, folding && "labels folding", viewKey !== drawnViewKey && `view ${drawnViewKey} -> ${viewKey}`].filter(Boolean).join("; ");
     drawLog.push(`${Math.round(performance.now())} ms: ${why}`);
@@ -1757,6 +1776,7 @@ function frame(now?: number) {
       prepareEnvironment?.();
       drawPuzzleView(camera);
       drawCount.view++;
+      drew = true;
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
       const selected = edit?.placement?.selected ?? null;
@@ -1774,6 +1794,7 @@ function frame(now?: number) {
     $("busy").classList.remove("on");
     $("busy").hidden = true;
   }
+  if (fpsShown.value) frameRate.tick(performance.now(), drew);
   shaderWarmup?.schedule();
   requestAnimationFrame(frame);
 }

@@ -464,6 +464,9 @@ details[open] summary { margin-bottom: 8px; }
    only after BUSY_DELAY_MS, as a CSS transition the browser runs even while the page's script
    is busy, so a quick operation never flashes it and a slow one never looks frozen. */
 .busy-pill { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--panel); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 7; opacity: 0; will-change: opacity; }
+/* The Debug panel's FPS readout, beside Undo, over the edge labels (their z-index is up to 20). */
+.fps { position: absolute; top: 8px; left: 42px; z-index: 30; padding: 3px 7px; border-radius: 6px; background: #17191dcc; color: #fff; font: 12px/1.3 var(--f-mono); font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; }
+.fps[hidden] { display: none; }
 .busy-pill.on { opacity: 1; transition: opacity 0.2s ease var(--busy-delay, 250ms); }
 .busy-pill[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .busy-pill.on { transition-duration: 0s; } }
@@ -591,6 +594,7 @@ details[open] summary { margin-bottom: 8px; }
       <button class="halo-hide" id="halo-hide" hidden>Hide</button>
       <div class="paused-pill" id="paused" hidden aria-live="polite">Paused · tap to go on</div>
       <div class="busy-pill" id="busy" hidden role="status"></div>
+      <output class="fps" id="fps" hidden aria-label="Frames drawn per second"></output>
       <div class="pop near-top" id="info-pop" hidden>
         <div class="info-text" id="info-text"></div>
         <p class="hint info-debug"><button class="link-btn" id="copy-debug" title="Copies what the Lab is showing and doing, as text, to paste for the developer">Copy debug info</button> · <button class="link-btn" id="paste-debug" title="Puts back what copied debug info shows, even an edit that isn't valid">Paste debug info</button> <button class="debug-history" id="debug-history" aria-label="Saved debug info" title="Puts back a copy saved by Copy debug info" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button> <button class="debug-clear" id="debug-clear" aria-label="Clear saved debug info" title="Clear all saved debug info" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ask">Clear?</span></button></p>

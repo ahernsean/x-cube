@@ -608,8 +608,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. The comment at the top of
-  `src/web/tuning.ts` shows how to declare each kind (a slider, a switch, a menu).
+  Lighting), as an example of a setting in use. The **FPS** switch (group Drawing,
+  `debug.fps`) is there for good: a readout over the 3D view, beside Undo, of the frames
+  the view drew in the last second and the longest wait between two drawn one after the
+  other ("58 FPS" over "max 24 ms"; `src/web/frame-rate.ts`), over the edge labels, or "Idle" when nothing was
+  drawn, since the Lab draws only when something changes. It counts only while it is on.
+  The comment at the top of `src/web/tuning.ts` shows how to declare each kind (a slider,
+  a switch, a menu).
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
