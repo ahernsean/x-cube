@@ -35,6 +35,7 @@ type Piece = {
   /** The rounding of its edges and corners: its plastic is its faces' polyhedron grown by this much. */
   radius: number;
 };
+export type ReflectionVariant = { stickers: boolean; plastic: boolean; stickerRays: 1 | 5; faceLists: boolean; wash: boolean; roundedPlastic: boolean };
 type Outline = { edges: number[][]; samples: Three.Vector3[] };
 
 const shader = `
@@ -172,9 +173,12 @@ vec4 localSample(LocalHit hit, vec3 p, vec3 d, float feather, float coverage, fl
 // From a point on a face, a ray can reach only what is in front of the face's plane; from an
 // edge or a corner, only what is in front of one of its faces' planes set in by the radius.
 // Each face keeps both lists (puzzle-reflections.ts, update): [x, y) and [x, z).
-void localPlasticLists(int ownerId, inout vec2 lists[3], inout int count) {
+// \`faces\` is how many faces the pixel lies on: 1 on a face, 2 on an edge, 3 on a corner, 0
+// where it can't be told (a piece drawn at another size), and 4 for more than a corner has.
+void localPlasticLists(int ownerId, inout vec2 lists[3], inout int count, inout int faces) {
   vec4 range = localRecord(ownerId * 3 + 1);
   float radius = localRecord(ownerId * 3 + 2).w;
+  faces = 0;
   if (radius < 0.0) return;
   vec3 inner = vLocalPosition - radius * vLocalNormal;
   float tolerance = 0.001 + 0.02 * radius;
@@ -184,9 +188,13 @@ void localPlasticLists(int ownerId, inout vec2 lists[3], inout int count) {
     vec4 plane = localRecord(i);
     if (dot(plane.xyz, inner) < plane.w - radius - tolerance) continue;
     // More faces than a corner has: keep the whole piece's list.
-    if (n == 3) return;
+    if (n == 3) {
+      faces = 4;
+      return;
+    }
     found[n++] = localRecord(i + ${RECORD - 1});
   }
+  faces = n;
   if (n == 0) return;
   if (n == 1) {
     lists[0] = found[0].xy;
@@ -233,7 +241,12 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
   int listCount = 1;
   lists[0] = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
 #ifdef LOCAL_FACE_LISTS
-  if (plastic) localPlasticLists(ownerId, lists, listCount);
+  int faces = 1;
+  if (plastic) localPlasticLists(ownerId, lists, listCount, faces);
+#ifdef LOCAL_FLAT_PLASTIC_ONLY
+  // Rounded edges and corners reflect only the studio.
+  if (plastic && faces != 1) return vec4(0.0);
+#endif
 #endif
   for (int l = 0; l < listCount; ++l)
   for (int i = int(lists[l].x); i < int(lists[l].y); ++i) {
@@ -318,9 +331,11 @@ export class PuzzleReflections {
    * Which reflections the shader draws, for the timing audit to tell their costs apart:
    * on stickers, on plastic, the number of rays in a sticker's blurred trace, and whether
    * plastic checks only the pieces in front of its face, edge or corner (`faceLists`), and
-   * whether a ray that hits no piece takes the coarse color volume's fill (`wash`).
+   * whether a ray that hits no piece takes the coarse color volume's fill (`wash`), and
+   * whether the plastic's rounded edges and corners reflect pieces too (`roundedPlastic`;
+   * it takes the face lists to tell them from its faces).
    */
-  private variant = { stickers: true, plastic: true, stickerRays: 5, faceLists: true, wash: true };
+  private variant: ReflectionVariant = { stickers: true, plastic: true, stickerRays: 5, faceLists: true, wash: true, roundedPlastic: true };
 
   constructor(three: typeof Three, enabled = true) {
     this.three = three;
@@ -342,7 +357,11 @@ export class PuzzleReflections {
     return this.reflectionMode.value;
   }
 
-  setVariant(variant: Partial<{ stickers: boolean; plastic: boolean; stickerRays: 1 | 5; faceLists: boolean; wash: boolean }>) {
+  get currentVariant(): ReflectionVariant {
+    return { ...this.variant };
+  }
+
+  setVariant(variant: Partial<ReflectionVariant>) {
     const next = { ...this.variant, ...variant };
     if (JSON.stringify(next) === JSON.stringify(this.variant)) return;
     this.variant = next;
@@ -363,8 +382,8 @@ export class PuzzleReflections {
   }
 
   get variantKey() {
-    const { stickers, plastic, stickerRays, faceLists, wash } = this.variant;
-    return stickers && plastic && stickerRays === 5 && faceLists && wash ? "" : `/${+stickers}${+plastic}${stickerRays}${+faceLists}${+wash}`;
+    const { stickers, plastic, stickerRays, faceLists, wash, roundedPlastic } = this.variant;
+    return stickers && plastic && stickerRays === 5 && faceLists && wash && roundedPlastic ? "" : `/${+stickers}${+plastic}${stickerRays}${+faceLists}${+wash}${+roundedPlastic}`;
   }
 
   setMode(mode: 0 | 1 | 2) {
@@ -496,7 +515,8 @@ vLocalNormal = mat3(localFromModel) * normal;
 vLocalReceiver = localReflectionReceiver;
 `);
       program.fragmentShader = program.fragmentShader
-        .replace("void main() {", (this.variant.faceLists ? "#define LOCAL_FACE_LISTS\n" : "") + this.variantShader() + "\nvoid main() {")
+        .replace("void main() {", (this.variant.faceLists ? "#define LOCAL_FACE_LISTS\n" : "") +
+          (this.variant.roundedPlastic ? "" : "#define LOCAL_FLAT_PLASTIC_ONLY\n") + this.variantShader() + "\nvoid main() {")
         .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
 #ifdef USE_CLEARCOAT
 vec4 local = vec4(0.0);

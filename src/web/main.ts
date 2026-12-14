@@ -71,6 +71,15 @@ const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let volumeOcclusion: VolumeOcclusion;
 let puzzleReflections: PuzzleReflections;
+/** Whether the plastic's rounded edges and corners reflect other pieces, or only the studio. */
+const roundedReflections = tunable("reflections.roundedPlastic", {
+  label: "Reflections on rounded plastic", group: "Reflections", default: true,
+  help: "Let the plastic's rounded edges and corners reflect other pieces. Off, they reflect only the room, and only the plastic's flat faces reflect pieces.",
+  onChange: (on: boolean) => {
+    puzzleReflections?.setVariant({ roundedPlastic: on });
+    requestDraw();
+  },
+});
 let reflectionBlankFaces: ShapeFace[] = [];
 let reflectionBlankRadius = 0;
 let volumePiecesReady = false;
@@ -402,6 +411,7 @@ function initScene(canvas: HTMLCanvasElement) {
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
   const volume = volumeOcclusion = new VolumeOcclusion(THREE);
   const reflections = puzzleReflections = new PuzzleReflections(THREE, localReflectionsOn);
+  reflections.setVariant({ roundedPlastic: roundedReflections.value });
   const gridBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   const polygonBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   reflections.material(bodyMat, "plastic");
@@ -1829,8 +1839,8 @@ const AUDIT_REFLECTION_PARTS: [string, Parameters<typeof puzzleReflections.setVa
   ["Sticker reflections, one ray", { stickerRays: 1 }],
   ["Plastic checking every piece", { faceLists: false }],
   ["Reflections without the coarse fill", { wash: false }],
+  ["Plastic reflections on flat faces only", { roundedPlastic: false }],
 ];
-const AUDIT_ALL_REFLECTIONS = { stickers: true, plastic: true, stickerRays: 5 as const, faceLists: true, wash: true };
 const auditPixel = new Uint8Array(4);
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
@@ -1994,7 +2004,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     const input = auditSwitch(id);
     return input ? [[id, input.checked]] : [];
   })) as Record<string, boolean>;
-  const fasterMotionWas = fasterMotion.value, speedWas = speedMs;
+  const fasterMotionWas = fasterMotion.value, speedWas = speedMs, variantWas = puzzleReflections.currentVariant;
   // What to put back: the position, turns and view as debug info has them, the other
   // puzzles' positions, and the start's label (debug info has no label).
   const was = debugInfo(), sessionsWas = new Map(puzzleSessions), labelWas = app.baseLabel;
@@ -2010,13 +2020,13 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   const gl = renderer.getContext();
   const debugInfoExt = gl.getExtension("WEBGL_debug_renderer_info");
   const audit: TimingAudit = {
-    lab: "x-cube timing 2",
+    lab: "x-cube timing 3",
     at: new Date().toISOString(),
     device: {
       agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
       gpu: debugInfoExt ? String(gl.getParameter(debugInfoExt.UNMASKED_RENDERER_WEBGL)) : null,
     },
-    effects, fasterMotion: fasterMotionWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
+    effects, fasterMotion: fasterMotionWas, roundedPlasticReflections: variantWas.roundedPlastic, msPerTurn: plan.ms, puzzles: [], seconds: 0,
   };
   let failed: unknown = null;
   try {
@@ -2057,7 +2067,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
           await say(`${name}, ${label.toLowerCase()}`);
           puzzleReflections.setVariant(variant);
           result.frames.push({ label, frame: await auditFrames(plan) });
-          puzzleReflections.setVariant(AUDIT_ALL_REFLECTIONS);
+          puzzleReflections.setVariant(variantWas);
         }
       }
       await say(`${name}, every effect off`);
@@ -2100,7 +2110,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   } finally {
     flushAnimations();
     tween = null;
-    puzzleReflections.setVariant(AUDIT_ALL_REFLECTIONS);
+    puzzleReflections.setVariant(variantWas);
     atRatio(full);
     for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);
     speedMs = speedWas;

@@ -640,7 +640,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   between single frames, and a light frame timed as slow as a heavy one), as set, with
   each Display effect that is on switched off in turn, with the reflections on stickers
   only, on plastic only, with one ray on stickers instead of five, with the plastic checking
-  every piece, and without the coarse fill (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
+  every piece, without the coarse fill, and with only the plastic's flat faces reflecting
+  pieces (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
   also gives how many pieces the reflections' shader checks for a pixel, on average
   (`reflectionLists`). Then it plays quarter turns and rocks the view back and forth, as
   set, with Faster motion, with each costly effect off (Reflections, Shading, Glow), with
@@ -832,6 +833,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   its faces set in by the rounding radius (`localPlasticLists`). On an iPad the plastic's
   reflections were most of a frame's time while every plastic pixel checked every piece;
   a browser test checks that the near reflections drawn are the same, value for value.
+  The Debug panel's **Reflections on rounded plastic** (group Reflections,
+  `reflections.roundedPlastic`, on by default) is being weighed: off, the plastic's rounded
+  edges and corners reflect only the room, and only its flat faces reflect pieces.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on
   the X-Cube and 3x3x3. The editor engine matches colors to pieces by kind, reports
   problems, and offers correction hints. The Axis Cube offers a choice of pieces and

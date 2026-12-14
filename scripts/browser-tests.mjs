@@ -1006,7 +1006,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
     check(frames[0] === "As set" && frames.includes("Reflections off") && frames.includes("Every effect off") && !frames.includes("Glow off") && p.frames.every((f) => f.frame.ms > 0),
       `${p.puzzle}: whole frames as set and with each effect that is on switched off (${frames.join(", ")})`);
     check(["shadingUpdate", "reflectionUpdate", "draw"].every((part) => p.parts[part]?.ms >= 0), `${p.puzzle}: each part of a frame (${Object.keys(p.parts).join(", ")})`);
-    check(["Sticker reflections only", "Plastic reflections only", "Sticker reflections, one ray"].every((label) => frames.includes(label)),
+    check(["Sticker reflections only", "Plastic reflections only", "Sticker reflections, one ray", "Plastic checking every piece", "Reflections without the coarse fill", "Plastic reflections on flat faces only"].every((label) => frames.includes(label)),
       `${p.puzzle}: the reflections in part, to tell their costs apart`);
     const lists = p.reflectionLists;
     check(lists && lists.plastic > 0 && lists.stickerNear >= 0 && lists.stickerAll >= lists.stickerNear, `${p.puzzle}: how many pieces the reflections check for a pixel (${JSON.stringify(lists)})`);
@@ -1028,7 +1028,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
   await page.click("#audit-copy");
   await page.waitForFunction(() => window.copied);
   const copied = JSON.parse(await page.evaluate(() => window.copied));
-  check(copied.lab === "x-cube timing 2" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
+  check(copied.lab === "x-cube timing 3" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true }));
   await page.click("#audit-copy");
   await page.waitForFunction(() => !document.getElementById("audit-text").hidden || /copied/.test(document.getElementById("audit-status").textContent));
@@ -3475,6 +3475,29 @@ labTest("reflections: plastic checking only the pieces in front of its face, edg
   await same("part-way through a turn");
   await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
 }, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
+
+labTest("reflections: the Debug panel's switch takes pieces out of the rounded plastic's reflections, and only there", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
+  await settle();
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const frame = () => probe("reflectionFrame", 2, 240, 240);
+  const on = await frame();
+  await page.click("#tune-reflections-roundedPlastic");
+  const off = await frame();
+  let gone = 0, gained = 0, lit = 0;
+  for (let i = 3; i < on.length; i += 4) {
+    if (on[i] > 0) lit++;
+    if (on[i] > 0 && off[i] === 0) gone++;
+    if (off[i] > on[i]) gained++;
+  }
+  check(gone > 200 && gone < lit / 2 && gained === 0, `off, some pixels stop reflecting pieces, most keep their reflections and none gains (${gone} of ${lit} stop)`);
+  check(await probe("reflectionVariant") !== "" && await probe("failedPrograms") === 0, "the shader without them compiles");
+  await page.click("#tune-reflections-roundedPlastic");
+  const back = await frame();
+  check(back.every((v, i) => v === on[i]), "on again, the reflections are as they were");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
 
 labTest("reflections: X-Cube plastic still reflects yellow farther from the seam", async ({ page, probe, check, settle }) => {
   await probe("restoreDebug", JSON.stringify({
