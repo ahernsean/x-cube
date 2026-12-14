@@ -889,9 +889,15 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(r.text === "1.50" && r.changed, `a changed value shows in the highlight (${JSON.stringify(r)})`);
   const info = JSON.parse(await page.evaluate(() => window.xcubeProbe.debugInfo()));
   check(near(info.tuning?.["light.exposure"], 1.5) && near(info.tuning?.["light.key"], 0.8) && !("light.env" in (info.tuning ?? {})), `debug info names the settings changed (${JSON.stringify(info.tuning)})`);
-  await page.$eval('[data-tune="light.exposure"] .tune-value', (el) => el.click());
+  const focusedReset = await page.$eval('[data-tune="light.exposure"]', (row) => {
+    const input = row.querySelector("input");
+    input.focus();
+    row.querySelector(".tune-value").click();
+    return { focused: document.activeElement === input, value: input.valueAsNumber };
+  });
   light = await probe("lighting");
-  check(near(light.exposure, 1.15) && near(light.key, 0.8), `a tap on a changed value puts that one back (${JSON.stringify(light)})`);
+  check(focusedReset.focused && near(focusedReset.value, 1.15) && near(light.exposure, 1.15) && near(light.key, 0.8),
+    `reset moves the slider thumb and restores the light while the slider has focus (${JSON.stringify(focusedReset)})`);
   await page.$eval("#tune-reset", (el) => el.click());
   light = await probe("lighting");
   check(near(light.key, 0.45) && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(light)})`);
