@@ -3214,7 +3214,7 @@ labTest("glow light: the light's settings are in the Debug panel, and its slider
   await page.keyboard.press("Escape");
   await settle();
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
-  const keys = ["height", "atSticker", "overall", "fadeFrom", "goneAt", "gridShade", "evenWidth"].map((k) => `glow.${k}`);
+  const keys = ["height", "atSticker", "overall", "fadeFrom", "goneAt", "evenWidth"].map((k) => `glow.${k}`);
   check(keys.every((k) => rows.includes(k)), `the Debug panel lists the light's settings (${rows.join(", ")})`);
   await slideTunable(page, "glow.height", 0.2);
   const low = (await probe("glowLightPixels")).changed;
@@ -3222,12 +3222,12 @@ labTest("glow light: the light's settings are in the Debug panel, and its slider
   const high = (await probe("glowLightPixels")).changed;
   check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
   const kinds = await page.$$eval('#tune-list [data-tune^="glow."]', (els) => Object.fromEntries(els.map((e) => [e.dataset.tune, e.dataset.kind])));
-  check(kinds["glow.gridShade"] === "switch" && kinds["glow.evenWidth"] === "switch" && kinds["glow.height"] === "slider", `Grid shading and Even width are switches, the rest sliders (${JSON.stringify(kinds)})`);
-  await switchTunable(page, "glow.gridShade", false);
+  check(kinds["glow.evenWidth"] === "switch" && kinds["glow.height"] === "slider" && !("glow.gridShade" in kinds), `Even width is a switch, the rest sliders, and there is no Grid shading (${JSON.stringify(kinds)})`);
+  await switchTunable(page, "glow.evenWidth", false);
   await slideTunable(page, "glow.overall", 0);
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
   const tuning = JSON.parse(await probe("debugInfo")).tuning;
-  check(tuning?.["glow.height"] === 1.4 && tuning["glow.overall"] === 0 && tuning["glow.gridShade"] === false, `debug info reports the settings changed (${JSON.stringify(tuning)})`);
+  check(tuning?.["glow.height"] === 1.4 && tuning["glow.overall"] === 0 && tuning["glow.evenWidth"] === false, `debug info reports the settings changed (${JSON.stringify(tuning)})`);
   check(await page.$$eval("#render-pop input[type=checkbox]", (els) => els.map((e) => e.id).join()) === "glow,shade,shadows,gloss", "the Display panel has no Light settings switch");
 });
 

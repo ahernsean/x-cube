@@ -712,13 +712,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   The line of sight ends at the nearest piece, read from a depth image of the pieces drawn
   just before (`drawShaftDepth`, at the size of the image being drawn): the occupied
   volume, a tenth of a piece to a cell, cut the haze into blocks along the Axis Cube's
-  thin pieces. Light blocked on its way from the sticker is still read from the shading's
-  occupied volume (kept up to date even with Shading off). Haze in front of a piece is as
+  thin pieces. The light reads no occupied volume: between a point of it and its
+  sticker lies mostly the spot the sticker faces, which is always empty (no sticker is
+  ever covered), and darkening the light where the volume had a piece there changed no
+  pixel in 56 positions and views, nor part-way through turns. Haze in front of a piece is as
   bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
   owner saw). Its settings are in the Debug panel, group Glow (`shaftTuning`, keys
   `glow.*`): the light's
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
-  its density at the sticker, its overall strength, whether the grid shades it (Grid shading, a switch), and the
+  its density at the sticker, its overall strength, and the
   range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the
   dot product of the sticker's normal and the direction from its middle to the camera,
   taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's

@@ -606,7 +606,7 @@ function initScene(canvas: HTMLCanvasElement) {
       for (const face of faces) {
         if (!face.sticker) continue;
         const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
-        const material = makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning);
+        const material = makeShaftMaterial(THREE, shaft, shaftScene, shaftTuning);
         shaftMaterials.push(material);
         const m = new THREE.Mesh(shaft.geometry, material);
         m.layers.set(SHAFT_LAYER);
@@ -655,7 +655,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const look = P.pieceLook;
       const face = insetPieceFaces(P.pieces.find((p) => p.faces.some((f) => f.sticker))!.faces, look).find((f) => f.sticker)!;
       const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
-      warmShaft = new THREE.Mesh(shaft.geometry, makeShaftMaterial(THREE, shaft, volumeOcclusion.uniforms(), shaftScene, shaftTuning));
+      warmShaft = new THREE.Mesh(shaft.geometry, makeShaftMaterial(THREE, shaft, shaftScene, shaftTuning));
       warmShaft.layers.set(SHAFT_LAYER);
     }
     view.layers.enable(SHAFT_LAYER);
@@ -1071,7 +1071,7 @@ let shaftDepth: any = null;
 let shaftDepthOnly: any = null;
 /**
  * The light's settings, in the Debug panel (group Glow), shared by every shaft's
- * material as uniforms. Grid shading and Even width are switches, which the shader reads
+ * material as uniforms. Even width is a switch, which the shader reads
  * as 1 for on and 0 for off. Fade from never passes Gone at: moving one past the other
  * pushes it along.
  */
@@ -1090,7 +1090,6 @@ const shaftTuning = (() => {
     lightStrength: light("overall", "Overall", d.lightStrength, 0, 1, 0.02),
     fadeStart: light("fadeFrom", "Fade from", d.fadeStart, -0.3, 0.3, 0.01, (v) => setTunable("glow.goneAt", Math.max(shaftTuning.fadeEnd.value, v))),
     fadeEnd: light("goneAt", "Gone at", d.fadeEnd, -0.3, 0.3, 0.01, (v) => setTunable("glow.fadeFrom", Math.min(shaftTuning.fadeStart.value, v))),
-    gridShade: flag("gridShade", "Grid shading", d.gridShade),
     evenWidth: flag("evenWidth", "Even width", d.evenWidth),
   };
 })();
@@ -1672,10 +1671,9 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", r
 
 /** Draw the occupied volume with the same settings in the view and probe. */
 function drawPuzzleView(cam: any) {
-  const shafts = glow3dOn();
-  if (aoOn["3d"] || shafts) prepareVolumePieces().update(pivot, aoOn["3d"], true);
+  if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
   else volumeOcclusion.update(pivot, false);
-  if (shafts && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
+  if (glow3dOn() && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
   renderer.render(scene, cam);
 }
 

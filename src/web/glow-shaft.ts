@@ -25,8 +25,7 @@ export const SHAFT_DEPTH = 1.5;
 /**
  * Settings shared by every shaft, set by the Lab's temporary tuning panel: how far the
  * light reaches (piece widths, at most SHAFT_DEPTH), how dense the haze is at the sticker,
- * the most the light can cover what is behind it (0 to 1), whether a piece between a
- * point and its sticker shades it (1) or not (0; the Debug panel's switch), and how the light fades as the sticker
+ * the most the light can cover what is behind it (0 to 1), and how the light fades as the sticker
  * turns toward the viewer: full while the sticker's facing toward the camera (the dot
  * product of its normal and the direction to the camera) is at most fadeStart, and none
  * from fadeEnd on; with evenWidth 1 (a switch, on), how far the light reaches grows as the sticker
@@ -36,14 +35,11 @@ export interface ShaftTuning {
   shaftHeight: { value: number };
   baseDensity: { value: number };
   lightStrength: { value: number };
-  gridShade: { value: number };
   fadeStart: { value: number };
   fadeEnd: { value: number };
   evenWidth: { value: number };
 }
-export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.38, baseDensity: 17, lightStrength: 0.76, gridShade: true, fadeStart: -0.3, fadeEnd: 0.3, evenWidth: true };
-/** The volume is blurred by about a cell next to every piece, its own included; it is read only above this height. */
-const SHAFT_CLEAR = 0.1;
+export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.38, baseDensity: 17, lightStrength: 0.76, fadeStart: -0.3, fadeEnd: 0.3, evenWidth: true };
 /** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */
 const SHAFT_DEPTH_SOFT = 0.02;
 const MAX_SIDES = 8;
@@ -151,13 +147,6 @@ export function shaftInside(shaft: Shaft, p: Three.Vector3): number {
   return inside;
 }
 
-/** The volume's texture and frame, shared with the shading's materials. */
-export interface ShaftVolume {
-  pieceVolume: { value: Three.Data3DTexture };
-  toPuzzleFrame: { value: Three.Matrix4 };
-  volumeWidth: { value: number };
-}
-
 /** The depth of the pieces as the view draws them, drawn just before the shafts, and its size in pixels. */
 export interface ShaftScene {
   sceneDepth: { value: Three.Texture | null };
@@ -165,11 +154,10 @@ export interface ShaftScene {
 }
 
 /** A material for one shaft: its planes and color are its own. */
-export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: ShaftVolume, view: ShaftScene, tuning: ShaftTuning) {
+export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, view: ShaftScene, tuning: ShaftTuning) {
   const planes = Array.from({ length: MAX_SIDES + 2 }, (_, i) => shaft.planes[i]?.clone() ?? new THREE.Vector4(0, 0, 0, 1e3));
   return new THREE.ShaderMaterial({
     uniforms: {
-      ...volume,
       ...view,
       ...tuning,
       planes: { value: planes },
@@ -195,14 +183,11 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform highp sampler3D pieceVolume;
-      uniform mat4 toPuzzleFrame;
       uniform mat4 modelMatrix;
       uniform mat4 projectionMatrix;
       uniform sampler2D sceneDepth;
       uniform vec2 sceneSize;
-      uniform float volumeWidth;
-      uniform float shaftHeight, baseDensity, lightStrength, gridShade, fadeStart, fadeEnd, evenWidth;
+      uniform float shaftHeight, baseDensity, lightStrength, fadeStart, fadeEnd, evenWidth;
       uniform vec4 planes[${MAX_SIDES + 2}];
       uniform int planeCount;
       uniform vec4 cornerChord[${MAX_SIDES}], cornerArc[${MAX_SIDES}];
@@ -214,10 +199,6 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
       uniform float strength;
       varying vec3 vLocal;
       varying vec3 vCamera;
-      float solid(vec3 p) {
-        vec3 q = (toPuzzleFrame * modelMatrix * vec4(p, 1.0)).xyz;
-        return textureLod(pieceVolume, q / volumeWidth + 0.5, 0.0).r;
-      }
       // Distance from the camera along its axis, of a point in the shaft's frame and of the
       // nearest piece drawn at this pixel.
       float viewDistance(vec3 p) {
@@ -295,8 +276,6 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
           vec3 p = vLocal + ray * t;
           float h = dot(shaftNormal, p) - shaftBase;
           float seen = 1.0 - smoothstep(until - ${SHAFT_DEPTH_SOFT.toFixed(3)}, until + ${SHAFT_DEPTH_SOFT.toFixed(3)}, t);
-          float back = h * 0.5;
-          float lit = gridShade > 0.5 && back > ${SHAFT_CLEAR.toFixed(3)} ? 1.0 - smoothstep(0.2, 0.8, solid(p - shaftNormal * back)) : 1.0; // a piece shades this point from the sticker
           float inside = 1e3;
           for (int j = 2; j < ${MAX_SIDES + 2}; j++) {
             if (j >= planeCount) break;
@@ -317,7 +296,7 @@ export function makeShaftMaterial(THREE: typeof Three, shaft: Shaft, volume: Sha
           float height = clamp(h / reach, 0.0, 1.0);
           float side = smoothstep(0.0, 0.012, inside);
           float falloff = (1.0 - height) * (1.0 - height) * smoothstep(0.0, 0.03, h);
-          glow += falloff * side * lit * seen * step;
+          glow += falloff * side * seen * step;
         }
         float a = lightStrength * (1.0 - exp(-baseDensity * glow)) * fade;
         if (a < 0.003) discard;
