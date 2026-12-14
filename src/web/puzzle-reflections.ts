@@ -20,7 +20,7 @@ const plasticReach = tunable("reflection.plasticReach", {
   label: "Plastic ray reach", group: "Reflections", default: 3, min: 1, max: 4, step: 0.1,
 });
 const stickerBlur = tunable("reflection.stickerBlur", {
-  label: "Sticker blur", group: "Reflections", default: 1, min: 0.25, max: 2, step: 0.05,
+  label: "Sticker blur", group: "Reflections", default: 1.25, min: 0.25, max: 2, step: 0.05,
 });
 
 type PhysicalMesh = Three.Mesh<Three.BufferGeometry, Three.MeshPhysicalMaterial>;

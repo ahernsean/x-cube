@@ -197,7 +197,7 @@ const bumpStrength = tunable("reflection.bumpStrength", {
   },
 });
 const bumpFrequency = tunable("reflection.bumpFrequency", {
-  label: "Bump frequency", group: "Reflections", default: 3, min: 1, max: 6, step: 0.25,
+  label: "Bump frequency", group: "Reflections", default: 5, min: 1, max: 6, step: 0.25,
   onChange: (value) => filmTex?.normal.repeat.setScalar(value),
 });
 

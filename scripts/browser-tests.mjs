@@ -3165,6 +3165,8 @@ labTest("tuning: the reflection sliders change rendered stickers and plastic and
   const slider = (key) => page.locator(`[data-tune="reflection.${key}"] input`);
   const controls = ["coatIor", "plasticCoat", "plasticReach", "stickerBlur", "bumpStrength", "bumpFrequency"];
   for (const key of controls) check(await slider(key).isVisible(), `${key} is available in Debug`);
+  check(await slider("stickerBlur").inputValue() === "1.25" && await slider("bumpFrequency").inputValue() === "5",
+    "the sticker blur and bump frequency start at their chosen defaults");
   const change = (key, value) => slider(key).evaluate((input, value) => {
     input.value = String(value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3188,7 +3190,7 @@ labTest("tuning: the reflection sliders change rendered stickers and plastic and
 
   const capture = () => probe("reflectionFrame", 2, 120, 120);
   let previous = await capture();
-  for (const [key, value] of [["stickerBlur", 2], ["bumpStrength", 0.22], ["bumpFrequency", 5]]) {
+  for (const [key, value] of [["stickerBlur", 2], ["bumpStrength", 0.22], ["bumpFrequency", 3]]) {
     await change(key, value);
     const next = await capture();
     check(next.some((value, i) => Math.abs(value - previous[i]) >= 8), `${key} changes the reflected image`);
@@ -3197,7 +3199,7 @@ labTest("tuning: the reflection sliders change rendered stickers and plastic and
 
   const expected = {
     "reflection.coatIor": 1.9, "reflection.plasticCoat": 1, "reflection.stickerBlur": 2,
-    "reflection.bumpStrength": 0.22, "reflection.bumpFrequency": 5,
+    "reflection.bumpStrength": 0.22, "reflection.bumpFrequency": 3,
   };
   const { tuning } = JSON.parse(await probe("debugInfo"));
   assert.deepEqual(tuning, expected);
