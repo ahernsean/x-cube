@@ -2,6 +2,14 @@ name: Publish Cloudflare test site
 
 # This workflow runs from the default branch and only uploads static output
 # from the unprivileged PR workflow. It never runs PR code.
+#
+# Each pull request gets its own Cloudflare Pages branch, pr-<number>, served at
+# https://pr-<number>.<project>.pages.dev and moved to each new push. The link is
+# posted on the pull request three ways: a "Test site" commit status on its head
+# commit (in the checks list), one comment updated on every push, and this run's
+# summary and annotation. cloudflare-cleanup.yml deletes the branch's
+# deployments when the pull request closes.
+
 on:
   workflow_run:
     workflows: [Build Cloudflare test page]
@@ -20,9 +28,11 @@ jobs:
        github.event.workflow_run.head_branch != 'main')
     permissions:
       actions: read
+      statuses: write
+      pull-requests: write
     runs-on: ubuntu-latest
     concurrency:
-      group: cloudflare-test-site
+      group: cloudflare-test-site-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false
     steps:
       # Treat the PR artifact as static content. This runner never checks out the
@@ -33,22 +43,46 @@ jobs:
           path: incoming
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
-      - name: Collect the standalone page
+      - name: Collect the standalone page and find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
           test -f incoming/index.html && test ! -L incoming/index.html || exit 1
           mkdir _site
           cp incoming/index.html _site/index.html
+          # The number comes from the PR's own run, so it is only trusted once
+          # that pull request's head is the commit this page was built from.
+          test -f incoming/pr-number && test ! -L incoming/pr-number || exit 1
+          number=$(head -c 16 incoming/pr-number | tr -d '\n')
+          if [[ ! "$number" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "::error::The build's pull request number isn't a number."
+            exit 1
+          fi
+          head=$(gh api "repos/$REPO/pulls/$number" --jq .head.sha)
+          if [[ "$head" != "$PR_SHA" ]]; then
+            echo "::notice::Pull request #$number has moved on from $PR_SHA; not publishing this build."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
+        if: steps.pr.outputs.skip != 'true'
         with:
           node-version: 24
           package-manager-cache: false
       - name: Publish to Cloudflare Pages
+        if: steps.pr.outputs.skip != 'true'
+        id: publish
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           PROJECT: ahernsean-x-cube-test
           PR_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
         shell: bash
         run: |
           if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
@@ -68,5 +102,35 @@ jobs:
           project="$api/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT"
           response=$(curl -fsS "${auth[@]}" "$project")
           host=$(jq -er '.result | select(.production_branch == "preview") | .subdomain' <<<"$response")
-          npx --yes wrangler@4.169.0 pages deploy _site --project-name "$PROJECT" --branch preview --commit-hash "$PR_SHA"
-          printf 'Test site: [https://%s](https://%s)\n' "$host" "$host" >> "$GITHUB_STEP_SUMMARY"
+          branch="pr-$PR_NUMBER"
+          npx --yes wrangler@4.169.0 pages deploy _site --project-name "$PROJECT" --branch "$branch" --commit-hash "$PR_SHA"
+          url="https://$branch.$host"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Test site::$url"
+          printf 'Test site for #%s: [%s](%s)\n' "$PR_NUMBER" "$url" "$url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Link the test site from the pull request
+        if: steps.pr.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          URL: ${{ steps.publish.outputs.url }}
+        shell: bash
+        run: |
+          # In the pull request's checks list; its Details link opens the site.
+          gh api "repos/$REPO/statuses/$PR_SHA" -f state=success -f context="Test site" \
+            -f target_url="$URL" -f description="Open the test site for this commit" > /dev/null
+          # One comment, found by its marker and edited on later pushes.
+          marker='<!-- cloudflare-test-site -->'
+          body="$marker
+          **Test site:** $URL
+
+          Updated for $PR_SHA. It follows this pull request's latest push, and is deleted when the pull request closes."
+          id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" --paginate \
+            --jq "map(select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))) | .[0].id // empty" | head -n 1)
+          if [[ -n "$id" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
+          fi

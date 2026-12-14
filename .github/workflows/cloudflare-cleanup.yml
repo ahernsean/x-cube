@@ -1,0 +1,73 @@
+name: Delete Cloudflare test site
+
+# When a pull request closes (merged or not), delete its Cloudflare Pages
+# deployments on branch pr-<number>. pull_request_target runs this file as it is
+# on main, with the repository's secrets, and never checks out the pull
+# request's code. Cloudflare also deletes preview deployments older than 30 days
+# unless they are among the project's 100 most recent.
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  delete:
+    name: Delete the test site
+    runs-on: ubuntu-latest
+    permissions: {}
+    concurrency:
+      group: cloudflare-test-site-cleanup-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Delete the pull request's deployments
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          PROJECT: ahernsean-x-cube-test
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::warning::CF_TOKEN isn't set, so the test site for #$PR_NUMBER wasn't deleted."
+            exit 0
+          fi
+          api=https://api.cloudflare.com/client/v4
+          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            if ! accounts=$(curl -fsS "${auth[@]}" "$api/accounts") ||
+               ! CLOUDFLARE_ACCOUNT_ID=$(jq -er '.result | select(length == 1) | .[0].id' <<<"$accounts"); then
+              echo "::error::Could not select one Cloudflare account. Set the CF_ACCOUNT_ID repository variable."
+              exit 1
+            fi
+          fi
+          deployments="$api/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/deployments"
+          branch="pr-$PR_NUMBER"
+          # The list can't be filtered by branch, so read every preview deployment.
+          ids=()
+          page=1
+          while :; do
+            response=$(curl -fsS "${auth[@]}" "$deployments?env=preview&per_page=25&page=$page")
+            mapfile -t found < <(jq -r --arg b "$branch" \
+              '.result[] | select(.deployment_trigger.metadata.branch == $b) | .id' <<<"$response")
+            ids+=("${found[@]}")
+            count=$(jq '.result | length' <<<"$response")
+            (( count < 25 )) && break
+            page=$((page + 1))
+          done
+          if (( ${#ids[@]} == 0 )); then
+            echo "No deployments on $branch."
+            exit 0
+          fi
+          deleted=0
+          for id in "${ids[@]}"; do
+            # force deletes a deployment its branch alias still points to.
+            if curl -fsS -X DELETE "${auth[@]}" "$deployments/$id?force=true" > /dev/null; then
+              deleted=$((deleted + 1))
+            else
+              echo "::warning::Couldn't delete deployment $id on $branch."
+            fi
+          done
+          echo "Deleted $deleted of ${#ids[@]} deployments on $branch."
+          printf 'Deleted %s of %s test site deployments for #%s.\n' "$deleted" "${#ids[@]}" "$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
