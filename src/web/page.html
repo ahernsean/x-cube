@@ -559,9 +559,13 @@ details[open] summary { margin-bottom: 8px; }
   .net { grid-template-columns: repeat(4, minmax(0, min(100px, calc((100cqh - 28px) / 3)))); }
 }
 /* The grip on the 3D view's bottom edge, for dragging its height. */
-.scene-size { position: absolute; left: 50%; bottom: -9px; width: 64px; height: 18px; transform: translateX(-50%); z-index: 6; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
-.scene-size::after { content: ""; position: absolute; left: 14px; right: 14px; top: 6px; height: 6px; border-radius: 3px; background: #fff; opacity: 0.9; border: 1px solid rgb(0 0 0 / 18%); box-shadow: 0 1px 2px rgb(0 0 0 / 15%); }
-.scene-size.dragging::after { background: var(--accent); opacity: 1; }
+/* The grip: short ridges across the middle of the view's bottom edge, in the color of its
+   outline, as a handle is ridged; the edge itself is the middle one. A finger gets a larger
+   box around them. In the highlight while dragged. Across the edge, it stays clear of the
+   edge labels inside the view and of the hold line under it. */
+.scene-size { position: absolute; left: 50%; bottom: -12px; width: 72px; height: 24px; transform: translateX(-50%); z-index: 6; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; --grip: var(--line); }
+.scene-size::after { content: ""; position: absolute; left: 22px; right: 22px; top: 8px; height: 9px; border-radius: 1px; background: repeating-linear-gradient(to bottom, var(--grip) 0 1px, transparent 1px 4px); }
+.scene-size.dragging { --grip: var(--accent); }
 </style>
 
 <header>
