@@ -9470,8 +9470,7 @@ function installProbe() {
     shadeRestError,
     /**
      * Whether the glow band lying in the plane of one face of the piece in slot, showing
-     * the sticker of another, is drawn now (also part-way through a turn), and whether its
-     * ends are open; faces as they are in the position shown at rest.
+     * the sticker of another, is drawn now; faces as they are in the position shown at rest.
      */
     glowBand(slot: string, plane: string | number, sticker: string | number) {
       const s = slotByName(slot);

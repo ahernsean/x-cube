@@ -377,7 +377,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
-  (also part-way through a turn); `src/web/glow-mesh.ts`: the flat view's bands in three.js.
+  at rest; `src/web/glow-mesh.ts`: the flat view's bands in three.js.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
@@ -1261,9 +1261,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   tests measure the shading itself and light past full reads as it is: drawn into bytes,
   the brightest part of a white sticker clipped to 255 where the screen showed a gradient. Its fault methods misdraw
   pieces on purpose, so a test can check that the drawing checks catch them. It also
-  reports what the effect switches control, how far the shading and the glow computed
-  during a turn are, at its start, from those at rest, and whether one glow band is drawn
-  right now (also part-way through a turn).
+  reports what the effect switches control, how far the shading computed during a turn
+  is, at its start, from the shading at rest, and whether one glow band is drawn right now.
   Gestures read event timestamps, not handler time, so a slow frame can't change what a
   gesture means.
 
