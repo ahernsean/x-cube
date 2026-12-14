@@ -119,6 +119,9 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .tune-group { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
 .tune-row { display: grid; grid-template-columns: minmax(5.5em, max-content) 1fr 3.6em; gap: 8px; align-items: center; font-size: 13px; }
 .tune-row input[type="range"] { width: 100%; min-width: 0; }
+.tune-row input[type="checkbox"] { justify-self: start; width: 20px; height: 20px; margin: 4px 0; }
+/* 16px, so iOS doesn't zoom the page into the menu. */
+.tune-row select { width: 100%; min-width: 0; font-size: 16px; }
 .tune-value { font: 13px ui-monospace, monospace; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
 .tune-value.changed { color: var(--accent); cursor: pointer; }
 .tune-actions { display: flex; gap: 8px; margin-top: 10px; }
@@ -531,6 +534,11 @@ details[open] summary { margin-bottom: 8px; }
   .stack::-webkit-scrollbar { display: none; }
   .stack > .panel { position: relative; flex: 0 0 100%; padding: 10px; overflow-y: auto; overscroll-behavior-y: contain; scroll-snap-align: start; scroll-snap-stop: always; margin-bottom: 4px; }
   /* The tab row names the panel, so the panels' own headings step aside. */
+  /* With the 3D view's height dragged, the page scrolls to whatever it pushes off the
+     bottom, and the panels keep room to be used. */
+  :root.scene-sized { height: auto; min-height: 100dvh; overflow-y: auto; }
+  :root.scene-sized body { height: auto; min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow: visible; }
+  :root.scene-sized .stack { flex: 1 1 0; min-height: 40dvh; }
   .stack > .panel > h2, .stack .turn-head h2, .stack .view-head h2, .stack .row > h2 { display: none; }
   .stack .row:has(> h2) { justify-content: flex-end !important; }
   .guide-btns .btn { min-height: 36px; }
