@@ -816,10 +816,12 @@ labTest("drawing: every puzzle in the picker draws its pieces in place", async (
 
 labTest("drawing: the views are drawn only when something in them changes", async ({ page, check, probe, settle }) => {
   // At rest nothing is drawn; a turn draws until it settles, and the last frame shows it.
-  // The edge labels unfold once, 2.5 s after the page opens (drawn while they unfold); let
-  // that pass first, so it can't fall in a window measured below.
+  // The edge labels unfold once, 2.5 s after the page opens, drawn while they unfold and
+  // once more when their transition ends; let that pass first, so it can't fall in a window
+  // measured below. Wait for the transition itself, not a fixed time: a slow runner ends it late.
   await page.waitForFunction(() => document.querySelector(".compass.spelled"), null, { timeout: 10000 });
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => document.querySelector(".compass").getAnimations({ subtree: true }).length === 0, null, { timeout: 10000 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await settle();
   const frames = async (ms) => {
     const a = await probe("drawCount");
