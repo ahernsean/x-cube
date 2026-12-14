@@ -464,8 +464,13 @@ details[open] summary { margin-bottom: 8px; }
    only after BUSY_DELAY_MS, as a CSS transition the browser runs even while the page's script
    is busy, so a quick operation never flashes it and a slow one never looks frozen. */
 .busy-pill { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--panel); font-size: 15px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 7; opacity: 0; will-change: opacity; }
-/* The Debug panel's FPS readout, beside Undo, over the edge labels (their z-index is up to 20). */
-.fps { position: absolute; top: 8px; left: 42px; z-index: 30; padding: 3px 7px; border-radius: 6px; background: #17191dcc; color: #fff; font: 12px/1.3 var(--f-mono); font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; }
+/* The Debug panel's FPS readout, beside Undo, over the edge labels (their z-index is up to
+   20): a line a number, each colored good, questionable or bad on its dark pill. */
+.fps { position: absolute; top: 8px; left: 42px; z-index: 30; padding: 3px 7px; border-radius: 6px; background: #17191dcc; color: #fff; font: 12px/1.3 var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.fps > span { display: block; }
+.fps > [data-rating="good"] { color: #7ee08f; }
+.fps > [data-rating="fair"] { color: #ffd166; }
+.fps > [data-rating="poor"] { color: #ff7a7a; }
 .fps[hidden] { display: none; }
 .busy-pill.on { opacity: 1; transition: opacity 0.2s ease var(--busy-delay, 250ms); }
 .busy-pill[hidden] { display: none; }

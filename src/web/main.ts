@@ -21,7 +21,7 @@ import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSa
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
-import { FrameRate, frameRateText } from "./frame-rate.ts";
+import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
@@ -1689,8 +1689,9 @@ function drawShaftDepth(cam: any) {
 }
 
 /**
- * The Debug panel's FPS switch, there for good: a readout over the 3D view of the frames it
- * drew in the last second (frame-rate.ts). Counting and the readout run only while it is on.
+ * The Debug panel's FPS switch, there for good: a readout over the 3D view of its frame rate
+ * while drawing and its longest wait between frames, each colored good, questionable or bad
+ * (frame-rate.ts). Counting and the readout run only while it is on.
  */
 const frameRate = new FrameRate();
 let fpsTimer = 0;
@@ -1700,7 +1701,14 @@ function showFps(on: boolean) {
   out.hidden = !on;
   clearInterval(fpsTimer);
   if (!on) return;
-  const update = () => { out.textContent = frameRateText(frameRate.reading(performance.now())); };
+  const update = () => {
+    out.replaceChildren(...frameRateLines(frameRate.reading(performance.now())).map(({ text, rating }) => {
+      const line = document.createElement("span");
+      line.textContent = text;
+      if (rating) line.dataset.rating = rating;
+      return line;
+    }));
+  };
   update();
   fpsTimer = window.setInterval(update, 250);
 }

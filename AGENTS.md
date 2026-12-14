@@ -609,10 +609,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
   Lighting), as an example of a setting in use. The **FPS** switch (group Drawing,
-  `debug.fps`) is there for good: a readout over the 3D view, beside Undo, of the frames
-  the view drew in the last second and the longest wait between two drawn one after the
-  other ("58 FPS" over "max 24 ms"; `src/web/frame-rate.ts`), over the edge labels, or "Idle" when nothing was
-  drawn, since the Lab draws only when something changes. It counts only while it is on.
+  `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
+  labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
+  rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
+  "Idle" when none were. The Lab draws only when something changes, so a quarter turn is
+  about 200 ms of drawing: counted over the whole second, a smooth turn read as 12 FPS, and
+  a rest isn't a slow frame either. The two numbers differ where a hitch hides in a good
+  average (55 frames at 16 ms and one of 100 ms). Each is green, yellow or red: at least 50
+  FPS good and under 30 bad (`FPS_RATING`); at most 20 ms good and over 50 bad
+  (`FRAME_MS_RATING`). It counts only while it is on.
   The comment at the top of `src/web/tuning.ts` shows how to declare each kind (a slider,
   a switch, a menu).
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
