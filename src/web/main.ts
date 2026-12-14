@@ -1070,14 +1070,14 @@ let warmShaft: any; // holds the lights' program across puzzle changes (warmPuzz
 let shaftDepth: any = null;
 let shaftDepthOnly: any = null;
 /**
- * The light's settings, in the Debug panel (group Edge glow), shared by every shaft's
+ * The light's settings, in the Debug panel (group Glow), shared by every shaft's
  * material as uniforms. Grid shading and Even width are switches, 0 or 1. Fade from never
  * passes Gone at: moving one past the other pushes it along.
  */
 const shaftTuning = (() => {
   const d = SHAFT_TUNING_DEFAULTS;
   const light = (key: string, label: string, def: number, min: number, max: number, step: number, onChange?: (v: number) => void) =>
-    tunable(`glow.${key}`, { label, group: "Edge glow", default: def, min, max, step, onChange });
+    tunable(`glow.${key}`, { label, group: "Glow", default: def, min, max, step, onChange });
   return {
     shaftHeight: light("height", "Height", d.shaftHeight, 0.1, SHAFT_DEPTH, 0.02),
     baseDensity: light("atSticker", "At the sticker", d.baseDensity, 0.5, 40, 0.5),

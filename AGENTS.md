@@ -698,7 +698,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   thin pieces. Light blocked on its way from the sticker is still read from the shading's
   occupied volume (kept up to date even with Shading off). Haze in front of a piece is as
   bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
-  owner saw). Its settings are in the Debug panel, group Edge glow (`shaftTuning`, keys
+  owner saw). Its settings are in the Debug panel, group Glow (`shaftTuning`, keys
   `glow.*`): the light's
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
   its density at the sticker, its overall strength, whether the grid shades it (Grid shading, 0 or 1), and the
