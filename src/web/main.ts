@@ -1265,12 +1265,82 @@ function applyGlowSettings() {
   }
 }
 
+const SCENE_HEIGHT_KEY = "xcube-lab-scene-height";
+const MIN_SCENE_HEIGHT = 140;
+
+/** Sets the 3D view's height in CSS pixels, within the screen, or with null puts back the layout's own. */
+function setSceneHeight(px: number | null) {
+  const scene = $("scene");
+  if (px == null) scene.style.removeProperty("height");
+  else scene.style.setProperty("height", `${Math.round(Math.max(MIN_SCENE_HEIGHT, Math.min(innerHeight - 80, px)))}px`, "important");
+  // Resized now, before the next frame draws: resized after it, by the ResizeObserver, the
+  // view's drawing was cleared before it was painted, and it flashed while dragged.
+  if (renderer) resize();
+}
+
+/**
+ * The grip on the 3D view's bottom edge: dragging it sets the view's height, kept on the
+ * device; a double tap puts back the layout's own height.
+ */
+function setupSceneResize() {
+  const grip = $("scene-size");
+  try {
+    const kept = Number(localStorage.getItem(SCENE_HEIGHT_KEY));
+    if (kept > 0) setSceneHeight(kept);
+  } catch {
+    /* storage unavailable */
+  }
+  const keep = (px: number | null) => {
+    try {
+      if (px == null) localStorage.removeItem(SCENE_HEIGHT_KEY);
+      else localStorage.setItem(SCENE_HEIGHT_KEY, String(px));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  let drag: { id: number; y: number; h: number } | null = null;
+  let lastTap = 0;
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch {
+      /* a pointer the browser no longer tracks */
+    }
+    drag = { id: e.pointerId, y: e.clientY, h: $("scene").getBoundingClientRect().height };
+    grip.classList.add("dragging");
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    setSceneHeight(drag.h + e.clientY - drag.y);
+  });
+  const end = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = Math.abs(e.clientY - drag.y) > 4;
+    drag = null;
+    grip.classList.remove("dragging");
+    if (moved) {
+      keep($("scene").getBoundingClientRect().height);
+      lastTap = 0;
+    } else if (e.type === "pointerup" && e.timeStamp - lastTap < 350) {
+      setSceneHeight(null);
+      keep(null);
+      lastTap = 0;
+    } else if (e.type === "pointerup") lastTap = e.timeStamp;
+  };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+}
+
 function resize() {
   requestDraw();
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth || 300;
   const h = canvas.clientHeight || 300;
-  renderer.setSize(w, h, false);
+  // Setting a canvas's size clears it, even to the size it has: done between a frame's
+  // drawing and its paint, the view showed empty for a frame.
+  const buffer = renderer.getDrawingBufferSize(new THREE.Vector2());
+  if (buffer.x !== Math.floor(w * renderer.getPixelRatio()) || buffer.y !== Math.floor(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
@@ -4657,6 +4727,7 @@ function bindUI() {
     } else glowOn["3d"] = glowOn.flat = glow.checked;
     applyGlowSettings();
   });
+  setupSceneResize();
   $("save").addEventListener("click", () => {
     const n = $("save-name") as HTMLInputElement;
     saveCurrent(n.value.trim(), "");

@@ -970,6 +970,49 @@ labTest("drawing: the flat view is drawn only while it is on screen", async ({ p
   check(flatCalls > 0 && flatCalls < 1200, `each camera draws only what faces it (${flatCalls} draw calls a frame)`);
 });
 
+labTest("view: dragging the grip under the 3D view changes its height, kept on the device; a double tap puts it back", async ({ page, check, settle }) => {
+  const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
+  const before = await height();
+  const grip = await page.locator("#scene-size").boundingBox();
+  const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 4 }); await page.mouse.up();
+  await settle();
+  const dragged = await height();
+  check(Math.abs(dragged - (before - 60)) < 2, `the view is 60 pixels shorter (${before} to ${dragged})`);
+  const canvas = await page.$eval("#scene", (e) => e.height / devicePixelRatio);
+  check(Math.abs(canvas - dragged) < 2, `the drawing follows the new height (${canvas})`);
+  // Setting a canvas's size clears its drawing, so it is set once per move, at once (the
+  // next frame then draws at the new size), and never again after that frame has drawn,
+  // which showed the view empty: it flashed while dragged quickly.
+  const sizes = await page.evaluate(async () => {
+    const grip = document.getElementById("scene-size"), canvas = document.getElementById("scene");
+    const r = grip.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    let sets = 0;
+    new MutationObserver((m) => (sets += m.length)).observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
+    const fire = (type, dy) => grip.dispatchEvent(new PointerEvent(type, { pointerId: 7, clientX: x, clientY: y + dy, bubbles: true, isPrimary: true, buttons: type === "pointerup" ? 0 : 1 }));
+    fire("pointerdown", 0);
+    const now = [];
+    for (const dy of [10, 25, 45]) {
+      fire("pointermove", dy);
+      now.push(canvas.height === Math.floor(canvas.clientHeight * devicePixelRatio));
+    }
+    fire("pointerup", 45);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));
+    return { now, sets };
+  });
+  check(sizes.now.every(Boolean), `the drawing takes the new size during the move itself (${sizes.now})`);
+  check(sizes.sets <= 6, `the canvas size is set only by the moves, not again after a frame has drawn (${sizes.sets} sets for 3 moves)`);
+  const dragged2 = await height();
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  check(Math.abs(await height() - dragged2) < 2, "the height is kept after a reload");
+  const g = await page.locator("#scene-size").boundingBox();
+  await page.mouse.dblclick(g.x + g.width / 2, g.y + g.height / 2);
+  await settle();
+  check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("drawing: a misdrawn piece is caught in both views", async ({ page, check, sweep3d, sweepFlat }) => {
   // Draw two pieces in each other's places, and turn another a quarter turn, and both
   // views must report exactly those pieces.
