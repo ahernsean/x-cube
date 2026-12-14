@@ -15,11 +15,13 @@ import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
-import { fitGlowRadius, makeGlowMeshes } from "./glow-mesh.ts";
+import { makeStickerGlow } from "./glow-mesh.ts";
+import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial, type ShaftTuning } from "./glow-shaft.ts";
 import { exposedRanges, exposedRangesBySlot, type ExposureRange, type ExposureSample } from "../core/glow-exposure.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
+import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
@@ -113,7 +115,7 @@ let tween: { from: any; to: any; start: number; ms: number } | null = null;
 
 // Zoom changes the projection only; the fit distance stays fixed.
 const MIN_VIEW_ZOOM = 0.5;
-const MAX_VIEW_ZOOM = 2;
+const MAX_VIEW_ZOOM = 6;
 let zoomTween: { from: number; start: number; ms: number } | null = null;
 function setViewZoom(value: number) {
   camera.zoom = Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, value));
@@ -138,7 +140,7 @@ function reduceMotionView() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 /** Light levels (tuned by comparing renders; yellow must stay distinct from white). */
-const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coat: 0.5, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, filmNormal: 0.35, exposure: 1.15, shadowSoft: 12 };
+const LIGHT = { env: 0.45, key: 0.78, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coat: 0.5, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, filmNormal: 0.35, exposure: 1.33, shadowSoft: 12 };
 let keyLight: any = null;
 let prepareEnvironment: (() => void) | undefined;
 /** What the step guide's flying copies are made of: the puzzle's own body and sticker shapes and materials. */
@@ -310,7 +312,8 @@ function initScene(canvas: HTMLCanvasElement) {
   // Neutral) is designed to keep material colors faithful.
   if (THREE.NeutralToneMapping !== undefined) {
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = tunable("light.exposure", { label: "Exposure", group: "Lighting", default: LIGHT.exposure, min: 0.5, max: 2, step: 0.01, onChange: (v) => {
+    renderer.toneMappingExposure = tunable("light.exposure", { label: "Exposure", group: "Lighting", default: LIGHT.exposure, min: 0.5, max: 2, step: 0.01,
+      help: "How bright the whole 3D view is: it scales all the light before tone mapping softens the brightest parts.", onChange: (v) => {
       renderer.toneMappingExposure = v;
       requestDraw();
     } }).value;
@@ -318,7 +321,8 @@ function initScene(canvas: HTMLCanvasElement) {
   // Lighting: a soft studio room environment (prefiltered for rough reflections) gives
   // most of the light and the reflections in the glossy plastic; one key light gives
   // the corner glints and the (soft) shadows.
-  const key = new THREE.DirectionalLight(0xffffff, tunable("light.key", { label: "Key light", group: "Lighting", default: LIGHT.key, min: 0, max: 1.5, step: 0.01, onChange: (v) => {
+  const key = new THREE.DirectionalLight(0xffffff, tunable("light.key", { label: "Key light", group: "Lighting", default: LIGHT.key, min: 0, max: 1.5, step: 0.01,
+    help: "The one light from above and in front, which gives the corner glints and the shadows.", onChange: (v) => {
     key.intensity = v * L;
     requestDraw();
   } }).value * L);
@@ -380,7 +384,8 @@ function initScene(canvas: HTMLCanvasElement) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
-      scene.environmentIntensity = tunable("light.env", { label: "Room light", group: "Lighting", default: LIGHT.env, min: 0, max: 1.5, step: 0.01, onChange: (v) => {
+      scene.environmentIntensity = tunable("light.env", { label: "Room light", group: "Lighting", default: LIGHT.env, min: 0, max: 1.5, step: 0.01,
+        help: "The soft light of the room around the puzzle, which gives most of the light and the reflections in the plastic.", onChange: (v) => {
         scene.environmentIntensity = v;
         requestDraw();
       } }).value;
@@ -393,12 +398,11 @@ function initScene(canvas: HTMLCanvasElement) {
   // Stickers sit on the flat part of each face, with rounded corners.
   const mats = new Map<Color, any>();
   const dark = getComputedStyle(document.documentElement).getPropertyValue("--unstickered").trim() || "#2b2f2e";
-  const glowTex = makeGlowTexture();
-  const glowMats = new Map<string, any>();
-  const glowMatFor = (c: Color, open: number) => {
-    const key = `${c}/${open}`;
-    if (!glowMats.has(key)) glowMats.set(key, makeGlowMaterial(glowTex, new THREE.Color(STICKER[c]), open));
-    return glowMats.get(key);
+  glowMap.value = makeFlatLightTexture();
+  const glowMats = new Map<Color, any>();
+  const glowMatFor = (c: Color) => {
+    if (!glowMats.has(c)) glowMats.set(c, makeGlowMaterial(new THREE.Color(STICKER[c])));
+    return glowMats.get(c);
   };
   // Flat-view backing: a dark body just inside each piece's cell, so the gaps between
   // tiles read as black plastic, as on the puzzle, rather than as the light background.
@@ -422,10 +426,10 @@ function initScene(canvas: HTMLCanvasElement) {
     }
     return materials.get(c);
   };
-  paintMaterial = { sticker: (c) => matFor(c), tile: netMatFor, darkTile: netDarkMat, glow: (c: Color) => [0, 1, 2, 3].map((open) => glowMatFor(c, open)) };
+  paintMaterial = { sticker: (c) => matFor(c), tile: netMatFor, darkTile: netDarkMat, glow: glowMatFor };
   // Grays for the step guide: level 1 for pieces a step leaves alone, level 2 (darker)
   // for those it may leave anywhere, the same for every color.
-  const grayMats = new Map<string, { sticker: any; tile: any; glow: any[] }>();
+  const grayMats = new Map<string, { sticker: any; tile: any; glow: any }>();
   grayMaterial = (c: Color, level: 1 | 2) => {
     const key = `${c}/${level}`;
     if (!grayMats.has(key)) {
@@ -434,7 +438,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = volume.material(new THREE.MeshPhysicalMaterial({ color: gray, roughness: 1, metalness: 0, specularIntensity: 0 }));
-      grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: [0, 1, 2, 3].map((open) => makeGlowMaterial(glowTex, gray, open)) });
+      grayMats.set(key, { sticker, tile: shadeFlat(new THREE.MeshBasicMaterial({ color: gray, vertexColors: true })), glow: makeGlowMaterial(gray) });
     }
     return grayMats.get(key)!;
   };
@@ -489,24 +493,16 @@ function initScene(canvas: HTMLCanvasElement) {
   };
   const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number) => {
     const { color, index } = face.sticker!;
-    const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve);
+    const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
     const mesh = new THREE.Mesh(varyFilm(made.geometry, piece * 6 + index), matFor(color));
     mesh.position.copy(made.position);
     mesh.quaternion.copy(made.rotation);
     mesh.receiveShadow = true;
     return mesh;
   };
-  const glowBand = (material: any, geometry: any) => {
+  const glowMesh = (material: any, geometry: any) => {
     const m = new THREE.Mesh(geometry, material);
-    m.layers.set(GLOW3D_LAYER);
-    m.layers.enable(GLOWNET_LAYER);
-    m.renderOrder = 2;
-    m.onBeforeRender = (_r: any, _s: any, _c: any, _g: any, mat: any) => setGlowRanges(m, mat);
-    return m;
-  };
-  const glowJoint = (material: any, geometry: any) => {
-    const m = new THREE.Mesh(geometry, material);
-    m.layers.set(GLOW3D_LAYER);
+    m.layers.set(GLOWNET_LAYER);
     m.renderOrder = 2;
     m.onBeforeRender = (_r: any, _s: any, _c: any, _g: any, mat: any) => setGlowRanges(m, mat);
     return m;
@@ -524,11 +520,12 @@ function initScene(canvas: HTMLCanvasElement) {
       pivot.remove(group);
     }
     for (const geometry of discarded) geometry.dispose();
+    for (const material of shaftMaterials) material.dispose();
+    shaftMaterials.length = 0;
     probeSurfaces.length = 0;
     for (const list of [meshes, flatShadeFaces, glows, glowSamples, stickerMesh3d, tileMesh]) list.length = 0;
     const generated = new Map<string, any>();
-    const generatedGlow = new Map<string, ReturnType<typeof makeGlowMeshes>>();
-    const glowRadii = new Map<string, number>();
+    const generatedGlow = new Map<string, ReturnType<typeof makeStickerGlow>>();
     for (const c of P.pieces) {
       const g = new THREE.Group();
       pivot.add(g);
@@ -546,7 +543,7 @@ function initScene(canvas: HTMLCanvasElement) {
       if (grid && c.id === 0) {
         body = geometry;
         const front = faces.find((f) => f.normal[2] === 1)!;
-        plane = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius, look.stickerCurve).geometry;
+        plane = polygonSticker(THREE, front, look.radius, look.stickerInset, look.stickerRadius).geometry;
         copyLook!.body = body;
         copyLook!.plane = plane;
       }
@@ -582,48 +579,45 @@ function initScene(canvas: HTMLCanvasElement) {
           tiles.push({ mesh: m, d });
         }
       }
-      // Edge glow: for every pair of adjacent faces (a, b), a soft band lying in face a's
-      // plane, starting at the shared edge and fading outward, in face b's color. It is
-      // shown only when both faces are exposed, i.e. where face a steps down to something
-      // deeper or to empty space. Seen by the 3D view (layer 3) and the flat view (layer 4).
-      // Each end of the band reaches the piece face beside it (lo at -X, hi at +X); where
-      // that face is exposed too, the band in its plane carries the same glow around the
-      // corner, joined to this one by a rounded corner joint (made here for the hi end).
-      const list: GlowBand[] = [];
+      // The flat view's glow: for every pair of adjacent faces (a, b), a soft glow
+      // lying in face a's plane, starting at the shared edge and fading outward, in face b's
+      // color. It is shown only when both faces are exposed, i.e. where face a steps down
+      // to something deeper or to empty space.
+      const list: StickerGlow[] = [];
       const samples: ExposureSample[] = [];
       const edges = glowEdges(c.faces);
       const faceKey = JSON.stringify(c.faces.map(({ normal, vertices }) => [normal, vertices]));
       for (const edge of edges) {
-        const { a, b, lo, hi } = edge;
+        const { a, b } = edge;
         // No glow for unstickered side faces: no glow at an edge means the face is black.
         const col = c.faces[b].sticker?.color;
         if (!col) continue;
-        const mats = [0, 1, 2, 3].map((open) => glowMatFor(col, open));
-        const glowKey = `${faceKey}/${a}/${b}/${lo}/${hi}`;
+        const mat = glowMatFor(col);
+        const glowKey = `${faceKey}/${a}/${b}`;
         let geometry = generatedGlow.get(glowKey);
         if (!geometry) {
-          const parameters = { depthInset: .5 - GLOW_DEPTH, startInset: .5 - GLOW_START, width: GLOW_WIDTH, radius: GLOW_ROUND * look.stickerRadius / .07 };
-          const radiusKey = `${faceKey}/${b}/${parameters.radius}`;
-          let radius = glowRadii.get(radiusKey);
-          if (radius === undefined) {
-            radius = fitGlowRadius(THREE, c.faces, edges.filter((candidate) => candidate.b === b), parameters);
-            glowRadii.set(radiusKey, radius);
-          }
-          geometry = makeGlowMeshes(THREE, c.faces, edge, { ...parameters, radius });
+          geometry = makeStickerGlow(THREE, c.faces, edge, { depthInset: .5 - GLOW_DEPTH, startInset: .5 - GLOW_START, width: GLOW_WIDTH });
           generatedGlow.set(glowKey, geometry);
         }
-        const m = glowBand(mats[0], geometry.band);
+        const m = glowMesh(mat, geometry);
         m.visible = false;
         g.add(m);
-        const corner = glowJoint(mats[0], geometry.joint);
-        corner.visible = false;
-        g.add(corner);
         samples.push(...glowEdgeSamples(c.faces, edge));
-        list.push({ mesh: m, a, b, lo, hi, loBand: -1, hiBand: -1, normal: c.faces[a].normal, stickerIndex: c.faces[b].sticker!.index, mats, corner });
+        list.push({ mesh: m, a, b, normal: c.faces[a].normal, stickerIndex: c.faces[b].sticker!.index, mat });
       }
-      for (const gl of list) {
-        gl.loBand = list.findIndex((other) => other.a === gl.lo && other.b === gl.b);
-        gl.hiBand = list.findIndex((other) => other.a === gl.hi && other.b === gl.b);
+      // The 3D view's glow: a light over each sticker, in the color its flat glow shows now,
+      // so the step guide's grays and the editor's paint carry over.
+      for (const face of faces) {
+        if (!face.sticker) continue;
+        const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
+        const material = makeShaftMaterial(THREE, shaft, shaftScene, shaftTuning);
+        shaftMaterials.push(material);
+        const m = new THREE.Mesh(shaft.geometry, material);
+        m.layers.set(SHAFT_LAYER);
+        m.renderOrder = 2;
+        m.userData.stickerIndex = face.sticker.index;
+        lightFrom(m, () => list);
+        g.add(m);
       }
       glows[c.id] = list;
       glowSamples[c.id] = samples;
@@ -634,11 +628,10 @@ function initScene(canvas: HTMLCanvasElement) {
   // sticker made by the drawing code so geometry attributes and shader hooks match.
   function* warmPuzzleShaders() {
     const view = camera.clone();
-    view.layers.enable(GLOW3D_LAYER);
     const flat = netCams[0].cam.clone();
     flat.layers.enable(GLOWNET_LAYER);
     const puzzles = PUZZLES.filter((puzzle) => puzzle !== P).concat(P);
-    const example = glows.find((bands) => bands?.length)![0];
+    const example = glows.find((list) => list?.length)![0];
     for (const puzzle of puzzles) {
       const grid = puzzle.gridFaces;
       const piece = puzzle.pieces.find((p) => p.faces.some((f) => f.sticker))!;
@@ -656,12 +649,21 @@ function initScene(canvas: HTMLCanvasElement) {
       const sticker = pieceSticker(look, face, piece.id);
       try {
         yield* compileShaderMesh(renderer, sticker, view, scene);
-        yield* compileShaderMesh(renderer, glowBand(glowMatFor(color, 0), example.mesh.geometry), view, scene);
-        yield* compileShaderMesh(renderer, glowJoint(glowMatFor(color, 0), example.corner.geometry), view, scene);
       } finally {
         sticker.geometry.dispose();
       }
     }
+    // Every sticker's light, on every puzzle, uses one program. Changing the puzzle disposes
+    // the lights' materials, which would release it, so a material kept here holds it.
+    if (!warmShaft) {
+      const look = P.pieceLook;
+      const face = insetPieceFaces(P.pieces.find((p) => p.faces.some((f) => f.sticker))!.faces, look).find((f) => f.sticker)!;
+      const shaft = makeShaft(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
+      warmShaft = new THREE.Mesh(shaft.geometry, makeShaftMaterial(THREE, shaft, shaftScene, shaftTuning));
+      warmShaft.layers.set(SHAFT_LAYER);
+    }
+    view.layers.enable(SHAFT_LAYER);
+    yield* compileShaderMesh(renderer, warmShaft, view, scene);
     // The six flat cameras share the unlit puzzle materials and glow layer.
     for (const puzzle of puzzles) {
       if (!puzzle.flatView) continue;
@@ -674,7 +676,7 @@ function initScene(canvas: HTMLCanvasElement) {
       } finally {
         tile.geometry.dispose();
       }
-      yield* compileShaderMesh(r, glowBand(glowMatFor(color, 0), example.mesh.geometry), flat, scene);
+      yield* compileShaderMesh(r, glowMesh(glowMatFor(color), example.mesh.geometry), flat, scene);
     }
   }
 
@@ -743,25 +745,20 @@ function syncMeshes(st: State) {
   }
 }
 
-/** Shows each band where its two faces are exposed beside their shared edge. */
-function showGlow(bands: GlowBand[], exposed: ExposureRange[][]) {
-  const open = bands.map((_, i) => {
+/** Shows each sticker's glow along an edge where its two faces are exposed beside that edge. */
+function showGlow(list: StickerGlow[], exposed: ExposureRange[][]) {
+  const open = list.map((_, i) => {
     const ranges: ExposureRange[] = [];
     for (const [a, b] of exposed[i * 2]) for (const [c, d] of exposed[i * 2 + 1])
       if (Math.min(b, d) > Math.max(a, c) + 1e-7) ranges.push([Math.max(a, c), Math.min(b, d)]);
     return ranges;
   });
-  const atEnd = (i: number, hi: boolean) => i >= 0 && open[i].some(([a, b]) => hi ? b >= 1 - 1e-7 : a <= 1e-7);
-  for (let i = 0; i < bands.length; i++) {
-    const gl = bands[i];
-    const connects = (neighbor: number, ownHi: boolean) => neighbor >= 0 && atEnd(i, ownHi) && atEnd(neighbor, bands[neighbor].hi === gl.a);
-    const lo = connects(gl.loBand, false), hi = connects(gl.hiBand, true);
+  for (let i = 0; i < list.length; i++) {
+    const gl = list[i];
     gl.mesh.visible = open[i].length > 0;
     const inset = GLOW_EDGE_INSET / 2;
     gl.mesh.userData.glowRanges = limitGlowRanges(open[i].map(([a, b]) => [a <= 0 ? 0 : inset + a * (1 - GLOW_EDGE_INSET), b >= 1 ? 1 : inset + b * (1 - GLOW_EDGE_INSET)]));
-    gl.mesh.material = (gl.paint ?? gl.mats)[(lo ? 1 : 0) | (hi ? 2 : 0)];
-    if (gl.corner.material !== (gl.paint ?? gl.mats)[0]) gl.corner.material = (gl.paint ?? gl.mats)[0];
-    gl.corner.visible = gl.mesh.visible && hi;
+    gl.mesh.material = gl.paint ?? gl.mat;
   }
 }
 
@@ -1038,33 +1035,9 @@ function shadeFlatDuringTurn(pose: TurnPose) {
   }
 }
 
-/**
- * Edge glow while a layer turns: each piece's bands, from the faces exposed where the
- * pieces are right now. At angle 0 this matches the glow at rest.
- */
-function glowDuringTurn(pose: TurnPose) {
-  const exposed = exposedRanges(pose.before, glowSamples, pose);
-  for (let id = 0; id < exposed.length; id++) if (exposed[id]) showGlow(glows[id], exposed[id]);
-}
-
-/** Glow and shading for a layer part-way through a turn. */
+/** Shading for a layer part-way through a turn. The flat view draws no glow while a layer turns. */
 function drawDuringTurn(pose: TurnPose) {
-  glowDuringTurn(pose);
   if (P.flatView) shadeFlatDuringTurn(pose);
-}
-
-/** How many glow bands differ from the rest glow at the start of a turn, over every turnable layer (should be 0). */
-function glowRestError() {
-  const bands = () => glows.flatMap((list) => (list ?? []).map((g) => `${g.mesh.visible}${g.corner.visible}${g.mesh.material.uuid}`));
-  const rest = bands();
-  let wrong = 0;
-  for (let def = 0; def < P.moves.length; def++) {
-    if (P.moves[def].kind === "rotation") continue;
-    glowDuringTurn({ def, angle: 0, before: app.current });
-    wrong += bands().filter((b, i) => b !== rest[i]).length;
-    syncMeshes(app.current);
-  }
-  return wrong;
 }
 
 /** Largest change live shading makes to a puzzle at rest, over every turnable layer (should be ~0). */
@@ -1091,26 +1064,38 @@ function applyShadingSettings() {
   }
 }
 
-// ------------------------------------------------------------------ edge glow
+// ------------------------------------------------------------------ glow
 
-const GLOW3D_LAYER = 3;
 const GLOWNET_LAYER = 4;
+const SHAFT_LAYER = 13; // the light, the 3D view's glow
+const shaftMaterials: any[] = [];
+let warmShaft: any; // holds the lights' program across puzzle changes (warmPuzzleShaders)
+// The pieces' depth as the 3D view draws them, drawn just before the shafts that read it.
+let shaftDepth: any = null;
+let shaftDepthOnly: any = null;
+/** The light's settings, shared by every shaft's material as uniforms. */
+const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([name, value]) => [name, { value }])) as unknown as ShaftTuning;
+const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
 const HALO_LAYER = 5; // the editor's highlight in the 3D view
 const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
 const HALO_ARROW_LAYER = 12; // the arrow to haloed pieces behind the puzzle, 3D view only
 const BODY_RADIUS = 0.07; // rounding of piece edges
-// The glow band lies just below the face's surface (GLOW_DEPTH) and starts under the
+// A sticker's glow lies just below the face's surface (GLOW_DEPTH) and starts under the
 // piece (GLOW_START), so the piece hides its inner part and the glow appears to
 // come from right under the piece's edge from any viewing angle, with no gap.
 const GLOW_DEPTH = 0.47;
 const GLOW_START = 0.36;
 const GLOW_WIDTH = 0.56;
-const GLOW_SOLID = (0.495 - GLOW_START) / GLOW_WIDTH; // fraction kept at full strength (to just past the edge)
-// This radius reproduces the grid puzzles' rounded joint. Other sticker radii scale it;
-// the builder reduces it where short edges would otherwise cross.
-const GLOW_ROUND = 0.25;
-const GLOW_TAPER = 0.22; // fraction of the band's length over which a closed end fades out
+const GLOW_TAPER = 0.22; // fraction of the glow's length over which a closed end fades out
 const MAX_GLOW_RANGES = 8;
+/**
+ * The flat view's glow across an edge, measured from the 3D view's light seen edge-on (the Front view of a solved X-Cube, the
+ * right extension's stickers): its opacity, flat to FROM pieces past the sticker's face
+ * and gone by TO, in between a smoothstep (a straight line fitted five times worse).
+ */
+const FLAT_LIGHT = { strength: 0.7, from: 0.1, to: 0.35 };
+/** The texture every glow material reads (one uniform, shared): FLAT_LIGHT's ramp. */
+const glowMap: { value: any } = { value: null };
 
 /** Keep shader uniforms bounded, joining the smallest covered gaps if necessary. */
 function limitGlowRanges(ranges: ExposureRange[]): ExposureRange[] {
@@ -1124,7 +1109,7 @@ function limitGlowRanges(ranges: ExposureRange[]): ExposureRange[] {
   return out;
 }
 
-/** Materials are shared by color; give each band its own uncovered ranges at draw time. */
+/** Materials are shared by color; give each sticker glow its own uncovered ranges at draw time. */
 function setGlowRanges(mesh: any, material: any) {
   const uniforms = material.uniforms;
   if (!uniforms?.glowRangeCount) return;
@@ -1136,9 +1121,9 @@ function setGlowRanges(mesh: any, material: any) {
   if (!full) ranges.forEach(([lo, hi], i) => uniforms.glowRanges.value[i].set(lo, hi));
   material.uniformsNeedUpdate = true;
 }
-/** One glow band: faces a (its plane) and b (its color), the faces beside its two ends, and its material for each combination of open ends. */
-type GlowBand = { mesh: any; a: number; b: number; lo: number; hi: number; loBand: number; hiBand: number; normal: Vec3; stickerIndex: number; mats: any[]; corner: any; paint?: any[] };
-const glows: GlowBand[][] = [];
+/** A sticker's glow along one edge in the flat view: faces a (its plane) and b (its color), and its material. */
+type StickerGlow = { mesh: any; a: number; b: number; normal: Vec3; stickerIndex: number; mat: any; paint?: any };
+const glows: StickerGlow[][] = [];
 const glowSamples: ExposureSample[][] = [];
 const GLOW_KEY = "xcube-lab-glow";
 const glowOn = (() => {
@@ -1150,42 +1135,27 @@ const glowOn = (() => {
 })();
 
 /**
- * Glow material. The band lies in face A's plane and carries face B's normal in
+ * Glow material. The glow lies in face A's plane and carries face B's normal in
  * glowSide. The edge is a depth discontinuity only when
  * face B points away from the viewer or is edge-on; if you can see face B, the surface
  * just bends there and there is nothing to mark. So the glow fades out as face B turns
  * toward the camera. For the flat view's orthographic cameras, face B is exactly
- * edge-on, so the glow shows fully.
- *
- * The band fades out along its length at each end, except at an open end (bit 0: the
- * -X end, bit 1: +X), where the band in the neighboring face's plane, showing the same
- * sticker, continues it around the corner. The two meet along the line where their
- * planes cross, and fade outward at the same rate, so the glow is unbroken. The flat
- * view sees that neighboring band exactly edge-on, so there it would not draw and every
- * end fades.
+ * edge-on, so the glow shows fully. It fades out along its length at each end:
+ * the flat view sees only one side of a piece's corner.
  */
-function makeGlowMaterial(map: any, color: any, open: number) {
+function makeGlowMaterial(color: any) {
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, color: { value: color }, open: { value: new THREE.Vector2(open & 1, open >> 1) },
+    uniforms: { map: glowMap, color: { value: color },
       glowRangeCount: { value: 0 }, glowRanges: { value: Array.from({ length: MAX_GLOW_RANGES }, () => new THREE.Vector2()) } },
     transparent: true,
     depthWrite: false,
     vertexShader: `
-      uniform vec2 open;
-      attribute vec3 openPosition;
-      attribute vec2 openUv;
       attribute vec3 glowSide;
-      attribute float glowEnd;
       varying vec2 vUv;
       varying float vFade;
-      varying float vOrtho;
       void main() {
-        vOrtho = projectionMatrix[3][3] == 1.0 ? 1.0 : 0.0;
-        // An open end moves onto the joint's edge; the flat view keeps closed ends.
-        vec3 p = position;
         vUv = uv;
-        if (vOrtho < 0.5 && ((glowEnd == 1.0 && open.x > 0.5) || (glowEnd == 2.0 && open.y > 0.5))) { p = openPosition; vUv = openUv; }
-        vec4 world = modelMatrix * vec4(p, 1.0);
+        vec4 world = modelMatrix * vec4(position, 1.0);
         vec3 sideDir = normalize(mat3(modelMatrix) * glowSide);
         // Direction toward the viewer: constant for orthographic cameras.
         vec3 toViewer = projectionMatrix[3][3] == 1.0
@@ -1198,16 +1168,13 @@ function makeGlowMaterial(map: any, color: any, open: number) {
     fragmentShader: `
       uniform sampler2D map;
       uniform vec3 color;
-      uniform vec2 open;
       uniform int glowRangeCount;
       uniform vec2 glowRanges[${MAX_GLOW_RANGES}];
       varying vec2 vUv;
       varying float vFade;
-      varying float vOrtho;
       void main() {
-        vec2 o = vOrtho > 0.5 ? vec2(0.0) : open;
-        float lo = o.x > 0.5 ? 1.0 : smoothstep(0.0, ${GLOW_TAPER}, vUv.x);
-        float hi = o.y > 0.5 ? 1.0 : smoothstep(0.0, ${GLOW_TAPER}, 1.0 - vUv.x);
+        float lo = smoothstep(0.0, ${GLOW_TAPER}, vUv.x);
+        float hi = smoothstep(0.0, ${GLOW_TAPER}, 1.0 - vUv.x);
         float coverage = glowRangeCount == 0 ? 1.0 : 0.0;
         for (int i = 0; i < ${MAX_GLOW_RANGES}; i++) {
           if (i < glowRangeCount) {
@@ -1224,34 +1191,60 @@ function makeGlowMaterial(map: any, color: any, open: number) {
   });
 }
 
-/** White band, opaque at the edge (bottom) fading upward. The ends taper in the shader. */
-function makeGlowTexture() {
-  const W = 4, H = 32;
+/** FLAT_LIGHT's ramp across a sticker's glow: opaque at the bottom of the image (its edge under the sticker) to clear at the top. */
+function makeFlatLightTexture() {
+  const H = 64;
   const c = document.createElement("canvas");
-  c.width = W;
+  c.width = 1;
   c.height = H;
   const ctx = c.getContext("2d")!;
-  const img = ctx.createImageData(W, H);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const v = 1 - y / (H - 1); // 0 at the edge (bottom of the image)
-      const a = v <= GLOW_SOLID ? 1 : Math.pow(1 - (v - GLOW_SOLID) / (1 - GLOW_SOLID), 1.8);
-      const i = (y * W + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-      img.data[i + 3] = Math.round(a * 235);
-    }
+  const img = ctx.createImageData(1, H);
+  const { strength, from, to } = FLAT_LIGHT;
+  for (let y = 0; y < H; y++) {
+    // The glow starts GLOW_START inside the piece's face and is GLOW_WIDTH wide; d is how far
+    // past the face of the sticker it shows.
+    const d = (1 - y / (H - 1)) * GLOW_WIDTH - (0.5 - GLOW_START);
+    const t = Math.min(1, Math.max(0, (d - from) / (to - from)));
+    img.data[y * 4] = img.data[y * 4 + 1] = img.data[y * 4 + 2] = 255;
+    img.data[y * 4 + 3] = Math.round(strength * (1 - t * t * (3 - 2 * t)) * 255);
+  }
   ctx.putImageData(img, 0, 0);
   return new THREE.CanvasTexture(c);
 }
 
+/** Whether the 3D view draws glow: the placement editor keeps its own switch. */
+function glow3dOn() {
+  return edit?.placement?.glow ?? glowOn["3d"];
+}
+
+/** The lights standing on a piece's stickers: its group's children on the light's layer. */
+const lightsOf = (root: any): any[] => root.children.filter((m: any) => m.layers.isEnabled(SHAFT_LAYER));
+
+/**
+ * Gives a sticker's light the color its flat glow shows now, so the step guide's grays and
+ * the editor's paint carry over: `stickerGlows` gives the glow of the piece the light stands on
+ * (a placement copy's own). A material shared by a piece and its copies is set again for
+ * each.
+ */
+function lightFrom(mesh: any, stickerGlows: () => StickerGlow[] | undefined) {
+  const material = mesh.material, index = mesh.userData.stickerIndex;
+  mesh.onBeforeRender = () => {
+    const glow = stickerGlows()?.find((gl) => gl.stickerIndex === index)?.mesh.material;
+    const shown = !!glow?.visible && !!glow.uniforms?.color;
+    material.uniforms.strength.value = shown ? 1 : 0;
+    if (shown) material.uniforms.color.value.copy(glow.uniforms.color.value);
+    material.uniformsNeedUpdate = true;
+  };
+}
+
 function applyGlowSettings() {
   const draft = edit?.placement;
-  const enabled3d = draft?.glow ?? glowOn["3d"];
+  const enabled3d = glow3dOn();
   ($("glow") as HTMLInputElement).checked = draft ? enabled3d : enabled3d && glowOn.flat;
   camera.layers.set(0);
   camera.layers.enable(HALO_LAYER);
   camera.layers.enable(HALO_ARROW_LAYER);
-  if (enabled3d) camera.layers.enable(GLOW3D_LAYER);
+  if (enabled3d) camera.layers.enable(SHAFT_LAYER);
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
@@ -1626,10 +1619,16 @@ const WIDE = window.matchMedia("(min-width: 900px)");
  * rest nothing is drawn, which spares a phone's battery.
  */
 let drawRequested = true;
-function requestDraw() {
+/** What asked for the next frame first (a caller from the stack), for the probe's drawLog. */
+let drawRequestedBy = "start";
+function requestDraw(event?: unknown) {
+  if (!drawRequested)
+    drawRequestedBy = event instanceof Event ? `${event.type} event` : (new Error().stack?.split("\n").slice(2, 4).map((l) => l.trim()).join(" < ") || "?");
   drawRequested = true;
   shaderWarmup?.defer();
 }
+/** Why each of the last frames of the 3D view was drawn, for the drawing test's messages. */
+const drawLog: string[] = [];
 let drawnViewKey = "";
 let arrowWasShown = false;
 for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "keydown", "input", "change", "wheel", "touchstart", "touchend"]) {
@@ -1656,7 +1655,67 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", r
 function drawPuzzleView(cam: any) {
   if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
   else volumeOcclusion.update(pivot, false);
+  if (glow3dOn() && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
   renderer.render(scene, cam);
+}
+
+/**
+ * Draws the pieces' depth, as `cam` sees them, at the size of the image being drawn, for
+ * the shafts to end each line of sight at the nearest piece. Glass boxes and rings over
+ * the puzzle are left out: the light shows through them.
+ */
+function drawShaftDepth(cam: any) {
+  const target = renderer.getRenderTarget();
+  const size = target ? new THREE.Vector2(target.width, target.height) : renderer.getDrawingBufferSize(new THREE.Vector2());
+  shaftDepth ??= new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1) });
+  if (shaftDepth.width !== size.x || shaftDepth.height !== size.y) shaftDepth.setSize(size.x, size.y);
+  shaftDepthOnly ??= new THREE.MeshBasicMaterial({ colorWrite: false });
+  const mask = cam.layers.mask, shadows = renderer.shadowMap.autoUpdate;
+  const shown: [any, boolean][] = [];
+  for (const g of [...ghosts, ...hintGhosts, ...markRings.map((r) => r.view)]) if (g) (shown.push([g, g.visible]), (g.visible = false));
+  try {
+    renderer.shadowMap.autoUpdate = false;
+    cam.layers.set(0);
+    renderer.setRenderTarget(shaftDepth);
+    renderer.clear();
+    scene.overrideMaterial = shaftDepthOnly;
+    renderer.render(scene, cam);
+  } finally {
+    scene.overrideMaterial = null;
+    renderer.shadowMap.autoUpdate = shadows;
+    renderer.setRenderTarget(target);
+    cam.layers.mask = mask;
+    for (const [o, v] of shown.reverse()) o.visible = v;
+  }
+  shaftScene.sceneDepth.value = shaftDepth.depthTexture;
+  shaftScene.sceneSize.value = size;
+}
+
+/**
+ * The Debug panel's FPS switch, there for good: a readout over the 3D view of its frame rate
+ * while drawing and its longest wait between frames, each colored good, questionable or bad
+ * (frame-rate.ts). Counting and the readout run only while it is on.
+ */
+const frameRate = new FrameRate();
+let fpsTimer = 0;
+const fpsShown = tunable("debug.fps", { label: "FPS", group: "Drawing", default: false,
+  help: "Shows over the 3D view how fast it draws while something moves: frames a second, and the longest wait between two. Green is good, yellow questionable, red bad. It reads Idle when nothing moves.",
+  onChange: (on) => showFps(on) });
+function showFps(on: boolean) {
+  const out = $("fps");
+  out.hidden = !on;
+  clearInterval(fpsTimer);
+  if (!on) return;
+  const update = () => {
+    out.replaceChildren(...frameRateLines(frameRate.reading(performance.now())).map(({ text, rating }) => {
+      const line = document.createElement("span");
+      line.textContent = text;
+      if (rating) line.dataset.rating = rating;
+      return line;
+    }));
+  };
+  update();
+  fpsTimer = window.setInterval(update, 250);
 }
 
 function frame(now?: number) {
@@ -1713,7 +1772,11 @@ function frame(now?: number) {
   const q = pivot.quaternion;
   const viewKey = `${q.x},${q.y},${q.z},${q.w}|${camera.zoom}|${canvas.clientWidth}x${canvas.clientHeight}`;
   const folding = performance.now() < compassFoldUntil;
+  let drew = false;
   if (moving || arrowMoving || drawRequested || folding || viewKey !== drawnViewKey) {
+    const why = [moving && "moving", arrowMoving && "arrow", drawRequested && `asked by ${drawRequestedBy}`, folding && "labels folding", viewKey !== drawnViewKey && `view ${drawnViewKey} -> ${viewKey}`].filter(Boolean).join("; ");
+    drawLog.push(`${Math.round(performance.now())} ms: ${why}`);
+    if (drawLog.length > 12) drawLog.shift();
     drawRequested = false;
     drawnViewKey = viewKey;
     placeHidePill();
@@ -1726,6 +1789,7 @@ function frame(now?: number) {
       prepareEnvironment?.();
       drawPuzzleView(camera);
       drawCount.view++;
+      drew = true;
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
       const selected = edit?.placement?.selected ?? null;
@@ -1743,6 +1807,7 @@ function frame(now?: number) {
     $("busy").classList.remove("on");
     $("busy").hidden = true;
   }
+  if (fpsShown.value) frameRate.tick(performance.now(), drew);
   shaderWarmup?.schedule();
   requestAnimationFrame(frame);
 }
@@ -2358,7 +2423,7 @@ function finishAnim() {
 //
 // The flat view is drawn by six orthographic cameras looking at the same scene, one per
 // face, laid over the flat-view boxes. They see the unlit face planes (layer 2) and,
-// when enabled, the edge glow (layer 4). Because it is the same scene, it animates.
+// when enabled, the glow (layer 4). Because it is the same scene, it animates.
 
 const NET_LAYER = 2;
 let netRenderer: any = null;
@@ -2444,6 +2509,13 @@ function selectFlatFacing(cam: any, flat = flatFacingMeshes()) {
   return () => { for (const f of flat) f.mesh.visible = true; };
 }
 
+/** Whether a layer is turning: by a turn played, a finger, a settle, or the shape editor. */
+function turning() {
+  return !!(anim || queue.length || live || settle || shapeAnim);
+}
+/** Whether the flat view's last drawing had its glow. */
+let flatGlowDrawn = false;
+
 function renderNetAnimation() {
   if (!P.flatView || !netOnScreen) return;
   const net = $("net");
@@ -2457,9 +2529,13 @@ function renderNetAnimation() {
   netRenderer.setViewport(0, 0, w, h);
   netRenderer.clear();
   const q = pivot.quaternion;
-  // Each camera draws only the squares, and the glow bands, that face it: the others face
+  // Each camera draws only the squares, and the stickers' glow, that face it: the others face
   // away from it, and would only be thrown out after the work of drawing them.
   const flat = flatFacingMeshes();
+  // The flat view's glow is the light's ramp, shown only at rest: it stands for light seen
+  // edge-on, which a turning layer's faces aren't.
+  const rampOff = turning();
+  flatGlowDrawn = glowOn.flat && !rampOff;
   let calls = 0;
   for (const el of net.querySelectorAll<HTMLElement>(".netface")) {
     const name = el.querySelector(".netlabel")?.textContent ?? "";
@@ -2471,7 +2547,10 @@ function renderNetAnimation() {
     netRenderer.setViewport(x, y, fw, el.offsetHeight);
     netRenderer.setScissor(x, y, fw, el.offsetHeight);
     const restore = selectFlatFacing(cam, flat);
+    const mask = cam.layers.mask;
+    if (rampOff) cam.layers.disable(GLOWNET_LAYER);
     netRenderer.render(scene, cam);
+    cam.layers.mask = mask;
     restore();
     calls += netRenderer.info.render.calls;
   }
@@ -3597,6 +3676,8 @@ function setupTabs() {
  * switch is on (kept on the device). The values themselves are never kept.
  */
 const DEBUG_PANEL_KEY = "xcube-lab-debug-panel";
+/** The ⓘ the Lab's other info buttons draw. */
+const INFO_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="7.4" r="1.3" fill="currentColor"/><path d="M12 10.6v6.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 function setupDebugPanel() {
   const on = $("debug-panel-on") as HTMLInputElement;
   const tab = document.querySelector<HTMLElement>('[role="tab"][data-tab="debug"]')!;
@@ -3650,6 +3731,13 @@ function setupDebugPanel() {
     } else if (control.type === "checkbox") control.checked = t.value as boolean;
     else if (control.valueAsNumber !== t.value) control.value = String(t.value);
   };
+  // One explanation unfolded at a time, under its row; null folds them all.
+  const showTuneHelp = (shown: HTMLElement | null) => {
+    for (const help of list.querySelectorAll<HTMLElement>(".tune-help")) {
+      help.hidden = help !== shown;
+      list.querySelector(`[aria-controls="${help.id}"]`)!.setAttribute("aria-expanded", String(help === shown));
+    }
+  };
   const sync = () => {
     const all = tunables();
     if (all.some((t) => !rows.has(t.key))) {
@@ -3660,7 +3748,9 @@ function setupDebugPanel() {
         const head = document.createElement("div");
         head.className = "tune-group";
         head.textContent = group;
-        list.append(head);
+        const groupRows = document.createElement("div");
+        groupRows.className = "tune-rows";
+        list.append(head, groupRows);
         for (const t of all.filter((x) => x.group === group)) {
           const row = document.createElement("div");
           row.className = "tune-row";
@@ -3669,13 +3759,31 @@ function setupDebugPanel() {
           const label = document.createElement("label");
           label.textContent = t.label;
           const control = controlFor(t);
-          control.id = label.htmlFor = `tune-${t.key.replace(/\W/g, "-")}`;
+          const id = `tune-${t.key.replace(/\W/g, "-")}`;
+          control.id = label.htmlFor = id;
+          // The ⓘ sits beside the name, not inside its label, where a tap would also flip a switch.
+          const name = document.createElement("div");
+          name.className = "tune-name";
+          const info = document.createElement("button");
+          info.type = "button";
+          info.className = "tune-info";
+          info.innerHTML = INFO_ICON;
+          info.setAttribute("aria-label", `What ${t.label} does`);
+          info.setAttribute("aria-expanded", "false");
+          info.setAttribute("aria-controls", `${id}-help`);
+          name.append(label, info);
+          const help = document.createElement("p");
+          help.className = "tune-help";
+          help.id = `${id}-help`;
+          help.textContent = t.help;
+          help.hidden = true;
+          info.addEventListener("click", () => showTuneHelp(help.hidden ? help : null));
           const out = document.createElement("button");
           out.type = "button";
           out.className = "tune-value";
           out.addEventListener("click", () => setTunable(t.key, t.default));
-          row.append(label, control, out);
-          list.append(row);
+          row.append(name, control, out, help);
+          groupRows.append(row);
           rows.set(t.key, { control, out });
         }
       }
@@ -4734,7 +4842,7 @@ function bindUI() {
   });
   const glow = $("glow") as HTMLInputElement;
   glow.addEventListener("change", () => {
-    if (glow.checked) showBusy("Updating edge glow…");
+    if (glow.checked) showBusy("Updating the glow…");
     if (edit?.placement) {
       edit.placement.glow = glow.checked;
       drawPlacementGlow(edit.placement);
@@ -4833,7 +4941,7 @@ function bindUI() {
 /** Stickers by piece and sticker index. Flat tiles use grid directions. */
 const stickerMesh3d: any[][] = [];
 const tileMesh: any[] = [];
-let paintMaterial: { sticker: (c: Color) => any; tile: (c: Color) => any; darkTile: any; glow: (c: Color) => any[] } | null = null;
+let paintMaterial: { sticker: (c: Color) => any; tile: (c: Color) => any; darkTile: any; glow: (c: Color) => any } | null = null;
 let grayMaterial: ((c: Color, level: 1 | 2) => { sticker: any; tile: any; glow: any[] }) | null = null;
 
 interface PlacementEdit extends PlacementDraft {
@@ -4958,7 +5066,7 @@ function drawPlacementCards() {
 // The unconfirmed shape stays in place as a reference. A draft can use a piece in
 // several spots at once, so those spots share geometry but each needs its own mesh pose.
 const placementRoots: any[] = [];
-const placementGlows: GlowBand[][] = [];
+const placementGlows: StickerGlow[][] = [];
 const placementCopies: { id: number; mesh: any }[] = [];
 let placementProbeStart = 0;
 const isPieceMesh = (mesh: any) => meshes.includes(mesh) || placementRoots.includes(mesh);
@@ -4974,6 +5082,7 @@ function clearPlacementCopies() {
     volumeOcclusion.clearPieces();
     volumePiecesReady = false;
   }
+  for (const mesh of meshes) if (mesh) for (const light of lightsOf(mesh)) light.visible = true;
   placementRoots.length = 0;
   placementGlows.length = 0;
 }
@@ -4989,7 +5098,7 @@ function drawPlacements(draft: PlacementEdit) {
   clearPlacementCopies();
   placementProbeStart = probeSurfaces.length;
   for (const mesh of meshes) mesh.visible = false;
-  for (const bands of glows) for (const band of bands) band.mesh.visible = band.corner.visible = false;
+  for (const list of glows) for (const gl of list) gl.mesh.visible = false;
   // Keep the usual mesh in the confirmed spot when it also serves as a gray reference.
   const unmatched = [...P.slotPos.keys()].filter((s) => !draft.matched.has(s));
   const slots = [...draft.matched, ...unmatched];
@@ -5012,7 +5121,12 @@ function drawPlacements(draft: PlacementEdit) {
           copy.add(mesh);
           return mesh;
         };
-        placementGlows[s] = glows[id].map((band) => ({ ...band, mesh: clone(band.mesh), corner: clone(band.corner) }));
+        placementGlows[s] = glows[id].map((gl) => ({ ...gl, mesh: clone(gl.mesh) }));
+        for (const light of lightsOf(root)) {
+          const mesh = light.clone(false);
+          lightFrom(mesh, () => placementGlows[s]);
+          copy.add(mesh);
+        }
       }
       placementCopies.push({ id, mesh: copy });
       pivot.add(copy);
@@ -5053,8 +5167,10 @@ function drawPlacements(draft: PlacementEdit) {
 }
 
 function drawPlacementGlow(draft: PlacementEdit) {
+  // A gray piece is only a reference, so it has no light.
+  for (const [s, root] of placementRoots.entries()) if (root) for (const light of lightsOf(root)) light.visible = draft.glow && draft.matched.has(s);
   if (!draft.glow) {
-    for (const bands of placementGlows) for (const band of bands ?? []) band.mesh.visible = band.corner.visible = false;
+    for (const list of placementGlows) for (const gl of list ?? []) gl.mesh.visible = false;
     return;
   }
   const exposed = exposedRangesBySlot(draft.position, glowSamples, draft.matched);
@@ -5513,8 +5629,8 @@ function drawEdit() {
     drawn.occ[t] = -1;
   }
   // A sticker not painted yet is an outline (placeOverlays) with nothing under it and no glow.
-  noGlow ??= [0, 1, 2, 3].map(() => new THREE.MeshBasicMaterial({ visible: false }));
-  const blank = { sticker: noGlow[0], tile: paintMaterial.darkTile, glow: noGlow };
+  noGlow ??= new THREE.MeshBasicMaterial({ visible: false });
+  const blank = { sticker: noGlow, tile: paintMaterial.darkTile, glow: noGlow };
   const over: [number, number, Color | typeof UNPAINTED][] = [];
   for (let i = 0; i < edit.view.length; i++) {
     const want = edit.view[i];
@@ -5548,7 +5664,7 @@ function drawEdit() {
       mesh.material = mat;
       edit.painted.push(mesh);
     }
-    // The glow bands around the edge show this sticker's color too.
+    // The sticker's glow shows its color too.
     paintGlowSticker(id, local, look.glow);
   }
   placeOverlays(over);
@@ -5668,7 +5784,7 @@ function solveOptions(st: State): PlanOptions {
 }
 
 const GUIDE_COLOR_KEY = "xcube.guideFullColor";
-/** Full color: a step grays nothing, and every piece keeps its edge glow. Kept on this device. */
+/** Full color: a step grays nothing, and every piece keeps its glow. Kept on this device. */
 let guideFullColor = (() => {
   try {
     return localStorage.getItem(GUIDE_COLOR_KEY) === "1";
@@ -6776,7 +6892,7 @@ function drawGuide() {
           guideDimmed.push(mesh);
         }
         // Only the pieces the step applies to glow.
-        paintGlowSticker(c.id, d, noGlow ??= [0, 1, 2, 3].map(() => new THREE.MeshBasicMaterial({ visible: false })));
+        paintGlowSticker(c.id, d, noGlow ??= new THREE.MeshBasicMaterial({ visible: false }));
       });
     }
     if (within) {
@@ -7107,7 +7223,7 @@ function disposeTree(group: any) {
 }
 
 /** Glow materials that draw nothing, for pieces a step doesn't apply to (made on first use, once THREE is loaded). */
-let noGlow: any[] | null = null;
+let noGlow: any = null;
 
 /** The flying copies' loop, in milliseconds. */
 const GUIDE_LOOP = { TRAVEL: 2000, REST: 700, GAP: 300 };
@@ -8571,13 +8687,13 @@ function updateHighlight() {
   edit.marks = edit.highlight ? (problem?.marks ?? []) : [];
 }
 
-/** Returns every glow band to its own sticker's color. */
+/** Returns every sticker's glow to its own sticker's color. */
 function clearGlowPaint() {
   for (const list of glows) for (const gl of list ?? []) gl.paint = undefined;
 }
 
-function paintGlowSticker(id: number, index: number, materials: any[]) {
-  for (const gl of glows[id] ?? []) if (gl.stickerIndex === index) gl.paint = materials;
+function paintGlowSticker(id: number, index: number, material: any) {
+  for (const gl of glows[id] ?? []) if (gl.stickerIndex === index) gl.paint = material;
 }
 
 function renderEdit() {
@@ -8710,6 +8826,7 @@ const PROBE_PLASTIC = 0x404040;
 let probeUnstickered = 0x808080; // set to the flat view's unstickered tile color
 const probeMats = new Map<string, any>();
 let probeTarget: any = null;
+let probeLinearTarget: any = null;
 
 /** The stand-in material for a mesh: its ID code, or the color of the material it is drawn with. */
 function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
@@ -8727,9 +8844,15 @@ function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
 }
 
 /** The scene drawn by cam into a w x h offscreen buffer, as RGBA rows from the bottom ("drawn": with the meshes' own materials). */
-function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number): Uint8Array {
-  probeTarget ??= new THREE.WebGLRenderTarget(1, 1);
-  if (probeTarget.width !== w || probeTarget.height !== h) probeTarget.setSize(w, h);
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number): Uint8Array;
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "drawn", also: number | undefined, linear: true): Float32Array;
+/**
+ * The view drawn offscreen at w by h. A render target is drawn without tone mapping or
+ * exposure; `linear` draws into floats, so light past 1 reads as it is instead of clipping.
+ */
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number, linear = false): Uint8Array | Float32Array {
+  const target = linear ? (probeLinearTarget ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType })) : (probeTarget ??= new THREE.WebGLRenderTarget(1, 1));
+  if (target.width !== w || target.height !== h) target.setSize(w, h);
   const swapped: [any, any][] = [];
   pivot.traverse((o: any) => {
     if (!o.isMesh || mode === "drawn") return;
@@ -8738,19 +8861,19 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   });
   const mask = cam.layers.mask;
   cam.layers.set(layer);
-  if (also !== undefined && (also !== GLOW3D_LAYER || (edit?.placement?.glow ?? glowOn["3d"]))) cam.layers.enable(also);
+  if (also !== undefined) cam.layers.enable(also);
   const clear = renderer.getClearColor(new THREE.Color());
   const alpha = renderer.getClearAlpha();
-  const out = new Uint8Array(w * h * 4);
+  const out = linear ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);
   const flatLayer = layer === NET_LAYER || layer === GLOWNET_LAYER || (layer >= FLAT_HALO_LAYER && layer < FLAT_HALO_LAYER + 6);
   const restoreFlat = flatLayer ? selectFlatFacing(cam) : undefined;
   try {
-    renderer.setRenderTarget(probeTarget);
+    renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     if (mode === "drawn" && layer === 0) drawPuzzleView(cam);
     else renderer.render(scene, cam);
-    renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
+    renderer.readRenderTargetPixels(target, 0, 0, w, h, out);
   } finally {
     renderer.setRenderTarget(null);
     renderer.setClearColor(clear, alpha);
@@ -8761,10 +8884,15 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   return out;
 }
 
+/**
+ * The light the 3D view draws, 192 by 192, each pixel the sum of its red, green and blue,
+ * 255 to a channel at full light: before tone mapping and exposure, which only the screen
+ * applies, and without clipping, so light past full still reads brighter or darker.
+ */
 function probeDrawnLight(includeGlow: boolean) {
   const size = 192;
-  const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow ? GLOW3D_LAYER : undefined);
-  return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
+  const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow && camera.layers.isEnabled(SHAFT_LAYER) ? SHAFT_LAYER : undefined, true);
+  return Array.from({ length: size * size }, (_, i) => (pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]) * 255);
 }
 
 /** The 3D view drawn at w by h without and with the halo's outline, as probeImage gives them. */
@@ -8887,6 +9015,7 @@ function installProbe() {
     bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
+    drawLog: () => drawLog.slice(),
     // Declares a setting for the Debug panel (spec as tunable takes it, without onChange), so a test can show each kind.
     declareTunable: (key: string, spec: any) => void tunable(key, spec),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
@@ -8914,41 +9043,87 @@ function installProbe() {
     /** The 3D view's exposure and its two lights' strengths, as the Debug panel's Lighting settings set them. */
     lighting: () => ({ exposure: renderer.toneMappingExposure, key: keyLight ? keyLight.intensity / ("useLegacyLights" in renderer ? 1 : Math.PI) : null, env: scene.environmentIntensity }),
     axisDrawnFrame: probeDrawnLight,
-    placementGlowSlots: () => placementRoots.flatMap((root, slot) =>
-      camera.layers.isEnabled(GLOW3D_LAYER) && root.children.some((mesh: any) => mesh.layers.isEnabled(GLOW3D_LAYER) && mesh.visible && mesh.material.visible)
-        ? [P.slotName(slot)] : []),
-    glowStats: () => {
-      const bands = glows.flatMap((list) => list ?? []);
-      return { total: bands.length, shown: bands.filter((g) => g.mesh.visible).length, joints: bands.filter((g) => g.corner.visible).length };
+    /** Sets one of the light's settings (SHAFT_TUNING_DEFAULTS names them) until the page reloads. */
+    setShaftSetting(name: keyof ShaftTuning, value: number) {
+      shaftTuning[name].value = value;
+      requestDraw();
     },
-    glowSnapshot: () => glows.flatMap((bands) => (bands ?? []).map((g) => `${+g.mesh.visible}:${+g.corner.visible}:${g.mats.indexOf(g.mesh.material)}`)),
-    /** Sample a single band's rendered opacity along its edge. */
-    glowBandOpacity(slot: string, a: number, b: number, positions: number[]) {
-      const id = app.current.occ[slotByName(slot)], band = glows[id].find((g) => g.a === a && g.b === b);
-      if (!band?.mesh.visible) return null;
+    /** Pixels of the 3D view the light shafts change, and how many of those take a sticker's hue (not a gray). */
+    glowLightPixels: () => {
+      const n = 160, plain = probeImage(camera, 0, n, n, "drawn"), lit = probeImage(camera, 0, n, n, "drawn", SHAFT_LAYER);
+      const depth = shaftDepth ? [shaftDepth.width, shaftDepth.height] : null;
+      let changed = 0, colored = 0;
+      for (let i = 0; i < plain.length; i += 4) {
+        const d = Math.abs(lit[i] - plain[i]) + Math.abs(lit[i + 1] - plain[i + 1]) + Math.abs(lit[i + 2] - plain[i + 2]);
+        if (d < 30) continue;
+        changed++;
+        if (Math.max(lit[i], lit[i + 1], lit[i + 2]) - Math.min(lit[i], lit[i + 1], lit[i + 2]) > 60) colored++;
+      }
+      return { changed, colored, depth };
+    },
+    /** The size of the pieces' depth image the glow's light last read, and of the 3D view's drawing buffer. */
+    /** Milliseconds one drawing of the light alone takes at the 3D view's size, the median of n, each waited out by reading back a pixel. */
+    shaftDrawMs: (n = 9) => {
+      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+      const target = new THREE.WebGLRenderTarget(size.x, size.y), mask = camera.layers.mask, pixel = new Uint8Array(4);
+      const times: number[] = [];
+      try {
+        renderer.setRenderTarget(target);
+        drawShaftDepth(camera);
+        camera.layers.set(SHAFT_LAYER);
+        for (let i = 0; i < n; i++) {
+          renderer.clear();
+          renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+          const t = performance.now();
+          renderer.render(scene, camera);
+          renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+          times.push(performance.now() - t);
+        }
+      } finally {
+        camera.layers.mask = mask;
+        renderer.setRenderTarget(null);
+        target.dispose();
+      }
+      return times.sort((a, b) => a - b)[n >> 1];
+    },
+    /** Draws the light with its stickers' corners square (true) or rounded as the stickers' (false), for a test to compare. */
+    squareShaftCorners: (on: boolean) => {
+      for (const m of shaftMaterials) {
+        m.userData.corners ??= m.uniforms.cornerCount.value;
+        m.uniforms.cornerCount.value = on ? 0 : m.userData.corners;
+      }
+      requestDraw();
+    },
+    shaftDepthSize: () => ({ depth: shaftDepth ? [shaftDepth.width, shaftDepth.height] : null, view: [renderer.domElement.width, renderer.domElement.height] }),
+    /** The placement editor's spots whose piece has a light. */
+    placementGlowSlots: () => {
+      if (!camera.layers.isEnabled(SHAFT_LAYER)) return [];
+      return placementRoots.flatMap((root, slot) => lightsOf(root).some((mesh: any) => mesh.visible) ? [P.slotName(slot)] : []);
+    },
+    glowStats: () => {
+      const all = glows.flatMap((list) => list ?? []);
+      return { total: all.length, shown: all.filter((g) => g.mesh.visible).length };
+    },
+    /** Sample one sticker glow's rendered opacity along its edge. */
+    stickerGlowOpacity(slot: string, a: number, b: number, positions: number[]) {
+      const id = app.current.occ[slotByName(slot)], glow = glows[id].find((g) => g.a === a && g.b === b);
+      if (!glow?.mesh.visible) return null;
       scene.updateMatrixWorld(true);
       const hidden: any[] = [];
-      for (const list of glows) for (const gl of list ?? []) for (const mesh of [gl.mesh, gl.corner])
-        if (mesh !== band.mesh && mesh.visible) { hidden.push(mesh); mesh.visible = false; }
-      const geometry = band.mesh.geometry, attr = geometry.getAttribute("position"), openPos = geometry.getAttribute("openPosition");
-      const uv = geometry.getAttribute("uv"), openUv = geometry.getAttribute("openUv"), bits = band.mats.indexOf(band.mesh.material);
-      const localPoint = (t: number, row: number) => {
-        const points = Array.from({ length: 4 }, (_, col) => {
-          const i = row * 4 + col, cut = (col === 0 && (bits & 1)) || (col === 3 && (bits & 2));
-          return { u: (cut ? openUv : uv).getX(i), p: new THREE.Vector3().fromBufferAttribute(cut ? openPos : attr, i) };
-        });
-        for (let i = 0; i < 3; i++) if (t >= points[i].u && t <= points[i + 1].u && points[i + 1].u > points[i].u)
-          return points[i].p.lerp(points[i + 1].p, (t - points[i].u) / (points[i + 1].u - points[i].u));
-        return points[t < points[0].u ? 0 : 3].p;
-      };
-      const point = (t: number) => band.mesh.localToWorld(localPoint(t, 0).lerp(localPoint(t, 1), .4));
-      const center = point(.5), q = band.mesh.getWorldQuaternion(new THREE.Quaternion());
+      for (const list of glows) for (const gl of list ?? [])
+        if (gl.mesh !== glow.mesh && gl.mesh.visible) { hidden.push(gl.mesh); gl.mesh.visible = false; }
+      const attr = glow.mesh.geometry.getAttribute("position");
+      // Two vertices to a row, at either end of the edge (makeStickerGlow).
+      const localPoint = (t: number, row: number) =>
+        new THREE.Vector3().fromBufferAttribute(attr, row * 2).lerp(new THREE.Vector3().fromBufferAttribute(attr, row * 2 + 1), t);
+      const point = (t: number) => glow.mesh.localToWorld(localPoint(t, 0).lerp(localPoint(t, 1), .4));
+      const center = point(.5), q = glow.mesh.getWorldQuaternion(new THREE.Quaternion());
       const normal = new THREE.Vector3(...P.pieces[id].faces[a].normal).applyQuaternion(q);
       const side = new THREE.Vector3(...P.pieces[id].faces[b].normal).applyQuaternion(q);
       const dir = normal.clone().addScaledVector(side, -normal.dot(side)).normalize().addScaledVector(side, -.4).normalize();
       const cam = camera.clone(); cam.position.copy(center).addScaledVector(dir, 3); cam.lookAt(center); cam.updateMatrixWorld(true);
       try {
-        const n = 400, pixels = probeImage(cam, GLOW3D_LAYER, n, n, "drawn");
+        const n = 400, pixels = probeImage(cam, GLOWNET_LAYER, n, n, "drawn");
         return positions.map((t) => {
           const p = point(t).project(cam), x = Math.max(0, Math.min(n - 1, Math.floor((p.x + 1) * n / 2))), y = Math.max(0, Math.min(n - 1, Math.floor((p.y + 1) * n / 2)));
           return pixels[(y * n + x) * 4 + 3] / 255;
@@ -8956,10 +9131,10 @@ function installProbe() {
       } finally { for (const mesh of hidden) mesh.visible = true; }
     },
     glowPaintTrial(color: Color) {
-      const id = glows.findIndex((bands) => bands?.length);
+      const id = glows.findIndex((list) => list?.length);
       const index = glows[id][0].stickerIndex;
       const own = () => glows[id].filter((g) => g.stickerIndex === index);
-      const invisible = noGlow ??= [0, 1, 2, 3].map(() => new THREE.MeshBasicMaterial({ visible: false }));
+      const invisible = noGlow ??= new THREE.MeshBasicMaterial({ visible: false });
       try {
         paintGlowSticker(id, index, paintMaterial!.glow(color));
         syncMeshes(app.current);
@@ -8972,38 +9147,9 @@ function installProbe() {
           for (const face of piece.faces) if (face.sticker) paintGlowSticker(piece.id, face.sticker.index, invisible);
         syncMeshes(app.current);
         const focus = glows[id].every((g) => g.mesh.material.visible);
-        const other = glows.flatMap((bands, piece) => piece === id ? [] : bands ?? []).every((g) => !g.mesh.material.visible);
+        const other = glows.flatMap((list, piece) => piece === id ? [] : list ?? []).every((g) => !g.mesh.material.visible);
         return { painted, blank, focus, other };
       } finally { clearGlowPaint(); syncMeshes(app.current); }
-    },
-    glowFacing() {
-      scene.updateMatrixWorld(true);
-      const id = glows.findIndex((list) => list?.some((g) => g.mesh.visible && g.mesh.material.visible));
-      const band = glows[id]?.find((g) => g.mesh.visible && g.mesh.material.visible);
-      if (!band) return null;
-      const hidden: any[] = [];
-      for (const list of glows) for (const g of list ?? []) for (const mesh of [g.mesh, g.corner])
-        if (mesh !== band.mesh && mesh.visible) { hidden.push(mesh); mesh.visible = false; }
-      const attr = band.mesh.geometry.getAttribute("position");
-      const center = new THREE.Vector3();
-      for (const i of [1, 2, 5, 6]) center.add(new THREE.Vector3().fromBufferAttribute(attr, i));
-      center.multiplyScalar(.25);
-      band.mesh.localToWorld(center);
-      const q = band.mesh.getWorldQuaternion(new THREE.Quaternion());
-      const a = new THREE.Vector3(...P.pieces[id].faces[band.a].normal).applyQuaternion(q);
-      const b = new THREE.Vector3(...P.pieces[id].faces[band.b].normal).applyQuaternion(q);
-      const along = a.clone().addScaledVector(b, -a.dot(b)).normalize();
-      const cam = camera.clone();
-      const measure = (sign: number) => {
-        cam.position.copy(center).addScaledVector(along.clone().addScaledVector(b, sign * .4).normalize(), 3);
-        cam.lookAt(center); cam.updateMatrixWorld(true);
-        const pixels = probeImage(cam, GLOW3D_LAYER, 128, 128, "drawn");
-        let alpha = 0;
-        for (let i = 3; i < pixels.length; i += 4) alpha += pixels[i];
-        return alpha;
-      };
-      try { return { away: measure(-1), toward: measure(1) }; }
-      finally { for (const mesh of hidden) mesh.visible = true; }
     },
     /** Sample light on specific points of exposed surfaces, in the puzzle's frame. */
     drawnLightAt(points: Vec3[]) {
@@ -9063,7 +9209,7 @@ function installProbe() {
         mode: activeSolve?.mode ?? solveOptions(app.current).mode,
         fullColor: guideFullColor,
         runners: guideArrows?.visible ? guideArrows.userData.runners.length : 0,
-        /** Glow bands of the pieces the step doesn't apply to that are drawn, and that are not; and of those it does apply to that are drawn. */
+        /** Sticker glows of the pieces the step doesn't apply to that are drawn, and that are not; and of those it does apply to that are drawn. */
         otherGlow: P.pieces.filter((c) => !guide!.focus.has(c.id)).flatMap((c) => glows[c.id] ?? []).reduce((n, gl) => n + (gl.paint && gl.paint === noGlow ? 0 : 1), 0),
         otherNoGlow: P.pieces.filter((c) => !guide!.focus.has(c.id)).flatMap((c) => glows[c.id] ?? []).reduce((n, gl) => n + (gl.paint && gl.paint === noGlow ? 1 : 0), 0),
         focusGlow: [...guide.focus].flatMap((id) => glows[id] ?? []).reduce((n, gl) => n + (gl.paint ? 0 : 1), 0),
@@ -9090,11 +9236,14 @@ function installProbe() {
     pieceAtViewportEdge(includeGlow = false) {
       const size = renderer.getDrawingBufferSize(new THREE.Vector2());
       const width = size.x, height = size.y;
-      const pixels = includeGlow ? probeImage(camera, 0, width, height, "drawn", GLOW3D_LAYER) : probeImage(camera, 0, width, height, "id");
+      const pixels = includeGlow ? probeImage(camera, 0, width, height, "drawn", SHAFT_LAYER) : probeImage(camera, 0, width, height, "id");
+      // The light's haze fades out gradually rather than ending: a trace too faint to see
+      // (under 3%) may reach the edge.
+      const min = includeGlow ? 8 : 1;
       for (let x = 0; x < width; x++)
-        if (pixels[x * 4 + 3] || pixels[((height - 1) * width + x) * 4 + 3]) return true;
+        if (pixels[x * 4 + 3] >= min || pixels[((height - 1) * width + x) * 4 + 3] >= min) return true;
       for (let y = 0; y < height; y++)
-        if (pixels[y * width * 4 + 3] || pixels[(y * width + width - 1) * 4 + 3]) return true;
+        if (pixels[y * width * 4 + 3] >= min || pixels[(y * width + width - 1) * 4 + 3] >= min) return true;
       return false;
     },
     /** Height in CSS pixels of the visible pieces, excluding glow. */
@@ -9332,11 +9481,11 @@ function installProbe() {
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     },
     /**
-     * The edge glow of the piece in slot alone, as drawn by the 3D view (view "3d") or
-     * a face's flat-view camera (view "U", "F", ...): its opacity (0-1) at the point
-     * offset from the slot's center by each [face, distance], in the puzzle's frame.
+     * The glow of the piece in slot alone, as drawn by a face's flat-view camera
+     * (view "U", "F", ...): its opacity (0-1) at the point offset from the slot's center
+     * by each [face, distance], in the puzzle's frame.
      */
-    /** The colors of the bands around a sticker. */
+    /** The colors of the glow around a sticker. */
     glowColors(slot: string, face: string) {
       const s = slotByName(slot);
       const byHex = new Map(Object.entries(STICKER).map(([c, h]) => [h, c]));
@@ -9345,21 +9494,19 @@ function installProbe() {
       return [...new Set((glows[st.occ[s]] ?? []).filter((g) => g.b === local && g.mesh.material.visible)
         .map((g) => byHex.get(g.mesh.material.uniforms.color.value.getHex())))].sort();
     },
-    /** Where the glow lies: depth of a band below its face, and the radius of a rounded corner. */
-    glowShape: () => ({ depth: GLOW_DEPTH, round: GLOW_ROUND }),
     glowAt(slot: string, view: string, points: [string, number][][]) {
       const s = slotByName(slot);
       const st = edit?.shown ?? app.current;
       const id = st.occ[s];
-      const nc = netCams.find((c) => c.face === view);
-      const cam = nc ? aimNetCam(nc, pivot.quaternion) : camera;
+      const nc = netCams.find((c) => c.face === view)!;
+      const cam = aimNetCam(nc, pivot.quaternion);
       const n = 400;
-      const own = new Set((glows[id] ?? []).flatMap((g) => [g.mesh, g.corner]));
+      const own = new Set((glows[id] ?? []).map((g) => g.mesh));
       const hidden: any[] = [];
-      for (const list of glows) for (const g of list ?? []) for (const m of [g.mesh, g.corner]) if (m.visible && !own.has(m)) (hidden.push(m), (m.visible = false));
+      for (const list of glows) for (const g of list ?? []) if (g.mesh.visible && !own.has(g.mesh)) (hidden.push(g.mesh), (g.mesh.visible = false));
       let img: Uint8Array;
       try {
-        img = probeImage(cam, nc ? GLOWNET_LAYER : GLOW3D_LAYER, n, n, "drawn");
+        img = probeImage(cam, GLOWNET_LAYER, n, n, "drawn");
       } finally {
         for (const m of hidden) m.visible = true;
       }
@@ -9374,18 +9521,16 @@ function installProbe() {
       });
     },
     shadeRestError,
-    glowRestError,
     /**
-     * Whether the glow band lying in the plane of one face of the piece in slot, showing
-     * the sticker of another, is drawn now (also part-way through a turn), and whether its
-     * ends are open; faces as they are in the position shown at rest.
+     * Whether the glow lying in the plane of one face of the piece in slot, showing the
+     * sticker of another, is drawn now; faces as they are in the position shown at rest.
      */
-    glowBand(slot: string, plane: string | number, sticker: string | number) {
+    stickerGlow(slot: string, plane: string | number, sticker: string | number) {
       const s = slotByName(slot);
       const st = app.current;
       const local = (f: string | number) => typeof f === "number" ? f : ROT_DIR[ROT_INV[st.ori[s]] * 6 + COMPASS_FACES.indexOf(f)];
       const g = glows[st.occ[s]].find((g) => g.a === local(plane) && g.b === local(sticker));
-      return g ? { shown: g.mesh.visible, open: g.mats.indexOf(g.mesh.material) } : null;
+      return g ? { shown: g.mesh.visible } : null;
     },
     /**
      * Flat-view shading over every flat tile: how many tiles are shaded and how many have
@@ -9417,7 +9562,7 @@ function installProbe() {
       return { shaded, channels, edgeErr, middle, darkest, oneBand: 1 - FLAT_EDGE_DARK };
     },
     /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
-    effects: () => ({ glow3d: camera.layers.isEnabled(GLOW3D_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
+    effects: () => ({ glow3d: camera.layers.isEnabled(SHAFT_LAYER), glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)), flatGlowDrawn, shadows: !!keyLight?.castShadow, shading: aoOn["3d"] && aoOn.flat }),
     /** The color on the specified model face (null for plastic or empty). */
     model(slot: string, face: string | number) {
       return probeFaceAt(app.current, slotByName(slot), face)?.sticker?.color ?? null;

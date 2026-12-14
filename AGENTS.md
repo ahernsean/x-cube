@@ -377,7 +377,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
-  during a turn; `src/web/glow-mesh.ts`: their bands and rounded joints in three.js.
+  at rest; `src/web/glow-mesh.ts`: the flat view's sticker glow in three.js.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
   `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
@@ -394,7 +394,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 ## X-Cube Lab vocabulary
 
 - **3D view background:** in light mode a gray gradient (`--stage`), a step darker than
-  white so a white sticker's edge glow shows against it.
+  white so a white sticker's glow shows against it.
 - **3D view:** three.js r186, loaded as ES modules through an import map and a shim that
   exposes a global `THREE`. Color management is off and output is linear, to keep the
   original look; light intensities are scaled by pi for newer three.js light units.
@@ -411,8 +411,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
   Home aligns with the turn axes, so the purple and white center is up when solved.
   Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
-  pixels for edge glow. Labels and corner controls can overlap the puzzle. Pinch changes
-  `camera.zoom` from 0.5 to 2 without moving the camera; Home and edge labels keep it.
+  pixels for glow. Labels and corner controls can overlap the puzzle. Pinch changes
+  `camera.zoom` from 0.5 to 6 without moving the camera (6 so the owner can look closely at the drawing); Home and edge labels keep it.
   Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
   screen, meets the edge of the 3D view; tapping one turns the view to that face, and
@@ -552,11 +552,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   A puzzle change shows it, and so does the page opening (on the puzzle it remembers): the
   first drawing of a puzzle prepares its materials, which for
   the Axis Cube took about a second in a desktop browser and a few on an iPhone.
-  Shadows, Gloss and turning Edge glow on also use the notice for first-use work.
+  Shadows, Gloss and turning Glow on also use the notice for first-use work.
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
-- **Display panel:** the ◐ in the 3D view's corner opens the Edge glow, Shading, Shadows
-  and Gloss switches in a single column, over the view and over the edge labels. Keep
+- **Display panel:** the ◐ in the 3D view's corner opens the Glow,
+  Shading, Shadows and Gloss switches in a single column, over the view and over the edge labels. Keep
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
@@ -600,15 +600,30 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   they differ; the menu shows the value, so its readout is only a ↺ while it is changed).
   Code reads the setting's
   `value`, or hands the setting itself to three.js as a uniform, or gives an `onChange`
-  for what must be redone. Under the heading, "Tunable settings. Tap a value to reset it to its default."
+  for what must be redone. Every setting says what it does (`help`, required: the typecheck
+  and `tunable` refuse one without it), and an ⓘ beside its name unfolds that under its row,
+  one at a time (the owner forgot what some settings did; an unfolding line suits a phone
+  better than a floating panel). Under the heading, "Tunable settings. Tap ⓘ for what one
+  does, and a changed value to reset it to its default."
   A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones
   as JSON, to hand to an agent to make them the defaults. The values are never kept: the
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
   the changed ones (`tuning`) but Paste debug info doesn't set them. For a pull request
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
-  lighting's exposure, key light and room light are declared there for good (group
-  Lighting).
+  lighting's exposure, key light and room light are declared there for now (group
+  Lighting), as an example of a setting in use. The **FPS** switch (group Drawing,
+  `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
+  labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
+  rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
+  "Idle" when none were. The Lab draws only when something changes, so a quarter turn is
+  about 200 ms of drawing: counted over the whole second, a smooth turn read as 12 FPS, and
+  a rest isn't a slow frame either. The two numbers differ where a hitch hides in a good
+  average (55 frames at 16 ms and one of 100 ms). Each is green, yellow or red: at least 50
+  FPS good and under 30 bad (`FPS_RATING`); at most 20 ms good and over 50 bad
+  (`FRAME_MS_RATING`). It counts only while it is on.
+  The comment at the top of `src/web/tuning.ts` shows how to declare each kind (a slider,
+  a switch, a menu).
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
@@ -668,7 +683,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   It is drawn only while some of it is on screen (`netOnScreen`, an IntersectionObserver):
   on a phone the Flat panel keeps its size beside the others in the carousel, and drawing it
   there was nine tenths of the Lab's drawing. Each of its six cameras draws only the
-  squares and glow bands that face it.
+  squares and sticker glow that face it.
 - **State code** (a disclosure in Saved states): one single-line field, with Copy and Load
   beside the heading. It shows the current position's code as a read-out (no fill), drawn
   over the field at the size that fits it on one line, measured (13px at most, about 9.5px on an iPhone);
@@ -691,16 +706,59 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   fits inside the solved shell. The CLI status line reports the shape name,
   adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
   The CLI's `encode` command reports whether the puzzle is in its home shape.
-- **Edge glow:** a soft band at a depth discontinuity, in the color of the sticker around
-  the edge. No glow means that side has no sticker. Only shown where the side face points
-  away from the viewer or is edge-on. Where two visible faces of one piece meet, the
-  hidden sticker's glow continues around the corner between them, rounded like the
-  sticker's corner; elsewhere a glow fades out at its ends, and always in the flat view,
-  which sees only one side of a corner. Recomputed every frame during turns, from where
-  the pieces are right then: a face between a turning layer and its neighbors is
-  exposed, and glows, from just after the turn starts until just before it ends. The
-  bands and their joints are built from each piece's faces and edges for every puzzle;
-  Flat uses the same bands with their ends faded.
+- **Glow:** the Display panel's switch for the glow of stickers that face away. In
+  the 3D view it is the light from each hidden sticker (below). In the flat view it is
+  each sticker's glow along its edges (`StickerGlow`), soft, at a depth discontinuity, in
+  the sticker's color, with the light's profile (below). No glow means that side has no
+  sticker. A sticker's glow along an edge shows only where the side face points away from
+  the viewer or is edge-on, and fades out at its ends, since the flat view sees only one
+  side of a corner. It is built from each piece's faces and edges for every puzzle.
+- **Light** (`src/web/glow-shaft.ts`), the 3D view's glow: light from each hidden sticker,
+  a shaft standing on the sticker's outline with
+  sides straight out from it (no widening: the owner wants the gaps between stickers to
+  show in the haze), whose shader steps along the line of sight adding up a haze's glow.
+  Its corners are rounded as the sticker's are, circular arcs of the same radius on every
+  puzzle (past each corner's chord, a point's distance from the arc's middle in the face's
+  plane; `shaftInside` is the same test in script): square, they drew a spike of light past
+  the point of an Axis Cube sticker turned away from the viewer. Each line of sight finds the
+  corners it passes (at most two) once, with their terms along it, so a sample costs a
+  few multiplications and a square root more; the probe's `shaftDrawMs` measured the light's
+  pass 8 to 13% slower than with square corners, in a software renderer.
+  The line of sight ends at the nearest piece, read from a depth image of the pieces drawn
+  just before (`drawShaftDepth`, at the size of the image being drawn): the occupied
+  volume, a tenth of a piece to a cell, cut the haze into blocks along the Axis Cube's
+  thin pieces. The light reads no occupied volume: between a point of it and its
+  sticker lies mostly the spot the sticker faces, which is always empty (no sticker is
+  ever covered), and darkening the light where the volume had a piece there changed no
+  pixel in 56 positions and views, nor part-way through turns. Haze in front of a piece is as
+  bright as anywhere else (dimming it hid a red glow beside the piece it came from, the
+  owner saw). Its settings (`SHAFT_TUNING_DEFAULTS`, uniforms shared by every shaft as
+  `shaftTuning`; tuned by eye in the Debug panel, then made fixed, and the probe's
+  `setShaftSetting` changes one for a test): the light's
+  height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
+  its density at the sticker, its overall strength, and the
+  range over which it fades as the sticker turns toward the camera (`fadeStart`, `fadeEnd`: the
+  dot product of the sticker's normal and the direction from its middle to the camera,
+  taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's
+  light faced the camera less than the near ones, and a cutoff there left floating
+  dashes, as the owner saw on an iPad; -0.3 and 0.3). A light h tall seen at an
+  angle stands out about sqrt(1 - facing^2) h past the puzzle's edge, so the
+  shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
+  `SHAFT_DEPTH`) and every light shows about Height wide, as the edge glow it replaced did; with a
+  fixed height, the back's blue light from in front and above, seen nearly end-on, was a sliver
+  unless the sides' lights grew 1.5 times as wide as that edge glow. The defaults, Height 0.38,
+  At the sticker 17, Overall 0.76, are the owner's, set by eye on an iPad from several views,
+  starting from the closest of 245 settings to that edge glow from in front and above (Height 0.25,
+  At the sticker 25, Overall 0.9, fading from -0.05 to 0.25). It takes each sticker's color from its flat glow's
+  material, so the step guide's grays and the editor's paint carry over. The flat view's
+  glow has the light's profile across it (`FLAT_LIGHT`; every glow
+  material reads one shared texture, `glowMap`): measured from the 3D view's light at
+  the defaults, seen edge-on (Front view, solved X-Cube, the right extension's stickers), it
+  is 0.7 opaque to 0.1 of a piece past the sticker's face, then a smoothstep to nothing at
+  0.35 (a straight line fitted five times worse). Seen straight on, every hidden sticker in
+  the flat view is edge-on, so a single ramp is all the light would show there, and it
+  needs no rounded corners at that size. It shows only at rest (`turning`): while a layer
+  turns the flat view draws no glow. In the Axis Cube's placement editor only confirmed pieces have a light, a copy of a piece used in two spots its own (`lightFrom`), and gray pieces none.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow
@@ -721,11 +779,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,
   and its own dimmer copy of the environment so faces don't mirror the room. Neutral tone
-  mapping (exposure 1.15) compresses bright values instead of clipping them, which keeps
+  mapping (exposure 1.33) compresses bright values instead of clipping them, which keeps
   well-lit yellow distinct from white; stickers have a reduced sheen for the same reason.
 - **Gloss:** the stickers' laminated film, as a clear coat over the color. Its surface
   comes from a small texture generated in code (broad soft crinkles, tiny nicks and
-  dents, patches of more and less shine), turned and offset differently on each sticker. Only the
+  dents, patches of more and less shine), turned and offset differently on each sticker
+  from a frame along its face's first edge (`polygonSticker`, the same on every puzzle). Only the
   coat carries the crinkles, so they show in reflections while the color stays smooth.
   The Gloss switch turns it off.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on
@@ -746,7 +805,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
     in view, or favors a short rotation that keeps the last matched piece visible.
     It uses 750 ms per quarter rotation and respects reduced motion. The axis pills
     and Hold line name confirmed centers. Unmatched axes have neutral pills that
-    still turn the view. Edit switches **Edge glow** off temporarily. The Display switch
+    still turn the view. Edit switches **Glow** off temporarily. The Display switch
     can turn it on for confirmed pieces, and Done and Cancel restore the person's
     saved setting. Gray pieces have no glow.
     Piece names use the colors and where the piece sits in the mechanism (center, edge,
@@ -822,7 +881,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
     core face bared again shows the color it had, and a piece put back the color it had
     (the owner's choice, after the white and yellow carried out made a play-tester's edit
     unfixable). A sticker not painted yet (`UNPAINTED`) fits any color
-    and is drawn as a dashed outline on the plastic, with no edge glow; the line counts
+    and is drawn as a dashed outline on the plastic, with no glow; the line counts
     them ("6 stickers have no color yet", with a halo on their pieces), and Done waits
     for them. Where a piece's stickers are follows from the shape around it alone
     (`draftColors`), so a sticker can be painted while the shape is still wrong. A core
@@ -834,7 +893,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
     `Draft.faces`, kept in debug info). Until
     every center is painted, the center arrangement isn't checked.
   - **Painting:** pick a color, then tap stickers; a tap on a sticker that already shows the
-    picked color clears it (no color yet). A painted sticker's edge glow takes the
+    picked color clears it (no color yet). A painted sticker's glow takes the
     paint too. Each paint is refit to pieces
   (`fitColors` in `src/core/edit.ts`), and a line says "Valid", or "Not valid:" with what's
   wrong: no piece of that kind can have a color ("An X-face corner must be ...", or, on a
@@ -991,7 +1050,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   where it belongs (stickers and flat-view tiles; one gray for every color at each
   level, so a gray white can't be taken for a white). **Full color**, a small switch beside
   the counts and kept on the device, turns the grays off: every piece keeps its colors
-  and its edge glow, for someone who wants to match the screen to the puzzle in hand
+  and its glow, for someone who wants to match the screen to the puzzle in hand
   rather than see what a step is for; the paths stay. Before the step's first turn, **paths** in the 3D view
   show where each piece it moves will go and how it will be turned: a path follows one of
   the piece's stickers, in that sticker's color with a dark casing, leaving the sticker and
@@ -1067,7 +1126,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   stickers as they are and arrives showing them as they will be), rests where it
   arrives, vanishes, and after a short gap the loop starts again; none of this moves
   where the device asks for reduced motion. Only the pieces the step applies to have
-  edge glow. The ⓘ beside the 3D view explains how to read the paths.
+  glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second
   drawing that passes only behind what is already drawn, without the path's dark
   casing), so a path on the far side can't be taken for one on the near side.
@@ -1209,13 +1268,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   is drawn where: the screen position of a sticker's center, and, for a point of the 3D
   view or a cell of the flat view, the slot, face and color drawn there (the slot and face
   from the piece's mesh, so a misdrawn piece shows up), and the stickers the model
-  turns toward the camera that are not drawn, and how strong one piece's edge glow is at
+  turns toward the camera that are not drawn, and how strong one piece's glow is at
   a point in either view. It draws into its own offscreen buffer (an
-  ID pass and a plain-color pass), so the views don't change. Its fault methods misdraw
+  ID pass and a plain-color pass), so the views don't change. The light it reads for
+  the `shading:` tests (`drawnLight`, `drawnLightAt`) is drawn into floats, before tone
+  mapping and exposure (a render target gets neither; only the screen does), so the
+  tests measure the shading itself and light past full reads as it is: drawn into bytes,
+  the brightest part of a white sticker clipped to 255 where the screen showed a gradient. Its fault methods misdraw
   pieces on purpose, so a test can check that the drawing checks catch them. It also
-  reports what the effect switches control, how far the shading and the glow computed
-  during a turn are, at its start, from those at rest, and whether one glow band is drawn
-  right now (also part-way through a turn).
+  reports what the effect switches control, how far the shading computed during a turn
+  is, at its start, from the shading at rest, and whether one sticker's glow along an edge is drawn right now.
   Gestures read event timestamps, not handler time, so a slow frame can't change what a
   gesture means.
 

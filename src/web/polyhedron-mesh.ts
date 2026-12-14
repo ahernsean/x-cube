@@ -116,14 +116,12 @@ export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace
 }
 
 /** Round the corners of the sticker and leave a small border on the flat part of the plastic. */
-export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset: number, inset = 0.014, cornerRadius = 0.075, curve: PieceLook["stickerCurve"] = "circular") {
+export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset: number, inset = 0.014, cornerRadius = 0.075) {
   const center = new THREE.Vector3(...centroid(face.vertices));
   const n = new THREE.Vector3(...face.normal);
-  const u = curve === "quadratic"
-    ? (Math.abs(n.x) > 0.5 ? new THREE.Vector3(0, 0, -Math.sign(n.x)) : new THREE.Vector3(Math.abs(n.z) > 0.5 ? Math.sign(n.z) : 1, 0, 0))
-    : new THREE.Vector3(...face.vertices[0]).sub(center).normalize();
-  // The grid-aligned film direction is projected for tilted faces as well.
-  if (curve === "quadratic") u.addScaledVector(n, -n.dot(u)).normalize();
+  // The sticker's frame runs along its face's first edge, which also lines up the gloss film.
+  const u = new THREE.Vector3(...face.vertices[1]).sub(new THREE.Vector3(...face.vertices[0]));
+  u.addScaledVector(n, -n.dot(u)).normalize();
   const v = new THREE.Vector3().crossVectors(n, u);
   const points = face.vertices.map((p) => {
     const rel = new THREE.Vector3(...p).sub(center);
@@ -157,14 +155,11 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
     const arcCenter = prev.add(next).normalize().multiplyScalar(Math.hypot(setback, radius)).add(p);
     const start = enter.clone().sub(arcCenter).angle();
     const end = leave.clone().sub(arcCenter).angle();
-    if (curve === "quadratic") {
-      if (i === 0) shape.moveTo(enter.x, enter.y); else shape.lineTo(enter.x, enter.y);
-      shape.quadraticCurveTo(p.x, p.y, leave.x, leave.y);
-    } else shape.absarc(arcCenter.x, arcCenter.y, radius, start, end);
+    shape.absarc(arcCenter.x, arcCenter.y, radius, start, end);
   });
   shape.closePath();
   return {
-    geometry: new THREE.ShapeGeometry(shape, curve === "quadratic" ? 4 : 6),
+    geometry: new THREE.ShapeGeometry(shape, 6),
     position: center.addScaledVector(n, faceOffset + 0.002),
     rotation: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, v, n)),
   };

@@ -830,7 +830,7 @@ labTest("drawing: the views are drawn only when something in them changes", asyn
     return { view: b.view - a.view, flat: b.flat - a.flat };
   };
   const rest = await frames(600);
-  check(rest.view === 0 && rest.flat === 0, `at rest nothing is drawn (${JSON.stringify(rest)} frames in 0.6 s)`);
+  check(rest.view === 0 && rest.flat === 0, `at rest nothing is drawn (${JSON.stringify(rest)} frames in 0.6 s${rest.view ? `; why: ${(await probe("drawLog")).slice(-rest.view).join(" | ")}` : ""})`);
   await page.click(`[data-tab="turn"]`);
   await page.waitForTimeout(500);
   const before = (await probe("drawCount")).view;
@@ -887,6 +887,12 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(near(light.exposure, 1.5) && near(light.key, 0.8), `its sliders set the 3D view's exposure and key light (${JSON.stringify(light)})`);
   const r = await readout("light.exposure");
   check(r.text === "1.50" && r.changed, `a changed value shows in the highlight (${JSON.stringify(r)})`);
+  const fonts = await page.$eval('[data-tune="light.exposure"]', (row) => [row, row.querySelector(".tune-value")].map((e) => {
+    const { fontFamily, fontVariantNumeric } = getComputedStyle(e);
+    return { fontFamily, fontVariantNumeric };
+  }));
+  check(fonts[1].fontFamily === fonts[0].fontFamily && fonts[1].fontVariantNumeric === "tabular-nums",
+    `its values are in the panel's own font, with digits of one width (${fonts[1].fontFamily}; ${fonts[1].fontVariantNumeric})`);
   const info = JSON.parse(await page.evaluate(() => window.xcubeProbe.debugInfo()));
   check(near(info.tuning?.["light.exposure"], 1.5) && near(info.tuning?.["light.key"], 0.8) && !("light.env" in (info.tuning ?? {})), `debug info names the settings changed (${JSON.stringify(info.tuning)})`);
   const focusedReset = await page.$eval('[data-tune="light.exposure"]', (row) => {
@@ -896,11 +902,11 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
     return { focused: document.activeElement === input, value: input.valueAsNumber };
   });
   light = await probe("lighting");
-  check(focusedReset.focused && near(focusedReset.value, 1.15) && near(light.exposure, 1.15) && near(light.key, 0.8),
+  check(focusedReset.focused && near(focusedReset.value, 1.33) && near(light.exposure, 1.33) && near(light.key, 0.8),
     `reset moves the slider thumb and restores the light while the slider has focus (${JSON.stringify(focusedReset)})`);
   await page.$eval("#tune-reset", (el) => el.click());
   light = await probe("lighting");
-  check(near(light.key, 0.45) && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(light)})`);
+  check(near(light.key, 0.78) && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(light)})`);
   await slide("light.exposure", 1.6);
   await page.click('[data-tab="debug"]');
   await page.reload();
@@ -910,13 +916,13 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(s2.tab && s2.panel && await page.$eval("#debug-panel-on", (e) => e.checked), "the switch is kept on the device");
   const sel = await page.$eval('#tabs [aria-selected="true"]', (t) => t.dataset.tab);
   check(sel === "debug", `its tab, selected, is the one shown after a reload, as any panel's is (${sel})`);
-  check(near(light.exposure, 1.15), `a value is not: the Lab opens at the defaults (${JSON.stringify(light)})`);
+  check(near(light.exposure, 1.33), `a value is not: the Lab opens at the defaults (${JSON.stringify(light)})`);
   check(!(await page.evaluate(() => "tuning" in JSON.parse(window.xcubeProbe.debugInfo()))), "with nothing changed, debug info has no tuning");
 });
 
 labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a menu, each reset by a tap", async ({ page, check, probe }) => {
-  await probe("declareTunable", "test.switch", { label: "A switch", group: "Kinds", default: true });
-  await probe("declareTunable", "test.menu", { label: "A menu", group: "Kinds", default: "neutral", options: ["neutral", { value: "aces", label: "ACES filmic" }] });
+  await probe("declareTunable", "test.switch", { label: "A switch", group: "Kinds", help: "A test setting.", default: true });
+  await probe("declareTunable", "test.menu", { label: "A menu", group: "Kinds", help: "A test setting.", default: "neutral", options: ["neutral", { value: "aces", label: "ACES filmic" }] });
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
   await page.keyboard.press("Escape");
@@ -942,6 +948,63 @@ labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a me
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((r) => ({ key: r.dataset.tune, info: !!r.querySelector(".tune-info"), help: r.querySelector(".tune-help")?.textContent ?? "", hidden: r.querySelector(".tune-help")?.hidden })));
+  check(rows.length >= 4 && rows.every((r) => r.info && r.help.length > 20 && r.hidden), `every setting has an ⓘ and an explanation, folded (${JSON.stringify(rows.map((r) => [r.key, r.help.length]))})`);
+  const state = () => page.$$eval("#tune-list .tune-row", (els) => Object.fromEntries(els.map((r) => [r.dataset.tune, { open: !r.querySelector(".tune-help").hidden, expanded: r.querySelector(".tune-info").getAttribute("aria-expanded") }])));
+  await page.click('[data-tune="light.exposure"] .tune-info');
+  let s = await state();
+  check(s["light.exposure"].open && s["light.exposure"].expanded === "true" && Object.values(s).filter((x) => x.open).length === 1, `a tap on Exposure's ⓘ unfolds its explanation alone (${JSON.stringify(s)})`);
+  const box = await page.$eval('[data-tune="light.exposure"] .tune-help', (e) => { const h = e.getBoundingClientRect(), r = e.closest(".tune-row").querySelector("input").getBoundingClientRect(); return { below: h.top >= r.bottom - 1, width: h.width }; });
+  check(box.below && box.width > 200, `it unfolds under the row, across it (${JSON.stringify(box)})`);
+  await page.click('[data-tune="debug.fps"] .tune-info');
+  s = await state();
+  check(s["debug.fps"].open && !s["light.exposure"].open && s["light.exposure"].expanded === "false", `opening another folds the first (${JSON.stringify(s)})`);
+  check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "the ⓘ beside a switch doesn't flip it");
+  await page.click('[data-tune="debug.fps"] .tune-info');
+  s = await state();
+  check(Object.values(s).every((x) => !x.open), "a second tap folds it");
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
+  const starts = await page.$$eval('#tune-list [data-tune^="light."] input[type="range"]', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+  check(starts.length === 3 && new Set(starts).size === 1, `within a group the sliders line up, whatever the length of each name (${starts.join(", ")})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
+labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D view's frame rate over it", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const row = await page.$eval('[data-tune="debug.fps"]', (r) => ({ kind: r.dataset.kind, checked: r.querySelector("input").checked, label: r.textContent }));
+  check(row.kind === "switch" && !row.checked && row.label.includes("FPS"), `the panel has an FPS switch, off to begin with (${JSON.stringify(row)})`);
+  check(await page.$eval("#fps", (e) => e.hidden), "with it off there is no readout");
+  await page.click("#tune-debug-fps");
+  await page.locator('[data-tab="turn"]').click();
+  // Turns queued back to back keep the view drawing long enough for a slow software renderer.
+  await page.evaluate(() => { for (let i = 0; i < 8; i++) document.querySelector('.mv[data-move="R"]').click(); });
+  await page.waitForFunction(() => document.getElementById("fps").children.length === 2, null, { timeout: 5000 }).catch(() => {});
+  const moving = await page.$eval("#fps", (e) => ({ shown: !e.hidden, lines: [...e.children].map((l) => [l.textContent, l.dataset.rating]) }));
+  const ratings = ["good", "fair", "poor"];
+  check(moving.shown && moving.lines.length === 2 && /^\d+ FPS$/.test(moving.lines[0][0]) && /^max \d+ ms$/.test(moving.lines[1][0]) && moving.lines.every(([, r]) => ratings.includes(r)),
+    `while the puzzle turns it reads the rate and the longest wait, each rated for its color (${JSON.stringify(moving)})`);
+  const colors = await page.evaluate(() => ["good", "fair", "poor"].map((r) => {
+    const line = document.createElement("span");
+    line.dataset.rating = r;
+    document.getElementById("fps").append(line);
+    const color = getComputedStyle(line).color;
+    line.remove();
+    return color;
+  }));
+  check(new Set(colors).size === 3, `good, questionable and bad each have their own color (${colors.join("; ")})`);
+  await settle();
+  await page.waitForFunction(() => document.getElementById("fps").textContent === "Idle", null, { timeout: 3000 });
+  check(true, "at rest, with nothing drawn for a second, it reads Idle");
+  await page.locator('[data-tab="debug"]').click();
+  await page.click("#tune-debug-fps");
+  check(await page.$eval("#fps", (e) => e.hidden), "switched off, the readout goes");
+}, { motion: true, context: { viewport: { width: 390, height: 844 } } });
+
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
   // On a phone the Flat panel sits beside the others in the carousel, keeping its size, so
   // only whether it is in sight can tell it is hidden. A turn draws the views, so it is
@@ -961,7 +1024,7 @@ labTest("drawing: the flat view is drawn only while it is on screen", async ({ p
   await page.waitForFunction((before) => window.xcubeProbe.drawCount().flat > before, before);
   const shown = (await probe("drawCount")).flat - before;
   check(shown > 0, `once the Flat panel shows, it is drawn (${shown} frames)`);
-  // Each of the six cameras draws only the squares and glow bands facing it. Drawing all
+  // Each of the six cameras draws only the squares and stickers' glow facing it. Drawing all
   // 372 squares (62 pieces, six faces each) for each camera took 2,232 calls by itself.
   // A piece's plastic has two segments across each rounded edge: 5 by 5 on each side.
   const tris = await probe("bodyTriangles");
@@ -1309,47 +1372,37 @@ labTest("axis: rounded pieces carry all their stickers and shading darkens reces
   check(on.every((p, i) => Math.abs(p - restored[i]) < 3), "re-enabling Shading restores the same contact shadows");
 }, { url: hostedUrl });
 
-labTest("axis: edge glow bands follow angled faces and turns", async ({ page, check, probe, play, settle, flip }) => {
+labTest("axis: the glow follows angled faces and turns", async ({ page, check, probe, play, settle, flip }) => {
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
   const changed = (a, b) => a.filter((p, i) => Math.abs(p - b[i]) > 16).length;
   const solved = await probe("axisDrawnFrame");
   const solvedGlow = await probe("axisDrawnFrame", true);
   const initial = await probe("glowStats");
-  check(initial.total === 132 && initial.shown > 0 && initial.joints > 0, `angled sticker edges make bands and joined corners (${JSON.stringify(initial)})`);
-  const facing = await probe("glowFacing");
-  check(facing && facing.away > 1000 && facing.toward < facing.away * .05, `a band appears when its sticker faces away and fades when it faces the viewer (${JSON.stringify(facing)})`);
+  check(initial.total === 132 && initial.shown > 0, `angled sticker edges have glow (${JSON.stringify(initial)})`);
   const paint = await probe("glowPaintTrial", "P");
   check(paint.painted && paint.blank && paint.focus && paint.other, `paint, unpainted stickers and the step focus use the piece's sticker index (${JSON.stringify(paint)})`);
-  check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its edge glow (${changed(solved, solvedGlow)} pixels)`);
-  check((await probe("glowRestError")) === 0, "the glow at the start of every turn matches the rest position");
+  check(changed(solved, solvedGlow) > 20, `the solved puzzle shows its glow (${changed(solved, solvedGlow)} pixels)`);
   await page.locator('[data-tab="turn"]').click();
   await play("R");
-  const partial = await probe("glowBand", "B", 2, 0);
-  check(partial?.shown, `the exposed sticker edge glows beside a partially covered face (${JSON.stringify(partial)})`);
-  const exposedEnd = await probe("glowBand", "UB", 2, 0);
+  const partial = await probe("stickerGlow", "B", 2, 0);
+  check(partial?.shown, `the exposed sticker glows beside a partially covered face (${JSON.stringify(partial)})`);
+  const exposedEnd = await probe("stickerGlow", "UB", 2, 0);
   check(exposedEnd?.shown, `an exposed edge end glows even when its midpoint is covered (${JSON.stringify(exposedEnd)})`);
-  const partialOpacity = await probe("glowBandOpacity", "D", 2, 1, [.25, .57]);
+  const partialOpacity = await probe("stickerGlowOpacity", "D", 2, 1, [.25, .57]);
   check(partialOpacity && partialOpacity[0] < .05 && partialOpacity[1] > .1, `the covered part of the edge has no glow, while its exposed end glows (${JSON.stringify(partialOpacity)})`);
   await play("R U F' M2");
   const turned = await probe("axisDrawnFrame");
   const turnedGlow = await probe("axisDrawnFrame", true);
   check(changed(turned, turnedGlow) > 20 && changed(solvedGlow, turnedGlow) > 500, "the turned position draws glow beside its pieces");
-  check((await probe("glowRestError")) === 0, "the shuffled glow also matches the start of every turn");
-  const beforeTurn = await probe("glowSnapshot");
-  await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
-  await page.fill("#alg", "R"); await page.click("#load"); await page.click("#fwd");
-  await page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done !== null && t.done > .2 && t.done < .9; });
-  const during = await probe("glowSnapshot");
-  check(during.some((v, i) => v !== beforeTurn[i]), "bands and joints respond while a layer turns");
-  await settle();
+  await play("R");
   const afterTurn = await probe("axisDrawnFrame");
   const afterTurnGlow = await probe("axisDrawnFrame", true);
   await flip("glow", false);
   await settle();
   const hidden = await probe("axisDrawnFrame", true);
-  check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Edge glow off clears the bands");
-}, { url: hostedUrl, motion: true });
+  check(changed(afterTurn, hidden) === 0 && changed(afterTurnGlow, hidden) > 20, "turning Glow off clears the light");
+}, { url: hostedUrl });
 
 labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and positions", async ({ page, check, probe, play, settle, sweep3d, sweepFlat }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
@@ -1871,7 +1924,8 @@ labTest("busy: enabling Shading after loading with it off gives the first draw a
 }, {
   url: hostedUrl,
   expand: false,
-  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}')`,
+  // With Glow off too: the light reads the occupied field, so with it on the field is built at load.
+  initScript: `localStorage.setItem("xcube-lab-shading", '{"3d":false,"flat":false}'); localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
 });
 
 for (const startup of ["xcube", "axis"]) {
@@ -1901,7 +1955,7 @@ for (const startup of ["xcube", "axis"]) {
       check(await unchanged(), `Shading ${enabled ? "on" : "off"} uses the warmed programs`);
     }
     await flip("glow", true);
-    check(await unchanged(), "enabling Edge glow uses the warmed programs");
+    check(await unchanged(), "enabling Glow uses the warmed programs");
     const debug = JSON.parse(await probe("debugInfo")).shaderWarmup;
     check(debug.finishedMs > 0 && debug.longestSliceMs >= 0 && debug.firstFrameMs[startup] > 0, "Copy debug info includes warm-up and first-frame times");
   }, {
@@ -2011,7 +2065,7 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
     } else { await probe("restoreDebug", saved); await settle(); }
     check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: debug info restores zoom`);
     await zoomGesture(page, [[-10, 0], [10, 0]], [[-100, 0], [100, 0]]); await settle();
-    check(await probe("viewZoom") === 2, `${id}: zoom in is capped at twice the fit`);
+    check(await probe("viewZoom") === 6, `${id}: zoom in is capped at six times the fit`);
     const headOn = JSON.parse(await probe("debugInfo"));
     headOn.view = [0, 0, 0, 1];
     await probe("restoreDebug", JSON.stringify(headOn)); await settle();
@@ -2078,7 +2132,7 @@ labTest("zoom: guide paths remain attached and clip at the viewport", async ({ p
   const paths = (await probe("guide")).paths;
   await zoomGesture(page, [[-20, 0], [20, 0]], [[-60, 0], [60, 0]]); await settle();
   const viewport = await probe("guidePathViewport");
-  check(await probe("viewZoom") === 2 && JSON.stringify((await probe("guide")).paths) === JSON.stringify(paths), "zoom keeps the guide paths attached to the same pieces");
+  check(Math.abs(await probe("viewZoom") - 3) < 0.02 && JSON.stringify((await probe("guide")).paths) === JSON.stringify(paths), "zoom keeps the guide paths attached to the same pieces");
   check(viewport.inside > 0 && viewport.outside > 0, `paths extending beyond the 3D canvas are clipped by its viewport (${JSON.stringify(viewport)})`);
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
@@ -2815,7 +2869,8 @@ labTest("playback: play then stop plays no queued turn; the speed slider's range
   const tip = () => page.$eval("#speed-tip", (el) => ({ text: el.textContent, on: el.classList.contains("on"), opacity: Number(getComputedStyle(el).opacity) }));
   const moving = await tip();
   await page.$eval("#speed", (el) => el.dispatchEvent(new Event("change")));
-  await page.waitForTimeout(1600);
+  // It hides after a delay and then fades: wait for the fade, not a fixed time, which a busy machine's timers outrun.
+  await page.waitForFunction(() => Number(getComputedStyle(document.getElementById("speed-tip")).opacity) < 0.05, null, { timeout: 5000 }).catch(() => {});
   const after = await tip();
   await page.$eval("#speed", (el) => {
     el.value = "100";
@@ -3041,7 +3096,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
     check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
-      "all four switches are reachable and stacked in one column");
+      `all six switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
 
@@ -3063,7 +3118,7 @@ labTest("shading: the shadow fades across a sticker beside a taller extension", 
   const stripe = volume.slice(0, 5);
   check(stripe.every((value, i) => i === 0 || value < stripe[i - 1]),
     `the sticker darkens steadily toward the wall (${stripe.map((v) => v.toFixed(1)).join(", ")})`);
-  const approved = [247, 231, 187, 144, 119];
+  const approved = [289, 271, 201, 144, 119];
   check(stripe.every((value, i) => Math.abs(value - approved[i]) < 5),
     "the gradient retains the approved brightness across the sticker");
 
@@ -3097,7 +3152,7 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
     return sum / ((right - left) * (bottom - top));
   };
   const shade = mean(volume, 87, 108, 40, 71);
-  check(Math.abs(shade - 115.3) < 5,
+  check(Math.abs(shade - 130.9) < 5,
     `the recessed sticker retains its brightness (${shade.toFixed(1)})`);
 
   let dip = 0;
@@ -3112,8 +3167,8 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
 
 // Hold a right turn part-way through to sample the exposed gap and an open sticker.
 for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
-  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5, 172.7],
-  ["cube3", "FR", [86, 89], [118, 53], 20.4, 96.3],
+  ["xcube", "Fx.R", [110, 104], [92, 46], 52.8, 221.4],
+  ["cube3", "FR", [86, 89], [118, 53], 26.0, 105.6],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
     const at = await probe("sticker", grip, "F");
@@ -3145,9 +3200,9 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
   });
 }
 
-// ---- The effect switches, edge glow and shading.
+// ---- The effect switches, glow and shading.
 
-labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
+labTest("effects: Gloss, Glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
   // The Gloss switch turns the sticker film off and on without errors.
   await flip("gloss", false);
   await flip("gloss", true);
@@ -3163,68 +3218,153 @@ labTest("effects: Gloss, Edge glow, Shading and Shadows switch off and on, and t
   for (const id of ["glow", "shade", "shadows"]) await flip(id, true);
   const on = await effects();
   for (const [i, id] of ["glow", "shade", "shadows"].entries()) await flip(id, initial[i]);
-  check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Edge glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
+  check(offOk && on.glow3d && on.glowFlat && on.shadows && on.shading, `Glow, Shading and Shadows switch their effects off and on (off: ${JSON.stringify(off)})`);
 });
 
-labTest("edge glow: wraps around a piece's corner where two visible faces meet, and fades out elsewhere", async ({ check, probe }) => {
-  // Solved, from the Home view, Rx.UB shows its U and R faces and hides its blue B sticker.
-  // Along the rounded corner the glow is about as strong as along either edge (no gap, and
-  // no brighter seam where pieces meet), and it does not reach the square corner the two
-  // bands would make if they met in a sharp fold. Rx.B, below it, has no exposed face
-  // beside the R-B edge's ends, so its glow fades out at the corner. The flat view sees
-  // only one side of a corner, so there it fades out too.
-  const glowAt = (slot, view, pts) => probe("glowAt", slot, view, pts);
-  const { depth, round } = await probe("glowShape");
-  const arc = [0, 22.5, 45, 67.5, 90].map((deg) => (deg * Math.PI) / 180);
-  const wrap = [];
-  for (const out of [0.55, 0.65]) {
-    const [u, r, square, ...corner] = await glowAt("Rx.UB", "3d", [
-      [["U", depth], ["B", out]],
-      [["R", depth], ["B", out]],
-      [["U", 0.5], ["R", 0.5], ["B", out]],
-      ...arc.map((t) => [["U", depth - round + round * Math.cos(t)], ["R", depth - round + round * Math.sin(t)], ["B", out]]),
-    ]);
-    const ok = Math.min(...corner) >= 0.6 * Math.min(u, r) && Math.max(...corner) <= 1.25 * Math.max(u, r) && square < 0.35 * Math.min(u, r);
-    wrap.push({ out, edges: [u, r], corner, square, ok });
-  }
-  check(wrap.every((w) => w.ok), `edge glow wraps around a piece's corner, rounded, without a gap or seam (${wrap.map((w) => `${w.out}: edges ${fmt(w.edges)}, around the corner ${fmt(w.corner)}, square corner ${w.square.toFixed(2)}`).join("; ")})`);
-  const [closedMid, closedEnd] = await glowAt("Rx.B", "3d", [[["R", 0.47], ["B", 0.55]], [["R", 0.47], ["U", 0.45], ["B", 0.55]]]);
-  const [flatMid, flatEnd] = await glowAt("Rx.UB", "U", [[["U", 0.47], ["B", 0.6]], [["U", 0.47], ["R", 0.45], ["B", 0.6]]]);
-  check(closedEnd < 0.3 * closedMid && flatEnd < 0.3 * flatMid, `edge glow fades out at a corner with no glow around it (3D ${fmt([closedMid, closedEnd])}), and in the flat view (${fmt([flatMid, flatEnd])})`);
+labTest("glow light: the 3D view's glow is each hidden sticker's light", async ({ page, check, probe }) => {
+  const on = await probe("effects");
+  check(on.glow3d && on.glowFlat && !(await page.$("#glow-light")), `the light is the 3D view's glow, with no other to switch to (${JSON.stringify(on)})`);
+  const { changed, colored, depth } = await probe("glowLightPixels");
+  check(changed > 200 && colored > 0.5 * changed, `the light colors the view around the puzzle (${colored} of ${changed} pixels changed take a sticker's hue)`);
+  // The light ends each line of sight at the nearest piece, read from a depth image of the
+  // pieces drawn at the size of the image being drawn: the probe's, then the view's own.
+  check(depth?.join() === "160,160", `the pieces' depth is drawn at the size of the probe's image (${JSON.stringify(depth)})`);
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const drawn = await probe("shaftDepthSize");
+  check(drawn.depth?.join() === drawn.view.join(), `the pieces' depth is drawn at the size of the 3D view (${JSON.stringify(drawn)})`);
 });
 
-labTest("edge glow: follows the pieces while a layer turns, from where they are right now", async ({ page, check, probe, swipe, settle }) => {
-  // Solved, the front extension's bottom middle piece (Fx.D) has Fx.DR against its right
-  // face, so no glow lies in that face's plane, and the glow under its front face ends
-  // there. Part-way through R that face is exposed: its plane carries the yellow glow, and
-  // the front glow's end opens to go around the corner. Turned back, both are as before.
-  const band = async () => ({ side: await probe("glowBand", "Fx.D", "R", "D"), front: await probe("glowBand", "Fx.D", "F", "D") });
-  const fire = (steps) =>
-    page.evaluate((steps) => {
-      const c = document.getElementById("scene");
-      for (const [type, x, y] of steps) c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
-    }, steps);
-  const show = (b) => `side ${b.side.shown ? "shown" : "hidden"}, front ends ${b.front.open}`;
-  const rest = await band();
-  const at = await probe("sticker", "Fx.R", "F");
-  const [down, ...moves] = drag(at, 0, -30).slice(0, -1);
-  await fire([down, ...moves]);
-  const turning = await band();
-  await fire([...moves.reverse().slice(1), ["pointermove", at.x, at.y]]);
-  const back = await band();
-  await fire([["pointerup", at.x, at.y]]);
+labTest("glow light: the flat view's glow is the light's ramp, measured from the 3D view", async ({ check, probe }) => {
+  // Rx.UB's back sticker, seen from above: its glow lies in the up face's plane, past the back face.
+  const past = [0.05, 0.2, 0.3, 0.4];
+  const at = () => probe("glowAt", "Rx.UB", "U", past.map((d) => [["U", 0.47], ["B", 0.5 + d]]));
+  // FLAT_LIGHT: 0.7 to 0.1 past the face, then a smoothstep to nothing at 0.35.
+  const want = past.map((d) => { const t = Math.min(1, Math.max(0, (d - 0.1) / 0.25)); return 0.7 * (1 - t * t * (3 - 2 * t)); });
+  const near = (got) => got.every((a, i) => Math.abs(a - want[i]) < 0.06);
+  const light = await at();
+  check(near(light), `the flat view's glow follows the ramp (${fmt(light)}, want ${fmt(want)})`);
+});
+
+labTest("glow light: the flat view shows the light's ramp only at rest, not while a layer turns", async ({ page, check, probe, flip, settle }) => {
+  // The flat view is drawn only while it is on screen.
+  await page.click(`[data-tab="flat"]`);
   await settle();
-  check(!rest.side.shown && rest.front.open === 0 && turning.side.shown && turning.front.open !== 0 && !back.side.shown && back.front.open === 0, `a face uncovered by a turning layer glows during the turn, not only after it (at rest: ${show(rest)}; part-way through R: ${show(turning)}; turned back: ${show(back)})`);
-  check((await probe("turns")) === "", `turning the layer back leaves no turn (got "${await probe("turns")}")`);
-
-  await swipe(at, 0, -70);
-  const after = await band();
-  check((await probe("turns")) === "R" && after.side.shown && after.front.open !== 0, `after R the face stays exposed and glows (${show(after)})`);
-  const restError = await probe("glowRestError");
-  check(restError === 0, `the glow at the start of every turn matches the glow at rest (${restError} bands differ)`);
+  await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
+  check((await probe("effects")).flatGlowDrawn, "at rest the flat view draws its glow");
+  await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
+  await page.evaluate(() => document.querySelector('[data-move="R"]').click());
+  const midTurn = () => page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done !== null && t.done > .2 && t.done < .9; });
+  await midTurn();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  check(!(await probe("effects")).flatGlowDrawn, "while R turns it draws none");
+  await page.waitForFunction(() => document.getElementById("last")?.textContent === "▶", null, { timeout: 60000 });
+  await settle();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  check((await probe("effects")).flatGlowDrawn, "once the turn ends, the glow is back");
 }, { motion: true });
 
-labTest("edge glow: the Flat probe sees bands on multiple faces before and after a turn", async ({ page, check, probe, play }) => {
+labTest("glow light: the light's settings are fixed, not in the Debug panel, and they change the light", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  await settle();
+  const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
+  check(rows.length > 0 && !rows.some((k) => k.startsWith("glow.")), `the Debug panel lists no light settings (${rows.join(", ")})`);
+  await probe("setShaftSetting", "shaftHeight", 0.2);
+  const low = (await probe("glowLightPixels")).changed;
+  await probe("setShaftSetting", "shaftHeight", 1.4);
+  const high = (await probe("glowLightPixels")).changed;
+  check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
+  await probe("setShaftSetting", "lightStrength", 0);
+  check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
+  check(await page.$$eval("#render-pop input[type=checkbox]", (els) => els.map((e) => e.id).join()) === "glow,shade,shadows,gloss", "the Display panel has no Light settings switch");
+});
+
+labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera", async ({ check, probe, settle }) => {
+  await settle();
+  // From straight above, the side stickers are nearly edge-on: their middles face the
+  // camera by about -0.2, and the far ends of their lights by less. A cutoff at -0.24
+  // takes every side sticker's light whole, where taken point by point it left pieces
+  // of the lights' far ends (663 pixels in this probe).
+  const info = JSON.parse(await probe("debugInfo"));
+  info.view = [0.61447, -0.34774, -0.34573, 0.61804];
+  await probe("restoreDebug", JSON.stringify(info)); await settle();
+  await probe("setShaftSetting", "fadeStart", 0.2);
+  await probe("setShaftSetting", "fadeEnd", 0.25);
+  const all = (await probe("glowLightPixels")).changed;
+  await probe("setShaftSetting", "fadeStart", -0.24);
+  await probe("setShaftSetting", "fadeEnd", -0.24);
+  const cut = (await probe("glowLightPixels")).changed;
+  check(all > 100 && cut === 0, `seen from above, a cutoff at -0.24 takes the side stickers' light whole (${all} pixels lit with the cutoff at 0.25, ${cut} at -0.24)`);
+});
+
+labTest("glow light: the Axis Cube's placement editor glows with the light, on its confirmed pieces and their copies alone", async ({ page, check, probe, settle }) => {
+  const puzzle = AXIS_CUBE, solved = State.solved(puzzle);
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await page.click("#edit-start");
+  await page.locator("#render-btn").click();
+  await page.locator("#glow").click();
+  await page.locator("#render-btn").click();
+  await settle();
+  const fx = await probe("effects");
+  check(fx.glow3d, `the placement editor glows, with the light (${JSON.stringify(fx)})`);
+  const gray = await probe("glowLightPixels");
+  check(gray.changed === 0 && !(await probe("placementGlowSlots")).length, `with every piece gray, nothing has a light (${gray.changed} pixels lit)`);
+  // Two spots confirmed, and a third given the first one's piece: drawn as a copy of it.
+  const a = puzzle.slotAt([1, 1, 1]), b = puzzle.slotAt([0, 1, 1]), twin = puzzle.slotAt([-1, 1, 1]);
+  const debug = JSON.parse(await probe("debugInfo"));
+  const copy = placementChoices(placementDraft(solved), twin).available.find(({ id }) => id === solved.occ[a]);
+  debug.edit.placement.choices = [[a, solved.occ[a], solved.ori[a]], [b, solved.occ[b], solved.ori[b]], [twin, copy.id, copy.ori]];
+  await probe("restoreDebug", JSON.stringify(debug));
+  await page.locator("#render-btn").click();
+  if (!(await page.locator("#glow").isChecked())) await page.locator("#glow").click();
+  await page.locator("#render-btn").click();
+  await settle();
+  const glowing = await probe("placementGlowSlots");
+  const want = [a, b, twin].map((s) => puzzle.slotName(s)).sort();
+  check(glowing.slice().sort().join() === want.join(), `the confirmed pieces have lights, a copy included (${glowing.join()}; want ${want.join()})`);
+  const lit = await probe("glowLightPixels");
+  check(lit.changed > 50 && lit.colored > 0, `and their light shows (${JSON.stringify(lit)})`);
+  // The copy's own light: one piece confirmed, then the same piece in a second spot too.
+  const litWith = async (choices) => {
+    debug.edit.placement.choices = choices;
+    await probe("restoreDebug", JSON.stringify(debug));
+    await page.locator("#render-btn").click();
+    if (!(await page.locator("#glow").isChecked())) await page.locator("#glow").click();
+    await page.locator("#render-btn").click();
+    await settle();
+    return (await probe("glowLightPixels")).changed;
+  };
+  const one = await litWith([[a, solved.occ[a], solved.ori[a]]]);
+  const both = await litWith([[a, solved.occ[a], solved.ori[a]], [twin, copy.id, copy.ori]]);
+  check(both > one + 20, `a copy's light shows as well as its piece's (${one} pixels lit, ${both} with the copy)`);
+});
+
+labTest("glow light: a light's corners are rounded as its sticker's, so a pointed sticker's light has no spike", async ({ page, check, probe, flip, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  // A scramble and a view in which pointed stickers face away with their points toward the
+  // camera: square corners drew a spike of light past each point.
+  const info = JSON.parse(await probe("debugInfo"));
+  Object.assign(info, { turns: "R U F' L D' B R2 U' F L' D2 R'", cursor: 12, view: [0.30607, 0.3145, -0.07363, -0.89554], zoom: 1 });
+  await probe("restoreDebug", JSON.stringify(info)); await settle();
+  const round = (await probe("glowLightPixels")).changed;
+  await probe("squareShaftCorners", true);
+  const square = (await probe("glowLightPixels")).changed;
+  await probe("squareShaftCorners", false);
+  check(round > 200 && square > round * 1.02, `rounded corners light less than square ones (${round} pixels, ${square} square)`);
+});
+
+labTest("glow: in the flat view a sticker's glow fades out at its ends", async ({ check, probe }) => {
+  // The flat view sees only one side of a piece's corner, so its glow there fades out at its
+  // end even where, around the corner, another face is open.
+  const [flatMid, flatEnd] = await probe("glowAt", "Rx.UB", "U", [[["U", 0.47], ["B", 0.6]], [["U", 0.47], ["R", 0.45], ["B", 0.6]]]);
+  check(flatEnd < 0.3 * flatMid, `a sticker's flat view glow fades out at its end (${fmt([flatMid, flatEnd])})`);
+});
+
+labTest("glow: the Flat probe sees glow on multiple faces before and after a turn", async ({ page, check, probe, play }) => {
   const samples = async (position) => {
     const cases = [
       ["U", "Lx.UB", "L"], ["F", "Lx.DF", "L"],
@@ -3235,14 +3375,14 @@ labTest("edge glow: the Flat probe sees bands on multiple faces before and after
       const [alpha] = await probe("glowAt", slot, face, [[[face, .47], [side, .55]]]);
       readings.push([face, alpha]);
     }
-    check(readings.every(([, alpha]) => alpha > .1), `${position}: Flat bands show on U, F, R and D (${JSON.stringify(readings)})`);
+    check(readings.every(([, alpha]) => alpha > .1), `${position}: Flat glow shows on U, F, R and D (${JSON.stringify(readings)})`);
   };
   await samples("solved");
   await page.locator('[data-tab="turn"]').click(); await play("R");
   await samples("turned");
 });
 
-labTest("edge glow: the drawn Flat view shows bands on every face", async ({ page, check, play, settle, flip }) => {
+labTest("glow: the drawn Flat view shows glow on every face", async ({ page, check, play, settle, flip }) => {
   const counts = async () => {
     const canvas = page.locator("#net-canvas");
     const on = (await canvas.screenshot()).toString("base64");
@@ -3340,7 +3480,7 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   const glow = page.locator("#glow");
   const display = page.locator("#render-btn");
   const savedGlow = () => page.evaluate(() => JSON.parse(localStorage.getItem("xcube-lab-glow"))["3d"]);
-  check(await glow.isChecked() && await savedGlow(), "the saved Edge glow setting starts on");
+  check(await glow.isChecked() && await savedGlow(), "the saved Glow setting starts on");
   await page.click("#edit-start");
   check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && await savedGlow(),
     "entering Edit puzzle switches off glow without changing the saved setting");
@@ -3660,10 +3800,10 @@ labTest("color editing: painting stickers, the validity line, Done and Cancel", 
   await paint("R", "Fx.U", "F");
   const half = { line: await editLine(), off: await doneOff(), drawn: (await probe("at3d", ...Object.values(await probe("sticker", "Fx.U", "F"))))?.color };
   check(/^Not valid: Two extension edges are white and red, but there can be only one like that\. On one of these, the red sticker should probably be green\. Show Hide$/.test(half.line) && half.off && half.drawn === "R", `painting one edge like another is not valid, Done is off, and the paint shows ("${half.line}")`);
-  // The edge glow around a painted sticker shows the paint too (the glow is the only sign
+  // The glow around a painted sticker shows the paint too (the glow is the only sign
   // of a sticker's color where that face is hidden).
   const paintedGlow = (await probe("glowColors", "Fx.U", "F")).join();
-  check(paintedGlow === "R", `the edge glow of a painted sticker takes the paint (${paintedGlow})`);
+  check(paintedGlow === "R", `the glow of a painted sticker takes the paint (${paintedGlow})`);
   // A problem puts a purple halo on the pieces it names by itself, in the 3D view and
   // on the flat view's faces where they show, without moving the view. In the 3D view it
   // is an outline around a piece that can be seen; one behind the puzzle draws nothing
@@ -5054,12 +5194,12 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
     await settle();
   }
   const gray = await probe("guide");
-  check(!gray.fullColor && gray.gray + gray.darkGray > 0 && gray.otherNoGlow > 0, `to begin with the step grays pieces and takes their glow (${gray.gray} + ${gray.darkGray} gray, ${gray.otherNoGlow} bands off)`);
+  check(!gray.fullColor && gray.gray + gray.darkGray > 0 && gray.otherNoGlow > 0, `to begin with the step grays pieces and takes their glow (${gray.gray} + ${gray.darkGray} gray, ${gray.otherNoGlow} glows off)`);
   await page.click("#guide-colors");
   await settle();
   const full = await probe("guide");
   const pressed = await page.$eval("#guide-colors", (b) => b.getAttribute("aria-pressed") === "true" && b.classList.contains("sel"));
-  check(full.fullColor && pressed && full.gray + full.darkGray === 0 && full.otherNoGlow === 0, `Full color: nothing is gray and no glow is off (${full.gray} + ${full.darkGray} gray, ${full.otherNoGlow} bands off)`);
+  check(full.fullColor && pressed && full.gray + full.darkGray === 0 && full.otherNoGlow === 0, `Full color: nothing is gray and no glow is off (${full.gray} + ${full.darkGray} gray, ${full.otherNoGlow} glows off)`);
   check(full.arrows === gray.arrows && full.arrows > 0, `the paths stay (${full.arrows} of ${gray.arrows})`);
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   check(fits, "the page is no wider than the screen");
@@ -5120,7 +5260,7 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
   check(await page.evaluate(() => {
     const p = window.xcubeProbe, withoutGlow = p.drawnLight(false);
     return p.effects().glow3d && p.drawnLight(true).every((pixel, i) => pixel === withoutGlow[i]);
-  }), "the gray puzzle in Lost? has no glow even with Edge glow on");
+  }), "the gray puzzle in Lost? has no glow even with Glow on");
   const inert = await page.evaluate(() => ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo"].every((id) => document.getElementById(id).inert));
   check(inert, "the turn list, the tabs, the other panels and Undo are set aside");
   const turnedBefore = await probe("debugInfo");
