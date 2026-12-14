@@ -3655,7 +3655,7 @@ function setupDebugPanel() {
     for (const t of all) {
       const { input, out } = rows.get(t.key)!;
       const changed = t.value !== t.default;
-      if (document.activeElement !== input) input.value = String(t.value);
+      if (input.valueAsNumber !== t.value) input.value = String(t.value);
       out.textContent = t.value.toFixed(stepDigits(t.step));
       out.classList.toggle("changed", changed);
       out.disabled = !changed;
