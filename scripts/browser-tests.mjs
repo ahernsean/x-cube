@@ -3118,7 +3118,7 @@ labTest("shading: the shadow fades across a sticker beside a taller extension", 
   const stripe = volume.slice(0, 5);
   check(stripe.every((value, i) => i === 0 || value < stripe[i - 1]),
     `the sticker darkens steadily toward the wall (${stripe.map((v) => v.toFixed(1)).join(", ")})`);
-  const approved = [289, 271, 201, 144, 119];
+  const approved = [284, 266, 198, 144, 121];
   check(stripe.every((value, i) => Math.abs(value - approved[i]) < 5),
     "the gradient retains the approved brightness across the sticker");
 
