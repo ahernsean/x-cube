@@ -119,6 +119,9 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .tune-group { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
 .tune-row { display: grid; grid-template-columns: minmax(5.5em, max-content) 1fr 3.6em; gap: 8px; align-items: center; font-size: 13px; }
 .tune-row input[type="range"] { width: 100%; min-width: 0; }
+.tune-row input[type="checkbox"] { justify-self: start; width: 20px; height: 20px; margin: 4px 0; }
+/* 16px, so iOS doesn't zoom the page into the menu. */
+.tune-row select { width: 100%; min-width: 0; font-size: 16px; }
 .tune-value { font: 13px ui-monospace, monospace; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
 .tune-value.changed { color: var(--accent); cursor: pointer; }
 .tune-actions { display: flex; gap: 8px; margin-top: 10px; }
