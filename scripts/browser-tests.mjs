@@ -3061,7 +3061,7 @@ labTest("shading: the shadow fades across a sticker beside a taller extension", 
   const stripe = volume.slice(0, 5);
   check(stripe.every((value, i) => i === 0 || value < stripe[i - 1]),
     `the sticker darkens steadily toward the wall (${stripe.map((v) => v.toFixed(1)).join(", ")})`);
-  const approved = [247, 231, 187, 144, 119];
+  const approved = [289, 271, 201, 144, 119];
   check(stripe.every((value, i) => Math.abs(value - approved[i]) < 5),
     "the gradient retains the approved brightness across the sticker");
 
@@ -3095,7 +3095,7 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
     return sum / ((right - left) * (bottom - top));
   };
   const shade = mean(volume, 87, 108, 40, 71);
-  check(Math.abs(shade - 115.3) < 5,
+  check(Math.abs(shade - 130.9) < 5,
     `the recessed sticker retains its brightness (${shade.toFixed(1)})`);
 
   let dip = 0;
@@ -3110,8 +3110,8 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
 
 // Hold a right turn part-way through to sample the exposed gap and an open sticker.
 for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
-  ["xcube", "Fx.R", [110, 104], [92, 46], 46.5, 172.7],
-  ["cube3", "FR", [86, 89], [118, 53], 20.4, 92.6],
+  ["xcube", "Fx.R", [110, 104], [92, 46], 52.8, 221.4],
+  ["cube3", "FR", [86, 89], [118, 53], 26.0, 105.6],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
     const at = await probe("sticker", grip, "F");

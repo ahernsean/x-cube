@@ -1255,7 +1255,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   from the piece's mesh, so a misdrawn piece shows up), and the stickers the model
   turns toward the camera that are not drawn, and how strong one piece's glow is at
   a point in either view. It draws into its own offscreen buffer (an
-  ID pass and a plain-color pass), so the views don't change. Its fault methods misdraw
+  ID pass and a plain-color pass), so the views don't change. The light it reads for
+  the `shading:` tests (`drawnLight`, `drawnLightAt`) is drawn into floats, before tone
+  mapping and exposure (a render target gets neither; only the screen does), so the
+  tests measure the shading itself and light past full reads as it is: drawn into bytes,
+  the brightest part of a white sticker clipped to 255 where the screen showed a gradient. Its fault methods misdraw
   pieces on purpose, so a test can check that the drawing checks catch them. It also
   reports what the effect switches control, how far the shading and the glow computed
   during a turn are, at its start, from those at rest, and whether one glow band is drawn

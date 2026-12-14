@@ -8778,6 +8778,7 @@ const PROBE_PLASTIC = 0x404040;
 let probeUnstickered = 0x808080; // set to the flat view's unstickered tile color
 const probeMats = new Map<string, any>();
 let probeTarget: any = null;
+let probeLinearTarget: any = null;
 
 /** The stand-in material for a mesh: its ID code, or the color of the material it is drawn with. */
 function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
@@ -8795,9 +8796,15 @@ function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
 }
 
 /** The scene drawn by cam into a w x h offscreen buffer, as RGBA rows from the bottom ("drawn": with the meshes' own materials). */
-function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number): Uint8Array {
-  probeTarget ??= new THREE.WebGLRenderTarget(1, 1);
-  if (probeTarget.width !== w || probeTarget.height !== h) probeTarget.setSize(w, h);
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number): Uint8Array;
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "drawn", also: number | undefined, linear: true): Float32Array;
+/**
+ * The view drawn offscreen at w by h. A render target is drawn without tone mapping or
+ * exposure; `linear` draws into floats, so light past 1 reads as it is instead of clipping.
+ */
+function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | "color" | "drawn", also?: number, linear = false): Uint8Array | Float32Array {
+  const target = linear ? (probeLinearTarget ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType })) : (probeTarget ??= new THREE.WebGLRenderTarget(1, 1));
+  if (target.width !== w || target.height !== h) target.setSize(w, h);
   const swapped: [any, any][] = [];
   pivot.traverse((o: any) => {
     if (!o.isMesh || mode === "drawn") return;
@@ -8809,16 +8816,16 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   if (also !== undefined) cam.layers.enable(also);
   const clear = renderer.getClearColor(new THREE.Color());
   const alpha = renderer.getClearAlpha();
-  const out = new Uint8Array(w * h * 4);
+  const out = linear ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);
   const flatLayer = layer === NET_LAYER || layer === GLOWNET_LAYER || (layer >= FLAT_HALO_LAYER && layer < FLAT_HALO_LAYER + 6);
   const restoreFlat = flatLayer ? selectFlatFacing(cam) : undefined;
   try {
-    renderer.setRenderTarget(probeTarget);
+    renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     if (mode === "drawn" && layer === 0) drawPuzzleView(cam);
     else renderer.render(scene, cam);
-    renderer.readRenderTargetPixels(probeTarget, 0, 0, w, h, out);
+    renderer.readRenderTargetPixels(target, 0, 0, w, h, out);
   } finally {
     renderer.setRenderTarget(null);
     renderer.setClearColor(clear, alpha);
@@ -8829,10 +8836,15 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   return out;
 }
 
+/**
+ * The light the 3D view draws, 192 by 192, each pixel the sum of its red, green and blue,
+ * 255 to a channel at full light: before tone mapping and exposure, which only the screen
+ * applies, and without clipping, so light past full still reads brighter or darker.
+ */
 function probeDrawnLight(includeGlow: boolean) {
   const size = 192;
-  const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow && camera.layers.isEnabled(SHAFT_LAYER) ? SHAFT_LAYER : undefined);
-  return Array.from({ length: size * size }, (_, i) => pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]);
+  const pixels = probeImage(camera, 0, size, size, "drawn", includeGlow && camera.layers.isEnabled(SHAFT_LAYER) ? SHAFT_LAYER : undefined, true);
+  return Array.from({ length: size * size }, (_, i) => (pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]) * 255);
 }
 
 /** The 3D view drawn at w by h without and with the halo's outline, as probeImage gives them. */
