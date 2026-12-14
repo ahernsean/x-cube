@@ -711,13 +711,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   owner saw). Its settings are in the Debug panel, group Glow (`shaftTuning`, keys
   `glow.*`): the light's
   height (the shafts' meshes are `SHAFT_DEPTH`, 1.5, tall and the shader cuts them to it),
-  its density at the sticker, its overall strength, whether the grid shades it (Grid shading, 0 or 1), and the
+  its density at the sticker, its overall strength, whether the grid shades it (Grid shading, a switch), and the
   range over which it fades as the sticker turns toward the camera (Fade from, Gone at: the
   dot product of the sticker's normal and the direction from its middle to the camera,
   taken once per sticker: taken at each point, the far parts of a nearly edge-on sticker's
   light faced the camera less than the near ones, and a cutoff there left floating
   dashes, as the owner saw on an iPad; -0.3 and 0.3; moving either slider past the
-  other pushes it along), and **Even width** (0 or 1, on by default): a light h tall seen at an
+  other pushes it along), and **Even width** (a switch, on by default): a light h tall seen at an
   angle stands out about sqrt(1 - facing^2) h past the puzzle's edge, so with it on the
   shader makes each light `shaftHeight / sqrt(1 - facing^2)` tall (`inversesqrt`, at most
   `SHAFT_DEPTH`) and every light shows about Height wide, as the edge bands do; without

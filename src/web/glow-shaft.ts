@@ -26,10 +26,10 @@ export const SHAFT_DEPTH = 1.5;
  * Settings shared by every shaft, set by the Lab's temporary tuning panel: how far the
  * light reaches (piece widths, at most SHAFT_DEPTH), how dense the haze is at the sticker,
  * the most the light can cover what is behind it (0 to 1), whether a piece between a
- * point and its sticker shades it (1) or not (0), and how the light fades as the sticker
+ * point and its sticker shades it (1) or not (0; the Debug panel's switch), and how the light fades as the sticker
  * turns toward the viewer: full while the sticker's facing toward the camera (the dot
  * product of its normal and the direction to the camera) is at most fadeStart, and none
- * from fadeEnd on; with evenWidth (1), how far the light reaches grows as the sticker
+ * from fadeEnd on; with evenWidth 1 (a switch, on), how far the light reaches grows as the sticker
  * turns away, so it shows about shaftHeight wide past the puzzle's edge from any angle.
  */
 export interface ShaftTuning {
@@ -41,7 +41,7 @@ export interface ShaftTuning {
   fadeEnd: { value: number };
   evenWidth: { value: number };
 }
-export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.38, baseDensity: 17, lightStrength: 0.76, gridShade: 1, fadeStart: -0.3, fadeEnd: 0.3, evenWidth: 1 };
+export const SHAFT_TUNING_DEFAULTS = { shaftHeight: 0.38, baseDensity: 17, lightStrength: 0.76, gridShade: true, fadeStart: -0.3, fadeEnd: 0.3, evenWidth: true };
 /** The volume is blurred by about a cell next to every piece, its own included; it is read only above this height. */
 const SHAFT_CLEAR = 0.1;
 /** Over this distance behind the nearest piece drawn, in piece widths, the line of sight fades out, so the haze's edge along a piece is not a hard step. */

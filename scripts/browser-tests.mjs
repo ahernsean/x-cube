@@ -3201,6 +3201,9 @@ labTest("glow light: the flat view shows the light's ramp only at rest, not whil
 // Moves a Debug panel slider, as a finger on it does, and reads one back.
 const slideTunable = (page, key, v) => page.$eval(`[data-tune="${key}"] input`, (e, v) => { e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
 const tunableValue = (page, key) => page.$eval(`[data-tune="${key}"] input`, (e) => e.valueAsNumber);
+// Turns a Debug panel switch on or off, as a tap on it does, and reads one back.
+const switchTunable = (page, key, on) => page.$eval(`[data-tune="${key}"] input[type=checkbox]`, (e, on) => { if (e.checked !== on) e.click(); }, on);
+const tunableOn = (page, key) => page.$eval(`[data-tune="${key}"] input[type=checkbox]`, (e) => e.checked);
 
 labTest("glow light: the light's settings are in the Debug panel, and its sliders change the light", async ({ page, check, probe, settle }) => {
   await page.click("#info-btn");
@@ -3215,10 +3218,13 @@ labTest("glow light: the light's settings are in the Debug panel, and its slider
   await slideTunable(page, "glow.height", 1.4);
   const high = (await probe("glowLightPixels")).changed;
   check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
+  const kinds = await page.$$eval('#tune-list [data-tune^="glow."]', (els) => Object.fromEntries(els.map((e) => [e.dataset.tune, e.dataset.kind])));
+  check(kinds["glow.gridShade"] === "switch" && kinds["glow.evenWidth"] === "switch" && kinds["glow.height"] === "slider", `Grid shading and Even width are switches, the rest sliders (${JSON.stringify(kinds)})`);
+  await switchTunable(page, "glow.gridShade", false);
   await slideTunable(page, "glow.overall", 0);
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
   const tuning = JSON.parse(await probe("debugInfo")).tuning;
-  check(tuning?.["glow.height"] === 1.4 && tuning["glow.overall"] === 0, `debug info reports the settings changed (${JSON.stringify(tuning)})`);
+  check(tuning?.["glow.height"] === 1.4 && tuning["glow.overall"] === 0 && tuning["glow.gridShade"] === false, `debug info reports the settings changed (${JSON.stringify(tuning)})`);
   check(await page.$$eval("#render-pop input[type=checkbox]", (els) => els.map((e) => e.id).join()) === "glow,shade,shadows,gloss", "the Display panel has no Light settings switch");
 });
 
@@ -3295,12 +3301,14 @@ labTest("glow light: Even width makes a light taller as its sticker turns away, 
   info.view = [0.27635, -0.0024, -0.00069, 0.96105];
   await probe("restoreDebug", JSON.stringify(info)); await settle();
   await slideTunable(page, "glow.height", 0.3);
-  check(await tunableValue(page, "glow.evenWidth") === 1, "Even width is on (1) by default");
+  check(await tunableOn(page, "glow.evenWidth") === true, "Even width is a switch, on by default");
   const even = (await probe("glowLightPixels")).changed;
-  await slideTunable(page, "glow.evenWidth", 0);
+  await switchTunable(page, "glow.evenWidth", false);
   const plain = (await probe("glowLightPixels")).changed;
   check(even > plain * 1.1, `with Even width the lights cover more (${even} pixels, ${plain} without)`);
-  check(JSON.parse(await probe("debugInfo")).tuning?.["glow.evenWidth"] === 0, "debug info reports Even width");
+  check(JSON.parse(await probe("debugInfo")).tuning?.["glow.evenWidth"] === false, "debug info reports Even width");
+  await switchTunable(page, "glow.evenWidth", true);
+  check((await probe("glowLightPixels")).changed === even, "on again, the lights are as they were");
 });
 
 labTest("glow light: a light's corners are rounded as its sticker's, so a pointed sticker's light has no spike", async ({ page, check, probe, flip, settle }) => {

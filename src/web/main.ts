@@ -1071,21 +1071,27 @@ let shaftDepth: any = null;
 let shaftDepthOnly: any = null;
 /**
  * The light's settings, in the Debug panel (group Glow), shared by every shaft's
- * material as uniforms. Grid shading and Even width are switches, 0 or 1. Fade from never
- * passes Gone at: moving one past the other pushes it along.
+ * material as uniforms. Grid shading and Even width are switches, which the shader reads
+ * as 1 for on and 0 for off. Fade from never passes Gone at: moving one past the other
+ * pushes it along.
  */
 const shaftTuning = (() => {
   const d = SHAFT_TUNING_DEFAULTS;
   const light = (key: string, label: string, def: number, min: number, max: number, step: number, onChange?: (v: number) => void) =>
     tunable(`glow.${key}`, { label, group: "Glow", default: def, min, max, step, onChange });
+  const flag = (key: string, label: string, def: boolean) => {
+    const uniform = { value: def ? 1 : 0 };
+    tunable(`glow.${key}`, { label, group: "Glow", default: def, onChange: (on) => (uniform.value = on ? 1 : 0) });
+    return uniform;
+  };
   return {
     shaftHeight: light("height", "Height", d.shaftHeight, 0.1, SHAFT_DEPTH, 0.02),
     baseDensity: light("atSticker", "At the sticker", d.baseDensity, 0.5, 40, 0.5),
     lightStrength: light("overall", "Overall", d.lightStrength, 0, 1, 0.02),
     fadeStart: light("fadeFrom", "Fade from", d.fadeStart, -0.3, 0.3, 0.01, (v) => setTunable("glow.goneAt", Math.max(shaftTuning.fadeEnd.value, v))),
     fadeEnd: light("goneAt", "Gone at", d.fadeEnd, -0.3, 0.3, 0.01, (v) => setTunable("glow.fadeFrom", Math.min(shaftTuning.fadeStart.value, v))),
-    gridShade: light("gridShade", "Grid shading", d.gridShade, 0, 1, 1),
-    evenWidth: light("evenWidth", "Even width", d.evenWidth, 0, 1, 1),
+    gridShade: flag("gridShade", "Grid shading", d.gridShade),
+    evenWidth: flag("evenWidth", "Even width", d.evenWidth),
   };
 })();
 const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
