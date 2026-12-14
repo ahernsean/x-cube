@@ -538,7 +538,7 @@ details[open] summary { margin-bottom: 8px; }
      bottom, and the panels keep room to be used. */
   :root.scene-sized { height: auto; min-height: 100dvh; overflow-y: auto; }
   :root.scene-sized body { height: auto; min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow: visible; }
-  :root.scene-sized .stack { flex: 1 1 0; min-height: 40dvh; }
+  :root.scene-sized #stack-col { flex: 1 1 0; min-height: 40dvh; }
   .stack > .panel > h2, .stack .turn-head h2, .stack .view-head h2, .stack .row > h2 { display: none; }
   .stack .row:has(> h2) { justify-content: flex-end !important; }
   .guide-btns .btn { min-height: 36px; }
@@ -559,9 +559,14 @@ details[open] summary { margin-bottom: 8px; }
   .net { grid-template-columns: repeat(4, minmax(0, min(100px, calc((100cqh - 28px) / 3)))); }
 }
 /* The grip on the 3D view's bottom edge, for dragging its height. */
-.scene-size { position: absolute; left: 50%; bottom: -9px; width: 64px; height: 18px; transform: translateX(-50%); z-index: 6; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
-.scene-size::after { content: ""; position: absolute; left: 14px; right: 14px; top: 6px; height: 6px; border-radius: 3px; background: #fff; opacity: 0.9; border: 1px solid rgb(0 0 0 / 18%); box-shadow: 0 1px 2px rgb(0 0 0 / 15%); }
-.scene-size.dragging::after { background: var(--accent); opacity: 1; }
+/* The grip: a small pill across the middle of the view's bottom edge, ridged as a handle
+   is, in muted colors, so it is there to find without drawing the eye. A finger gets a
+   larger box around it. In the highlight while dragged. */
+.scene-size { position: absolute; left: 50%; bottom: -11px; width: 72px; height: 22px; transform: translateX(-50%); z-index: 6; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent;
+  --grip-bg: var(--line); --grip-ridge: color-mix(in srgb, var(--muted) 45%, transparent); --grip-edge: color-mix(in srgb, var(--muted) 30%, transparent); }
+.scene-size::after { content: ""; position: absolute; left: 18px; right: 18px; top: calc(50% - 4.5px); height: 9px; border-radius: 4.5px; box-shadow: inset 0 0 0 0.5px var(--grip-edge);
+  background: linear-gradient(var(--grip-ridge), var(--grip-ridge)) center 2px / 16px 1px no-repeat, linear-gradient(var(--grip-ridge), var(--grip-ridge)) center 4px / 16px 1px no-repeat, linear-gradient(var(--grip-ridge), var(--grip-ridge)) center 6px / 16px 1px no-repeat, var(--grip-bg); }
+.scene-size.dragging { --grip-bg: var(--accent); --grip-ridge: rgb(255 255 255 / 60%); --grip-edge: transparent; }
 </style>
 
 <header>
