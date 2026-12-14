@@ -161,6 +161,11 @@ if (volumeShade) {
   }
 
   /** Shade with the volume when `enabled`; keep the volume up to date when `field` (the glow's light shafts read it too). */
+  /** Makes the next update redo its work, as when a piece has moved (for the timing audit). */
+  invalidate() {
+    this.dirty = true;
+  }
+
   update(pivot: Three.Group, enabled: boolean, field = enabled) {
     this.shade.value = enabled;
     if (!field) return;

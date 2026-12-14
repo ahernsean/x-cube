@@ -23,6 +23,7 @@ import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
+import { auditLines, frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
@@ -1784,6 +1785,337 @@ function puzzleIsMoving() {
   return !!(tween || zoomTween || ((anim || queue.length) && pausedAt === null) || settle || live || shapeAnim);
 }
 
+/**
+ * The Debug panel's timing audit (timing-audit.ts says what it measures): run on a phone or
+ * a tablet, it times the drawing there, for a developer to read from its Copy results. Each
+ * puzzle is timed from the same position, view and zoom on every device; afterwards the
+ * puzzle, its position and turns, the view, the switches, the resolution and the turn speed
+ * are put back as they were.
+ */
+let lastAudit: TimingAudit | null = null;
+/** Times of the frames drawn while the audit's motion plays, or null. */
+let auditDrawn: number[] | null = null;
+let auditing = false;
+/** The Display switches the audit turns off one at a time: the switch's id and its name. */
+const AUDIT_EFFECTS: [string, string][] = [
+  ["local-reflections", "Reflections"], ["shade", "Shading"], ["glow", "Glow"],
+  ["shadows", "Shadows"], ["gloss", "Gloss"], ["bump-map", "Bump map"],
+];
+/** The effects worth timing in motion each: the costly ones. */
+const AUDIT_MOTION_EFFECTS = new Set(["local-reflections", "shade", "glow"]);
+/** Inner and face turns only, which every puzzle can make from any position. */
+const AUDIT_SCRAMBLE = "R U F' L2 D B' R2 U' F L' D2 B R' U2 F2 L D'";
+/** About the zoom a person turns the puzzle at on a tablet, where Faster motion lowers the resolution. */
+const AUDIT_ZOOM = 1.5;
+/** How far the view rocks each way, about its vertical axis. */
+const AUDIT_ROCK = 0.5;
+const AUDIT_RATIOS = [1.5, 1.25, 1];
+interface AuditPlan {
+  puzzles: readonly PuzzleDef[];
+  /** Whole frames timed for each setting, after AUDIT_WARM_FRAMES not timed. */
+  frames: number;
+  /** Quarter turns, and sweeps of the view, for each setting timed in motion. */
+  turns: number;
+  rocks: number;
+  /** A quarter turn's time, and a sweep's. */
+  ms: number;
+}
+const AUDIT_PLAN: AuditPlan = { puzzles: PUZZLES, frames: 9, turns: 4, rocks: 4, ms: 400 };
+const AUDIT_WARM_FRAMES = 2;
+const auditPixel = new Uint8Array(4);
+const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+
+/** Waits for the GPU to finish what it was given: reading a pixel back waits for the drawing. */
+function waitForGpu(r: any) {
+  const gl = r.getContext();
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, auditPixel);
+}
+
+function auditSwitch(id: string): HTMLInputElement | null {
+  const input = document.getElementById(id) as HTMLInputElement | null;
+  return input && !input.closest<HTMLElement>("label")?.hidden ? input : null;
+}
+
+function setAuditSwitch(id: string, on: boolean) {
+  const input = auditSwitch(id);
+  if (input && input.checked !== on) input.click();
+}
+
+/** Draws one frame as a turning frame is drawn, waiting for the GPU after each part; its time in ms. */
+function auditFrame(parts?: Record<string, number[]>): number {
+  volumeOcclusion.invalidate();
+  puzzleReflections.invalidate();
+  renderer.shadowMap.needsUpdate = true;
+  prepareEnvironment?.();
+  waitForGpu(renderer);
+  const start = performance.now();
+  let t = start;
+  const part = (name: string) => {
+    waitForGpu(renderer);
+    const now = performance.now();
+    if (parts) (parts[name] ??= []).push(now - t);
+    t = now;
+  };
+  if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
+  else volumeOcclusion.update(pivot, false);
+  part("shadingUpdate");
+  puzzleReflections.update(pivot, renderer);
+  part("reflectionUpdate");
+  if (glow3dOn() && camera.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(camera);
+  part("glowDepth");
+  renderer.render(scene, camera);
+  part("draw");
+  if (netOnScreen && P.flatView) {
+    renderNetAnimation();
+    if (netRenderer) waitForGpu(netRenderer);
+    part("flat");
+  }
+  return performance.now() - start;
+}
+
+/** Draws frames that aren't timed, so materials a switch changed are ready before timing. */
+async function auditWarm() {
+  for (let i = 0; i < AUDIT_WARM_FRAMES; i++) {
+    auditFrame();
+    await nextFrame();
+  }
+}
+
+async function auditFrames(plan: AuditPlan, parts?: Record<string, number[]>) {
+  await auditWarm();
+  const times: number[] = [];
+  for (let i = 0; i < plan.frames; i++) {
+    times.push(auditFrame(parts));
+    await nextFrame();
+  }
+  requestDraw();
+  return spread(times);
+}
+
+/** The frames frame() draws while `play` sets something moving, until it stops. */
+async function auditMotion(play: () => void, moving: () => boolean) {
+  await auditWarm();
+  requestDraw();
+  await nextFrame();
+  auditDrawn = [];
+  play();
+  requestDraw();
+  while (moving()) await nextFrame();
+  await nextFrame();
+  const times = auditDrawn;
+  auditDrawn = null;
+  // Back to back, with no rest between: every gap is a frame, however long.
+  return frameGaps(times, Infinity);
+}
+
+/** Quarter turns of R that put each piece back when done, so the turns and the position stay. */
+function auditTurns(plan: AuditPlan) {
+  return auditMotion(() => {
+    const turn = parseAlg("R")[0];
+    for (let i = 0; i < plan.turns; i++) queue.push({ turn, forward: true, from: app.current });
+  }, () => !!(anim || queue.length));
+}
+
+/** The view rocking back and forth about its vertical axis, as a hand tumbling it does, and back home. */
+function auditRocking(plan: AuditPlan) {
+  const home = new THREE.Quaternion(...VIEWS.home);
+  const turned = (angle: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle).multiply(home);
+  const sweeps = Array.from({ length: plan.rocks }, (_, i) => turned(i % 2 ? -AUDIT_ROCK : AUDIT_ROCK)).concat(home);
+  let next = 0;
+  // A sweep that ends starts the next one in the same frame, so the view never rests.
+  const sweep = () => {
+    tween = { from: pivot.quaternion.clone(), to: sweeps[next++], start: performance.now(), ms: next === 1 || next === sweeps.length ? plan.ms / 2 : plan.ms };
+  };
+  return auditMotion(sweep, () => {
+    if (!tween && next < sweeps.length) sweep();
+    return !!tween;
+  });
+}
+
+/** The steps the audit takes for a puzzle, to say how far along it is. */
+function auditSteps(on: string[], full: number) {
+  const ratios = AUDIT_RATIOS.filter((r) => r < full).length;
+  const motions = 2 + on.filter((id) => AUDIT_MOTION_EFFECTS.has(id)).length + 1 + (full > 1 ? 1 : 0);
+  return 1 + on.length + 1 + ratios + 2 * motions;
+}
+
+async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
+  const status = $("audit-status"), button = $("audit-run") as HTMLButtonElement;
+  if (auditing) return;
+  if (anim || queue.length || pausedAt !== null) {
+    status.textContent = "Wait for the turns to finish, then run it.";
+    return;
+  }
+  if (edit || lost || solving) {
+    status.textContent = `${edit ? "Finish editing" : lost ? "Finish Lost?" : "Stop solving"} first, then run it.`;
+    return;
+  }
+  auditing = true;
+  button.disabled = true;
+  ($("audit-copy") as HTMLButtonElement).disabled = true;
+  $("audit-text").hidden = true;
+  $("audit-result").replaceChildren();
+  const began = performance.now();
+  const full = Math.min(window.devicePixelRatio || 1, 2);
+  const effects = Object.fromEntries(AUDIT_EFFECTS.flatMap(([id]) => {
+    const input = auditSwitch(id);
+    return input ? [[id, input.checked]] : [];
+  })) as Record<string, boolean>;
+  const fasterMotionWas = fasterMotion.value, speedWas = speedMs;
+  // What to put back: the position, turns and view as debug info has them, the other
+  // puzzles' positions, and the start's label (debug info has no label).
+  const was = debugInfo(), sessionsWas = new Map(puzzleSessions), labelWas = app.baseLabel;
+  const total = plan.puzzles.reduce((n, p) => n + auditSteps(AUDIT_EFFECTS.map(([id]) => id).filter((id) => effects[id]), full), 0);
+  let step = 0;
+  const say = async (what: string) => {
+    status.textContent = `Timing ${++step} of ${total}: ${what}…`;
+    await nextFrame();
+  };
+  const atRatio = (ratio: number) => {
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  };
+  const gl = renderer.getContext();
+  const debugInfoExt = gl.getExtension("WEBGL_debug_renderer_info");
+  const audit: TimingAudit = {
+    lab: "x-cube timing 1",
+    at: new Date().toISOString(),
+    device: {
+      agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
+      gpu: debugInfoExt ? String(gl.getParameter(debugInfoExt.UNMASKED_RENDERER_WEBGL)) : null,
+    },
+    effects, fasterMotion: fasterMotionWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
+  };
+  let failed: unknown = null;
+  try {
+    setTunable("debug.fasterMotion", false);
+    speedMs = plan.ms;
+    for (const puzzle of plan.puzzles) {
+      const position = State.solved(puzzle);
+      applyTurns(position, parseAlgOf(AUDIT_SCRAMBLE, puzzle));
+      setBase(position, "Timing audit");
+      tween = zoomTween = null;
+      pivot.quaternion.set(...VIEWS.home);
+      setViewZoom(AUDIT_ZOOM);
+      // The first drawing of a puzzle prepares its materials: frame() draws it, under the busy notice.
+      while (busy) await nextFrame();
+      atRatio(full);
+      const on = AUDIT_EFFECTS.filter(([id]) => auditSwitch(id)?.checked);
+      const setAll = (value: boolean) => { for (const [id] of on) setAuditSwitch(id, value); };
+      const name = puzzle.name;
+      const result: PuzzleAudit = {
+        puzzle: name,
+        position: encodeState(position),
+        view: { width: renderer.domElement.clientWidth, height: renderer.domElement.clientHeight, ratio: full, zoom: camera.zoom },
+        flatShown: netOnScreen && !!puzzle.flatView,
+        parts: {}, frames: [], motion: [],
+      };
+      audit.puzzles.push(result);
+      const parts: Record<string, number[]> = {};
+      await say(`${name}, each part of a frame`);
+      result.frames.push({ label: "As set", frame: await auditFrames(plan, parts) });
+      result.parts = Object.fromEntries(Object.entries(parts).map(([part, times]) => [part, spread(times)]));
+      for (const [id, effect] of on) {
+        await say(`${name}, ${effect} off`);
+        setAuditSwitch(id, false);
+        result.frames.push({ label: `${effect} off`, frame: await auditFrames(plan) });
+        setAuditSwitch(id, true);
+      }
+      await say(`${name}, every effect off`);
+      setAll(false);
+      result.frames.push({ label: "Every effect off", frame: await auditFrames(plan) });
+      setAll(true);
+      for (const ratio of AUDIT_RATIOS.filter((r) => r < full)) {
+        await say(`${name}, drawn at ${ratio}× resolution`);
+        atRatio(ratio);
+        result.frames.push({ label: `At ${ratio}× resolution`, frame: await auditFrames(plan) });
+      }
+      atRatio(full);
+      const motion = async (label: string) => {
+        await say(`${name}, turning, ${label}`);
+        result.motion.push({ label, motion: "turns", gaps: await auditTurns(plan) });
+        await say(`${name}, rocking the view, ${label}`);
+        result.motion.push({ label, motion: "rocking", gaps: await auditRocking(plan) });
+      };
+      await motion("as set");
+      setTunable("debug.fasterMotion", true);
+      await motion("Faster motion on");
+      setTunable("debug.fasterMotion", false);
+      atRatio(full);
+      for (const [id, effect] of on.filter(([id]) => AUDIT_MOTION_EFFECTS.has(id))) {
+        setAuditSwitch(id, false);
+        await motion(`${effect} off`);
+        setAuditSwitch(id, true);
+      }
+      setAll(false);
+      await motion("every effect off");
+      setAll(true);
+      if (full > 1) {
+        atRatio(1);
+        await motion("at 1× resolution");
+        atRatio(full);
+      }
+    }
+  } catch (e) {
+    failed = e;
+  } finally {
+    flushAnimations();
+    tween = null;
+    atRatio(full);
+    for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);
+    speedMs = speedWas;
+    setTunable("debug.fasterMotion", fasterMotionWas);
+    restoreDebug(was);
+    app.baseLabel = labelWas;
+    puzzleSessions.clear();
+    for (const [puzzle, session] of sessionsWas) puzzleSessions.set(puzzle, session);
+    render();
+    auditing = false;
+    button.disabled = false;
+    requestDraw();
+  }
+  audit.seconds = Math.round((performance.now() - began) / 100) / 10;
+  if (failed) {
+    status.textContent = `The audit stopped: ${failed instanceof Error ? failed.message : String(failed)}`;
+    return;
+  }
+  lastAudit = audit;
+  ($("audit-copy") as HTMLButtonElement).disabled = false;
+  $("audit-result").replaceChildren(...auditLines(audit).map((line) => {
+    const item = document.createElement("li");
+    item.textContent = line;
+    return item;
+  }));
+  const kept = await keepDebug(debugInfo());
+  status.textContent = `Done in ${Math.round(audit.seconds)} s. Copy results to send them${kept !== null ? `; also saved for Claude at ${keptTime(kept)}` : ""}.`;
+}
+
+/** Copies the audit's results as JSON; where the browser won't, shows them selected to copy by hand. */
+async function copyAudit() {
+  if (!lastAudit) return;
+  const text = JSON.stringify(lastAudit);
+  const field = $("audit-text") as HTMLTextAreaElement;
+  const status = $("audit-status");
+  field.hidden = true;
+  try {
+    // Straight from the tap: Safari writes the clipboard only then.
+    await navigator.clipboard.writeText(text);
+    status.textContent = "Results copied.";
+    return;
+  } catch {
+    field.value = text;
+    field.hidden = false;
+    field.select();
+  }
+  let copied = false;
+  try {
+    copied = document.execCommand?.("copy") ?? false;
+  } catch {
+    copied = false;
+  }
+  if (copied) field.hidden = true;
+  status.textContent = copied ? "Results copied." : "The browser won't copy them: they are selected below, to copy by hand.";
+}
+
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
   // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
@@ -1890,6 +2222,7 @@ function frame(now?: number) {
   // Checked only when something happened: at rest nothing is drawn and nothing is checked.
   if (active && flatChanged()) renderNetAnimation();
   if (fpsShown.value) frameRate.tick(performance.now(), drew);
+  if (drew && auditDrawn) auditDrawn.push(performance.now());
   shaderWarmup?.schedule();
   requestAnimationFrame(frame);
 }
@@ -2478,7 +2811,8 @@ function startNext() {
   const after = app.current;
   const d = P.moves[turn.def];
   const amount = forward ? turn.amount : 4 - turn.amount;
-  const duration = reduceMotion ? 0 : (shuffling ? SHUFFLE_MS : speedMs) * (amount === 2 ? 1.4 : 1);
+  // The timing audit plays its turns whatever the device asks, to time them.
+  const duration = reduceMotion && !auditing ? 0 : (shuffling ? SHUFFLE_MS : speedMs) * (amount === 2 ? 1.4 : 1);
   const group = new THREE.Group();
   pivot.add(group);
   for (const s of d.slots) {
@@ -4071,6 +4405,8 @@ function debugInfo(): string {
       zoom: camera.zoom,
       // Settings the Debug panel has changed from their defaults (never put back).
       tuning: Object.keys(changedTunables()).length ? changedTunables() : undefined,
+      // The Debug panel's timing audit, when it has run since the page opened.
+      timingAudit: lastAudit ?? undefined,
       solving,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
@@ -4727,6 +5063,8 @@ function bindUI() {
   bindAlgorithms();
   $("next-step").addEventListener("click", () => nextStep());
   $("copy-debug").addEventListener("click", () => void copyDebug());
+  $("audit-run").addEventListener("click", () => void runTimingAudit());
+  $("audit-copy").addEventListener("click", () => void copyAudit());
   $("paste-debug").addEventListener("click", () => void pasteDebug());
   $("debug-history").addEventListener("click", () => void toggleKeptDebug());
   $("debug-clear").addEventListener("click", () => void clearDebugClick());
@@ -9234,6 +9572,10 @@ function installProbe() {
       requestDraw();
     },
     reflectionTiming: () => ({ ...puzzleReflections.timing }),
+    /** The Debug panel's timing audit, shortened for a test: the puzzles by id, and fewer frames, turns and sweeps. */
+    runTimingAudit: (puzzles: string[], frames = 2, turns = 1, rocks = 1, ms = 60) =>
+      runTimingAudit({ puzzles: PUZZLES.filter((p) => puzzles.includes(p.id)), frames, turns, rocks, ms }),
+    timingAudit: () => lastAudit,
     reflectionEnabled(enabled: boolean) {
       puzzleReflections.setMode(enabled ? 1 : 0);
       requestDraw();

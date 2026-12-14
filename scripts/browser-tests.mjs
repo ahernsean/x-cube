@@ -948,6 +948,63 @@ labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a me
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("timing: the audit times each puzzle's frames and motion, puts everything back, and copies its results", async ({ page, check, probe }) => {
+  // Something to put back on the 3x3x3 and on the X-Cube shown: turns, a view, a zoom, Glow off.
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.fill("#alg", "R U");
+  await page.click("#load");
+  await page.click("#last");
+  await page.selectOption("#puzzle-picker", "xcube");
+  await page.fill("#alg", "F R'");
+  await page.click("#load");
+  await page.click("#fwd");
+  await page.evaluate(() => window.xcubeProbe.restoreDebug(JSON.stringify({ ...JSON.parse(window.xcubeProbe.debugInfo()), view: [0.2, 0.3, 0.05, 0.93], zoom: 1.2 })));
+  await page.click("#render-btn");
+  await page.click("#glow");
+  await page.keyboard.press("Escape");
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const state = () => page.evaluate(() => {
+    const d = JSON.parse(window.xcubeProbe.debugInfo());
+    return { puzzle: document.getElementById("puzzle-picker").value, base: d.base, turns: d.turns, cursor: d.cursor, view: d.view.map((v) => v.toFixed(4)).join(), zoom: d.zoom, glow: document.getElementById("glow").checked, speed: window.xcubeProbe.speed(), label: document.getElementById("base-label")?.textContent ?? "" };
+  });
+  const before = await state();
+  await probe("runTimingAudit", ["cube3", "axis"]);
+  const audit = await probe("timingAudit");
+  const names = audit?.puzzles.map((p) => p.puzzle).join();
+  check(names === "3x3x3,Axis Cube", `it times each puzzle asked for (${names})`);
+  for (const p of audit?.puzzles ?? []) {
+    const frames = p.frames.map((f) => f.label);
+    check(frames[0] === "As set" && frames.includes("Reflections off") && frames.includes("Every effect off") && !frames.includes("Glow off") && p.frames.every((f) => f.frame.ms > 0),
+      `${p.puzzle}: whole frames as set and with each effect that is on switched off (${frames.join(", ")})`);
+    check(["shadingUpdate", "reflectionUpdate", "draw"].every((part) => p.parts[part]?.ms >= 0), `${p.puzzle}: each part of a frame (${Object.keys(p.parts).join(", ")})`);
+    const motion = p.motion.map((m) => `${m.motion} ${m.label}: ${m.gaps.frames}`);
+    check(p.motion.length >= 8 && p.motion.every((m) => m.gaps.frames >= 2 && m.gaps.fps > 0) && p.motion.some((m) => m.motion === "rocking"),
+      `${p.puzzle}: turns and the view rocking, played though the device asks for reduced motion, frame by frame (${motion.join("; ")})`);
+    check(p.view.zoom === 1.5 && /^[A-Z]/.test(p.position), `${p.puzzle}: from the same position and zoom on every device (${p.view.zoom}, ${p.position})`);
+  }
+  const after = await state();
+  check(JSON.stringify(after) === JSON.stringify(before), `everything is put back: the puzzle, its turns, the view, the zoom, the switches and the speed (${JSON.stringify(before)} → ${JSON.stringify(after)})`);
+  const lines = await page.$$eval("#audit-result li", (els) => els.map((e) => e.textContent));
+  check(lines[0] === "3x3x3" && lines.some((l) => /rocking, as set: [\d.]+ FPS/.test(l)), `the panel lists the results (${lines.slice(0, 4).join(" | ")})`);
+  await page.selectOption("#puzzle-picker", "cube3");
+  const cube3 = await page.evaluate(() => JSON.parse(window.xcubeProbe.debugInfo()).turns);
+  check(cube3 === "R U", `the other puzzle's turns are kept too (${cube3})`);
+  // Copy results: to the clipboard, or where the browser refuses, selected to copy by hand.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.copied = t; } }, configurable: true }));
+  await page.click("#audit-copy");
+  await page.waitForFunction(() => window.copied);
+  const copied = JSON.parse(await page.evaluate(() => window.copied));
+  check(copied.lab === "x-cube timing 1" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true }));
+  await page.click("#audit-copy");
+  await page.waitForFunction(() => !document.getElementById("audit-text").hidden || /copied/.test(document.getElementById("audit-status").textContent));
+  const field = await page.$eval("#audit-text", (e) => ({ hidden: e.hidden, text: e.value }));
+  check(field.hidden || JSON.parse(field.text).puzzles.length === 2, `without the clipboard, the results are selected to copy by hand (${field.hidden ? "copied by the page" : "shown"})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check }) => {
   await page.click("#info-btn");
   await page.click("#debug-panel-on");

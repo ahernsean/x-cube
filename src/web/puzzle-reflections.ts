@@ -449,6 +449,11 @@ if (localReflectionMode == 2) {
     return mat;
   }
 
+  /** Makes the next update redo its work, as when a piece has moved (for the timing audit). */
+  invalidate() {
+    this.dirty = true;
+  }
+
   update(pivot: Three.Group, renderer: Three.WebGLRenderer) {
     const start = performance.now();
     this.timing.updated = false;

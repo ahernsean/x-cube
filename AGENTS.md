@@ -603,8 +603,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   for what must be redone. Every setting says what it does (`help`, required: the typecheck
   and `tunable` refuse one without it), and an ⓘ beside its name unfolds that under its row,
   one at a time (the owner forgot what some settings did; an unfolding line suits a phone
-  better than a floating panel). Under the heading, "Tunable settings. Tap ⓘ for what one
-  does, and a changed value to reset it to its default."
+  better than a floating panel). Under the group heading Tunable settings, "Tap ⓘ for what
+  one does, and a changed value to reset it to its default."
   A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones
   as JSON, to hand to an agent to make them the defaults. The values are never kept: the
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
@@ -628,6 +628,24 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   after it stops, to compare with FPS on a phone.
   The comment at the top of `src/web/tuning.ts` shows how to declare each kind (a slider,
   a switch, a menu).
+  At the top of the panel, **Run timing audit** times the drawing on the device it runs
+  on, for a developer to read: the owner runs it on an iPad or an iPhone and taps **Copy
+  results**, which copies them as JSON (where the browser won't, they show selected to
+  copy by hand); with the shared database they are also kept with the debug info
+  (`timingAudit`). It drives the Lab by itself, so nothing depends on a finger: for each
+  puzzle, from the same position (`AUDIT_SCRAMBLE`), the Home view and zoom 1.5, it draws
+  whole frames, waiting for the GPU after each part (`parts`: the CPU's shading and
+  reflection updates, the glow light's depth pass, the drawing, the flat view), as set,
+  with each Display effect that is on switched off in turn, with all of them off, and at
+  lower resolutions; then it plays quarter turns and rocks the view back and forth, as
+  set, with Faster motion, with each costly effect off (Reflections, Shading, Glow), with
+  all off and at a resolution of 1, timed by the gaps between frames drawn as the FPS
+  readout counts them (turns play even where the device asks for reduced motion). It
+  then puts back the puzzle, every puzzle's position and turns, the view, the zoom, the
+  switches, Faster motion and the turn speed. It takes a couple of minutes on a phone. It
+  won't start during turns, a solve, an edit or Lost?. `src/web/timing-audit.ts` has
+  its statistics and summary lines; the probe's `runTimingAudit` runs a short one for
+  the tests.
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
