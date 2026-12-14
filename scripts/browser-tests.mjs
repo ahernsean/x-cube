@@ -3036,6 +3036,60 @@ const axisReflectionSeam = {
   zoom: 1.75,
 };
 
+labTest("tuning: the reflection sliders change rendered stickers and plastic and copy their values", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  const slider = (key) => page.locator(`[data-tune="reflection.${key}"] input`);
+  const controls = ["coatIor", "plasticCoat", "plasticReach", "stickerBlur", "bumpStrength", "bumpFrequency"];
+  for (const key of controls) check(await slider(key).isVisible(), `${key} is available in Debug`);
+  const change = (key, value) => slider(key).evaluate((input, value) => {
+    input.value = String(value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, value);
+  const sample = async (size, x, y) => {
+    const at = ((size - 1 - y) * size + x) * 4;
+    return (await probe("reflectionFrame", 1, size, size)).slice(at, at + 3);
+  };
+  const redBlue = ([r, , b]) => r - b;
+  const sticker = () => sample(160, 85, 151);
+  const plastic = () => sample(240, 134, 213);
+
+  const before = await sticker();
+  await slider("coatIor").press("End");
+  const stronger = await sticker();
+  check(redBlue(stronger) >= redBlue(before) + 3, `a higher coat IOR increases the yellow tint (${before} → ${stronger})`);
+  const beforePlastic = await plastic();
+  await change("plasticCoat", 1);
+  const strongerPlastic = await plastic();
+  check(redBlue(strongerPlastic) >= redBlue(beforePlastic) + 10, `the plastic coat slider strengthens its reflection (${beforePlastic} → ${strongerPlastic})`);
+
+  const capture = () => probe("reflectionFrame", 2, 120, 120);
+  let previous = await capture();
+  for (const [key, value] of [["stickerBlur", 2], ["bumpStrength", 0.22], ["bumpFrequency", 5]]) {
+    await change(key, value);
+    const next = await capture();
+    check(next.some((value, i) => Math.abs(value - previous[i]) >= 8), `${key} changes the reflected image`);
+    previous = next;
+  }
+
+  const expected = {
+    "reflection.coatIor": 1.9, "reflection.plasticCoat": 1, "reflection.stickerBlur": 2,
+    "reflection.bumpStrength": 0.22, "reflection.bumpFrequency": 5,
+  };
+  const { tuning } = JSON.parse(await probe("debugInfo"));
+  assert.deepEqual(tuning, expected);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", { value: async (text) => { window.copiedTuning = text; } });
+  });
+  await page.click("#tune-copy");
+  assert.deepEqual(await page.evaluate(() => JSON.parse(window.copiedTuning)), expected);
+  await page.click("#tune-reset");
+  check(!(JSON.parse(await probe("debugInfo")).tuning), "Reset all clears the adjusted reflection values");
+  check((await sticker()).join() === before.join(), "Reset all restores the default reflection");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
 labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
   await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
   await settle();
@@ -3121,6 +3175,19 @@ labTest("reflections: X-Cube plastic still reflects yellow farther from the seam
   check(samples.every(({ plastic, rgba: [r, g, b, a] }) => plastic && r - b > 40 && g - b > 30 && a > 40),
     `yellow reaches all three plastic samples (${samples.map(({ rgba }) => rgba.join("/")).join(", ")})`);
   check(seam[3] > middle[3] && middle[3] > outer[3], "the reflection fades progressively away from the seam");
+  const far = async () => {
+    const i = ((239 - 1 - 128) * 406 + 276) * 4;
+    return (await probe("reflectionFrame", 2, 406, 239)).slice(i, i + 4);
+  };
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.$eval('[data-tune="reflection.plasticReach"] input', (input) => {
+    input.value = "1.1";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  check((await far())[3] < 5, "shortening the ray removes the distant hit at the same pose");
+  await page.click('[data-tune="reflection.plasticReach"] .tune-value');
+  check((await far()).join() === middle.join(), "resetting the reach brings the distant reflection back");
 }, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
 labTest("reflections: the white reflection in a shaded X-Cube corner stays subdued", async ({ page, probe, check, settle }) => {

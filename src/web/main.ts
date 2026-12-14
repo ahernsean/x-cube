@@ -142,7 +142,7 @@ function reduceMotionView() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 /** Light levels (tuned by comparing renders; yellow must stay distinct from white). */
-const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coat: 0.5, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, filmNormal: 0.09, exposure: 1.15, shadowSoft: 12 };
+const LIGHT = { env: 0.45, key: 0.45, plasticRough: 0.28, plasticSpec: 6, plasticEnv: 0.22, coatRough: 0.1, stickerRough: 0.6, stickerSpec: 0.5, filmCoat: 1, exposure: 1.15, shadowSoft: 12 };
 let keyLight: any = null;
 let prepareEnvironment: (() => void) | undefined;
 /** What the step guide's flying copies are made of: the puzzle's own body and sticker shapes and materials. */
@@ -190,6 +190,16 @@ let localReflectionsOn = (() => {
 /** Sticker materials, so the display switches can change them in place. */
 const stickerMats: any[] = [];
 let filmTex: { normal: any; rough: any } | null = null;
+const bumpStrength = tunable("reflection.bumpStrength", {
+  label: "Bump strength", group: "Reflections", default: 0.09, min: 0, max: 0.25, step: 0.01,
+  onChange: (value) => {
+    for (const material of stickerMats) material.clearcoatNormalScale.setScalar(value);
+  },
+});
+const bumpFrequency = tunable("reflection.bumpFrequency", {
+  label: "Bump frequency", group: "Reflections", default: 3, min: 1, max: 6, step: 0.25,
+  onChange: (value) => filmTex?.normal.repeat.setScalar(value),
+});
 
 /**
  * The look of a laminated sticker: a thin clear film over the color, with fine crinkles,
@@ -261,7 +271,7 @@ function makeFilmTexture() {
     px[i * 4 + 3] = 255;
   });
   // Repeat the surface detail more tightly without rescaling the patches of gloss.
-  normal.repeat.set(3, 3);
+  normal.repeat.setScalar(bumpFrequency.value);
   const rough = toTexture((i, _x, _y, px) => {
     const r = Math.min(1, 0.08 + 0.22 * patches[i] + 0.3 * nick[i]);
     px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = Math.round(r * 255);
@@ -278,7 +288,7 @@ function setStickerGloss(m: any) {
   m.clearcoatRoughness = 1;
   m.clearcoatRoughnessMap = glossOn ? filmTex!.rough : null;
   m.clearcoatNormalMap = glossOn && bumpMapOn ? filmTex!.normal : null;
-  m.clearcoatNormalScale = new THREE.Vector2(LIGHT.filmNormal, LIGHT.filmNormal);
+  m.clearcoatNormalScale.setScalar(bumpStrength.value);
   m.needsUpdate = true;
 }
 
@@ -380,13 +390,19 @@ function initScene(canvas: HTMLCanvasElement) {
   // Glossy molded plastic. Physically based plastic reflects only ~4% at its surface,
   // which makes the corner glints too faint to see; boosting the specular reflectance
   // (and a smooth clear coat) brings back small bright glints on the rounded corners.
+  const plasticCoat = tunable("reflection.plasticCoat", {
+    label: "Plastic coat", group: "Reflections", default: 0.5, min: 0.1, max: 1, step: 0.05,
+    onChange: (value) => {
+      bodyMat.clearcoat = gridBodyMat.clearcoat = polygonBodyMat.clearcoat = value;
+    },
+  });
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: 0x575c61,
     roughness: LIGHT.plasticRough,
     metalness: 0,
     specularIntensity: 1,
     specularColor: new THREE.Color(LIGHT.plasticSpec, LIGHT.plasticSpec, LIGHT.plasticSpec),
-    clearcoat: LIGHT.coat,
+    clearcoat: plasticCoat.value,
     clearcoatRoughness: LIGHT.coatRough,
   });
   // Give the plastic its own (dimmer) copy of the room: with the boosted reflectance, the
@@ -3665,7 +3681,10 @@ function setupDebugPanel() {
     ($("tune-copy") as HTMLButtonElement).disabled = ($("tune-reset") as HTMLButtonElement).disabled = !changed;
     $("tune-empty").hidden = all.length > 0;
   };
-  onTunables(sync);
+  onTunables(() => {
+    sync();
+    requestDraw();
+  });
   sync();
   $("tune-reset").addEventListener("click", () => resetTunables());
   $("tune-copy").addEventListener("click", async () => {

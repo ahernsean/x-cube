@@ -1,16 +1,27 @@
 import type * as Three from "three";
 import type { ShapeFace } from "../core/piece-faces.ts";
 import { convexFaces } from "../core/polyhedron.ts";
+import { tunable } from "./tuning.ts";
 
 const WIDTH = 256;
 const VOLUME_SIZE = 40;
 const VOLUME_WIDTH = 7.2;
 const NEAR = 1.15;
-const PLASTIC_RANGE = 3;
 const MIRROR_RANGE = 12;
 const RECORD = 5;
 const COAT_IOR = 1.65;
-const COAT_F0 = ((COAT_IOR - 1) / (COAT_IOR + 1)) ** 2;
+const faceOnReflectance = (ior: number) => ((ior - 1) / (ior + 1)) ** 2;
+const coatF0 = { value: faceOnReflectance(COAT_IOR) };
+tunable("reflection.coatIor", {
+  label: "Coat IOR", group: "Reflections", default: COAT_IOR, min: 1.3, max: 1.9, step: 0.01,
+  onChange: (value) => { coatF0.value = faceOnReflectance(value); },
+});
+const plasticReach = tunable("reflection.plasticReach", {
+  label: "Plastic ray reach", group: "Reflections", default: 3, min: 1, max: 4, step: 0.1,
+});
+const stickerBlur = tunable("reflection.stickerBlur", {
+  label: "Sticker blur", group: "Reflections", default: 1, min: 0.25, max: 2, step: 0.05,
+});
 
 type PhysicalMesh = Three.Mesh<Three.BufferGeometry, Three.MeshPhysicalMaterial>;
 type Face = {
@@ -41,6 +52,8 @@ uniform mat4 localFromWorld;
 uniform int localPieceCount;
 uniform int localReceiverCount;
 uniform int localReflectionMode;
+uniform float localPlasticReach;
+uniform float localStickerBlur;
 varying vec3 vLocalPosition;
 varying vec3 vLocalNormal;
 flat varying float vLocalReceiver;
@@ -178,7 +191,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
 
   // Keep the sampling frame fixed to the sticker as the reflected ray turns.
   // A cone of directions covers a larger patch on more distant surfaces.
-  float spread = plastic ? 0.0 : 0.04 + 0.22 * roughness;
+  float spread = plastic ? 0.0 : localStickerBlur * (0.04 + 0.22 * roughness);
   if (horizon <= -2.0 * spread) return vec4(0.0);
   vec3 faceTangent = normalize(cross(abs(geometric.z) < 0.85 ? vec3(0, 0, 1) : vec3(0, 1, 0), geometric));
   vec3 tangent = turnTangent(faceTangent, cross(geometric, r), horizon);
@@ -187,7 +200,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
   vec3 rays[5] = vec3[5](
     r, normalize(r + spread * tangent), normalize(r - spread * tangent),
     normalize(r + spread * across), normalize(r - spread * across));
-  float range = plastic ? ${PLASTIC_RANGE.toFixed(1)} : ${NEAR};
+  float range = plastic ? localPlasticReach : ${NEAR};
   LocalHit front[5], rear[5];
   for (int j = 0; j < rayCount; ++j) {
     front[j] = noLocalHit(range);
@@ -260,6 +273,7 @@ export class PuzzleReflections {
   private reflectionMode: { value: 0 | 1 | 2 }; // 0: room only, 1: clear coat, 2: near reflection probe
   private materials = new Set<Three.MeshPhysicalMaterial>();
   private dirty = true;
+  private packedPlasticReach = plasticReach.value;
   private matrix: Three.Matrix4;
   private stickerMatrix: Three.Matrix4;
   private vector: Three.Vector3;
@@ -390,14 +404,16 @@ export class PuzzleReflections {
       previous.call(mat, program, renderer);
       // Three.js fixes the coat's Fresnel reflectance at 4%. Set the coat's own IOR
       // before the lighting pass so the key light, studio and puzzle use the same coat.
-      program.fragmentShader = program.fragmentShader.replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
+      program.fragmentShader = "uniform float puzzleCoatF0;\n" +
+        program.fragmentShader.replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
-material.clearcoatF0 = vec3(${COAT_F0.toFixed(6)});
+material.clearcoatF0 = vec3(puzzleCoatF0);
 #endif
 `);
       // Three.js retains the last compiled variant's uniforms when switching
       // to a cached program. Keep the bindings available for both variants.
       Object.assign(program.uniforms, {
+        puzzleCoatF0: coatF0, localPlasticReach: plasticReach, localStickerBlur: stickerBlur,
         localPlanes: { value: this.texture }, localColor: { value: this.colorVolume },
         localFromWorld: this.fromWorld, localPieceCount: this.count, localReceiverCount: this.receivers, localReflectionMode: this.reflectionMode,
       });
@@ -456,6 +472,8 @@ if (localReflectionMode == 2) {
       this.timing.planes = 0;
       return;
     }
+    const reach = plasticReach.value;
+    if (reach !== this.packedPlasticReach) this.dirty = true;
     pivot.updateMatrix();
     this.fromWorld.value.copy(pivot.matrix).invert();
     this.count.value = this.pieces.length;
@@ -557,7 +575,7 @@ if (localReflectionMode == 2) {
         if (distanceSquared <= (radii + NEAR) ** 2) {
           nearby.add(candidate);
           entries.push(candidate.id);
-        } else if (distanceSquared <= (radii + PLASTIC_RANGE) ** 2) {
+        } else if (distanceSquared <= (radii + reach) ** 2) {
           farther.push(candidate.id);
         }
       }
@@ -625,6 +643,7 @@ if (localReflectionMode == 2) {
     this.timing.planeUpload = uploaded - voxelized;
     this.timing.volumeUpload = performance.now() - uploaded;
     this.timing.updated = true;
+    this.packedPlasticReach = reach;
     this.dirty = false;
   }
 
