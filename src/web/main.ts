@@ -21,7 +21,7 @@ import { PuzzleReflections } from "./puzzle-reflections.ts";
 import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
-import { changedTunables, onTunables, resetTunables, setTunable, stepDigits, tunable, tunables } from "./tuning.ts";
+import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
 declare const THREE: any;
@@ -1319,12 +1319,96 @@ function applyGlowSettings() {
   }
 }
 
+const SCENE_HEIGHT_KEY = "xcube-lab-scene-height";
+const MIN_SCENE_HEIGHT = 140;
+
+/** The height the person dragged the 3D view to, before it is fitted to the screen; null for the layout's own. */
+let sceneHeightWanted: number | null = null;
+
+/**
+ * Sets the 3D view's height in CSS pixels, or with null puts back the layout's own. It is
+ * kept within the screen, with 80 pixels below it for a finger to scroll the page by (the
+ * view itself takes every touch), and fitted again when the screen changes size, so a
+ * phone turned on its side keeps its grip in reach and turned back gets the height again.
+ * While it is set, a phone's page may scroll to the controls it pushes down.
+ */
+function setSceneHeight(px: number | null) {
+  const scene = $("scene");
+  sceneHeightWanted = px;
+  document.documentElement.classList.toggle("scene-sized", px != null);
+  if (px == null) scene.style.removeProperty("height");
+  else scene.style.setProperty("height", `${Math.round(Math.max(MIN_SCENE_HEIGHT, Math.min(innerHeight - 80, px)))}px`, "important");
+  // Resized now, before the next frame draws: resized after it, by the ResizeObserver, the
+  // view's drawing was cleared before it was painted, and it flashed while dragged.
+  if (renderer) resize();
+}
+
+/**
+ * The grip on the 3D view's bottom edge: dragging it sets the view's height, kept on the
+ * device; a double tap puts back the layout's own height.
+ */
+function setupSceneResize() {
+  const grip = $("scene-size");
+  try {
+    const kept = Number(localStorage.getItem(SCENE_HEIGHT_KEY));
+    if (kept > 0) setSceneHeight(kept);
+  } catch {
+    /* storage unavailable */
+  }
+  const keep = (px: number | null) => {
+    try {
+      if (px == null) localStorage.removeItem(SCENE_HEIGHT_KEY);
+      else localStorage.setItem(SCENE_HEIGHT_KEY, String(px));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  let drag: { id: number; y: number; h: number } | null = null;
+  let lastTap = 0;
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch {
+      /* a pointer the browser no longer tracks */
+    }
+    drag = { id: e.pointerId, y: e.clientY, h: $("scene").getBoundingClientRect().height };
+    grip.classList.add("dragging");
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    setSceneHeight(drag.h + e.clientY - drag.y);
+  });
+  const end = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = Math.abs(e.clientY - drag.y) > 4;
+    drag = null;
+    grip.classList.remove("dragging");
+    if (moved) {
+      keep($("scene").getBoundingClientRect().height);
+      lastTap = 0;
+    } else if (e.type === "pointerup" && e.timeStamp - lastTap < 350) {
+      setSceneHeight(null);
+      keep(null);
+      lastTap = 0;
+    } else if (e.type === "pointerup") lastTap = e.timeStamp;
+  };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+  window.addEventListener("resize", () => {
+    if (sceneHeightWanted != null && !drag) setSceneHeight(sceneHeightWanted);
+  });
+}
+
 function resize() {
   requestDraw();
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth || 300;
   const h = canvas.clientHeight || 300;
-  renderer.setSize(w, h, false);
+  // Setting a canvas's size clears it, even to the size it has: done between a frame's
+  // drawing and its paint, the view showed empty for a frame.
+  const buffer = renderer.getDrawingBufferSize(new THREE.Vector2());
+  if (buffer.x !== Math.floor(w * renderer.getPixelRatio()) || buffer.y !== Math.floor(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
@@ -3633,9 +3717,34 @@ function setupDebugPanel() {
     }
     show(on.checked, true);
   });
-  // One row a setting, under its group's name; built again when a setting is declared, and
-  // brought up to date when a value changes.
-  const rows = new Map<string, { input: HTMLInputElement; out: HTMLButtonElement }>();
+  // One row a setting, under its group's name: a slider, a switch or a menu, by its kind.
+  // Built again when a setting is declared, and brought up to date when a value changes.
+  const rows = new Map<string, { control: HTMLInputElement | HTMLSelectElement; out: HTMLButtonElement }>();
+  const controlFor = (t: Tunable) => {
+    if (t.kind === "choice") {
+      const menu = document.createElement("select");
+      for (const o of t.options) menu.add(new Option(o.label, o.value));
+      menu.addEventListener("change", () => setTunable(t.key, menu.value));
+      return menu;
+    }
+    const input = document.createElement("input");
+    if (t.kind === "switch") {
+      input.type = "checkbox";
+      input.addEventListener("change", () => setTunable(t.key, input.checked));
+    } else {
+      input.type = "range";
+      Object.assign(input, { min: String(t.min), max: String(t.max), step: String(t.step) });
+      input.addEventListener("input", () => setTunable(t.key, Number(input.value)));
+    }
+    return input;
+  };
+  // Shows a value in a control, only where it differs, so a slider being dragged isn't set at each step.
+  const showIn = (control: HTMLInputElement | HTMLSelectElement, t: Tunable) => {
+    if (control instanceof HTMLSelectElement) {
+      if (control.value !== t.value) control.value = t.value as string;
+    } else if (control.type === "checkbox") control.checked = t.value as boolean;
+    else if (control.valueAsNumber !== t.value) control.value = String(t.value);
+  };
   const sync = () => {
     const all = tunables();
     if (all.some((t) => !rows.has(t.key))) {
@@ -3651,31 +3760,30 @@ function setupDebugPanel() {
           const row = document.createElement("div");
           row.className = "tune-row";
           row.dataset.tune = t.key;
+          row.dataset.kind = t.kind;
           const label = document.createElement("label");
           label.textContent = t.label;
-          const input = document.createElement("input");
-          input.type = "range";
-          input.id = label.htmlFor = `tune-${t.key.replace(/\W/g, "-")}`;
-          Object.assign(input, { min: String(t.min), max: String(t.max), step: String(t.step) });
-          input.addEventListener("input", () => setTunable(t.key, Number(input.value)));
+          const control = controlFor(t);
+          control.id = label.htmlFor = `tune-${t.key.replace(/\W/g, "-")}`;
           const out = document.createElement("button");
           out.type = "button";
           out.className = "tune-value";
           out.addEventListener("click", () => setTunable(t.key, t.default));
-          row.append(label, input, out);
+          row.append(label, control, out);
           list.append(row);
-          rows.set(t.key, { input, out });
+          rows.set(t.key, { control, out });
         }
       }
     }
     for (const t of all) {
-      const { input, out } = rows.get(t.key)!;
+      const { control, out } = rows.get(t.key)!;
       const changed = t.value !== t.default;
-      if (input.valueAsNumber !== t.value) input.value = String(t.value);
-      out.textContent = t.value.toFixed(stepDigits(t.step));
+      showIn(control, t);
+      // A menu shows its value itself, so its readout is only the way back to the default.
+      out.textContent = t.kind === "choice" ? (changed ? "↺" : "") : tunableText(t);
       out.classList.toggle("changed", changed);
       out.disabled = !changed;
-      out.title = changed ? `Reset to its default, ${t.default.toFixed(stepDigits(t.step))}` : "Its default";
+      out.title = changed ? `Reset to its default, ${tunableText(t, t.default)}` : "Its default";
     }
     const changed = Object.keys(changedTunables()).length > 0;
     ($("tune-copy") as HTMLButtonElement).disabled = ($("tune-reset") as HTMLButtonElement).disabled = !changed;
@@ -4759,6 +4867,7 @@ function bindUI() {
     } else glowOn["3d"] = glowOn.flat = glow.checked;
     applyGlowSettings();
   });
+  setupSceneResize();
   $("save").addEventListener("click", () => {
     const n = $("save-name") as HTMLInputElement;
     saveCurrent(n.value.trim(), "");
@@ -8929,6 +9038,8 @@ function installProbe() {
     bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
+    // Declares a setting for the Debug panel (spec as tunable takes it, without onChange), so a test can show each kind.
+    declareTunable: (key: string, spec: any) => void tunable(key, spec),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).

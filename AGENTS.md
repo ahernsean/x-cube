@@ -373,7 +373,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/cli/xc.ts`: command-line driver (see `README.md`, "Commands").
 - `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
   stickers with rounded corners.
-- `src/web/tuning.ts`: settings being tuned by eye (`tunable`), which the Debug panel lists.
+- `src/web/tuning.ts`: settings being tuned by eye (`tunable`: sliders, switches and menus), which the Debug panel lists.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
@@ -383,6 +383,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
   https://ahernsean.github.io/x-cube/ by `.github/workflows/pages.yml` on every change to
   `main`).
+- **Test site for each pull request:** `cloudflare-preview.yml` builds `dist/index.html` on
+  the pull request, with no secrets, and `cloudflare-publish.yml` (run from `main`)
+  publishes it to Cloudflare Pages on branch `pr-<number>`, at
+  `https://pr-<number>.ahernsean-x-cube-test.pages.dev`. The link shows on the pull request
+  as a "Test site" status in its checks, a comment updated on each push, and an annotation
+  on the build's check. `cloudflare-cleanup.yml` deletes the branch's deployments when the
+  pull request closes.
 
 ## X-Cube Lab vocabulary
 
@@ -553,13 +560,21 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
-- **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls. The
+- **Layout** (narrower than 900 px, a phone): one screen, and the page never scrolls
+  (unless the 3D view's height has been dragged, below). The
   root is padded by the safe-area insets (as the artifact host's skeleton also pads it; in
   the Claude app the top inset covers the app's own bar too) and the body fills the rest,
   so each inset is counted once. Vertical space is the scarce thing: an
   element earns a row only if it is used while solving. At the
   top, the 3D view (32% of the screen's height, with only the edge labels and the corner
-  buttons over it), one row with Home (the other view buttons are left out: a tap on an
+  buttons over it; a grip on its bottom edge, `#scene-size`, drags its height on any
+  screen, kept on the device as `xcube-lab-scene-height`, and a double tap on the grip
+  puts back the layout's own height; it stops 80 pixels short of the screen's height, room
+  for a finger to scroll the page, since the view takes every touch, and is fitted again
+  when the screen changes size, so a phone turned on its side keeps the grip in reach and
+  turned back gets the dragged height again; while it is set (`scene-sized` on the root),
+  the page scrolls to whatever it pushes off the bottom, the owner's choice, and the panels
+  keep at least 40% of the screen's height), one row with Home (the other view buttons are left out: a tap on an
   edge label does the same) and the hold line, and the
   **playback strip**: the turn list on one row that scrolls sideways (kept so the current
   turn and the next two things after it show), the playback buttons with the counter beside
@@ -578,8 +593,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Debug panel:** a peer of the other panels (tab **Debug**, last), shown only while the
   **Debug panel** switch under the 3D view's ⓘ help is on (kept on the device,
   `xcube-lab-debug-panel`). It lists every setting the code declares with `tunable`
-  (`src/web/tuning.ts`: a key, a label, a group, a default and a range, declared where the
-  setting is used), as a slider by group, and changes it live: code reads the setting's
+  (`src/web/tuning.ts`: a key, a label, a group and a default, declared where the setting
+  is used), by group, and changes it live. Its kind follows from how it is declared: a
+  number with a range is a slider, a boolean default a switch (a checkbox, its value shown
+  as on or off), and a list of options a menu (each option a value, with words to show if
+  they differ; the menu shows the value, so its readout is only a ↺ while it is changed).
+  Code reads the setting's
   `value`, or hands the setting itself to three.js as a uniform, or gives an `onChange`
   for what must be redone. Under the heading, "Tunable settings. Tap a value to reset it to its default."
   A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones

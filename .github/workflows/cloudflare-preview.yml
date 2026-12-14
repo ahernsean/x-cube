@@ -30,9 +30,24 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build:web -- --reflection-timing
+      # The publishing workflow runs from main and needs to know which pull
+      # request this page is for. It checks this number against the commit.
+      - name: Note the pull request
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: printf '%s\n' "$PR_NUMBER" > dist/pr-number
+      # An annotation on this pull request's checks. The publishing run belongs
+      # to main's commit, so its own annotations don't show on the pull request.
+      - name: Point to the test site
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "::notice title=Test site::https://pr-$PR_NUMBER.ahernsean-x-cube-test.pages.dev shows this pull request once Publish Cloudflare test site finishes."
       - uses: actions/upload-artifact@v7
         with:
           name: pr-test-page
-          path: dist/index.html
+          path: |
+            dist/index.html
+            dist/pr-number
           if-no-files-found: error
           retention-days: 1
