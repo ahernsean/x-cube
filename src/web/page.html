@@ -122,7 +122,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .tune-row input[type="checkbox"] { justify-self: start; width: 20px; height: 20px; margin: 4px 0; }
 /* 16px, so iOS doesn't zoom the page into the menu. */
 .tune-row select { width: 100%; min-width: 0; font-size: 16px; }
-.tune-value { font: 13px ui-monospace, monospace; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
+.tune-value { font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; background: none; border: 0; padding: 4px 0; color: inherit; }
 .tune-value.changed { color: var(--accent); cursor: pointer; }
 .tune-actions { display: flex; gap: 8px; margin-top: 10px; }
 /* The saved copies of debug info: a clock beside Paste, opening a short list by time. */
