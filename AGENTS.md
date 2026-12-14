@@ -373,6 +373,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/cli/xc.ts`: command-line driver (see `README.md`, "Commands").
 - `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
   stickers with rounded corners.
+- `src/web/tuning.ts`: settings being tuned by eye (`tunable`), which the Debug panel lists.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   updated as its layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
@@ -576,6 +577,21 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   appears at the top of the 3D viewport on every screen size. **Wide** (900 px and up,
   an iPad in landscape): the 3D view and the strip on the left, staying put, and the
   panels stacked in a column on the right, each collapsing from its heading; no tabs.
+- **Debug panel:** a peer of the other panels (tab **Debug**, last), shown only while the
+  **Debug panel** switch under the 3D view's ⓘ help is on (kept on the device,
+  `xcube-lab-debug-panel`). It lists every setting the code declares with `tunable`
+  (`src/web/tuning.ts`: a key, a label, a group, a default and a range, declared where the
+  setting is used), as a slider by group, and changes it live: code reads the setting's
+  `value`, or hands the setting itself to three.js as a uniform, or gives an `onChange`
+  for what must be redone. Under the heading, "Tunable settings. Tap a value to reset it to its default."
+  A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones
+  as JSON, to hand to an agent to make them the defaults. The values are never kept: the
+  Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
+  the changed ones (`tuning`) but Paste debug info doesn't set them. For a pull request
+  that needs something tuned by eye, declare its settings with `tunable` rather than
+  building a panel of its own, and take out the ones settled before it merges. The
+  lighting's exposure, key light and room light are declared there for good (group
+  Lighting).
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
