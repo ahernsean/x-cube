@@ -29,7 +29,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci
-      - run: npm run build:web -- --reflection-timing
+      - run: npm run build:web
       # The publishing workflow runs from main and needs to know which pull
       # request this page is for. It checks this number against the commit.
       - name: Note the pull request
