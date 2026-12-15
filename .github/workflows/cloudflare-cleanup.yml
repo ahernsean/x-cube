@@ -3,12 +3,25 @@ name: Delete Cloudflare test site
 # When a pull request closes (merged or not), delete its Cloudflare Pages
 # deployments on branch pr-<number>. pull_request_target runs this file as it is
 # on main, with the repository's secrets, and never checks out the pull
-# request's code. Cloudflare also deletes preview deployments older than 30 days
+# request's code. GitHub blocks pull_request_target in public repositories
+# unless an Actions event policy allows it: the repository's policy allows it
+# for this file. Cloudflare also deletes preview deployments older than 30 days
 # unless they are among the project's 100 most recent.
+#
+# It can also be run from the Actions tab (Run workflow): with a pull request
+# number, for that pull request's test site; left empty, for the test site of
+# every closed pull request, so a site a blocked or failed run left behind can
+# still be deleted.
 
 on:
   pull_request_target:
     types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (leave empty for every closed pull request)
+        required: false
+        type: string
 
 permissions: {}
 
@@ -16,23 +29,33 @@ jobs:
   delete:
     name: Delete the test site
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      pull-requests: read
     # The same group as cloudflare-publish.yml's for this pull request, so this
     # waits for a publish already running, and then deletes what it published.
+    # A run for every closed pull request has a group of its own: a closed pull
+    # request no longer publishes.
     concurrency:
-      group: cloudflare-test-site-pr-${{ github.event.pull_request.number }}
+      group: cloudflare-test-site-pr-${{ github.event.pull_request.number || inputs.pr || 'closed' }}
       cancel-in-progress: false
     steps:
-      - name: Delete the pull request's deployments
+      - name: Delete the deployments
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
           PROJECT: ahernsean-x-cube-test
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
         shell: bash
         run: |
+          PR_NUMBER="${PR_NUMBER//[[:space:]]/}"
+          PR_NUMBER="${PR_NUMBER#\#}"
+          if [[ -n "$PR_NUMBER" && ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::\"$PR_NUMBER\" isn't a pull request number."
+            exit 1
+          fi
           if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
-            echo "::warning::CF_TOKEN isn't set, so the test site for #$PR_NUMBER wasn't deleted."
+            echo "::warning::CF_TOKEN isn't set, so no test site was deleted."
             exit 0
           fi
           api=https://api.cloudflare.com/client/v4
@@ -45,31 +68,68 @@ jobs:
             fi
           fi
           deployments="$api/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/deployments"
-          branch="pr-$PR_NUMBER"
-          # The list can't be filtered by branch, so read every preview deployment.
-          ids=()
+
+          # The list can't be filtered by branch, so read every preview
+          # deployment once, as "branch id" lines.
+          all=()
           page=1
           while :; do
             response=$(curl -fsS "${auth[@]}" "$deployments?env=preview&per_page=25&page=$page")
-            mapfile -t found < <(jq -r --arg b "$branch" \
-              '.result[] | select(.deployment_trigger.metadata.branch == $b) | .id' <<<"$response")
-            ids+=("${found[@]}")
+            mapfile -t found < <(jq -r \
+              '.result[] | "\(.deployment_trigger.metadata.branch // "") \(.id)"' <<<"$response")
+            all+=("${found[@]}")
             count=$(jq '.result | length' <<<"$response")
             (( count < 25 )) && break
             page=$((page + 1))
           done
-          if (( ${#ids[@]} == 0 )); then
-            echo "No deployments on $branch."
-            exit 0
-          fi
-          deleted=0
-          for id in "${ids[@]}"; do
-            # force deletes a deployment its branch alias still points to.
-            if curl -fsS -X DELETE "${auth[@]}" "$deployments/$id?force=true" > /dev/null; then
-              deleted=$((deleted + 1))
-            else
-              echo "::warning::Couldn't delete deployment $id on $branch."
+
+          if [[ -n "$PR_NUMBER" ]]; then
+            branches=("pr-$PR_NUMBER")
+          else
+            # Every pr-<number> branch with deployments whose pull request is closed.
+            mapfile -t candidates < <(printf '%s\n' "${all[@]}" | cut -d' ' -f1 |
+              grep -E '^pr-[0-9]+$' | sort -t- -k2 -n -u)
+            branches=()
+            for branch in "${candidates[@]}"; do
+              if ! state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${branch#pr-}" --jq .state); then
+                echo "::warning::Couldn't read #${branch#pr-}, so $branch was kept."
+              elif [[ "$state" == closed ]]; then
+                branches+=("$branch")
+              else
+                echo "Kept $branch: #${branch#pr-} is $state."
+              fi
+            done
+            if (( ${#branches[@]} == 0 )); then
+              echo "No closed pull request has a test site."
+              echo "No closed pull request has a test site." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
+          fi
+
+          failed=0
+          for branch in "${branches[@]}"; do
+            mapfile -t ids < <(printf '%s\n' "${all[@]}" | awk -v b="$branch" '$1 == b { print $2 }')
+            if (( ${#ids[@]} == 0 )); then
+              echo "No deployments on $branch."
+              printf 'No test site deployments for #%s.\n' "${branch#pr-}" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            deleted=0
+            for id in "${ids[@]}"; do
+              # force deletes a deployment its branch alias still points to.
+              if curl -fsS -X DELETE "${auth[@]}" "$deployments/$id?force=true" > /dev/null; then
+                deleted=$((deleted + 1))
+              else
+                echo "::warning::Couldn't delete deployment $id on $branch."
+                failed=1
+              fi
+            done
+            echo "Deleted $deleted of ${#ids[@]} deployments on $branch."
+            printf 'Deleted %s of %s test site deployments for #%s.\n' \
+              "$deleted" "${#ids[@]}" "${branch#pr-}" >> "$GITHUB_STEP_SUMMARY"
           done
-          echo "Deleted $deleted of ${#ids[@]} deployments on $branch."
-          printf 'Deleted %s of %s test site deployments for #%s.\n' "$deleted" "${#ids[@]}" "$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+          # A deletion that failed is only a warning when a pull request closes,
+          # as it was before; a run from the Actions tab fails, so it shows.
+          if (( failed )) && [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            exit 1
+          fi
