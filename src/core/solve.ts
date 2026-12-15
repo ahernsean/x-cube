@@ -27,7 +27,8 @@ export interface SolveQuestion {
   label: string;
   answers: readonly { id: string; label: string; title?: string }[];
   default: string;
-  remember: boolean;
+  /** Device storage key for answers remembered across visits. */
+  storageKey?: string;
 }
 
 export type SolveAnswers = Readonly<Partial<Record<string, string>>>;

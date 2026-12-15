@@ -38,7 +38,8 @@ import type { Mode, SolveContext, SolveMethod, SolveOperation, SolveStep, Stage 
 
 // ---------------------------------------------------------------- shared tables
 
-const turn = (name: string): Turn => parseAlg(name)[0];
+// These turn names build the X-Cube solver’s tables, including extension turns.
+const turn = (name: string): Turn => parseAlg(name, XCUBE)[0];
 const SLOTS = [...Array(NUM_SLOTS).keys()];
 const isCore = (s: number) => SLOT_POS[s].every((c) => Math.abs(c) < 2);
 const nonzero = (s: number) => SLOT_POS[s].filter((c) => c !== 0).length;
@@ -369,19 +370,19 @@ function layerCoreStep(st: State, flipped: boolean): SolveStep | null {
   const result = st.clone();
   applyTurns(result, all);
   // The goal is as the puzzle is held after the regrip: after a flip, upside down.
-  if (regrip >= 4) applyTurns(result, parseAlg("x2"));
+  if (regrip >= 4) applyTurns(result, parseAlg("x2", result.puzzle));
   const goal = LAYER_GOAL[k](countGood(k, codesOf(result, k)));
   return {
     stage: t.stage,
     ...(t.target ? { followColor: layerColor(t.target) } : {}),
     goal: regrip >= 4 ? otherWayUp(goal) : goal,
-    alg: formatAlg(all),
+    alg: formatAlg(all, st.puzzle),
     turns: all,
     parts: [...(regrip ? [{ name: "regrip" as const, turns: GRIPS[regrip].length }] : []), { name: "turns", turns: turns.length }],
     moved: wrong.map((s) => [s, s]),
     free: SLOTS.filter((s) => st.occ[s] >= 0 && !wrong.includes(s) && !done.includes(s) && !["center", "extCenter"].includes(kindAt(st, s))),
     lands: [],
-    regrip: formatAlg(GRIPS[regrip]),
+    regrip: formatAlg(GRIPS[regrip], st.puzzle),
   };
 }
 
@@ -472,14 +473,14 @@ function cycleStep(st: State, group: Group): SolveStep | null {
 }
 
 const parityOrbits = (["outerCorner", "outerEdge"] as const).map((kind) => (st: State) => homes(st, kind));
-// U changes the edge parity. An outer turn changes both.
-const parityAlgorithms = ["r", "U", "U r"].map((alg) => parseAlg(alg));
+// On the X-Cube, U changes the edge parity and an extension turn changes both.
+const parityAlgorithms = ["r", "U", "U r"].map((alg) => parseAlg(alg, XCUBE));
 
 function parityStep(st: State): SolveStep | null {
   const correction = parityCorrection(st, parityOrbits, parityAlgorithms);
   if (!correction) return null;
   const { turns, after, parities: [corners, edges] } = correction;
-  const alg = formatAlg(turns);
+  const alg = formatAlg(turns, st.puzzle);
   const changed = SLOTS.filter((s) => st.occ[s] >= 0 && !isCore(s) && after.occ[s] !== st.occ[s]);
   const what = corners && edges ? "The X-face corners and the extension edges each need" : `The ${OUTER_NAME[corners ? "outerCorner" : "outerEdge"][0]} need`;
   return {
@@ -505,7 +506,7 @@ const others = (st: State, wrong: number[]) => SLOTS.filter((s) => st.occ[s] >= 
 function* xcubeOperations(st: State, { mode }: SolveContext): Generator<SolveOperation> {
   if (centerAt(st, DOWN) === UP) {
     const upright = st.clone();
-    applyTurns(upright, parseAlg("x2"));
+    applyTurns(upright, parseAlg("x2", upright.puzzle));
     if (mode === "layers") yield () => {
       const step = layerCoreStep(upright, true);
       return step ? asFlipped(step) : null;
@@ -518,7 +519,7 @@ function* xcubeOperations(st: State, { mode }: SolveContext): Generator<SolveOpe
   if (!held(st)) {
     yield () => {
       const turns = holdTurns(st);
-      return { stage: "hold", goal: `Rotate the whole puzzle so the white center is up (now ${COLOR_NAME[xcubeCenter(st, 2)]} is up). Nothing else moves`, alg: formatAlg(turns), turns, parts: [{ name: "turns", turns: turns.length }], moved: [], free: [], lands: [], regrip: "" };
+      return { stage: "hold", goal: `Rotate the whole puzzle so the white center is up (now ${COLOR_NAME[xcubeCenter(st, 2)]} is up). Nothing else moves`, alg: formatAlg(turns, st.puzzle), turns, parts: [{ name: "turns", turns: turns.length }], moved: [], free: [], lands: [], regrip: "" };
     };
     return;
   }
@@ -536,10 +537,10 @@ function xcubeCenter(st: State, direction: number): Color {
 /** A core step's goal for the puzzle held the other way up. */
 const otherWayUp = (goal: string) => goal.replace(/\b(up|down|top|bottom)\b/g, (w) => ({ up: "down", down: "up", top: "bottom", bottom: "top" })[w]!);
 
-/** A layer core step found with the puzzle turned white up, for the puzzle as it is held: flipped over from that. */
+/** A layer core step found with the puzzle turned white up, for the X-Cube as it is held, using its own table of flipped turns. */
 function asFlipped(step: SolveStep): SolveStep {
   const at = (s: number) => X2[s];
-  const rename = (alg: string) => alg.replace(/([A-Za-z])(2'|2|'|)/g, (tok) => formatAlg(flippedTurns(parseAlg(tok))));
+  const rename = (alg: string) => alg.replace(/([A-Za-z])(2'|2|'|)/g, (tok) => formatAlg(flippedTurns(parseAlg(tok, XCUBE)), XCUBE));
   return {
     ...step,
     goal: otherWayUp(step.goal),
@@ -564,7 +565,7 @@ function shapeOperation(st: State): SolveStep {
   });
   const all = [...REGRIP[regrip], ...turns];
   return { stage: "shape", goal: "Bring the puzzle back to the X shape",
-    lessons: regrip ? undefined : positioningLessons(turns.length, "Set up the next correction to the X shape", "Finish bringing the puzzle back to the X shape"), alg: formatAlg(all), turns: all, parts: [...REGRIP[regrip].map(() => ({ name: "regrip" as const, turns: 1 })), { name: "turns", turns: turns.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: formatAlg(REGRIP[regrip]) };
+    lessons: regrip ? undefined : positioningLessons(turns.length, "Set up the next correction to the X shape", "Finish bringing the puzzle back to the X shape"), alg: formatAlg(all, st.puzzle), turns: all, parts: [...REGRIP[regrip].map(() => ({ name: "regrip" as const, turns: 1 })), { name: "turns", turns: turns.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: formatAlg(REGRIP[regrip], st.puzzle) };
 }
 
 function coreOperation(st: State): SolveStep | null {
@@ -572,7 +573,7 @@ function coreOperation(st: State): SolveStep | null {
   if (core.length) {
     const wrong = [...CORNER_SLOTS, ...SINGLE_SLOTS].filter((s) => hasColor(PIECES[st.occ[s]], "W") !== SLOT_POS[s][1] > 0);
     return { stage: "core", goal: "Bring the white core pieces up and the yellow ones down",
-      lessons: positioningLessons(core.length, "Position the core pieces while keeping the X shape", "Finish bringing the white core pieces up and the yellow ones down"), alg: formatAlg(core), turns: core, parts: [{ name: "turns", turns: core.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: "" };
+      lessons: positioningLessons(core.length, "Position the core pieces while keeping the X shape", "Finish bringing the white core pieces up and the yellow ones down"), alg: formatAlg(core, st.puzzle), turns: core, parts: [{ name: "turns", turns: core.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: "" };
   }
   return null;
 }
@@ -584,7 +585,9 @@ function* outerOperations(st: State, mode: Mode): Generator<SolveOperation> {
 
 export const xcubeMethod: SolveMethod = {
   questions: [{
-    id: "order", label: "Order", default: "kinds", remember: true,
+    id: "order", label: "Order", default: "kinds",
+    // Keep the key already used for Order on existing devices.
+    storageKey: "xcube.guideMode",
     answers: [
       { id: "kinds", label: "Corners, then edges", title: "Every X-face corner, then every extension edge" },
       { id: "layers", label: "Top to bottom", title: "White X-face edges and corners, the side edges, then the yellow X-face" },

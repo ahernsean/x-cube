@@ -10,15 +10,10 @@
 //   --puzzle xcube|cube3|axis                          which puzzle (default from --state, otherwise xcube)
 
 import { effect, isHomeShape, netView, statusLine } from "../core/analyze.ts";
-import { formatAlg as formatAlgOf, parseAlg as parseAlgOf } from "../core/notation.ts";
-import { PUZZLES, State, XCUBE, applyTurns, turnName as turnNameOf, type PuzzleDef, type Turn } from "../core/puzzle.ts";
+import { formatAlg, parseAlg } from "../core/notation.ts";
+import { PUZZLES, State, XCUBE, applyTurns, turnName } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
 import { METHODS, planLessons } from "../core/solve.ts";
-
-let P: PuzzleDef = XCUBE;
-const parseAlg = (src: string) => parseAlgOf(src, P);
-const formatAlg = (turns: readonly Turn[]) => formatAlgOf(turns, P);
-const turnName = (t: Turn) => turnNameOf(t, P);
 
 function fail(msg: string): never {
   console.error(msg);
@@ -31,16 +26,16 @@ function main(argv: string[]) {
   for (let i = 0; i < rest.length; i += 2) args.set(rest[i], rest[i + 1]);
   if (!cmd) fail("usage: xc <show|steps|effect|order|encode|solve> \"<alg>\" [--from \"<alg>\"] [--state <code>] [--puzzle xcube|cube3|axis]");
   const coded = args.has("--state") ? decodeState(args.get("--state")!) : null;
-  if (coded) P = coded.puzzle;
+  let puzzle = coded?.puzzle ?? XCUBE;
   if (args.has("--puzzle")) {
     const want = args.get("--puzzle");
-    P = PUZZLES.find((p) => p.id === want) ?? fail(`unknown puzzle ${want} (use ${PUZZLES.map((p) => p.id).join(" or ")})`);
+    puzzle = PUZZLES.find((p) => p.id === want) ?? fail(`unknown puzzle ${want} (use ${PUZZLES.map((p) => p.id).join(" or ")})`);
   }
-  if (coded && coded.puzzle !== P) fail(`the state code is for ${coded.puzzle.name}`);
-  const turns = parseAlg(alg);
-  const start = coded ?? State.solved(P);
+  if (coded && coded.puzzle !== puzzle) fail(`the state code is for ${coded.puzzle.name}`);
+  const start = coded ?? State.solved(puzzle);
+  const turns = parseAlg(alg, start.puzzle);
   if (args.has("--from")) {
-    const r = applyTurns(start, parseAlg(args.get("--from")!));
+    const r = applyTurns(start, parseAlg(args.get("--from")!, start.puzzle));
     if (!r.ok) fail(`setup failed: ${r.error}`);
   }
   const st = start.clone();
@@ -49,13 +44,13 @@ function main(argv: string[]) {
     case "show":
     case "effect": {
       const r = applyTurns(st, turns);
-      console.log(`alg: ${formatAlg(turns)}  (${turns.length} turns)`);
+      console.log(`alg: ${formatAlg(turns, start.puzzle)}  (${turns.length} turns)`);
       if (!r.ok) console.log(`STOPPED: ${r.error}`);
       console.log(statusLine(st));
       // The text net and the face-change count describe axis-aligned grid cells.
-      if (cmd === "show" && P.gridFaces) console.log("\n" + netView(st) + "\n");
+      if (cmd === "show" && puzzle.gridFaces) console.log("\n" + netView(st) + "\n");
       const e = effect(start, st);
-      if (P.gridFaces) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
+      if (puzzle.gridFaces) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
       console.log(`pieces moved: ${e.moved.length}`);
       for (const c of e.cycles) console.log("  cycle: " + c);
       for (const t of e.twisted) console.log("  twisted in place: " + t);
@@ -64,7 +59,7 @@ function main(argv: string[]) {
     case "steps": {
       for (let i = 0; i < turns.length; i++) {
         const r = applyTurns(st, [turns[i]]);
-        console.log(`${String(i + 1).padStart(3)} ${turnName(turns[i]).padEnd(3)} ${r.ok ? statusLine(st) : "BLOCKED: " + r.error}`);
+        console.log(`${String(i + 1).padStart(3)} ${turnName(turns[i], st.puzzle).padEnd(3)} ${r.ok ? statusLine(st) : "BLOCKED: " + r.error}`);
         if (!r.ok) break;
       }
       break;
@@ -91,7 +86,7 @@ function main(argv: string[]) {
       break;
     }
     case "solve": {
-      if (!METHODS.has(P)) fail("There is no solve guide for this puzzle.");
+      if (!METHODS.has(puzzle)) fail("There is no solve guide for this puzzle.");
       const r = applyTurns(st, turns);
       if (!r.ok) fail(r.error!);
       let steps;

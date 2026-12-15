@@ -6,7 +6,9 @@ import { formatAlg, parseAlg, turnsLike } from "../src/core/notation.ts";
 import {
   PIECES,
   PUZZLES,
+  AXIS_CUBE,
   CUBE3,
+  XCUBE,
   MOVE_DEFS,
   NUM_SLOTS,
   SLOT_POS,
@@ -21,7 +23,7 @@ import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 const run = (alg: string, from = State.solved()) => {
   const st = from.clone();
-  const r = applyTurns(st, parseAlg(alg));
+  const r = applyTurns(st, parseAlg(alg, st.puzzle));
   return { st, r };
 };
 const avail = (st: State) => Object.fromEntries(outerAvailability(st));
@@ -200,7 +202,7 @@ test("algorithms: Baum's 3-cycles, translated to the white-up grip, keep the X s
 });
 
 test("notation: commutators, conjugates, repeats, inverses", () => {
-  const f = (s: string) => formatAlg(parseAlg(s));
+  const f = (s: string) => formatAlg(parseAlg(s, XCUBE), XCUBE);
   assert.equal(f("[R' E R, u]"), "R' E R u R' E' R u'");
   assert.equal(f("[R: U]"), "R U R'");
   assert.equal(f("(R U2)3"), "R U2 R U2 R U2");
@@ -209,8 +211,8 @@ test("notation: commutators, conjugates, repeats, inverses", () => {
   assert.equal(f("(R U)'"), "U' R'");
   assert.equal(f("R2' x y' z2"), "R2 x y' z2");
   assert.equal(f("R' E R, u, R' E' R, u'"), "R' E R u R' E' R u'");
-  assert.throws(() => parseAlg("Q"));
-  assert.throws(() => parseAlg("H"), /unknown move 'H'/, "the horizontal middle slice is E, the standard name");
+  assert.throws(() => parseAlg("Q", XCUBE));
+  assert.throws(() => parseAlg("H", XCUBE), /unknown move 'H'/, "the horizontal middle slice is E, the standard name");
 });
 
 test("state codes: a state code round-trips", () => {
@@ -253,11 +255,11 @@ test("shape stage: one flipped single edge is fixed by R F D R2 D' R' F' (UF) an
   );
   assert.ok(!isHomeX(owner));
   const a = owner.clone();
-  assert.ok(applyTurns(a, parseAlg("F R U F2 U' F' R'")).ok);
+  assert.ok(applyTurns(a, parseAlg("F R U F2 U' F' R'", a.puzzle)).ok);
   assert.ok(isHomeX(a), "DR fix restores the X shape on the owner's position");
 
   // UF case on many differently scrambled cubes: the fix depends only on the shape.
-  const keep = ["U", "D", "R2", "L2", "F2", "B2", "r", "l", "f", "b"].map((n) => parseAlg(n)[0]);
+  const keep = ["U", "D", "R2", "L2", "F2", "B2", "r", "l", "f", "b"].map((n) => parseAlg(n, XCUBE)[0]);
   const rand = rng(21);
   for (let k = 0; k < 50; k++) {
     const st = State.solved();
@@ -265,9 +267,9 @@ test("shape stage: one flipped single edge is fixed by R F D R2 D' R' F' (UF) an
       const t = keep[Math.floor(rand() * keep.length)];
       if (!blockedReason(st, t)) applyTurn(st, t);
     }
-    applyTurns(st, parseAlg("(R F D R2 D' R' F')'")); // create the flipped UF edge
+    applyTurns(st, parseAlg("(R F D R2 D' R' F')'", st.puzzle)); // create the flipped UF edge
     assert.ok(!isHomeX(st));
-    applyTurns(st, parseAlg("R F D R2 D' R' F'"));
+    applyTurns(st, parseAlg("R F D R2 D' R' F'", st.puzzle));
     assert.ok(isHomeX(st));
   }
 });
@@ -276,12 +278,24 @@ test("search: with restricted turn amounts, repeated turns of one move are still
   const { search } = await import("../src/core/search.ts");
   const { looksLike } = await import("../src/core/goals.ts");
   const target = State.solved();
-  applyTurns(target, parseAlg("R2"));
+  applyTurns(target, parseAlg("R2", target.puzzle));
   const r = search(State.solved(), looksLike(target), { moves: ["R"], amounts: [1], maxDepth: 2 });
-  assert.deepEqual(r.solutions.map((t) => formatAlg(t)), ["R R"]);
+  assert.deepEqual(r.solutions.map((t) => formatAlg(t, target.puzzle)), ["R R"]);
   // With all amounts allowed, the same goal is found as a single half turn.
   const all = search(State.solved(), looksLike(target), { moves: ["R"], maxDepth: 2 });
-  assert.deepEqual(all.solutions.map((t) => formatAlg(t)), ["R2"]);
+  assert.deepEqual(all.solutions.map((t) => formatAlg(t, target.puzzle)), ["R2"]);
+});
+
+test("notation: the same text uses the chosen puzzle's turns", () => {
+  const x = parseAlg("U", XCUBE);
+  const cube = parseAlg("U", CUBE3);
+  assert.deepEqual(x, [{ def: XCUBE.moveByName.get("U"), amount: 1 }]);
+  assert.deepEqual(cube, [{ def: CUBE3.moveByName.get("U"), amount: 1 }]);
+  assert.notDeepEqual(x, cube);
+  assert.deepEqual(parseAlg("U r", XCUBE), [...x, { def: XCUBE.moveByName.get("r"), amount: 1 }]);
+  for (const puzzle of [CUBE3, AXIS_CUBE]) {
+    assert.throws(() => parseAlg("U r", puzzle), /unknown move 'r'/, puzzle.name);
+  }
 });
 
 test("notation: every puzzle lists each offered turn once for its turn buttons", () => {

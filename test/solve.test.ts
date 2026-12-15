@@ -13,7 +13,7 @@ import { planMessages } from "../src/web/planner.ts";
 
 const after = (alg: string) => {
   const st = State.solved();
-  assert.ok(applyTurns(st, parseAlg(alg)).ok);
+  assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
@@ -62,7 +62,7 @@ const whiteUp = (st: State) => PIECES[st.occ[slotAt([0, 1, 0])]].home === slotAt
 const upright = (st: State) => {
   if (whiteUp(st)) return st;
   const turned = st.clone();
-  applyTurns(turned, parseAlg("x2"));
+  applyTurns(turned, parseAlg("x2", turned.puzzle));
   return turned;
 };
 /** Plays the steps from st, checking each does what it reports; returns the final state. */
@@ -85,7 +85,7 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
     stage = order.indexOf(step.stage);
     const before = st.clone();
     assert.ok(applyTurns(st, step.turns).ok, `every turn of ${step.alg} is allowed`);
-    assert.deepEqual(parseAlg(step.alg), step.turns, "the notation is the turns");
+    assert.deepEqual(parseAlg(step.alg, st.puzzle), step.turns, "the notation is the turns");
     assert.equal(step.parts.reduce((n, part) => n + part.turns, 0), step.turns.length, `the parts of ${step.alg} are all of its turns`);
     if (step.stage === "hold") continue;
     // Any regrip is a step before this one: this one turns no whole puzzle.
@@ -119,7 +119,7 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
       assert.ok(["cycle", "setup,cycle,undo", "regrip,cycle", "regrip,setup,cycle,undo"].includes(names), `${step.alg} is ${names}`);
       const [setup, undo] = [step.parts.find((part) => part.name === "setup"), step.parts.find((part) => part.name === "undo")];
       assert.equal(setup?.turns, undo?.turns);
-      if (setup) assert.deepEqual(step.turns.slice(-setup.turns), parseAlg(`(${step.alg.slice(step.alg.indexOf("[") + 1, step.alg.indexOf(":"))})'`), `${step.alg} ends by undoing its setup`);
+      if (setup) assert.deepEqual(step.turns.slice(-setup.turns), parseAlg(`(${step.alg.slice(step.alg.indexOf("[") + 1, step.alg.indexOf(":"))})'`, st.puzzle), `${step.alg} ends by undoing its setup`);
       assert.ok(step.lands.length >= 1, `${step.alg} brings a piece home`);
       assert.match(step.goal, [/One ends up solved$/, /Two end up solved$/, /All three end up solved$/][step.lands.length - 1]);
       for (const [from, to] of step.moved) assert.equal(atHome(seen, to), step.lands.includes(from), `${step.alg} says which pieces end at home`);
@@ -316,7 +316,7 @@ test("solve: layer by layer works each white or yellow layer with it on top, nea
     const st = scrambled(rnd);
     for (const step of solveSteps(st, "layers")) {
       const held = st.clone();
-      applyTurns(held, parseAlg(step.regrip));
+      applyTurns(held, parseAlg(step.regrip, held.puzzle));
       const white = /^(coreTop|top)/.test(step.stage), yellow = /^(coreBottom|bottom)/.test(step.stage);
       if (white || yellow) {
         steps++;
@@ -369,8 +369,8 @@ test("solve: a position no turns reach is refused", () => {
 
 test("solve: a regrip that flips the puzzle both over and around is said as one move", () => {
   const st = State.solved();
-  for (const t of parseAlg("R E' L F M L M M M F D R E' M U E' E' S")) applyTurn(st, t);
-  applyTurns(st, parseAlg("x' R y R L' U2 F R' U F' R' D2 R y2 R' D2 R R F U F U' F2 R' x2 L2 D2 R' U2 R2 F U L F' L' F' L U2 F U2 F' U2 L' F D U' F R F' D' F' R' U2 R U R' U R y2 R F L F' U2 F L' F' R' U"));
+  for (const t of parseAlg("R E' L F M L M M M F D R E' M U E' E' S", st.puzzle)) applyTurn(st, t);
+  applyTurns(st, parseAlg("x' R y R L' U2 F R' U F' R' D2 R y2 R' D2 R R F U F U' F2 R' x2 L2 D2 R' U2 R2 F U L F' L' F' L U2 F U2 F' U2 L' F D U' F R F' D' F' R' U2 R U R' U R y2 R F L F' U2 F L' F' R' U", st.puzzle));
   const step = nextStep(st, "layers")!;
   assert.equal(step.stage, "regrip");
   assert.equal(step.alg, "x2 y2");

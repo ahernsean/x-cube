@@ -1072,8 +1072,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   facing up when the solve starts. The Lab keeps each puzzle's answers in the device's
   `localStorage`, using `xcube.guideMode` for the X-Cube and `xcube.solve.cube3.startFrom`
   for the 3x3x3. Debug info and the restart dump carry the answers and the original starting
-  color of a 3x3x3 solve. Older 3x3x3 solves come back as **The color on top now** with
-  their original starting color.
+  color of a 3x3x3 solve. A copy without `solveAnswers` restores the solve with each
+  question's default answer, including **White** for the 3x3x3's first layer.
   During a solve the questions are hidden. Select **Stop solving** to change an answer.
   The panel shows Next step, Step start and Show step, the step's line, and the
   **steps so far**, newest at the top, each with its turn count (tap one to go to its
