@@ -4787,7 +4787,7 @@ labTest("info: Paste debug info without solve answers restores each solve with t
     const saved = JSON.parse(await probe("debugInfo"));
     check(saved.steps.length === 1 && saved.solveAnswers[question] === fallback, `${id}: saved a step with the default answer`);
     delete saved.solveAnswers;
-    delete saved.solveTop;
+    if (id === "cube3") saved.solveTop = "G";
     saved.order = "layers";
     await page.click("#guide-stop");
     await page.click("#confirm-yes");
