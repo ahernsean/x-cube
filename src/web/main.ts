@@ -6390,19 +6390,14 @@ let guide: Guide | null = null;
 let guideLine = "";
 const solveAnswersByPuzzle = new Map<PuzzleDef, SolveAnswers>();
 
-// Keep the old storage key so existing devices retain their guide setting.
-function solveAnswerKey(puzzle: PuzzleDef, question: string): string {
-  return puzzle === XCUBE && question === "order" ? "xcube.guideMode" : `xcube.solve.${puzzle.id}.${question}`;
-}
-
 function getSolveAnswers(puzzle: PuzzleDef): SolveAnswers {
   const kept = solveAnswersByPuzzle.get(puzzle);
   if (kept) return kept;
-  const values = Object.fromEntries(solveQuestions(puzzle).filter((q) => q.remember).map((q) => {
+  const values = Object.fromEntries(solveQuestions(puzzle).map(({ id, storageKey }) => {
     try {
-      return [q.id, localStorage.getItem(solveAnswerKey(puzzle, q.id))];
+      return [id, storageKey ? localStorage.getItem(storageKey) : null];
     } catch {
-      return [q.id, null];
+      return [id, null];
     }
   }));
   const answers = readSolveAnswers(puzzle, values);
@@ -6413,8 +6408,8 @@ function getSolveAnswers(puzzle: PuzzleDef): SolveAnswers {
 function keepSolveAnswers(puzzle: PuzzleDef, answers: SolveAnswers) {
   solveAnswersByPuzzle.set(puzzle, answers);
   try {
-    for (const { id, remember } of solveQuestions(puzzle)) {
-      if (remember && answers[id] !== undefined) localStorage.setItem(solveAnswerKey(puzzle, id), answers[id]);
+    for (const { id, storageKey } of solveQuestions(puzzle)) {
+      if (storageKey && answers[id] !== undefined) localStorage.setItem(storageKey, answers[id]);
     }
   } catch {
     // The answers then last only for this visit.

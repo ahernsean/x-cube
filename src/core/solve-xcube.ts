@@ -584,7 +584,9 @@ function* outerOperations(st: State, mode: Mode): Generator<SolveOperation> {
 
 export const xcubeMethod: SolveMethod = {
   questions: [{
-    id: "order", label: "Order", default: "kinds", remember: true,
+    id: "order", label: "Order", default: "kinds",
+    // Keep the key already used for Order on existing devices.
+    storageKey: "xcube.guideMode",
     answers: [
       { id: "kinds", label: "Corners, then edges", title: "Every X-face corner, then every extension edge" },
       { id: "layers", label: "Top to bottom", title: "White X-face edges and corners, the side edges, then the yellow X-face" },
