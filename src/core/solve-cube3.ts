@@ -98,7 +98,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       moves: algorithms.variants(CUBE3_ALGORITHMS.uPermutation.alg, "U-permutation", true) },
   ];
 
-  function* operations(state: State, { top = anchor(state, UP), previous }: SolveContext): Generator<SolveOperation> {
+  function* operations(state: State, { top = anchor(state, UP) }: SolveContext): Generator<SolveOperation> {
     if (isSolved(state)) return;
     // One proper rotation carries every center to its current slot. This defines
     // both the top color and the position each piece must finish in.
@@ -126,21 +126,24 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       const actualHold = ROT_MUL[ROT_INV[normalize.rotation] * NUM_ROT + hold];
       return centers(actual, actualHold, lastDirection);
     };
-    const piecesSolved = puzzle.pieces.every(({ id, kind }) => kind === "center" || state.ori[slotOf[id]] === hold);
+    const goal = (stage: LayerStage) => {
+      const ids = puzzle.pieces.filter(({ id, kind }) => kind === stage.kind && SLOTS[POSE_SLOT[id][hold]][1] === stage.level).map(({ id }) => id);
+      const accepts = (id: number, pose: number) => {
+        if (stage.criterion === "down") return ROT_DIR[pose * 6 + localDown] === 3;
+        if (stage.criterion === "position") return POSE_SLOT[id][pose] === POSE_SLOT[id][hold];
+        return pose === hold;
+      };
+      const start = ids.map((id) => state.ori[slotOf[id]]);
+      return { ids, accepts, start, done: ids.every((id, i) => accepts(id, start[i])) };
+    };
     for (const stage of STAGES) {
-      if (stage.stage === "cubeBottomEdgeOrientation" && !piecesSolved &&
-          !STAGES.some((s) => s.level === -1 && s.stage === previous)) {
-        yield () => orientCenters(flipped ? UP : DOWN);
-      }
+      // The centers are oriented once the side edges are solved, before the last layer is
+      // begun: its algorithms rotate the side centers again, so once its edges are oriented
+      // the final step puts every center upright instead.
+      if (stage.stage === "cubeBottomEdgeOrientation" && !goal(stage).done) yield () => orientCenters(flipped ? UP : DOWN);
       yield () => {
-        const ids = puzzle.pieces.filter(({ id, kind }) => kind === stage.kind && SLOTS[POSE_SLOT[id][hold]][1] === stage.level).map(({ id }) => id);
-        const accepts = (id: number, pose: number) => {
-          if (stage.criterion === "down") return ROT_DIR[pose * 6 + localDown] === 3;
-          if (stage.criterion === "position") return POSE_SLOT[id][pose] === POSE_SLOT[id][hold];
-          return pose === hold;
-        };
-        const start = ids.map((id) => state.ori[slotOf[id]]);
-        if (ids.every((id, i) => accepts(id, start[i]))) return null;
+        const { ids, accepts, start, done } = goal(stage);
+        if (done) return null;
         const best = bestSolveGrip(GRIPS, ({ rotation }) => {
           const held = ROT_MUL[rotation * NUM_ROT + normalize.rotation];
           const direction = stage.level > 0 ? UP : DOWN;

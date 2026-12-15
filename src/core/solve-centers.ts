@@ -46,10 +46,11 @@ export function centerStages(motion: SolveMotion, algorithms: readonly { alg: st
 
   return (st: State, hold: number, lastDirection?: number) => {
     const spins = read(st, hold);
-    // An odd corner permutation requires an odd sum of center spins. Leave that
-    // quarter rotation on the last layer until its pieces are solved.
+    // Before the last layer, its center is left as it is: the last layer's turns rotate it
+    // again, and the final step puts it upright. Its spin only has to keep the parity an
+    // odd corner permutation requires (an odd sum of center spins).
     const odd = spins.reduce((sum, n) => sum + n, 0) % 2;
-    const goals = odd && lastDirection !== undefined ? [1, 3] : [0];
+    const goals = lastDirection === undefined ? [0] : odd ? [1, 3] : [0, 2];
     const deficits = goals.map((n) => pack(spins.map((value, d) => value - (d === lastDirection ? n : 0))));
     if (deficits.includes(0)) return null;
     routes ??= buildRoutes();

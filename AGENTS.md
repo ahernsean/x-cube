@@ -301,11 +301,14 @@ places and orients the corners, then places the edges. It works with each piece'
 identity and orientation. The Axis Cube starts with whichever two-color center
 is on top and names layers and holds by both colors. It orients the centers after
 the side edges using the owner's neighboring-center algorithms and top-center
-half rotation (`solve-centers.ts`, `ALGORITHMS.md`). An odd corner permutation
-requires an odd sum of center spins, so a quarter rotation can stay on the last
-layer until its pieces are solved. Last-layer algorithms and turns can rotate
-centers, so a final stage puts every center upright. The center route table is
-built on demand in the worker when the Lab plans a solve.
+half rotation (`solve-centers.ts`, `ALGORITHMS.md`), while the last layer's edges are
+not yet oriented. That step leaves the last layer's center as it is (its spin need
+only keep the parity an odd corner permutation requires, an odd sum of center spins).
+Last-layer algorithms rotate the side centers again (the U-permutation turns `R` five
+quarters), so a final stage puts every center upright. Each step depends only on the
+position and the starting center, so planning again partway through gives the rest of
+the same plan. The center route table is built on demand in the worker when the Lab
+plans a solve.
 
 ## One system for every puzzle
 

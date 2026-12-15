@@ -481,3 +481,25 @@ test("solve: sampled 3x3x3 steps, turns and goals match the guide before it was 
   }
   assert.equal(plans.digest("hex"), "cd789279ec5f5f26fd80fddab623a88caa697caee280ab8f5f6ff96096cfa800");
 });
+
+test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {
+  const rnd = random(311);
+  let replans = 0;
+  for (let i = 0; i < 4; i++) {
+    const st = State.solved(AXIS_CUBE);
+    for (let n = 0; n < 30; n++) applyTurn(st, { def: rnd(AXIS_CUBE.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+    // The Lab plans again with the solve's starting center, as here.
+    const top = METHODS.get(AXIS_CUBE)!.initialTop!(st);
+    const steps = [...planSteps(st, "kinds", top)];
+    const at = st.clone();
+    for (const [k, step] of steps.entries()) {
+      if (["cubeBottomCornerPositions", "cubeBottomEdgePositions"].includes(step.stage)) {
+        replans++;
+        const again = [...planSteps(at, "kinds", top)];
+        assert.deepEqual(again.map((s) => s.alg), steps.slice(k).map((s) => s.alg), `planned again before ${step.stage}`);
+      }
+      applyTurns(at, step.turns);
+    }
+  }
+  assert.ok(replans >= 4);
+});

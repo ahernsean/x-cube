@@ -100,8 +100,6 @@ export type SolveAnchor = Color | number;
 export interface SolveContext {
   mode: Mode;
   top?: SolveAnchor;
-  /** Most recent operation other than a regrip, within this plan. */
-  previous?: Stage;
 }
 
 /** A step, a change of hold before a step, or an already satisfied operation. */
@@ -187,12 +185,12 @@ function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
 }
 
 /** The next step toward solved. The plan keeps the starting layer through regrips. */
-export function nextStep(st: State, mode: Mode = "kinds", top?: SolveAnchor, previous?: Stage): SolveStep | null {
+export function nextStep(st: State, mode: Mode = "kinds", top?: SolveAnchor): SolveStep | null {
   const method = METHODS.get(st.puzzle);
   if (!method) throw new Error(`No solve guide for ${st.puzzle.name}`);
   const why = unreachableReason(st);
   if (why) throw new Error(`turns can't reach this position (${why})`);
-  const context = { mode, previous, top: top ?? method.initialTop?.(st) };
+  const context = { mode, top: top ?? method.initialTop?.(st) };
   const step = firstOperation(method, st, context);
   if (!step) return null;
   if ("grip" in step) return regripStep(st, method, step.grip);
@@ -221,9 +219,7 @@ export function solveSteps(start: State, mode: Mode = "kinds"): SolveStep[] {
 export function* planSteps(start: State, mode: Mode = "kinds", top = METHODS.get(start.puzzle)?.initialTop?.(start)): Generator<SolveStep, void, void> {
   const st = start.clone();
   let n = 0;
-  let previous: Stage | undefined;
-  for (let step = nextStep(st, mode, top); step; step = nextStep(st, mode, top, previous)) {
-    if (step.stage !== "regrip") previous = step.stage;
+  for (let step = nextStep(st, mode, top); step; step = nextStep(st, mode, top)) {
     if (n++ > 60) throw new Error("the method did not finish");
     for (const t of step.turns) if (!applyTurn(st, t)) throw new Error(`a step's turn was refused (${step.alg})`);
     yield step;
