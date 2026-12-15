@@ -1866,6 +1866,23 @@ function waitForGpu(r: any) {
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, auditPixel);
 }
 
+/**
+ * The renderers auditDraw has given work since auditSync last waited for them. The 3D and flat
+ * views draw in separate WebGL contexts, so waiting for one leaves the other's work unfinished.
+ */
+const auditDrawnBy = new Set<any>();
+/** How many times auditSync has waited for each view's renderer, for the tests. */
+const auditSyncs = { "3d": 0, flat: 0 };
+
+/** Waits for every renderer auditDraw has drawn with since the last wait. */
+function auditSync() {
+  for (const r of auditDrawnBy) {
+    waitForGpu(r);
+    auditSyncs[r === renderer ? "3d" : "flat"]++;
+  }
+  auditDrawnBy.clear();
+}
+
 function auditSwitch(id: string): HTMLInputElement | null {
   const input = document.getElementById(id) as HTMLInputElement | null;
   return input && !input.closest<HTMLElement>("label")?.hidden ? input : null;
@@ -1901,9 +1918,11 @@ function auditDraw(parts?: Record<string, number[]>) {
   if (glow3dOn() && camera.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(camera);
   part("glowDepth");
   renderer.render(scene, camera);
+  auditDrawnBy.add(renderer);
   part("draw");
   if (netOnScreen && P.flatView) {
     renderNetAnimation();
+    if (netRenderer) auditDrawnBy.add(netRenderer);
     if (parts && netRenderer) waitForGpu(netRenderer);
     part("flat");
   }
@@ -1922,7 +1941,7 @@ async function auditParts(plan: AuditPlan) {
   await auditWarm();
   const parts: Record<string, number[]> = {};
   for (let i = 0; i < plan.frames; i++) {
-    waitForGpu(renderer);
+    auditSync();
     auditDraw(parts);
     await nextFrame();
   }
@@ -1940,10 +1959,10 @@ async function auditFrames(plan: AuditPlan) {
   await auditWarm();
   const times: number[] = [];
   for (let i = 0; i < plan.frames; i++) {
-    waitForGpu(renderer);
+    auditSync();
     const start = performance.now();
     for (let k = 0; k < AUDIT_BATCH; k++) auditDraw();
-    waitForGpu(renderer);
+    auditSync();
     times.push((performance.now() - start) / AUDIT_BATCH);
     await nextFrame();
   }
@@ -9706,6 +9725,7 @@ function installProbe() {
     runTimingAudit: (puzzles: string[], frames = 2, turns = 1, rocks = 1, ms = 60) =>
       runTimingAudit({ puzzles: PUZZLES.filter((p) => puzzles.includes(p.id)), frames, turns, rocks, ms }),
     timingAudit: () => lastAudit,
+    auditSyncs: () => ({ ...auditSyncs }),
     /** The variant of the reflections' shader drawn ("" for the whole of it), and the programs that failed to compile. */
     reflectionVariant: (variant?: Parameters<typeof puzzleReflections.setVariant>[0]) => {
       if (variant) {

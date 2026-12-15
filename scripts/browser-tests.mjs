@@ -993,6 +993,20 @@ labTest("timing: while the audit runs, the copy kept on the device for a reload 
   check(after?.base === before.base && after?.turns === "R U F", `after it, the position is kept as before (${after?.base}, ${after?.turns})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("timing: with the flat view shown, the audit waits for its drawing too before it reads the time", async ({ page, probe, check }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  const drawn = await page.evaluate(() => window.xcubeProbe.drawCount().flat);
+  await page.click('[data-tab="flat"]');
+  await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, drawn);
+  const before = await probe("auditSyncs");
+  await probe("runTimingAudit", ["cube3"]);
+  const audit = await probe("timingAudit");
+  const after = await probe("auditSyncs");
+  const waits = { "3d": after["3d"] - before["3d"], flat: after.flat - before.flat };
+  check(audit?.puzzles[0]?.flatShown === true, `the flat view was drawn during the audit (${audit?.puzzles[0]?.flatShown})`);
+  check(waits["3d"] > 0 && waits.flat === waits["3d"], `each time the audit waits for the 3D view's drawing, it waits for the flat view's too (${JSON.stringify(waits)})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("timing: the audit times each puzzle's frames and motion, puts everything back, and copies its results", async ({ page, check, probe }) => {
   // Something to put back on the 3x3x3 and on the X-Cube shown: turns, a view, a zoom, Glow off.
   await page.selectOption("#puzzle-picker", "cube3");
