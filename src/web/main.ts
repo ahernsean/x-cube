@@ -5,7 +5,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
-import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
+import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -31,7 +31,6 @@ declare const THREE: any;
 
 /** The puzzle the Lab shows. Its tables (slots, pieces, moves) are read from here. */
 let P: PuzzleDef = XCUBE;
-const turnName = (t: Turn) => turnNameOf(t, P);
 
 // ------------------------------------------------------------------ model
 
@@ -2459,7 +2458,7 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
   const turn: Turn = { def, amount: 1 };
   const why = blockedReason(app.current, turn);
   if (why) {
-    showRefusedTurn(turn, why);
+    showRefusedTurn(turn, why, app.current.puzzle);
     return null;
   }
   tween = null;
@@ -2608,7 +2607,7 @@ function undoLast() {
   app.cursor--;
   recompute();
   queue.push({ turn: last, forward: false, from: before });
-  setMessage(`Undid ${turnName(last)}`, "info");
+  setMessage(`Undid ${turnName(last, before.puzzle)}`, "info");
   render();
 }
 
@@ -3205,8 +3204,8 @@ function dismissMessage() {
   $("message").hidden = true;
 }
 
-function showRefusedTurn(turn: Turn, why: string) {
-  setMessage(`${turnName(turn)} refused: ${why.replace(/^\w+ blocked: /, "")}`, "error", [], "view");
+function showRefusedTurn(turn: Turn, why: string, puzzle: PuzzleDef) {
+  setMessage(`${turnName(turn, puzzle)} refused: ${why.replace(/^\w+ blocked: /, "")}`, "error", [], "view");
   render();
 }
 
@@ -3216,7 +3215,7 @@ function doTurn(turn: Turn) {
   flushAnimations();
   const why = blockedReason(app.current, turn);
   if (why) {
-    showRefusedTurn(turn, why);
+    showRefusedTurn(turn, why, app.current.puzzle);
     return;
   }
   app.history = app.history.slice(0, app.cursor);
@@ -3236,7 +3235,7 @@ function legalPrefix(from: State, turns: Turn[]): { ok: number; why: string | nu
   return { ok: turns.length, why: null };
 }
 
-const stopsAt = (turns: Turn[], ok: number, why: string) => `Stops at turn ${ok + 1} of ${turns.length} (${turnName(turns[ok])}): ${why.replace(/^\w+ blocked: /, "")}`;
+const stopsAt = (turns: Turn[], ok: number, why: string, puzzle: PuzzleDef) => `Stops at turn ${ok + 1} of ${turns.length} (${turnName(turns[ok], puzzle)}): ${why.replace(/^\w+ blocked: /, "")}`;
 
 /**
  * While true, the turn field holds the whole turn list for editing (after Edit), and Load
@@ -3267,9 +3266,10 @@ function toggleEditTurns() {
 /** Replaces the turn list with the edited one. The position stays where the two lists agree. */
 function updateTurns(src: string) {
   flushAnimations();
+  const puzzle = app.base.puzzle;
   let turns: Turn[];
   try {
-    turns = parseAlg(src, app.base.puzzle);
+    turns = parseAlg(src, puzzle);
   } catch (e) {
     setMessage(e instanceof ParseError ? e.message : String(e), "error");
     return render();
@@ -3277,14 +3277,14 @@ function updateTurns(src: string) {
   const { ok, why } = legalPrefix(app.base, turns);
   const next = turns.slice(0, ok);
   let same = 0;
-  while (same < Math.min(next.length, app.history.length) && turnName(next[same]) === turnName(app.history[same])) same++;
+  while (same < Math.min(next.length, app.history.length) && turnName(next[same], puzzle) === turnName(app.history[same], puzzle)) same++;
   app.history = next;
   app.cursor = Math.min(app.cursor, same);
   editingTurns = false;
   algField().value = "";
   recompute();
   syncMeshes(app.current);
-  if (why) setMessage(stopsAt(turns, ok, why), "error");
+  if (why) setMessage(stopsAt(turns, ok, why, puzzle), "error");
   else setMessage(`Turn list updated: ${next.length} turns`, "ok");
   render();
 }
@@ -3295,9 +3295,10 @@ function updateTurns(src: string) {
  */
 function runAlg(src: string, play: boolean): boolean {
   flushAnimations();
+  const puzzle = app.current.puzzle;
   let turns: Turn[];
   try {
-    turns = parseAlg(src, app.current.puzzle);
+    turns = parseAlg(src, puzzle);
   } catch (e) {
     setMessage(e instanceof ParseError ? e.message : String(e), "error");
     render();
@@ -3312,7 +3313,7 @@ function runAlg(src: string, play: boolean): boolean {
   const { ok, why } = legalPrefix(app.current, turns);
   const startCursor = app.cursor;
   app.history = app.history.slice(0, app.cursor).concat(turns.slice(0, ok));
-  if (why) setMessage(stopsAt(turns, ok, why), "error");
+  if (why) setMessage(stopsAt(turns, ok, why, puzzle), "error");
   else setMessage(`${turns.length} ${turns.length === 1 ? "turn" : "turns"} loaded`, "ok");
   if (play) for (let i = startCursor; i < app.history.length; i++) enqueue(app.history[i], true);
   playing = play && queue.length > 0;
@@ -6835,23 +6836,24 @@ function slipWords(c: Candidate): string {
   }
   // Which step and which of its turns.
   const [step, at] = lostTurnStep(l, c.at);
-  const want = turnName(l.all[c.at]);
+  const puzzle = l.from.puzzle;
+  const want = turnName(l.all[c.at], puzzle);
   const which = `Turn ${at + 1} of step ${step.index}, ${want},`;
   // A last turn other than the one named: say which it was.
   const [lastStep, lastAt] = lostTurnStep(l, c.last);
-  const also = c.last === l.last ? "" : ` The last turn you made was turn ${lastAt + 1} of step ${lastStep.index}, ${turnName(l.all[c.last])}.`;
+  const also = c.last === l.last ? "" : ` The last turn you made was turn ${lastAt + 1} of step ${lastStep.index}, ${turnName(l.all[c.last], puzzle)}.`;
   const madeAs = c.as[0];
   if (c.second) {
     const [step2, at2] = lostTurnStep(l, c.second.at);
-    const how2 = c.second.slip === "skipped" ? "was left out" : c.second.slip === "twice" ? "was made twice" : `was made as ${turnName(c.second.as[0])}`;
-    const how1 = c.slip === "skipped" ? "was left out" : c.slip === "twice" ? "was made twice" : `was made as ${turnName(madeAs)}`;
-    return `Two turns went another way: turn ${at + 1} of step ${step.index}, ${want}, ${how1}, and turn ${at2 + 1}${step2 === step ? "" : ` of step ${step2.index}`}, ${turnName(l.all[c.second.at])}, ${how2}.${also}`;
+    const how2 = c.second.slip === "skipped" ? "was left out" : c.second.slip === "twice" ? "was made twice" : `was made as ${turnName(c.second.as[0], puzzle)}`;
+    const how1 = c.slip === "skipped" ? "was left out" : c.slip === "twice" ? "was made twice" : `was made as ${turnName(madeAs, puzzle)}`;
+    return `Two turns went another way: turn ${at + 1} of step ${step.index}, ${want}, ${how1}, and turn ${at2 + 1}${step2 === step ? "" : ` of step ${step2.index}`}, ${turnName(l.all[c.second.at], puzzle)}, ${how2}.${also}`;
   }
   switch (c.slip) {
     case "amount":
     case "layer":
     case "face":
-      return `${which} was made as ${turnName(madeAs)}.${also}`;
+      return `${which} was made as ${turnName(madeAs, puzzle)}.${also}`;
     case "skipped":
       return `${which} was left out.${also}`;
     case "twice":
@@ -7136,7 +7138,7 @@ function renderLost() {
     .map((a) => {
       if (a.startsWith("t:")) {
         const k = Number(a.slice(2));
-        return `<button class="btn small lost-text lost-turn${k === l.all.length - 1 ? " primary" : ""}" data-lost="${a}">${turnName(l.all[k])}</button>`;
+        return `<button class="btn small lost-text lost-turn${k === l.all.length - 1 ? " primary" : ""}" data-lost="${a}">${turnName(l.all[k], l.from.puzzle)}</button>`;
       }
       if (a === "unknown") return `<span class="lost-break"></span><button class="btn small lost-text" data-lost="unknown">I don't know</button>`;
       if (a === "empty") return `<button class="btn small lost-text" data-lost="empty">No piece here</button>`;
@@ -7189,7 +7191,7 @@ function stepUnderway(): boolean {
 
 function guideHolds(g: Guide): boolean {
   const there = app.history.slice(g.start, g.start + g.step.turns.length);
-  if (there.length !== g.step.turns.length || !there.every((t, i) => turnName(t) === turnName(g.step.turns[i]))) return false;
+  if (there.length !== g.step.turns.length || !there.every((t, i) => turnName(t, app.base.puzzle) === turnName(g.step.turns[i], g.from.puzzle))) return false;
   const st = app.base.clone();
   for (let i = 0; i < g.start; i++) applyTurn(st, app.history[i]);
   return st.equals(g.from);
@@ -7341,7 +7343,8 @@ const PART_TITLE = { regrip: "Regrip: rotate the whole puzzle", setup: "Setup", 
 
 /** The turn list's chips, with each step the guide put there in a box behind a tag that goes to its start. */
 function turnListHtml(): string {
-  const chip = (t: Turn, i: number) => `<button class="tok ${i < app.cursor ? "done" : ""} ${i === app.cursor - 1 ? "cur" : ""}" data-jump="${i + 1}">${turnName(t)}</button>`;
+  const puzzle = app.base.puzzle;
+  const chip = (t: Turn, i: number) => `<button class="tok ${i < app.cursor ? "done" : ""} ${i === app.cursor - 1 ? "cur" : ""}" data-jump="${i + 1}">${turnName(t, puzzle)}</button>`;
   let out = "";
   for (let i = 0; i < app.history.length; ) {
     const g = trail.find((x) => x.start === i);
@@ -7371,16 +7374,18 @@ function updateSolveBar(showNext: boolean, solvedNow: boolean) {
   const next = $("big-next") as HTMLButtonElement, back = $("big-back") as HTMLButtonElement;
   back.disabled = app.cursor === 0 || shuffling;
   const busy = playing || pausedAt !== null;
-  let kind: string, label: string;
+  let kind: string, label: string, nextTurn = "";
   if (busy && pausedAt !== null) [kind, label] = ["resume", `<span class="big-icon">▶</span><span class="big-word">Go on</span>`];
   else if (busy) [kind, label] = ["pause", `<span class="big-icon">❚❚</span><span class="big-word">Pause</span>`];
-  else if (app.cursor < app.history.length) [kind, label] = ["turn", `<span class="big-icon">▶<sub>1</sub></span><span class="big-turn">${turnName(app.history[app.cursor])}</span>`];
-  else [kind, label] = ["step", `<span class="big-word">${working ? "Working…" : "Next step"}</span>`];
+  else if (app.cursor < app.history.length) {
+    nextTurn = turnName(app.history[app.cursor], app.base.puzzle);
+    [kind, label] = ["turn", `<span class="big-icon">▶<sub>1</sub></span><span class="big-turn">${nextTurn}</span>`];
+  } else [kind, label] = ["step", `<span class="big-word">${working ? "Working…" : "Next step"}</span>`];
   if (next.dataset.kind !== kind || next.innerHTML !== label) {
     next.dataset.kind = kind;
     next.innerHTML = label;
   }
-  next.setAttribute("aria-label", kind === "turn" ? `Next turn, ${turnName(app.history[app.cursor])}` : kind === "step" ? "Next step" : kind === "pause" ? "Pause" : "Go on");
+  next.setAttribute("aria-label", kind === "turn" ? `Next turn, ${nextTurn}` : kind === "step" ? "Next step" : kind === "pause" ? "Pause" : "Go on");
   next.disabled = shuffling || (kind === "step" && (!!working || !showNext || solvedNow));
 }
 

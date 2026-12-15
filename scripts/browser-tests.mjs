@@ -1486,13 +1486,15 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   await page.locator('[data-move="U"]').click();
   await settle();
   const afterU = await probe("state");
-  check(afterU !== solved && await probe("turns") === "U", "the turn button changes the position");
+  check(afterU !== solved && await probe("turns") === "U" && await page.locator("#history .tok").textContent() === "U",
+    "the turn button changes the position and lists the Axis Cube's turn");
   const turned = await verifyStickers();
   check(!turned.wrong.length && turned.stickers.join() !== home.stickers.join(),
     `the turned pieces draw their stickers in the right slots and colors (${JSON.stringify(turned)})`);
   await page.locator("#undo").click();
   await settle();
-  check(await probe("state") === solved, "Undo puts the Axis Cube back");
+  check(await probe("state") === solved && await page.locator("#message").textContent() === "Undid U.",
+    "Undo puts the Axis Cube back and names its turn");
   const from = await probe("sticker", "F", AXIS_GREEN);
   const [down, ...dragAfterHold] = drag(from, 55, 25);
   await gesture([down, 500, ...dragAfterHold]);
