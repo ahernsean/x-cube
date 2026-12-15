@@ -12,7 +12,7 @@ for (const a of KNOWN_ALGORITHMS) {
   test(`algorithms: "${a.name}", ${a.alg}, gives ${a.result}`, () => {
     const start = a.start();
     const st = start.clone();
-    const r = applyTurns(st, parseAlg(a.alg));
+    const r = applyTurns(st, parseAlg(a.alg, st.puzzle));
     assert.ok(r.ok, r.error ?? "");
     assert.ok(isHomeX(st), "ends in the X shape, white up");
     if (a.result === "x-shape") assert.ok(!isHomeX(start), "starts out of shape");
@@ -33,7 +33,7 @@ test("algorithms: the corner 3-cycle moves X-face corners, the edge 3-cycle oute
   const kinds = (id: string) => {
     const a = KNOWN_ALGORITHMS.find((k) => k.id === id)!;
     const st = a.start().clone();
-    applyTurns(st, parseAlg(a.alg));
+    applyTurns(st, parseAlg(a.alg, st.puzzle));
     return [...new Set(effect(a.start(), st).moved.map((m) => PIECES[m.id].kind))];
   };
   assert.deepEqual(kinds("baum-corner"), ["outerCorner"]);

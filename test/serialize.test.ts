@@ -114,7 +114,7 @@ function scrambled(rand: () => number, n: number): State {
 }
 const after = (alg: string) => {
   const st = State.solved();
-  assert.ok(applyTurns(st, parseAlg(alg)).ok);
+  assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
 const randomIndex = (rand: () => number) => {

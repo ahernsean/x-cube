@@ -4,7 +4,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
-import { formatAlg as formatAlgOf, notationHelp, parseAlg as parseAlgOf, ParseError, turnsLike } from "../core/notation.ts";
+import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName as turnNameOf, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
@@ -31,9 +31,6 @@ declare const THREE: any;
 
 /** The puzzle the Lab shows. Its tables (slots, pieces, moves) are read from here. */
 let P: PuzzleDef = XCUBE;
-/** Notation in the shown puzzle's own names. */
-const parseAlg = (src: string) => parseAlgOf(src, P);
-const formatAlg = (turns: readonly Turn[]) => formatAlgOf(turns, P);
 const turnName = (t: Turn) => turnNameOf(t, P);
 
 // ------------------------------------------------------------------ model
@@ -1983,7 +1980,7 @@ async function auditMotion(play: () => void, moving: () => boolean) {
 /** Quarter turns of R that put each piece back when done, so the turns and the position stay. */
 function auditTurns(plan: AuditPlan) {
   return auditMotion(() => {
-    const turn = parseAlg("R")[0];
+    const turn = parseAlg("R", app.current.puzzle)[0];
     for (let i = 0; i < plan.turns; i++) queue.push({ turn, forward: true, from: app.current });
   }, () => !!(anim || queue.length));
 }
@@ -2064,7 +2061,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     speedMs = plan.ms;
     for (const puzzle of plan.puzzles) {
       const position = State.solved(puzzle);
-      applyTurns(position, parseAlgOf(AUDIT_SCRAMBLE, puzzle));
+      applyTurns(position, parseAlg(AUDIT_SCRAMBLE, puzzle));
       setBase(position, "Timing audit");
       tween = zoomTween = null;
       pivot.quaternion.set(...VIEWS.home);
@@ -2577,7 +2574,7 @@ function shuffle() {
     turns.push(t);
     prevDef = def;
   }
-  shuffleAlg = formatAlg(turns);
+  shuffleAlg = formatAlg(turns, st.puzzle);
   app.history = app.history.slice(0, app.cursor).concat(turns);
   shuffling = true;
   for (let i = app.cursor; i < app.history.length; i++) enqueue(app.history[i], true);
@@ -3261,7 +3258,7 @@ function toggleEditTurns() {
     algField().value = "";
   } else if (app.history.length) {
     editingTurns = true;
-    algField().value = formatAlg(app.history);
+    algField().value = formatAlg(app.history, app.base.puzzle);
     algField().focus();
   }
   render();
@@ -3272,7 +3269,7 @@ function updateTurns(src: string) {
   flushAnimations();
   let turns: Turn[];
   try {
-    turns = parseAlg(src);
+    turns = parseAlg(src, app.base.puzzle);
   } catch (e) {
     setMessage(e instanceof ParseError ? e.message : String(e), "error");
     return render();
@@ -3300,7 +3297,7 @@ function runAlg(src: string, play: boolean): boolean {
   flushAnimations();
   let turns: Turn[];
   try {
-    turns = parseAlg(src);
+    turns = parseAlg(src, app.current.puzzle);
   } catch (e) {
     setMessage(e instanceof ParseError ? e.message : String(e), "error");
     render();
@@ -3634,9 +3631,10 @@ async function saveAlgorithm(name: string) {
     setMessage("Make or load some turns first, then save them.", "error");
     return render();
   }
-  const entry = step
-    ? { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(step.from), note: `${stageName(step.step)} step of a solve`, savedAt: Date.now(), source: "page" }
-    : { name: name || formatAlg(turns), alg: formatAlg(turns), code: encodeState(app.base), note: `From ${app.baseLabel}`, savedAt: Date.now(), source: "page" };
+  const start = step?.from ?? app.base;
+  const alg = formatAlg(turns, start.puzzle);
+  const note = step ? `${stageName(step.step)} step of a solve` : `From ${app.baseLabel}`;
+  const entry = { name: name || alg, alg, code: encodeState(start), note, savedAt: Date.now(), source: "page" };
   if (db) {
     try {
       await db.collection("algorithms").add(entry);
@@ -3679,7 +3677,7 @@ function loadAlgorithm(id: string) {
   let start: State;
   try {
     start = decodeState(a.code);
-    parseAlgOf(a.alg, start.puzzle);
+    parseAlg(a.alg, start.puzzle);
   } catch (e) {
     setMessage(`Couldn't load "${a.name}": ${(e as Error).message}`, "error");
     return render();
@@ -3732,7 +3730,7 @@ function bindAlgorithms() {
 
 function formatAlgSummary(): string {
   const done = app.history.slice(0, app.cursor);
-  return `${app.baseLabel}${done.length ? " + " + formatAlg(done) : ""}`;
+  return `${app.baseLabel}${done.length ? " + " + formatAlg(done, app.base.puzzle) : ""}`;
 }
 
 // ------------------------------------------------------------------ UI
@@ -4547,7 +4545,7 @@ function debugInfo(): string {
       device: { agent: navigator.userAgent, touch: navigator.maxTouchPoints, width: innerWidth, height: innerHeight, ratio: devicePixelRatio },
       shaderWarmup: shaderTimings(),
       base: encodeState(app.base),
-      turns: formatAlg(app.history),
+      turns: formatAlg(app.history, app.base.puzzle),
       cursor: app.cursor,
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
@@ -4565,7 +4563,7 @@ function debugInfo(): string {
       // Lost? under way: the solve's own turn list and step shown, and the answers given, which replay the interview.
       lost: (() => {
         const l = lost ?? lostEdit;
-        return l && { turns: formatAlg(l.saved.history), cursor: l.saved.cursor, shown: l.saved.guide?.start ?? null, answers: l.log, editing: !!lostEdit };
+        return l && { turns: formatAlg(l.saved.history, app.base.puzzle), cursor: l.saved.cursor, shown: l.saved.guide?.start ?? null, answers: l.log, editing: !!lostEdit };
       })(),
       edit: edit?.placement ? {
         shape: encodeState(edit.shape),
@@ -4822,7 +4820,7 @@ function isDebugInfo(text: string): boolean {
     const d = JSON.parse(jsonIn(text));
     if (d?.lab !== "x-cube debug 1") return false;
     const base = decodeState(d.base);
-    parseAlgOf(d.turns ?? "", base.puzzle);
+    parseAlg(d.turns ?? "", base.puzzle);
     if (d.edit) {
       const shape = decodeState(d.edit.shape, base.puzzle);
       const rules = EDITOR_RULES.get(base.puzzle);
@@ -4897,7 +4895,7 @@ function restoreDebug(json: string) {
   const base = decodeState(d.base);
   if (base.puzzle !== P) setBase(base, "Restored");
   app.base = base;
-  app.history = parseAlg((L ? L.turns : d.turns) ?? "");
+  app.history = parseAlg((L ? L.turns : d.turns) ?? "", base.puzzle);
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
   zoomTween = null;
@@ -5013,15 +5011,15 @@ function restoreNext() {
     for (let k = 0; k < s.start; k++) applyTurn(from, app.history[k]);
     if (s.stage === "recover") {
       // A Back on track step no plan has: its turns undo a slip, back to where a step of a plan begins.
-      const back = parseAlg(s.alg);
+      const back = parseAlg(s.alg, from.puzzle);
       const after = from.clone();
       applyTurns(after, back);
       const goes = encodeState(after);
       const plan = planner.plan;
       const at = planner.indexOf(goes, options);
-      const holds = formatAlg(app.history.slice(s.start, s.start + back.length)) === s.alg;
+      const holds = formatAlg(app.history.slice(s.start, s.start + back.length), from.puzzle) === s.alg;
       if (plan && at >= 0 && holds && back.length) {
-        const g: Guide = { step: recoverStep(back, s.index), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
+        const g: Guide = { step: recoverStep(back, s.index, from.puzzle), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
         trail.push(g);
         r.got++;
         if (s.shown) r.shown = g;
@@ -5042,8 +5040,8 @@ function restoreNext() {
     const i = planner.indexOf(code, options);
     if (plan && i >= 0 && i < plan.steps.length) {
       const step = plan.steps[i];
-      const turns = formatAlg(app.history.slice(s.start, s.start + step.turns.length));
-      if (step.alg === s.alg && turns === formatAlg(step.turns)) {
+      const turns = formatAlg(app.history.slice(s.start, s.start + step.turns.length), from.puzzle);
+      if (step.alg === s.alg && turns === formatAlg(step.turns, from.puzzle)) {
         const g: Guide = { step, plan, at: i, index: s.index, start: s.start, from: from.clone(), ...stepColors(from, step), arrows: stickerPaths(from, step) };
         trail.push(g);
         r.got++;
@@ -6900,7 +6898,7 @@ function acceptLost(c: Candidate) {
     setMessage(`${words} There is nothing to undo: Next step gives step ${base.index} again.`, "info");
     return render();
   }
-  const step = recoverStep(back, base.index);
+  const step = recoverStep(back, base.index, base.from.puzzle);
   app.history = [...l.saved.history.slice(0, l.start), ...c.made, ...c.grip, ...back];
   jump(at);
   // It isn't one of the plan's steps: it stands before the first step of the slip's, which
@@ -6960,11 +6958,11 @@ function lostStepTurns(l: Lost): number[] {
 }
 
 /** A Back on track step: the turns that undo a slip, back to where step `index` began. */
-function recoverStep(back: Turn[], index: number): SolveStep {
+function recoverStep(back: Turn[], index: number, puzzle: PuzzleDef): SolveStep {
   return {
     stage: "recover",
     goal: `Undo the turns you made, back to where step ${index} began. Then Next step gives step ${index} again`,
-    alg: formatAlg(back),
+    alg: formatAlg(back, puzzle),
     turns: back,
     moved: [],
     free: [],
@@ -7163,7 +7161,7 @@ function renderLost() {
 function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set<number> } {
   const after = st.clone();
   applyTurns(after, step.turns);
-  applyTurns(after, invertTurns(parseAlg(step.regrip)));
+  applyTurns(after, invertTurns(parseAlg(step.regrip, st.puzzle)));
   const changed = (s: number) => st.occ[s] >= 0 && (after.occ[s] !== st.occ[s] || after.ori[s] !== st.ori[s]);
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
   // Reference centers need their own colors even when they stay in place.
@@ -9664,7 +9662,7 @@ function installProbe() {
     /** For each view Show weighs for a core piece (slot name): its direction, tilt and the share of the halo it shows. */
     coreViewShares: (name: string) => coreViews(slotByName(name)).map(({ v, tilt }) => ({ v: v.toArray().map((x: number) => +x.toFixed(2)), tilt, share: +haloShare(edit!.shown, haloSlots(), v).toFixed(2) })),
     state: () => encodeState(app.current),
-    turns: () => formatAlg(app.history.slice(0, app.cursor)),
+    turns: () => formatAlg(app.history.slice(0, app.cursor), app.base.puzzle),
     /** The first busy notices and 3D view drawings, in order. */
     busyLog: () => [...busyLog],
     shaderTimings,
@@ -10439,7 +10437,7 @@ function offerSession() {
     if (!isDebugInfo(saved.json)) return;
     const puzzle = stateCodePuzzle(d.base);
     const step = Array.isArray(d.steps) && d.steps.length ? d.steps[d.steps.length - 1].index : 0;
-    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlgOf(d.turns ?? "", puzzle).length} turns`;
+    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlg(d.turns ?? "", puzzle).length} turns`;
   } catch {
     return;
   }
@@ -10468,7 +10466,7 @@ function hotBoot() {
     try {
       if (data?.base) {
         const base = decodeState(data.base);
-        const history = parseAlgOf(data.history ?? "", base.puzzle);
+        const history = parseAlg(data.history ?? "", base.puzzle);
         P = base.puzzle;
         app.base = base;
         app.baseLabel = data.baseLabel ?? "Restored";
@@ -10512,7 +10510,7 @@ function hotBoot() {
   };
   hot?.snapshot?.(() => auditSession
     ? (auditSession.json ? { debug: auditSession.json } : {})
-    : { debug: debugInfo(), base: encodeState(app.base), baseLabel: app.baseLabel, history: formatAlg(app.history), cursor: app.cursor });
+    : { debug: debugInfo(), base: encodeState(app.base), baseLabel: app.baseLabel, history: formatAlg(app.history, app.base.puzzle), cursor: app.cursor });
   if (hot?.ready) hot.ready(start);
   else start(hot?.data ?? {});
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOVE_DEFS, PUZZLES, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
 import { answerOf, bestQuestion, centerColor, endCandidates, findAsHeld, holdAs, narrow, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
@@ -19,20 +19,20 @@ test("lost: direction questions are available on grid cells", () => {
 
 test("lost: the candidates are the right result and every single slip, each look once", () => {
   const start = State.solved();
-  const cands = slipCandidates(start, parseAlg("R U R'"));
+  const cands = slipCandidates(start, parseAlg("R U R'", start.puzzle));
   assert.equal(cands[0].slip, "none");
   const keys = cands.map((c) => c.state.appearanceKey());
   assert.equal(new Set(keys).size, keys.length, "no two candidates look the same");
   // R' made as R: R U R.
   const wrongWay = State.solved();
-  for (const t of parseAlg("R U R")) applyTurn(wrongWay, t);
+  for (const t of parseAlg("R U R", wrongWay.puzzle)) applyTurn(wrongWay, t);
   assert.ok(keys.includes(wrongWay.appearanceKey()), "a turn made the other way is a candidate");
   // U left out:
   const skipped = State.solved();
-  for (const t of parseAlg("R R'")) applyTurn(skipped, t);
+  for (const t of parseAlg("R R'", skipped.puzzle)) applyTurn(skipped, t);
   assert.ok(keys.includes(skipped.appearanceKey()), "a turn left out is a candidate");
   const layer = State.solved();
-  for (const t of parseAlg("r U R'")) applyTurn(layer, t);
+  for (const t of parseAlg("r U R'", layer.puzzle)) applyTurn(layer, t);
   assert.ok(keys.includes(layer.appearanceKey()), "an outer turn for an inner one is a candidate");
 });
 
@@ -52,7 +52,7 @@ test("lost: from the centers and a few stickers the interview finds the slip, an
       const truth = all[rnd(all.length)];
       // The person holds the puzzle some way of their own.
       const held = truth.state.clone();
-      for (const t of parseAlg(["", "y", "x2", "z y'"][rnd(4)])) applyTurn(held, t);
+      for (const t of parseAlg(["", "y", "x2", "z y'"][rnd(4)], held.puzzle)) applyTurn(held, t);
       const up = centerColor(held, UP)!, front = centerColor(held, FRONT)!;
       let group = holdAs(all, up, front);
       const real = holdAs([truth], up, front)[0];
@@ -110,9 +110,9 @@ test("lost: a slip several turns back, in an earlier step, is found from the who
 });
 
 test("lost: a turn made on the wrong face is a candidate", () => {
-  const cands = slipCandidates(State.solved(), parseAlg("R U R'"));
+  const cands = slipCandidates(State.solved(), parseAlg("R U R'", XCUBE));
   const wrong = State.solved();
-  for (const t of parseAlg("R U L'")) applyTurn(wrong, t);
+  for (const t of parseAlg("R U L'", wrong.puzzle)) applyTurn(wrong, t);
   assert.ok(cands.some((c) => c.slip === "face" && c.state.appearanceKey() === wrong.appearanceKey()));
 });
 
@@ -154,7 +154,7 @@ test("lost: a last turn misremembered by up to two turns either way is still fou
 
 test("lost: a candidate's turns and its way back hold only turns the puzzle takes", () => {
   // F2 for the first F': both r turns are then refused, so they are neither made nor undone.
-  const cands = slipCandidates(State.solved(), parseAlg("F' L' F r F' L F r'"));
+  const cands = slipCandidates(State.solved(), parseAlg("F' L' F r F' L F r'", XCUBE));
   let checked = 0;
   for (const c of cands) {
     const st = State.solved();
@@ -210,9 +210,9 @@ test("lost: two stacked mistakes are found wherever the person stopped, when the
   // Codex's example: a Back on track step's turns, the first two made the other way round,
   // and the person stopping after the third.
   const start = State.solved();
-  const turns = parseAlg("R' B' L' F' U2 R' D' U'");
+  const turns = parseAlg("R' B' L' F' U2 R' D' U'", XCUBE);
   const truth = State.solved();
-  for (const t of parseAlg("R B L'")) applyTurn(truth, t);
+  for (const t of parseAlg("R B L'", truth.puzzle)) applyTurn(truth, t);
   const key = truth.appearanceKey();
   const has = (ends?: number[]) => twoSlipCandidates(start, turns, 0, new Set(), ends, 6).some((c) => c.state.appearanceKey() === key && c.last === 2);
   assert.ok(!has(), "stopping at the last turn alone doesn't give it");
@@ -224,16 +224,16 @@ test("lost: knowing the puzzle exactly, two slips are found wherever the person 
   // Codex's example for Continue search: made as R B' L' F' U2 R' D, two slips seven turns
   // apart, and stopped there; then held turned a quarter about the vertical.
   const start = State.solved();
-  const turns = parseAlg("R' B' L' F' U2 R' D' U'");
+  const turns = parseAlg("R' B' L' F' U2 R' D' U'", XCUBE);
   const target = State.solved();
-  for (const t of parseAlg("R B' L' F' U2 R' D y")) applyTurn(target, t);
+  for (const t of parseAlg("R B' L' F' U2 R' D y", target.puzzle)) applyTurn(target, t);
   const found = findAsHeld(twoSlips(start, turns, 0, null, turns.map((_, i) => i)), target);
   assert.ok(found, "found");
   assert.equal(found!.last, 6, "stopped after turn 7");
   assert.equal(found!.state.appearanceKey(), target.appearanceKey(), "held as the puzzle is");
   // A search that finds nothing goes through every stop of a long step in reasonable time.
-  const long = parseAlg("l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F'");
+  const long = parseAlg("l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F'", start.puzzle);
   const t0 = performance.now();
-  assert.equal(findAsHeld(twoSlips(start, long, 0, null, long.map((_, i) => i)), parseAlg("R U F D L B R2 U2").reduce((st, t) => (applyTurn(st, t), st), State.solved())), undefined);
+  assert.equal(findAsHeld(twoSlips(start, long, 0, null, long.map((_, i) => i)), parseAlg("R U F D L B R2 U2", start.puzzle).reduce((st, t) => (applyTurn(st, t), st), State.solved())), undefined);
   console.log(`no match over ${long.length} turns: ${Math.round(performance.now() - t0)} ms`);
 });

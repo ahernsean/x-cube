@@ -21,7 +21,7 @@ export interface KnownAlgorithm {
 
 const after = (setup: string) => () => {
   const st = State.solved();
-  applyTurns(st, parseAlg(setup));
+  applyTurns(st, parseAlg(setup, st.puzzle));
   return st;
 };
 

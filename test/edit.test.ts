@@ -12,7 +12,7 @@ import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
 const after = (alg: string) => {
   const st = State.solved();
-  assert.ok(applyTurns(st, parseAlg(alg)).ok);
+  assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
 const at = (x: number, y: number, z: number) => slotAt([x, y, z]);

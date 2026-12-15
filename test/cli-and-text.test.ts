@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { effect, faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
-import { PIECES, NUM_SLOTS, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
+import { PIECES, NUM_SLOTS, PUZZLES, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
 
@@ -222,7 +222,7 @@ test("shape: status lines and CLI encoding use the puzzle's shape rule", () => {
 });
 
 test("notation: simplify merges and cancels neighboring turns of the same move", () => {
-  const s = (alg: string) => formatAlg(simplify(parseAlg(alg)));
+  const s = (alg: string) => formatAlg(simplify(parseAlg(alg, XCUBE)), XCUBE);
   assert.equal(s("R R"), "R2");
   assert.equal(s("R R R"), "R'");
   assert.equal(s("R R'"), "");

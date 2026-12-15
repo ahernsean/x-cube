@@ -14,7 +14,7 @@
 // 3x3x3 has no r, and writes a wide turn Rw or 2Rw. A name is matched longest first, so Rw
 // is one turn. A name may start with a digit (2Rw): a count is read only right after a turn.
 
-import { XCUBE, invertTurns, turnName, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { invertTurns, turnName, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 export class ParseError extends Error {
   pos: number;
@@ -35,7 +35,7 @@ function namesByLength(puzzle: PuzzleDef): string[] {
   return names;
 }
 
-export function parseAlg(src: string, puzzle: PuzzleDef = XCUBE): Turn[] {
+export function parseAlg(src: string, puzzle: PuzzleDef): Turn[] {
   let i = 0;
   const peek = () => src[i];
   const skipWs = (allowSeparators: boolean) => {
@@ -136,7 +136,7 @@ export function parseAlg(src: string, puzzle: PuzzleDef = XCUBE): Turn[] {
   return result;
 }
 
-export function formatAlg(turns: readonly Turn[], puzzle: PuzzleDef = XCUBE): string {
+export function formatAlg(turns: readonly Turn[], puzzle: PuzzleDef): string {
   return turns.map((t) => turnName(t, puzzle)).join(" ");
 }
 
