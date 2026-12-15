@@ -716,8 +716,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   squares and sticker glow that face it. Its drawing isn't tied to the 3D view's: it is
   drawn again only when what it shows changes (`flatChanged`), a fingerprint of everything
   its cameras see (each mesh's place relative to the puzzle, rounded, its material, colors
-  and geometry's versions, a glow's uncovered stretches) with its size and whether a layer
-  is turning, checked on the frames where something happened (about 0.6 ms in a desktop
+  and geometry's versions, a glow's uncovered stretches) with its size, glow opacity and
+  whether a layer is turning, checked on the frames where something happened (about 0.6 ms in a desktop
   browser). Its cameras turn with the puzzle, so tumbling the view, the step guide's flying
   pieces, the halo's arrow and the edge labels leave it alone; the canvas keeps its picture.
   A test compares it on screen with a fresh drawing after each kind of change (the probe's
@@ -795,8 +795,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   is 0.7 opaque to 0.1 of a piece past the sticker's face, then a smoothstep to nothing at
   0.35 (a straight line fitted five times worse). Seen straight on, every hidden sticker in
   the flat view is edge-on, so a single ramp is all the light would show there, and it
-  needs no rounded corners at that size. It shows only at rest (`turning`): while a layer
-  turns the flat view draws no glow. In the Axis Cube's placement editor only confirmed pieces have a light, a copy of a piece used in two spots its own (`lightFrom`), and gray pieces none.
+  needs no rounded corners at that size. The flat glow fades out together in 100 ms when
+  a layer starts turning and fades back in as soon as the pieces settle. In the Axis Cube's
+  placement editor only confirmed pieces have a light, a copy of a piece used in two spots
+  its own (`lightFrom`), and gray pieces none.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The volume follows the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow
