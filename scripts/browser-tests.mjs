@@ -1210,8 +1210,9 @@ labTest("drawing: the flat view is drawn again when the lighting changes", async
     await page.$eval(`[data-tune="${key}"] input[type="range"]`, (input, v) => { input.value = String(v); input.dispatchEvent(new Event("input", { bubbles: true })); }, value);
     await settle();
     const shown = await net.screenshot();
+    const drawnBefore = (await probe("drawCount")).flat;
     await probe("redrawFlat");
-    await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, (await probe("drawCount")).flat);
+    await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, drawnBefore);
     await settle();
     const fresh = await net.screenshot();
     const drawn = (await probe("drawCount")).flat > flats;
