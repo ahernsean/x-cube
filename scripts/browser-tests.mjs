@@ -3535,6 +3535,24 @@ labTest("reflections: in motion the view leaves out the rounded plastic's and th
   await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
   await settle();
   check((await probe("reflectionMotion")).motion === false, "still, the view draws every reflection");
+  // The edge labels spelling out their faces are page elements: the puzzle isn't drawn again.
+  // Counted from the moment they spell out; drawCount first, since a probe call that touches
+  // the drawing asks for a frame.
+  await page.evaluate(() => {
+    const compass = document.querySelector(".compass");
+    new MutationObserver((_, observer) => {
+      if (!compass.classList.contains("spelled")) return;
+      window.__drawsAtSpelled = window.xcubeProbe.drawCount().view;
+      observer.disconnect();
+    }).observe(compass, { attributes: true, attributeFilter: ["class"] });
+    // A wheel over the puzzle folds the words; they spell out again once it is quiet.
+    document.getElementById("scene").dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
+  });
+  await page.waitForFunction(() => window.__drawsAtSpelled !== undefined, null, { timeout: 10000 });
+  await page.waitForTimeout(800);
+  const draws = (await probe("drawCount")).view - await page.evaluate(() => window.__drawsAtSpelled);
+  const spelled = { draws, ...(await probe("reflectionMotion")), why: draws ? (await probe("drawLog")).slice(-draws) : [] };
+  check(spelled.draws === 0 && !spelled.motion && !spelled.drawnMoving, `the labels spelling out draw nothing and aren't motion (${JSON.stringify(spelled)})`);
   const r = await page.evaluate(() => {
     const p = window.xcubeProbe;
     const rest = p.reflectionFrame(2, 240, 240);
@@ -3561,7 +3579,7 @@ labTest("reflections: in motion the view leaves out the rounded plastic's and th
   check(true, "a layer held part-way is drawn as in motion");
   await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
   await settle();
-  // The labels fold for a moment after a touch, which is motion too.
+  // The layer settles, and the view stays drawn as in motion for a moment after.
   await page.waitForFunction(() => !window.xcubeProbe.reflectionMotion().drawnMoving, null, { timeout: 3000 }).catch(() => {});
   const still = await probe("reflectionMotion");
   check(still.motion === false && still.drawnMoving === false, `once still, the view is drawn again with every reflection (${JSON.stringify(still)})`);

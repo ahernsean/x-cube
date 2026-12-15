@@ -82,7 +82,7 @@ const roundedReflections = tunable("reflections.roundedPlastic", {
 });
 /**
  * While anything in the 3D view moves (a turn, the view turning, the guide's flying pieces, the
- * halo's arrow, the labels folding), the reflections leave out what costs most and shows least
+ * halo's arrow), the reflections leave out what costs most and shows least
  * (`ReflectionQuality`), and once it has been still for REFLECTION_REST_MS the view is drawn
  * again with them. The probe and the timing audit can hold one or the other (`null`: neither).
  */
@@ -1457,14 +1457,12 @@ function compassStir() {
     compassSpelled = false;
     document.querySelector(".compass")?.classList.remove("spelled");
     compassFoldUntil = performance.now() + COMPASS_FOLD_MS + 50;
-    requestDraw();
   }
   clearTimeout(compassQuiet);
   compassQuiet = setTimeout(() => {
     compassSpelled = true;
     document.querySelector(".compass")?.classList.add("spelled");
     compassFoldUntil = performance.now() + COMPASS_FOLD_MS + 50;
-    requestDraw();
   }, COMPASS_QUIET_MS);
 }
 let compassKey = "";
@@ -1712,9 +1710,10 @@ for (const type of ["pointerup", "pointercancel"] as const) {
 window.addEventListener("blur", () => drawingPointers.clear());
 // Pointer activity is tracked in bindOrbit, including pointers captured by the stage.
 document.getElementById("scene")?.addEventListener("wheel", compassStir, { passive: true });
-// A slow draw can skip the end of the fold window. Place the labels at their final size.
+// A slow draw can skip the end of the fold window. Place the labels at their final size
+// (a frame that places them draws nothing else).
 document.querySelector<HTMLElement>(".compass")?.addEventListener("transitionend", (e) => {
-  if (e.propertyName === "max-width") requestDraw();
+  if (e.propertyName === "max-width") compassFoldUntil = Math.max(compassFoldUntil, performance.now() + 50);
 });
 compassStir(); // the first quiet spell starts with the page
 for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type, requestDraw);
@@ -2292,7 +2291,7 @@ function frame(now?: number) {
   // A single change of view (a tap on a label, a resize) is drawn at rest at once; motion goes on
   // from frame to frame, and its last frame is drawn as in motion too, so the rest follows it.
   const t = performance.now();
-  const inMotion = !!moving || arrowMoving || folding || !!tween || !!zoomTween || (drawingPointers.size > 0 && viewChanged);
+  const inMotion = !!moving || arrowMoving || !!tween || !!zoomTween || (drawingPointers.size > 0 && viewChanged);
   if (inMotion) reflectionMotionAt = t;
   const settling = t - reflectionMotionAt < REFLECTION_REST_MS && (viewChanged || !!puzzleReflections?.quality.motion);
   const reflectionsMoving = reflectionMotionHeld ?? (inMotion || settling);
@@ -2302,11 +2301,16 @@ function frame(now?: number) {
     if (!reflectionsMoving) requestDraw("reflections at rest");
   }
   let drew = false;
-  const active = moving || arrowMoving || drawRequested || folding || viewChanged;
+  // The labels are page elements: while they fold, they are placed again, but the views have
+  // nothing new to draw.
+  const sceneChanged = moving || arrowMoving || drawRequested || viewChanged;
+  const active = sceneChanged || folding;
   if (active) {
-    const why = [moving && "moving", arrowMoving && "arrow", drawRequested && `asked by ${drawRequestedBy}`, folding && "labels folding", viewChanged && `view ${drawnViewKey} -> ${viewKey}`].filter(Boolean).join("; ");
-    drawLog.push(`${Math.round(performance.now())} ms: ${why}`);
-    if (drawLog.length > 12) drawLog.shift();
+    if (sceneChanged) {
+      const why = [moving && "moving", arrowMoving && "arrow", drawRequested && `asked by ${drawRequestedBy}`, viewChanged && `view ${drawnViewKey} -> ${viewKey}`].filter(Boolean).join("; ");
+      drawLog.push(`${Math.round(performance.now())} ms: ${why}`);
+      if (drawLog.length > 12) drawLog.shift();
+    }
     drawRequested = false;
     drawnViewKey = viewKey;
     placeHidePill();
@@ -2314,7 +2318,7 @@ function frame(now?: number) {
     const view3dOpen = !view3dSection?.classList.contains("collapsed") || !WIDE.matches;
     shaderWarmup?.defer();
     if (view3dOpen) updateCompass();
-    if (view3dOpen) {
+    if (view3dOpen && sceneChanged) {
       prepareEnvironment?.();
       drawPuzzleView(camera);
       drawCount.view++;
@@ -2338,7 +2342,7 @@ function frame(now?: number) {
     $("busy").hidden = true;
   }
   // Checked only when something happened: at rest nothing is drawn and nothing is checked.
-  if (active && flatChanged()) renderNetAnimation();
+  if (sceneChanged && flatChanged()) renderNetAnimation();
   if (fpsShown.value) frameRate.tick(performance.now(), drew);
   if (drew && auditDrawn) auditDrawn.push(performance.now());
   shaderWarmup?.schedule();

@@ -838,7 +838,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   two of them twice, and on an iPad that drew slower than checking every piece). A browser
   test checks that the near reflections drawn are the same, value for value, as checking
   every piece. **In motion** (a turn, the view turning, the guide's flying pieces, the
-  halo's arrow, the labels folding), a sticker's blurred trace takes one ray instead of
+  halo's arrow; not the edge labels folding, which are page elements and draw nothing), a sticker's blurred trace takes one ray instead of
   five and the plastic's rounded edges and corners reflect only the room (the owner saw
   their reflections of pieces as very subtle; on an iPad they were a third of a frame);
   once the view has been still for `REFLECTION_REST_MS` (150 ms) it is drawn again with
