@@ -1007,6 +1007,15 @@ labTest("timing: with the flat view shown, the audit waits for its drawing too b
   check(waits["3d"] > 0 && waits.flat === waits["3d"], `each time the audit waits for the 3D view's drawing, it waits for the flat view's too (${JSON.stringify(waits)})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("timing: on a high-resolution screen, with Faster motion on, each whole-frame row is drawn at the resolution it names", async ({ probe, check }) => {
+  await probe("runTimingAudit", ["cube3"]);
+  const audit = await probe("timingAudit");
+  const rows = Object.fromEntries(audit.puzzles[0].frames.map((f) => [f.label, f.ratio]));
+  check(audit.fasterMotion === true && audit.device.ratio === 2, `Faster motion is on, as by default, on a screen of ratio 2 (${audit.fasterMotion}, ${audit.device.ratio})`);
+  check(rows["As set"] === 2 && rows["Every effect off"] === 2 && rows["At 1.5× resolution"] === 1.5 && rows["At 1.25× resolution"] === 1.25 && rows["At 1× resolution"] === 1,
+    `the rows' resolutions (${JSON.stringify(rows)})`);
+}, { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } });
+
 labTest("timing: the audit times each puzzle's frames and motion, puts everything back, and copies its results", async ({ page, check, probe }) => {
   // Something to put back on the 3x3x3 and on the X-Cube shown: turns, a view, a zoom, Glow off.
   await page.selectOption("#puzzle-picker", "cube3");

@@ -1945,8 +1945,10 @@ async function auditParts(plan: AuditPlan) {
 async function auditFrames(plan: AuditPlan) {
   await auditWarm();
   const times: number[] = [];
+  const ratios = new Set<number>();
   for (let i = 0; i < plan.frames; i++) {
     auditSync();
+    ratios.add(renderer.getPixelRatio());
     const start = performance.now();
     for (let k = 0; k < AUDIT_BATCH; k++) auditDraw();
     auditSync();
@@ -1954,7 +1956,8 @@ async function auditFrames(plan: AuditPlan) {
     await nextFrame();
   }
   requestDraw();
-  return spread(times);
+  // The pixel ratio every batch was drawn at; null if it changed part-way.
+  return { frame: spread(times), ratio: ratios.size === 1 ? [...ratios][0] : null };
 }
 
 /** The frames frame() draws while `play` sets something moving, until it stops. */
@@ -2064,6 +2067,9 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       setViewZoom(AUDIT_ZOOM);
       // The first drawing of a puzzle prepares its materials: frame() draws it, under the busy notice.
       while (busy) await nextFrame();
+      // Whole frames are timed at the resolution each row asks for: Faster motion would put
+      // full resolution back between them. The motion rows run with it as the person has it.
+      setTunable("debug.fasterMotion", false);
       atRatio(full);
       const on = AUDIT_EFFECTS.filter(([id]) => auditSwitch(id)?.checked);
       const setAll = (value: boolean) => { for (const [id] of on) setAuditSwitch(id, value); };
@@ -2081,34 +2087,34 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       await say(`${name}, each part of a frame`);
       result.parts = await auditParts(plan);
       if (effects["local-reflections"]) result.reflectionLists = Object.fromEntries(Object.entries(puzzleReflections.lists).map(([k, v]) => [k, Math.round(v * 10) / 10])) as PuzzleAudit["reflectionLists"];
-      result.frames.push({ label: "As set", frame: await auditFrames(plan) });
+      result.frames.push({ label: "As set", ...await auditFrames(plan) });
       if (effects["local-reflections"]) {
         await say(`${name}, drawn as in motion`);
         holdReflectionMotion(true);
-        result.frames.push({ label: "In motion", frame: await auditFrames(plan) });
+        result.frames.push({ label: "In motion", ...await auditFrames(plan) });
         holdReflectionMotion(false);
       }
       for (const [id, effect] of on) {
         await say(`${name}, ${effect} off`);
         setAuditSwitch(id, false);
-        result.frames.push({ label: `${effect} off`, frame: await auditFrames(plan) });
+        result.frames.push({ label: `${effect} off`, ...await auditFrames(plan) });
         setAuditSwitch(id, true);
         if (id !== "local-reflections") continue;
         for (const [label, variant] of AUDIT_REFLECTION_PARTS) {
           await say(`${name}, ${label.toLowerCase()}`);
           puzzleReflections.setVariant(variant);
-          result.frames.push({ label, frame: await auditFrames(plan) });
+          result.frames.push({ label, ...await auditFrames(plan) });
           puzzleReflections.setVariant(variantWas);
         }
       }
       await say(`${name}, every effect off`);
       setAll(false);
-      result.frames.push({ label: "Every effect off", frame: await auditFrames(plan) });
+      result.frames.push({ label: "Every effect off", ...await auditFrames(plan) });
       setAll(true);
       for (const ratio of AUDIT_RATIOS.filter((r) => r < full)) {
         await say(`${name}, drawn at ${ratio}× resolution`);
         atRatio(ratio);
-        result.frames.push({ label: `At ${ratio}× resolution`, frame: await auditFrames(plan) });
+        result.frames.push({ label: `At ${ratio}× resolution`, ...await auditFrames(plan) });
       }
       atRatio(full);
       holdReflectionMotion(null);
@@ -2119,6 +2125,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
         result.motion.push({ label, motion: "rocking", gaps: await auditRocking(plan) });
       };
       // As set: with Faster motion as the person has it (on by default).
+      setTunable("debug.fasterMotion", fasterMotionWas);
       await motion("as set");
       for (const [id, effect] of on.filter(([id]) => AUDIT_MOTION_EFFECTS.has(id))) {
         setAuditSwitch(id, false);

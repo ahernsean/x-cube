@@ -84,7 +84,8 @@ export interface PuzzleAudit {
   /** How many pieces the reflections' shader checks for a pixel, on average (puzzle-reflections.ts). */
   reflectionLists?: { plastic: number; plasticFace: number; plasticEdge: number; stickerNear: number; stickerAll: number };
   parts: Record<string, Spread>;
-  frames: { label: string; frame: Spread }[];
+  /** Whole frames, each at the pixel ratio it was drawn at (null if that changed part-way). */
+  frames: { label: string; frame: Spread; ratio: number | null }[];
   motion: { label: string; motion: Motion; gaps: FrameGaps }[];
 }
 
