@@ -19,7 +19,11 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Pull request number (leave empty for every closed pull request)
+        description: >-
+          A pull request number, such as 83, deletes that pull request's test
+          site: every Cloudflare deployment on its branch, pr-83, whether the
+          pull request is open or closed. Left empty, it deletes the test site
+          of every closed pull request, and keeps those of open ones.
         required: false
         type: string
 
