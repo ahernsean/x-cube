@@ -1038,7 +1038,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
     check(frames[0] === "As set" && frames.includes("Reflections off") && frames.includes("Every effect off") && !frames.includes("Glow off") && p.frames.every((f) => f.frame.ms > 0),
       `${p.puzzle}: whole frames as set and with each effect that is on switched off (${frames.join(", ")})`);
     check(["shadingUpdate", "reflectionUpdate", "draw"].every((part) => p.parts[part]?.ms >= 0), `${p.puzzle}: each part of a frame (${Object.keys(p.parts).join(", ")})`);
-    check(["In motion", "Sticker reflections only", "Plastic reflections only", "Plastic checking every piece", "Reflections without the coarse fill", "Plastic reflections on flat faces only"].every((label) => frames.includes(label)),
+    check(["In motion", "Sticker reflections only", "Plastic reflections only"].every((label) => frames.includes(label)),
       `${p.puzzle}: the reflections in part, to tell their costs apart`);
     const lists = p.reflectionLists;
     check(lists && lists.plastic > 0 && lists.stickerNear >= 0 && lists.stickerAll >= lists.stickerNear, `${p.puzzle}: how many pieces the reflections check for a pixel (${JSON.stringify(lists)})`);
@@ -1050,8 +1050,8 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
   check(await probe("failedPrograms") === 0 && await probe("reflectionVariant") === "", "every variant of the reflections compiled, and the whole of them is drawn again after");
   const after = await state();
   check(JSON.stringify(after) === JSON.stringify(before), `everything is put back: the puzzle, its turns, the view, the zoom, the switches and the speed (${JSON.stringify(before)} → ${JSON.stringify(after)})`);
-  const lines = await page.$$eval("#audit-result li", (els) => els.map((e) => e.textContent));
-  check(lines[0] === "3x3x3" && lines.some((l) => /rocking, as set: [\d.]+ FPS/.test(l)), `the panel lists the results (${lines.slice(0, 4).join(" | ")})`);
+  const status = await page.$eval("#audit-status", (e) => e.textContent);
+  check(/^Done in \d+ s\. Copy results/.test(status) && !(await page.$("#audit-result")), `the panel says it is done and lists no results, which Copy results gives (${status})`);
   await page.selectOption("#puzzle-picker", "cube3");
   const cube3 = await page.evaluate(() => JSON.parse(window.xcubeProbe.debugInfo()).turns);
   check(cube3 === "R U", `the other puzzle's turns are kept too (${cube3})`);

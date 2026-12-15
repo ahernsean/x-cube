@@ -641,19 +641,18 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   frames, three at a time back to back with one wait (an iPhone's GPU slows its clock
   between single frames, and a light frame timed as slow as a heavy one), as set (drawn
   at rest), drawn as in motion (below, Reflections), with each Display effect that is on
-  switched off in turn, with the reflections on stickers only, on plastic only, with the
-  plastic checking every piece, without the coarse fill (`PuzzleReflections.setVariant`),
-  and with only the plastic's flat faces reflecting pieces, with every effect off, and at
-  lower resolutions. It
+  switched off in turn, with the reflections on stickers only and on plastic only
+  (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
   also gives how many pieces the reflections' shader checks for a pixel, on average
   (`reflectionLists`). Then it plays quarter turns and rocks the view back and forth, as
-  set, with Faster motion, with each costly effect off (Reflections, Shading, Glow), with
-  all off and at a resolution of 1, timed by the gaps between frames drawn as the FPS
+  set (Faster motion as the person has it), with each costly effect off (Reflections,
+  Shading, Glow), with all off and at a resolution of 1 (Faster motion off), timed by the gaps between frames drawn as the FPS
   readout counts them (turns play even where the device asks for reduced motion). It
   then puts back the puzzle, every puzzle's position and turns, the view, the zoom, the
   switches, Faster motion and the turn speed. It takes a couple of minutes on a phone. It
-  won't start during turns, a solve, an edit or Lost?. `src/web/timing-audit.ts` has
-  its statistics and summary lines; the probe's `runTimingAudit` runs a short one for
+  won't start during turns, a solve, an edit or Lost?. The panel shows only how far it has
+  got and when it is done; the results are what Copy results gives. `src/web/timing-audit.ts`
+  has its statistics; the probe's `runTimingAudit` runs a short one for
   the tests.
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn

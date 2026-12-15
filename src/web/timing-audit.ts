@@ -95,22 +95,8 @@ export interface TimingAudit {
   /** The Display switches as the person had them; each is timed off in turn from there. */
   effects: Record<string, boolean>;
   fasterMotion: boolean;
-  /** The Debug panel's Reflections on rounded plastic, as the person had it. */
   msPerTurn: number;
   puzzles: PuzzleAudit[];
   /** How long the audit took, in seconds. */
   seconds: number;
-}
-
-/** Lines for the Debug panel, a few for each puzzle: the whole frames, then the motion. */
-export function auditLines(audit: TimingAudit): string[] {
-  const lines: string[] = [];
-  for (const p of audit.puzzles) {
-    lines.push(`${p.puzzle}`);
-    for (const { label, frame } of p.frames) lines.push(`  ${label}: ${frame.ms} ms a frame`);
-    for (const { label, motion, gaps } of p.motion) {
-      lines.push(gaps.fps === null ? `  ${motion}, ${label}: no frames` : `  ${motion}, ${label}: ${gaps.fps} FPS, max ${gaps.maxMs} ms`);
-    }
-  }
-  return lines;
 }

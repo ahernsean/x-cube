@@ -23,7 +23,7 @@ import { VolumeOcclusion } from "./volume-occlusion.ts";
 import { ShaderWarmup } from "./shader-warmup.ts";
 import { Planner, type Plan, type PlanOptions } from "./planner.ts";
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
-import { auditLines, frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
+import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
@@ -1843,8 +1843,6 @@ const AUDIT_WARM_FRAMES = 2, AUDIT_BATCH = 3;
 const AUDIT_REFLECTION_PARTS: [string, Parameters<typeof puzzleReflections.setVariant>[0]][] = [
   ["Sticker reflections only", { plastic: false }],
   ["Plastic reflections only", { stickers: false }],
-  ["Plastic checking every piece", { faceLists: false }],
-  ["Reflections without the coarse fill", { wash: false }],
 ];
 const auditPixel = new Uint8Array(4);
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
@@ -2002,8 +2000,8 @@ function auditRocking(plan: AuditPlan) {
 /** The steps the audit takes for a puzzle, to say how far along it is. */
 function auditSteps(on: string[], full: number) {
   const ratios = AUDIT_RATIOS.filter((r) => r < full).length;
-  const motions = 2 + on.filter((id) => AUDIT_MOTION_EFFECTS.has(id)).length + 1 + (full > 1 ? 1 : 0);
-  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length + 2 : 0) + 1 + ratios + 2 * motions;
+  const motions = 1 + on.filter((id) => AUDIT_MOTION_EFFECTS.has(id)).length + 1 + (full > 1 ? 1 : 0);
+  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length + 1 : 0) + 1 + ratios + 2 * motions;
 }
 
 async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
@@ -2021,7 +2019,6 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   button.disabled = true;
   ($("audit-copy") as HTMLButtonElement).disabled = true;
   $("audit-text").hidden = true;
-  $("audit-result").replaceChildren();
   const began = performance.now();
   const full = Math.min(window.devicePixelRatio || 1, 2);
   const effects = Object.fromEntries(AUDIT_EFFECTS.flatMap(([id]) => {
@@ -2057,7 +2054,6 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   };
   let failed: unknown = null;
   try {
-    setTunable("debug.fasterMotion", false);
     speedMs = plan.ms;
     for (const puzzle of plan.puzzles) {
       const position = State.solved(puzzle);
@@ -2104,10 +2100,6 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
           result.frames.push({ label, frame: await auditFrames(plan) });
           puzzleReflections.setVariant(variantWas);
         }
-        await say(`${name}, plastic reflections on flat faces only`);
-        puzzleReflections.setQuality({ rounded: false });
-        result.frames.push({ label: "Plastic reflections on flat faces only", frame: await auditFrames(plan) });
-        puzzleReflections.setQuality({ rounded: true });
       }
       await say(`${name}, every effect off`);
       setAll(false);
@@ -2126,11 +2118,8 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
         await say(`${name}, rocking the view, ${label}`);
         result.motion.push({ label, motion: "rocking", gaps: await auditRocking(plan) });
       };
+      // As set: with Faster motion as the person has it (on by default).
       await motion("as set");
-      setTunable("debug.fasterMotion", true);
-      await motion("Faster motion on");
-      setTunable("debug.fasterMotion", false);
-      atRatio(full);
       for (const [id, effect] of on.filter(([id]) => AUDIT_MOTION_EFFECTS.has(id))) {
         setAuditSwitch(id, false);
         await motion(`${effect} off`);
@@ -2140,9 +2129,12 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       await motion("every effect off");
       setAll(true);
       if (full > 1) {
+        // Faster motion would set its own resolution while the puzzle moves.
+        setTunable("debug.fasterMotion", false);
         atRatio(1);
         await motion("at 1× resolution");
         atRatio(full);
+        setTunable("debug.fasterMotion", fasterMotionWas);
       }
     }
   } catch (e) {
@@ -2151,7 +2143,6 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     flushAnimations();
     tween = null;
     puzzleReflections.setVariant(variantWas);
-    puzzleReflections.setQuality({ rounded: true });
     holdReflectionMotion(motionHeldWas);
     atRatio(full);
     for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);
@@ -2174,11 +2165,6 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   }
   lastAudit = audit;
   ($("audit-copy") as HTMLButtonElement).disabled = false;
-  $("audit-result").replaceChildren(...auditLines(audit).map((line) => {
-    const item = document.createElement("li");
-    item.textContent = line;
-    return item;
-  }));
   const kept = await keepDebug(debugInfo());
   status.textContent = `Done in ${Math.round(audit.seconds)} s. Copy results to send them${kept !== null ? `; also saved for Claude at ${keptTime(kept)}` : ""}.`;
 }

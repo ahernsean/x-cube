@@ -135,8 +135,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .tune-help { grid-column: 1 / -1; margin: 0 0 6px; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .tune-help[hidden] { display: none; }
 .tune-actions { display: flex; gap: 8px; margin-top: 10px; }
-.audit-status:empty, .audit-result:empty { display: none; }
-.audit-result { margin: 6px 0 0; padding-left: 18px; font: 12px/1.45 var(--f-mono); white-space: pre-wrap; }
+.audit-status:empty { display: none; }
 .audit-actions { margin-top: 0; }
 .audit-text { width: 100%; height: 6em; margin-top: 6px; font: 16px var(--f-mono); }
 /* The saved copies of debug info: a clock beside Paste, opening a short list by time. */
@@ -794,7 +793,6 @@ details[open] summary { margin-bottom: 8px; }
       <div class="tune-actions audit-actions"><button class="btn small" id="audit-run">Run timing audit</button><button class="btn small" id="audit-copy" disabled>Copy results</button></div>
       <p class="hint">Times the drawing on this device: each puzzle turning and its view rocking, with each effect off in turn and at lower resolutions, then puts everything back. It takes a couple of minutes; leave the puzzle alone meanwhile.</p>
       <p class="hint audit-status" id="audit-status" role="status"></p>
-      <ul class="audit-result" id="audit-result"></ul>
       <textarea class="audit-text" id="audit-text" readonly hidden aria-label="Timing results"></textarea>
       <div class="tune-group">Tunable settings</div>
       <p class="hint">Tap ⓘ for what one does, and a changed value to reset it to its default.</p>

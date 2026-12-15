@@ -38,10 +38,9 @@ type Piece = {
 export type ReflectionVariant = { stickers: boolean; plastic: boolean; faceLists: boolean; wash: boolean };
 /**
  * How much of the reflections a frame draws: in motion, a sticker's blurred trace takes one
- * ray and the plastic's rounded edges and corners reflect only the room; `rounded` is the
- * Debug panel's switch for those edges and corners at rest.
+ * ray and the plastic's rounded edges and corners reflect only the room.
  */
-export type ReflectionQuality = { motion: boolean; rounded: boolean };
+export type ReflectionQuality = { motion: boolean };
 type Outline = { edges: number[][]; samples: Three.Vector3[] };
 
 // The body of the loops over the pieces a ray may hit (localReflection): checks piece `id`
@@ -262,7 +261,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
 #ifdef LOCAL_FACE_LISTS
   int sets[3];
   int faces = plastic ? localPlasticFaces(ownerId, sets) : 1;
-  // In motion (or with the Debug panel's switch off), rounded edges and corners reflect only the studio.
+  // In motion, rounded edges and corners reflect only the studio.
   if (plastic && faces != 1 && localRoundedPlastic == 0) return vec4(0.0);
   if (plastic && faces >= 1 && faces <= 3) {
     // A face's sets: the pieces in front of its plane, then those in front of it set in by
@@ -335,7 +334,7 @@ export class PuzzleReflections {
   private reflectionMode: { value: 0 | 1 | 2 }; // 0: room only, 1: clear coat, 2: near reflection probe
   private roundedPlastic = { value: 1 };
   private stickerRays = { value: 5 };
-  private drawing: ReflectionQuality = { motion: false, rounded: true };
+  private drawing: ReflectionQuality = { motion: false };
   private materials = new Set<Three.MeshPhysicalMaterial>();
   private dirty = true;
   private matrix: Three.Matrix4;
@@ -407,8 +406,8 @@ export class PuzzleReflections {
 
   setQuality(quality: Partial<ReflectionQuality>) {
     this.drawing = { ...this.drawing, ...quality };
-    const { motion, rounded } = this.drawing;
-    this.roundedPlastic.value = rounded && !motion ? 1 : 0;
+    const { motion } = this.drawing;
+    this.roundedPlastic.value = motion ? 0 : 1;
     this.stickerRays.value = motion ? 1 : 5;
   }
 
