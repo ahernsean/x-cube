@@ -623,7 +623,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   average (55 frames at 16 ms and one of 100 ms). Each is green, yellow, orange or red: at
   least 50 FPS, 30 to 50, 20 to 30 (the owner found 25 usable on an iPad), under 20
   (`FPS_RATING`); at most 20 ms, to 33, to 50, over 50 (`FRAME_MS_RATING`). It counts only while it is on.
-  **Faster motion** (group Drawing, `debug.fasterMotion`, on by default: on an iPad it took
+  **Faster motion** (group Drawing, `debug.fasterMotion`, there for good as the FPS switch
+  is, so it can be turned off; on by default: on an iPad it took
   the X-Cube from 20 to 40 or more frames a second) draws the 3D view at a pixel ratio of at
   most 1.25 while the puzzle or the view moves with the zoom past 1.25, and at full
   resolution again 120 ms after it stops.
