@@ -620,9 +620,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   "Idle" when none were. The Lab draws only when something changes, so a quarter turn is
   about 200 ms of drawing: counted over the whole second, a smooth turn read as 12 FPS, and
   a rest isn't a slow frame either. The two numbers differ where a hitch hides in a good
-  average (55 frames at 16 ms and one of 100 ms). Each is green, yellow or red: at least 50
-  FPS good and under 30 bad (`FPS_RATING`); at most 20 ms good and over 50 bad
-  (`FRAME_MS_RATING`). It counts only while it is on.
+  average (55 frames at 16 ms and one of 100 ms). Each is green, yellow, orange or red: at
+  least 50 FPS, 30 to 50, 20 to 30 (the owner found 25 usable on an iPad), under 20
+  (`FPS_RATING`); at most 20 ms, to 33, to 50, over 50 (`FRAME_MS_RATING`). It counts only while it is on.
   **Faster motion** (group Drawing, `debug.fasterMotion`; off, or on when the page's address
   has `?motion-resolution`) draws the 3D view at a pixel ratio of at most 1.25 while the
   puzzle or the view moves with the zoom past 1.25, and at full resolution again 120 ms

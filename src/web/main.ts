@@ -1753,13 +1753,13 @@ function drawShaftDepth(cam: any) {
 
 /**
  * The Debug panel's FPS switch, there for good: a readout over the 3D view of its frame rate
- * while drawing and its longest wait between frames, each colored good, questionable or bad
+ * while drawing and its longest wait between frames, each colored good, questionable, slow or bad
  * (frame-rate.ts). Counting and the readout run only while it is on.
  */
 const frameRate = new FrameRate();
 let fpsTimer = 0;
 const fpsShown = tunable("debug.fps", { label: "FPS", group: "Drawing", default: false,
-  help: "Shows over the 3D view how fast it draws while something moves: frames a second, and the longest wait between two. Green is good, yellow questionable, red bad. It reads Idle when nothing moves.",
+  help: "Shows over the 3D view how fast it draws while something moves: frames a second, and the longest wait between two. Green is good, yellow questionable, orange slow, red bad. It reads Idle when nothing moves.",
   onChange: (on) => showFps(on) });
 function showFps(on: boolean) {
   const out = $("fps");

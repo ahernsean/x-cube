@@ -8,18 +8,20 @@
  */
 const WINDOW_MS = 1000;
 
-/** Good, questionable or bad, for the readout's colors. */
-export type Rating = "good" | "fair" | "poor";
+/** Good, questionable, slow or bad, for the readout's colors (green, yellow, orange, red). */
+export type Rating = "good" | "fair" | "slow" | "poor";
 /**
  * At least `good` frames a second is smooth (a 60 Hz screen gives 60, with room for a
- * dropped frame or two); under `fair`, motion visibly steps.
+ * dropped frame or two); from `fair`, motion steps a little; from `slow`, it steps visibly but
+ * is still usable (the owner found 25 usable on an iPad); under `slow`, it is bad.
  */
-export const FPS_RATING = { good: 50, fair: 30 };
+export const FPS_RATING = { good: 50, fair: 30, slow: 20 };
 /**
  * A wait of at most `good` ms is about one frame of a 60 Hz screen (16.7 ms) and a little
- * more; past `fair` ms, about three frames dropped at once, a turn visibly jerks.
+ * more; `fair` and `slow` are the waits of 30 and 20 frames a second; past `slow`, about
+ * three frames dropped at once, a turn visibly jerks.
  */
-export const FRAME_MS_RATING = { good: 20, fair: 50 };
+export const FRAME_MS_RATING = { good: 20, fair: 33, slow: 50 };
 
 export interface FrameRateReading {
   /** Frames a second while drawing, or null if no two frames in the last second were drawn back to back. */
@@ -56,8 +58,10 @@ export class FrameRate {
   }
 }
 
-export const rateFps = (fps: number): Rating => (fps >= FPS_RATING.good ? "good" : fps >= FPS_RATING.fair ? "fair" : "poor");
-export const rateFrameMs = (ms: number): Rating => (ms <= FRAME_MS_RATING.good ? "good" : ms <= FRAME_MS_RATING.fair ? "fair" : "poor");
+export const rateFps = (fps: number): Rating =>
+  fps >= FPS_RATING.good ? "good" : fps >= FPS_RATING.fair ? "fair" : fps >= FPS_RATING.slow ? "slow" : "poor";
+export const rateFrameMs = (ms: number): Rating =>
+  ms <= FRAME_MS_RATING.good ? "good" : ms <= FRAME_MS_RATING.fair ? "fair" : ms <= FRAME_MS_RATING.slow ? "slow" : "poor";
 
 /**
  * The reading as the readout shows it, a line each, so it stays narrow: "58 FPS" and

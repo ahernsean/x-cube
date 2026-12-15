@@ -1106,10 +1106,10 @@ labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D vi
   await page.evaluate(() => { for (let i = 0; i < 8; i++) document.querySelector('.mv[data-move="R"]').click(); });
   await page.waitForFunction(() => document.getElementById("fps").children.length === 2, null, { timeout: 5000 }).catch(() => {});
   const moving = await page.$eval("#fps", (e) => ({ shown: !e.hidden, lines: [...e.children].map((l) => [l.textContent, l.dataset.rating]) }));
-  const ratings = ["good", "fair", "poor"];
+  const ratings = ["good", "fair", "slow", "poor"];
   check(moving.shown && moving.lines.length === 2 && /^\d+ FPS$/.test(moving.lines[0][0]) && /^max \d+ ms$/.test(moving.lines[1][0]) && moving.lines.every(([, r]) => ratings.includes(r)),
     `while the puzzle turns it reads the rate and the longest wait, each rated for its color (${JSON.stringify(moving)})`);
-  const colors = await page.evaluate(() => ["good", "fair", "poor"].map((r) => {
+  const colors = await page.evaluate(() => ["good", "fair", "slow", "poor"].map((r) => {
     const line = document.createElement("span");
     line.dataset.rating = r;
     document.getElementById("fps").append(line);
@@ -1117,7 +1117,7 @@ labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D vi
     line.remove();
     return color;
   }));
-  check(new Set(colors).size === 3, `good, questionable and bad each have their own color (${colors.join("; ")})`);
+  check(new Set(colors).size === 4, `good, questionable, slow and bad each have their own color (${colors.join("; ")})`);
   await settle();
   await page.waitForFunction(() => document.getElementById("fps").textContent === "Idle", null, { timeout: 3000 });
   check(true, "at rest, with nothing drawn for a second, it reads Idle");
