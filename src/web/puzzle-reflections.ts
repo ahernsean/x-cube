@@ -38,6 +38,30 @@ type Piece = {
 export type ReflectionVariant = { stickers: boolean; plastic: boolean; stickerRays: 1 | 5; faceLists: boolean; wash: boolean; roundedPlastic: boolean };
 type Outline = { edges: number[][]; samples: Three.Vector3[] };
 
+// The body of the loops over the pieces a ray may hit (localReflection): checks piece `id`
+// against each ray, keeping the nearest hit and, for a sticker, the one behind it.
+const CHECK_PIECE = `
+vec4 sphere = localRecord(id * 3);
+if (dot(sphere.xyz - p, geometric) + sphere.w <= 0.0) continue;
+vec4 cone = vec4(sphere.xyz, sphere.w + spread * ${NEAR});
+if (!plastic && !localSphere(p, r, cone, ${NEAR})) continue;
+for (int j = 0; j < rayCount; ++j) {
+  if (dot(rays[j], geometric) <= 0.0) continue;
+  LocalHit first = front[j];
+  float limit = first.depth;
+  // A ray touching a silhouette only covers part of its footprint.
+  if (!plastic && first.thickness < 2.0 * localFeather(spread, first.depth)) limit = rear[j].depth;
+  LocalHit hit = localHit(id, sphere, p, rays[j], limit);
+  if (hit.face < 0) continue;
+  if (hit.depth < first.depth) {
+    if (!plastic) rear[j] = first;
+    front[j] = hit;
+  } else if (!plastic) {
+    rear[j] = hit;
+  }
+}
+`;
+
 const shader = `
 uniform highp sampler2D localPlanes;
 uniform highp sampler3D localColor;
@@ -172,36 +196,25 @@ vec4 localSample(LocalHit hit, vec3 p, vec3 d, float feather, float coverage, fl
 // (interpolated, unnormalized) normal by the radius finds that face, edge or corner exactly.
 // From a point on a face, a ray can reach only what is in front of the face's plane; from an
 // edge or a corner, only what is in front of one of its faces' planes set in by the radius.
-// Each face keeps both lists (puzzle-reflections.ts, update): [x, y) and [x, z).
-// \`faces\` is how many faces the pixel lies on: 1 on a face, 2 on an edge, 3 on a corner, 0
-// where it can't be told (a piece drawn at another size), and 4 for more than a corner has.
-void localPlasticLists(int ownerId, inout vec2 lists[3], inout int count, inout int faces) {
+// Each face keeps both as sets of pieces, one bit a piece (puzzle-reflections.ts, update),
+// and an edge or a corner checks the union of its faces' sets, so no piece is checked twice.
+// Returns how many faces the pixel lies on, with where each face's sets start: 1 on a face,
+// 2 on an edge, 3 on a corner, 0 where it can't be told (a piece drawn at another size), and
+// 4 for more than a corner has.
+int localPlasticFaces(int ownerId, out int sets[3]) {
   vec4 range = localRecord(ownerId * 3 + 1);
   float radius = localRecord(ownerId * 3 + 2).w;
-  faces = 0;
-  if (radius < 0.0) return;
+  if (radius < 0.0) return 0;
   vec3 inner = vLocalPosition - radius * vLocalNormal;
   float tolerance = 0.001 + 0.02 * radius;
-  vec4 found[3];
   int n = 0;
   for (int i = int(range.x); i < int(range.y); i += ${RECORD}) {
     vec4 plane = localRecord(i);
     if (dot(plane.xyz, inner) < plane.w - radius - tolerance) continue;
-    // More faces than a corner has: keep the whole piece's list.
-    if (n == 3) {
-      faces = 4;
-      return;
-    }
-    found[n++] = localRecord(i + ${RECORD - 1});
+    if (n == 3) return 4;
+    sets[n++] = int(localRecord(i + ${RECORD - 1}).x);
   }
-  faces = n;
-  if (n == 0) return;
-  if (n == 1) {
-    lists[0] = found[0].xy;
-    return;
-  }
-  for (int j = 0; j < n; ++j) lists[j] = found[j].xz;
-  count = n;
+  return n;
 }
 #endif
 
@@ -237,42 +250,43 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
     front[j] = noLocalHit(range);
     if (!plastic) rear[j] = noLocalHit(${NEAR});
   }
-  vec2 lists[3];
-  int listCount = 1;
-  lists[0] = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
+  vec2 list = plastic ? localRecord(ownerId * 3 + 1).zw : receiver.yz;
 #ifdef LOCAL_FACE_LISTS
-  int faces = 1;
-  if (plastic) localPlasticLists(ownerId, lists, listCount, faces);
+  int sets[3];
+  int faces = plastic ? localPlasticFaces(ownerId, sets) : 1;
 #ifdef LOCAL_FLAT_PLASTIC_ONLY
   // Rounded edges and corners reflect only the studio.
   if (plastic && faces != 1) return vec4(0.0);
 #endif
+  if (plastic && faces >= 1 && faces <= 3) {
+    // A face's sets: the pieces in front of its plane, then those in front of it set in by
+    // the radius; each is the nearby pieces' bits, then the farther ones', 64 pieces a texel.
+    int blocks = (localPieceCount + 63) / 64;
+    int set = faces == 1 ? 0 : 2 * blocks;
+    for (int part = 0; part < 2 * blocks; ++part) {
+      uvec4 bits = uvec4(0u);
+      for (int f = 0; f < faces; ++f) bits |= uvec4(localRecord(sets[f] + set + part));
+      int base = (part % blocks) * 64;
+      for (int w = 0; w < 4; ++w) {
+        uint word = bits[w];
+        while (word != 0u) {
+          // WebGL 2 has no findLSB: the lowest bit set is a power of two below 2^16, whose
+          // logarithm a float holds exactly.
+          uint low = word & (~word + 1u);
+          int id = base + w * 16 + int(log2(float(low)) + 0.5);
+          word ^= low;
+          ${CHECK_PIECE}
+        }
+      }
+    }
+  } else
 #endif
-  for (int l = 0; l < listCount; ++l)
-  for (int i = int(lists[l].x); i < int(lists[l].y); ++i) {
+  for (int i = int(list.x); i < int(list.y); ++i) {
     vec4 ids = localRecord(i);
     for (int k = 0; k < 4; ++k) {
       int id = int(ids[k]);
       if (id < 0) break;
-      vec4 sphere = localRecord(id * 3);
-      if (dot(sphere.xyz - p, geometric) + sphere.w <= 0.0) continue;
-      vec4 cone = vec4(sphere.xyz, sphere.w + spread * ${NEAR});
-      if (!plastic && !localSphere(p, r, cone, ${NEAR})) continue;
-      for (int j = 0; j < rayCount; ++j) {
-        if (dot(rays[j], geometric) <= 0.0) continue;
-        LocalHit first = front[j];
-        float limit = first.depth;
-        // A ray touching a silhouette only covers part of its footprint.
-        if (!plastic && first.thickness < 2.0 * localFeather(spread, first.depth)) limit = rear[j].depth;
-        LocalHit hit = localHit(id, sphere, p, rays[j], limit);
-        if (hit.face < 0) continue;
-        if (hit.depth < first.depth) {
-          if (!plastic) rear[j] = first;
-          front[j] = hit;
-        } else if (!plastic) {
-          rear[j] = hit;
-        }
-      }
+      ${CHECK_PIECE}
     }
   }
   vec4 near = vec4(0.0);
@@ -324,7 +338,7 @@ export class PuzzleReflections {
    * How many pieces the shader checks, on average: for a pixel of a piece's plastic, and for
    * a pixel of a sticker, in its blurred trace (`stickerNear`) and its sharp one (`stickerAll`).
    * `plastic` is a whole piece's list; a pixel on a face checks `plasticFace` of them, and
-   * one on an edge or a corner `plasticEdge` for each of its faces.
+   * one on an edge or a corner the union of its faces' sets of `plasticEdge` each.
    */
   readonly lists = { plastic: 0, plasticFace: 0, plasticEdge: 0, stickerNear: 0, stickerAll: 0 };
   /**
@@ -676,33 +690,36 @@ if (localReflectionMode == 2) {
       sizes.plastic += nearby.size + farther.length;
       while (entries.length % 4 !== 0) entries.push(-1);
       entries[at + 7] = entries.length / 4;
-      // For its plastic, each face's lists (localPlasticLists): the pieces with a point in
-      // front of its plane, then those in front of it set in by the rounding radius.
+      // For its plastic, each face's sets of pieces (localPlasticFaces), one bit a piece, 64 to a
+      // texel: those with a point in front of its plane, then those in front of it set in by
+      // the rounding radius, each as the nearby pieces' bits and then the farther ones', so
+      // the nearby hits come first and shorten the longer ray.
       const reachable = [...nearby, ...farther.map((c) => this.pieces[c])];
+      const words = Math.ceil(this.pieces.length / 64) * 4;
       for (const i of piece.faces.keys()) {
         const plane = (entries[at + 4] + i * RECORD) * 4;
         const [x, y, z, offset] = entries.slice(plane, plane + 4);
         const strictAt = offset + 0.001, setAt = offset - piece.radius - 0.001;
-        const strict: number[] = [], set: number[] = [];
+        const sets = new Array(4 * words).fill(0);
+        const add = (set: number, candidate: Piece) => {
+          const far = nearby.has(candidate) ? 0 : 1, c = candidate.id;
+          sets[(set * 2 + far) * words + (c >> 4)] += 1 << (c & 15);
+        };
         for (const candidate of reachable) {
           const b = candidate.id * 12;
           if (x * entries[b] + y * entries[b + 1] + z * entries[b + 2] + entries[b + 3] <= setAt) continue;
           let most = -Infinity;
           for (const p of candidate.posedPoints) most = Math.max(most, x * p.x + y * p.y + z * p.z);
-          if (most > strictAt) strict.push(candidate.id);
-          else if (most > setAt) set.push(candidate.id);
+          if (most <= setAt) continue;
+          add(1, candidate);
+          sizes.plasticEdge++;
+          if (most <= strictAt) continue;
+          add(0, candidate);
+          sizes.plasticFace++;
         }
-        const record = plane + (RECORD - 1) * 4;
-        entries[record] = entries.length / 4;
-        for (const c of strict) entries.push(c);
-        while (entries.length % 4 !== 0) entries.push(-1);
-        entries[record + 1] = entries.length / 4;
-        for (const c of set) entries.push(c);
-        while (entries.length % 4 !== 0) entries.push(-1);
-        entries[record + 2] = entries.length / 4;
+        entries[plane + (RECORD - 1) * 4] = entries.length / 4;
+        for (const word of sets) entries.push(word);
         sizes.faces++;
-        sizes.plasticFace += strict.length;
-        sizes.plasticEdge += strict.length + set.length;
       }
       for (const [i, face] of piece.faces.entries()) {
         if (face.color < 0) continue;

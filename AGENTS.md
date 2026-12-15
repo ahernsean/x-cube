@@ -830,7 +830,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   shader checks only the pieces a ray from it can reach (`src/web/puzzle-reflections.ts`):
   a sticker's, those in front of its face; the plastic's, those in front of the face its
   pixel is on, or for a pixel on a rounded edge or corner, those in front of the planes of
-  its faces set in by the rounding radius (`localPlasticLists`). On an iPad the plastic's
+  its faces set in by the rounding radius (`localPlasticFaces`). Each face keeps both as
+  sets of pieces, one bit a piece, and an edge or a corner checks the union of its faces'
+  sets, so no piece is checked twice (checking each face's list in turn checked a piece on
+  two of them twice, and on an iPad that drew slower than checking every piece). On an iPad the plastic's
   reflections were most of a frame's time while every plastic pixel checked every piece;
   a browser test checks that the near reflections drawn are the same, value for value.
   The Debug panel's **Reflections on rounded plastic** (group Reflections,
