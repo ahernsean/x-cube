@@ -4,7 +4,7 @@
 // that each one, from its position, gives the stated result.
 
 import { parseAlg } from "./notation.ts";
-import { CUBE3, State, applyTurns, invertTurns } from "./puzzle.ts";
+import { AXIS_CUBE, CUBE3, State, applyTurns, invertTurns } from "./puzzle.ts";
 import { decodeState } from "./serialize.ts";
 
 export interface KnownAlgorithm {
@@ -107,16 +107,18 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
 ];
 
 
-function cube3Algorithm(id: string, name: string, situation: string, alg: string): KnownAlgorithm {
+function practiceAlgorithm(puzzle: typeof CUBE3, id: string, name: string, situation: string, alg: string): KnownAlgorithm {
   return {
-    id: `cube3-${id}`, name, situation, alg, result: "solved",
+    id: `${puzzle.id}-${id}`, name, situation, alg, result: "solved",
     start: () => {
-      const st = State.solved(CUBE3);
-      applyTurns(st, invertTurns(parseAlg(alg, CUBE3)));
+      const st = State.solved(puzzle);
+      applyTurns(st, invertTurns(parseAlg(alg, puzzle)));
       return st;
     },
   };
 }
+
+const cube3Algorithm = practiceAlgorithm.bind(null, CUBE3);
 
 /** Standard sequences used by the layer guide, with practice cases in the Lab. */
 export const CUBE3_ALGORITHMS = {
@@ -131,3 +133,14 @@ export const CUBE3_ALGORITHMS = {
   inverseSune: cube3Algorithm("inverse-sune", "Inverse Sune", "Orient top corners from the inverse Sune case while keeping the top cross and the first two layers.", "R U2 R' U' R U' R'"),
   uPermutation: cube3Algorithm("u-permutation", "U-permutation", "Cycle three top edges while keeping all four corners in place.", "R U' R U R U R U' R' U' R2"),
 };
+
+const axisAlgorithm = practiceAlgorithm.bind(null, AXIS_CUBE);
+
+/** Center turns from the owner's Axis Cube method. */
+export const CENTER_ALGORITHMS = [
+  axisAlgorithm("centers-left", "Turn two centers", "Turn the top center a quarter rotation counterclockwise and the left center a quarter rotation clockwise.", "M E M' U M E' M' U'"),
+  axisAlgorithm("centers-left-half", "Turn two centers halfway", "Turn the top and left centers a half rotation each.", "M E M' U2 M E' M' U2"),
+  axisAlgorithm("centers-left-inverse", "Turn two centers the other way", "Turn the top center a quarter rotation clockwise and the left center a quarter rotation counterclockwise.", "M E M' U' M E' M' U"),
+  axisAlgorithm("centers-right", "Turn the top and right centers", "Turn the top center a quarter rotation counterclockwise and the right center a quarter rotation clockwise.", "M E' M' U M E M' U'"),
+  axisAlgorithm("center-half", "Turn one center halfway", "Turn the top center a half rotation.", "(U R U R')5"),
+];

@@ -101,3 +101,24 @@ positions. The practice cases and their solved results are checked in
 | Sune | `R U R' U R U2 R'` | The top cross is oriented and the top corners need turning. |
 | Inverse Sune | `R U2 R' U' R U' R'` | The reverse Sune case. Keep the top cross and the first two layers. |
 | U-permutation | `R U' R U R U R U' R' U' R2` | The top corners are solved and three top edges need cycling. |
+
+## Axis Cube center orientation
+
+After solving the first layer and the side edges, match each center's two stickers
+to the pieces around it. Use the same check again after solving the last layer.
+These algorithms rotate centers in place and keep all edges and corners as they
+were. Clockwise and counterclockwise are as seen looking straight at each center.
+
+| Turns | Top center | Other center |
+| --- | --- | --- |
+| `M E M' U M E' M' U'` | Quarter rotation counterclockwise | Left, quarter rotation clockwise |
+| `M E M' U2 M E' M' U2` | Half rotation | Left, half rotation |
+| `M E M' U' M E' M' U` | Quarter rotation clockwise | Left, quarter rotation counterclockwise |
+| `M E' M' U M E M' U'` | Quarter rotation counterclockwise | Right, quarter rotation clockwise |
+| `(U R U R')5` | Half rotation | |
+
+Put the centers that need rotating on the sides named in the table. For a single
+center that needs a half rotation, put it on top. The Algorithms panel supplies a
+practice position for each sequence. `test/algorithms.test.ts` checks the exact
+rotations, verifies that the other pieces return to their starting poses, and
+plays each practice position through to solved.
