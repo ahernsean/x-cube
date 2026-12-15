@@ -71,15 +71,6 @@ const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let volumeOcclusion: VolumeOcclusion;
 let puzzleReflections: PuzzleReflections;
-/** Whether the plastic's rounded edges and corners reflect other pieces at rest, or only the studio. */
-const roundedReflections = tunable("reflections.roundedPlastic", {
-  label: "Reflections on rounded plastic", group: "Reflections", default: true,
-  help: "Let the plastic's rounded edges and corners reflect other pieces once the view is still. Off, they reflect only the room, and only the plastic's flat faces reflect pieces. While anything moves they reflect only the room either way.",
-  onChange: (on: boolean) => {
-    puzzleReflections?.setQuality({ rounded: on });
-    requestDraw();
-  },
-});
 /**
  * While anything in the 3D view moves (a turn, the view turning, the guide's flying pieces, the
  * halo's arrow), the reflections leave out what costs most and shows least
@@ -429,7 +420,6 @@ function initScene(canvas: HTMLCanvasElement) {
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
   const volume = volumeOcclusion = new VolumeOcclusion(THREE);
   const reflections = puzzleReflections = new PuzzleReflections(THREE, localReflectionsOn);
-  reflections.setQuality({ rounded: roundedReflections.value });
   const gridBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   const polygonBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   reflections.material(bodyMat, "plastic");
@@ -2039,7 +2029,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     return input ? [[id, input.checked]] : [];
   })) as Record<string, boolean>;
   const fasterMotionWas = fasterMotion.value, speedWas = speedMs, variantWas = puzzleReflections.currentVariant;
-  const roundedWas = puzzleReflections.quality.rounded, motionHeldWas = reflectionMotionHeld;
+  const motionHeldWas = reflectionMotionHeld;
   // What to put back: the position, turns and view as debug info has them, the other
   // puzzles' positions, and the start's label (debug info has no label).
   const was = debugInfo(), sessionsWas = new Map(puzzleSessions), labelWas = app.baseLabel;
@@ -2063,7 +2053,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
       gpu: debugInfoExt ? String(gl.getParameter(debugInfoExt.UNMASKED_RENDERER_WEBGL)) : null,
     },
-    effects, fasterMotion: fasterMotionWas, roundedPlasticReflections: roundedWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
+    effects, fasterMotion: fasterMotionWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
   };
   let failed: unknown = null;
   try {
@@ -2117,7 +2107,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
         await say(`${name}, plastic reflections on flat faces only`);
         puzzleReflections.setQuality({ rounded: false });
         result.frames.push({ label: "Plastic reflections on flat faces only", frame: await auditFrames(plan) });
-        puzzleReflections.setQuality({ rounded: roundedWas });
+        puzzleReflections.setQuality({ rounded: true });
       }
       await say(`${name}, every effect off`);
       setAll(false);
@@ -2161,7 +2151,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     flushAnimations();
     tween = null;
     puzzleReflections.setVariant(variantWas);
-    puzzleReflections.setQuality({ rounded: roundedWas });
+    puzzleReflections.setQuality({ rounded: true });
     holdReflectionMotion(motionHeldWas);
     atRatio(full);
     for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);

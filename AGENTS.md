@@ -843,10 +843,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   their reflections of pieces as very subtle; on an iPad they were a third of a frame);
   once the view has been still for `REFLECTION_REST_MS` (150 ms) it is drawn again with
   them (`ReflectionQuality`, uniforms, so the change costs no shader). The flat view goes
-  by its own motion, a layer turning, so the 3D view turning doesn't draw it again. The
-  Debug panel's **Reflections on rounded plastic** (group Reflections,
-  `reflections.roundedPlastic`, on by default) is being weighed: off, the rounded edges and
-  corners reflect only the room at rest too.
+  by its own motion, a layer turning, so the 3D view turning doesn't draw it again.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on
   the X-Cube and 3x3x3. The editor engine matches colors to pieces by kind, reports
   problems, and offers correction hints. The Axis Cube offers a choice of pieces and

@@ -96,7 +96,6 @@ export interface TimingAudit {
   effects: Record<string, boolean>;
   fasterMotion: boolean;
   /** The Debug panel's Reflections on rounded plastic, as the person had it. */
-  roundedPlasticReflections: boolean;
   msPerTurn: number;
   puzzles: PuzzleAudit[];
   /** How long the audit took, in seconds. */

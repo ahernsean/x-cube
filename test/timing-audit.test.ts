@@ -28,7 +28,7 @@ test("timing: frame gaps count frames drawn back to back, not the rests between 
 test("timing: the summary gives each puzzle's frames and motion a line each", () => {
   const audit: TimingAudit = {
     lab: "x-cube timing 3", at: "", device: { agent: "", touch: 5, width: 1366, height: 972, ratio: 2, gpu: null },
-    effects: {}, fasterMotion: false, roundedPlasticReflections: true, msPerTurn: 400, seconds: 80,
+    effects: {}, fasterMotion: false, msPerTurn: 400, seconds: 80,
     puzzles: [{
       puzzle: "X-Cube", position: "", view: { width: 600, height: 500, ratio: 2, zoom: 1.5 }, flatShown: false, parts: {},
       frames: [{ label: "As set", frame: { ms: 31.2, p90: 33 } }],

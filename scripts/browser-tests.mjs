@@ -3534,29 +3534,6 @@ labTest("reflections: plastic checking only the pieces in front of its face, edg
   await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
 }, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
 
-labTest("reflections: the Debug panel's switch takes pieces out of the rounded plastic's reflections, and only there", async ({ page, probe, check, settle }) => {
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
-  await settle();
-  await page.click("#info-btn");
-  await page.click("#debug-panel-on");
-  await page.keyboard.press("Escape");
-  const frame = () => probe("reflectionFrame", 2, 240, 240);
-  const on = await frame();
-  await page.click("#tune-reflections-roundedPlastic");
-  const off = await frame();
-  let gone = 0, gained = 0, lit = 0;
-  for (let i = 3; i < on.length; i += 4) {
-    if (on[i] > 0) lit++;
-    if (on[i] > 0 && off[i] === 0) gone++;
-    if (off[i] > on[i]) gained++;
-  }
-  check(gone > 200 && gone < lit / 2 && gained === 0, `off, some pixels stop reflecting pieces, most keep their reflections and none gains (${gone} of ${lit} stop)`);
-  check(await probe("reflectionVariant") === "" && (await probe("reflectionMotion")).rounded === false && await probe("failedPrograms") === 0, "the switch changes a setting of the shader drawn, not the shader");
-  await page.click("#tune-reflections-roundedPlastic");
-  const back = await frame();
-  check(back.every((v, i) => v === on[i]), "on again, the reflections are as they were");
-}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
-
 labTest("reflections: in motion the view leaves out the rounded plastic's and the stickers' blurred reflections, and draws them once it is still", async ({ page, probe, check, settle, gesture }) => {
   await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
   await settle();
