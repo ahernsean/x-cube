@@ -1163,6 +1163,9 @@ labTest("drawing: the flat view on screen is what a fresh drawing shows, after e
   await page.locator("#net-canvas").scrollIntoViewIfNeeded();
   await settle();
   const net = page.locator("#net-canvas");
+  // A floating message ("Working out the next step…") near the bottom of a wide screen casts
+  // a shadow that shows past the flat view's rounded corners, and fades between screenshots.
+  await page.addStyleTag({ content: ".message { visibility: hidden !important; }" });
   // What the page shows around and over the flat view (the step's line, transitions) can
   // still be moving once the puzzle is idle: wait for two screenshots in a row to agree.
   const steady = async () => {
