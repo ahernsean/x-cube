@@ -1949,7 +1949,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
   const expected = {
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
-    axis: { palette: "W Y G B R P", edit: true, solve: false, flat: false, outer: false, shape: false },
+    axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -5302,6 +5302,75 @@ labTest("color editing: colors that turns can't reach", async ({ page, check, pr
 });
 
 // ---- The step guide.
+
+labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the other pieces", async ({ page, check, probe, settle, play, sweep3d, hold }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await play("R U F L D B M E");
+  const top = /Hold: (.+?) up/.exec(await hold())?.[1];
+  await page.click('[data-tab="solve"]');
+  check(await page.locator("#next-step").isVisible() && await page.locator("#guide-questions button").count() === 0,
+    "the Solve tab starts from the center already on top without a question");
+  const first = await page.evaluate(async () => {
+    const begin = performance.now(), message = document.getElementById("message");
+    const next = document.getElementById("next-step");
+    let noticeAt = null, frames = 0, pendingMs = 0;
+    const notice = new MutationObserver(() => {
+      if (!message.hidden && message.textContent.includes("Working out the next step")) noticeAt ??= performance.now() - begin;
+    });
+    notice.observe(message, { attributes: true, childList: true, subtree: true });
+    next.click();
+    const where = window.xcubeProbe.planWhere();
+    while (!window.xcubeProbe.guide() && performance.now() - begin < 15000) {
+      pendingMs = performance.now() - begin;
+      await new Promise(requestAnimationFrame);
+      frames++;
+    }
+    notice.disconnect();
+    return { where, elapsed: Math.round(performance.now() - begin), noticeAt, frames, pendingMs, shown: window.xcubeProbe.guide()?.stage };
+  });
+  check(first.where === "worker" && first.shown, `Next step loads from a worker (${JSON.stringify(first)})`);
+  if (first.pendingMs > 350) check(first.noticeAt !== null, "the notice appears while the first step is still being planned");
+  if (first.noticeAt !== null) check(first.frames > 0 && !(await page.locator("#message").textContent()).includes("Working out the next step"),
+    "frames continue while planning and the notice goes when the step arrives");
+  await settle();
+  for (let i = 0; i < 6 && (await probe("guide")).stage === "regrip"; i++) {
+    const step = await probe("guide");
+    check(/the \w+ and \w+ center/.test(await page.locator("#guide-line").textContent()), `the regrip names both center colors (${step.alg})`);
+    await page.click("#guide-start");
+    await settle();
+    await page.click("#next-step");
+    await settle();
+  }
+  const gray = await probe("guide");
+  const pathEnds = await probe("guideEndpoints");
+  check(top && (await page.locator("#guide-line").textContent()).includes(`Edges around the ${top} center`),
+    "the layer is named by the two colors of the center that was up at the start");
+  check(gray.stage === "cubeTopEdges" && gray.gray > 0 && pathEnds.length > 0 && !(await page.locator("#lost").isVisible()),
+    `the first layer step shows paths and grays, with Lost? hidden (${gray.stage}, ${gray.gray} grays, ${pathEnds.length} paths)`);
+  check(pathEnds.every(({ from, to }) => [from, to].every(({ point, tip, normal, cosine }) =>
+    Math.hypot(...tip.map((v, i) => v - point[i] - normal[i] * 0.02)) < 1e-6 && cosine >= Math.SQRT1_2 - 1e-3)),
+    `each path meets its sticker within 45 degrees (${JSON.stringify(pathEnds)})`);
+  const visibleStarts = () => page.evaluate(() => {
+    const probe = window.xcubeProbe;
+    return probe.guideEndpoints().filter(({ piece, face, from }) => {
+      const hit = probe.at3d(from.client.x, from.client.y);
+      return hit?.piece === piece && hit?.sticker === face && hit?.slot === from.slot;
+    }).length;
+  });
+  await page.evaluate(() => document.querySelector('[data-view="bottom"]').click());
+  await settle();
+  const before = await visibleStarts();
+  await page.click("#guide-show");
+  await settle();
+  const after = await visibleStarts();
+  check(after > before, `Show step rotates to the followed stickers (${before} visible from below, ${after} after Show)`);
+  await page.click("#guide-colors");
+  await settle();
+  const full = await probe("guide");
+  check(full.gray + full.darkGray === 0 && full.arrows === gray.arrows && (await sweep3d()).wrong.length === 0,
+    "Full color restores sticker colors and keeps the paths");
+});
 
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {
   const { line, next } = guideHelpers(page, settle);

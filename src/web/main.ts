@@ -8,7 +8,8 @@ import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../cor
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
-import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
+import { CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
+import { centerOnAxis } from "../core/center-faces.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
@@ -627,7 +628,7 @@ function initScene(canvas: HTMLCanvasElement) {
           const col = face.sticker?.color;
           const m = copyLook!.flat.tile(col ? netMatFor(col) : netDarkMat);
           registerProbeMesh(m, c.id, face);
-          if (col) tileMesh[c.id * 6 + d] = m;
+          if (col) (tileMesh[c.id] ??= [])[d] = m;
           const [px, py, pz, rx, ry] = faceXform[d];
           m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
           m.rotation.set(rx, ry, 0);
@@ -1638,14 +1639,7 @@ function updateCompass() {
 
 /** The colors of the center on a turn axis, in the order used to name it. */
 function centerColors(st: State, d: number): Color[] {
-  const { puzzle } = st;
-  if (puzzle.centerLabels === "two-color") {
-    const id = st.occ[puzzle.slotAt(DIRS[d])];
-    const piece = puzzle.pieces[id];
-    return piece ? pieceStickerColors(piece).sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) : [];
-  }
-  const color = centerColor(st, d);
-  return color ? [color] : [];
+  return centerOnAxis(st, d)?.colors ?? [];
 }
 
 function matchedCenter(draft: PlacementDraft, d: number): number | undefined {
@@ -3584,7 +3578,7 @@ let pendingAlgDelete: string | null = null;
 const algorithmEntry = (a: KnownAlgorithm, i: number): SavedAlg =>
   ({ id: a.id, name: a.name, alg: a.alg, code: encodeState(a.start()), note: a.situation, savedAt: i + 1, source: "claude" });
 // The layer-guide practice cases are part of the Lab, alongside the saved algorithms.
-const cube3Practice = Object.values(CUBE3_ALGORITHMS).map(algorithmEntry);
+const guidePractice = [...Object.values(CUBE3_ALGORITHMS), ...CENTER_ALGORITHMS].map(algorithmEntry);
 
 function readDeviceAlgs(): SavedAlg[] {
   try {
@@ -3673,7 +3667,7 @@ async function deleteAlgorithm(id: string) {
 }
 
 function loadAlgorithm(id: string) {
-  const a = cube3Practice.find((x) => x.id === id) ?? algs.find((x) => x.id === id);
+  const a = guidePractice.find((x) => x.id === id) ?? algs.find((x) => x.id === id);
   if (!a) return;
   let start: State;
   try {
@@ -3690,13 +3684,13 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  const currentAlgorithms = [...cube3Practice, ...algs].filter((a) => stateCodePuzzle(a.code) === P);
+  const currentAlgorithms = [...guidePractice, ...algs].filter((a) => stateCodePuzzle(a.code) === P);
   setHtml($("known-list"), currentAlgorithms.length
     ? currentAlgorithms
         .map(
           (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span><span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
         <div class="saved-actions"><button class="btn small" data-alg-load="${a.id}">Load</button>
-        ${cube3Practice.includes(a) ? "" : pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
+        ${guidePractice.includes(a) ? "" : pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
         )
         .join("")
     : `<li class="hint">${storeKind === "loading" ? "Loading algorithms…" : "No algorithms yet. Type turns above, name them, and save them."}</li>`);
@@ -4910,7 +4904,10 @@ function restoreDebug(json: string) {
     const first = Number.isInteger(d.steps[0]?.start) ? d.steps[0].start : app.cursor;
     applyTurns(start, app.history.slice(0, first));
     const options = solveOptions(start, answers);
-    if (d.solveAnswers != null && METHODS.get(P)?.initialTop && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+    if (d.solveAnswers != null && typeof options.top === typeof d.solveTop) {
+      if (typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+      if (typeof d.solveTop === "number" && P.pieces[d.solveTop]?.kind === "center") options.top = d.solveTop;
+    }
     restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
@@ -5584,7 +5581,7 @@ function bindUI() {
 
 /** Stickers by piece and sticker index. Flat tiles use grid directions. */
 const stickerMesh3d: any[][] = [];
-const tileMesh: any[] = [];
+const tileMesh: any[][] = [];
 let paintMaterial: { sticker: (c: Color) => any; tile: (c: Color) => any; darkTile: any; glow: (c: Color) => any } | null = null;
 let grayMaterial: ((c: Color, level: 1 | 2) => { sticker: any; tile: any; glow: any[] }) | null = null;
 
@@ -6295,7 +6292,7 @@ function drawEdit() {
     // bare face): its sticker, tile and glow are hidden.
     if (want === null) {
       if (id < 0 || !stickerMesh3d[id]?.[local]) continue;
-      for (const mesh of [stickerMesh3d[id]?.[local], tileMesh[id * 6 + local]]) {
+      for (const mesh of [stickerMesh3d[id]?.[local], tileMesh[id]?.[local]]) {
         if (!mesh) continue;
         mesh.userData.ownMaterial ??= mesh.material;
         mesh.visible = false;
@@ -6311,7 +6308,7 @@ function drawEdit() {
     }
     if (want === UNPAINTED) over.push([s, dir, want]);
     if (drawn.colorAt(s, dir) === want) continue;
-    for (const [mesh, mat] of [[stickerMesh3d[id]?.[local], look.sticker], [tileMesh[id * 6 + local], look.tile]]) {
+    for (const [mesh, mat] of [[stickerMesh3d[id]?.[local], look.sticker], [tileMesh[id]?.[local], look.tile]]) {
       if (!mesh) continue;
       mesh.userData.ownMaterial ??= mesh.material;
       mesh.material = mat;
@@ -6663,7 +6660,7 @@ let lostMarker: any = null;
 
 /** The step Lost? asks about: the one shown, or else the newest of the solve. */
 function lostStep(): Guide | null {
-  if (!solving || edit || lost) return null;
+  if (!P.gridFaces || !solving || edit || lost) return null;
   const g = guide ?? trail[trail.length - 1] ?? null;
   return g && guideHolds(g) && g.step.turns.length ? g : null;
 }
@@ -7167,16 +7164,10 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   const changed = (s: number) => st.occ[s] >= 0 && (after.occ[s] !== st.occ[s] || after.ori[s] !== st.ori[s]);
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
   // Reference centers need their own colors even when they stay in place.
+  for (const id of step.referenceCenterPieces ?? []) focus.add(id);
   for (let d = 0; d < DIRS.length; d++) {
-    const color = centerColor(st, d);
-    if (!color || !step.referenceCenters?.includes(color)) continue;
-    for (let k = P.range; k >= 1; k -= P.step) {
-      const slot = P.slotAtXYZ(DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k);
-      if (slot >= 0 && st.occ[slot] >= 0 && isExposed(st, slot, d) && st.colorAt(slot, d) === color) {
-        focus.add(st.occ[slot]);
-        break;
-      }
-    }
+    const center = centerOnAxis(st, d);
+    if (center?.colors.some((color) => step.referenceCenters?.includes(color))) focus.add(center.piece.id);
   }
   const free = new Set([...Array(P.numSlots).keys()].filter(changed).map((s) => st.occ[s]).filter((id) => !focus.has(id)));
   return { focus, free };
@@ -7217,15 +7208,22 @@ function stopGuide() {
 }
 
 /** Show: turns the 3D view to where the shown step's paths begin and end. */
-function guideFaces(g: Guide): [number, number][] {
-  return g.arrows.length ? g.arrows.flatMap((p) => [[p.from, p.fromDir], [p.to, p.toDir]] as [number, number][]) : [...g.focus].flatMap((id) => [0, 1, 2, 3, 4, 5].map((d) => [app.current.occ.indexOf(id), d] as [number, number]).filter(([s, d]) => isExposed(app.current, s, d) && app.current.colorAt(s, d)));
+function guideFaces(g: Guide): GuideFace[] {
+  if (g.arrows.length) return g.arrows.flatMap((p) => [p.startFace, p.endFace]);
+  return [...g.focus].flatMap((id) => {
+    const slot = app.current.occ.indexOf(id);
+    if (slot < 0) return [];
+    return P.pieces[id].faces.flatMap((face) => face.sticker ? [guideFace(slot, app.current.ori[slot], face)] : []);
+  });
 }
+
 function showGuide() {
   resetViewZoom();
   requestDraw();
   if (!guide) return;
   if (app.cursor !== guide.start) jump(guide.start);
-  showFaces(app.current, guideFaces(guide));
+  const best = guideView(app.current, guideFaces(guide));
+  goToView([best.x, best.y, best.z, best.w]);
 }
 /** The view Show step turns to, for the step shown at its start (null otherwise); Show step is grayed out once the view is there. */
 let showTarget: any = null;
@@ -7235,7 +7233,7 @@ function updateShowTarget() {
   const key = g && app.cursor === g.start && !plainStep(g.step) ? `${g.start}|${encodeState(app.current)}` : "";
   if (key === showTargetKey) return;
   showTargetKey = key;
-  showTarget = key ? bestView(app.current, guideFaces(g!)) : null;
+  showTarget = key ? guideView(app.current, guideFaces(g!)) : null;
 }
 /**
  * Once the view shows the step, Show step becomes Home, so the two views are a tap apart.
@@ -7452,6 +7450,7 @@ function refreshGuide() {
   // The paths show only before the step's first turn, so Show step applies only there.
   updateShowTarget();
   ($("guide-show") as HTMLButtonElement).disabled = !guide || plainStep(guide.step) || app.cursor !== guide.start;
+  $("lost").hidden = !P.gridFaces;
   ($("lost") as HTMLButtonElement).disabled = !lostStep() || playing || shuffling;
   renderLost();
   updateShowButton();
@@ -7480,11 +7479,10 @@ function refreshGuide() {
 }
 
 /**
- * The stickers of the puzzle shown that Lost? knows the person's colors of (key: piece id × 6
- * + the piece's own face): the centers up and in front, once told, and each sticker answered.
+ * Stickers whose colors Lost? has been told, keyed by piece and its face.
  */
-function lostKnown(): Map<number, Color> {
-  const out = new Map<number, Color>();
+function lostKnown() {
+  const out = new Map<number, Map<number, Color>>();
   const l = lost;
   if (!l) return out;
   const st = app.current;
@@ -7492,7 +7490,10 @@ function lostKnown(): Map<number, Color> {
     const id = st.occ[slot];
     if (id < 0) return;
     const local = ROT_DIR[ROT_INV[st.ori[slot]] * 6 + dir];
-    if (st.colorAt(slot, dir)) out.set(id * 6 + local, color);
+    if (!st.colorAt(slot, dir)) return;
+    let faces = out.get(id);
+    if (!faces) out.set(id, faces = new Map());
+    faces.set(local, color);
   };
   for (const [dir, color] of [[2, l.up], [4, l.front]] as const) {
     if (!color) continue;
@@ -7518,8 +7519,8 @@ function drawGuide() {
   const within = !lost && !!g && !plainStep(g.step) && at >= g.start && at < g.start + g.step.turns.length;
   // While Lost? asks about the person's puzzle, the screen's is gray, so it can't be read for theirs.
   const grayAll = !!lost && lost.phase !== "confirm";
-  const known = grayAll ? lostKnown() : new Map<number, Color>();
-  const key = grayAll ? `lost|${[...known].join()}` : within ? `${g!.start}/${g!.step.alg}/${guideFullColor}` : "";
+  const known = grayAll ? lostKnown() : null;
+  const key = known ? `lost|${JSON.stringify(Array.from(known, ([id, faces]) => [id, [...faces]]))}` : within ? `${g!.start}/${g!.step.alg}/${guideFullColor}` : "";
   if (guideArrows) guideArrows.visible = !lost && !!g && app.cursor === g.start && !anim && !queue.length;
   if (drawGuide.key === key) return;
   drawGuide.key = key;
@@ -7539,10 +7540,10 @@ function drawGuide() {
         if (!sticker) return;
         const { color, index: d } = sticker;
         // What the person told about their puzzle shows in its color.
-        const told = known.get(c.id * 6 + d);
+        const told = known?.get(c.id)?.get(d);
         if (told && paintMaterial) {
           const look = { sticker: paintMaterial.sticker(told), tile: paintMaterial.tile(told) };
-          for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], look.sticker], [tileMesh[c.id * 6 + d], look.tile]]) {
+          for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], look.sticker], [tileMesh[c.id]?.[d], look.tile]]) {
             if (!mesh) continue;
             mesh.userData.ownMaterial ??= mesh.material;
             mesh.material = mat;
@@ -7552,7 +7553,7 @@ function drawGuide() {
           return;
         }
         const gray = grayMaterial!(color, level);
-        for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], gray.sticker], [tileMesh[c.id * 6 + d], gray.tile]]) {
+        for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], gray.sticker], [tileMesh[c.id]?.[d], gray.tile]]) {
           if (!mesh) continue;
           mesh.userData.ownMaterial ??= mesh.material;
           mesh.material = mat;
@@ -7679,7 +7680,6 @@ function makeArrows(paths: StickerPath[]) {
       to.add(m);
     }
   };
-  const dir = (d: number) => new THREE.Vector3(...DIRS[d]);
   /**
    * A small copy of a path's piece, with the rest of its unit placed and turned as it is
    * beside it: made like the puzzle's own pieces (the same rounded plastic and stickers,
@@ -7706,10 +7706,16 @@ function makeArrows(paths: StickerPath[]) {
       }
     };
     const one = (to: any, piece: number) => {
-      twice(to, look.body.clone(), look.bodyMat);
-      P.pieces[piece].faces.forEach(({ sticker }) => {
-        if (sticker) twice(to, look.plane.clone(), look.sticker(sticker.color), (m) => look.place(m, sticker.index));
-      });
+      const body = meshes[piece].children[0];
+      twice(to, body.geometry.clone(), look.bodyMat);
+      for (const { sticker } of P.pieces[piece].faces) {
+        if (!sticker) continue;
+        const face = stickerMesh3d[piece][sticker.index];
+        twice(to, face.geometry.clone(), look.sticker(sticker.color), (m) => {
+          m.position.copy(face.position);
+          m.quaternion.copy(face.quaternion);
+        });
+      }
     };
     one(copy, p.piece);
     const undo = oriQuaternion(p.fromOri).invert();
@@ -7728,7 +7734,7 @@ function makeArrows(paths: StickerPath[]) {
       twistGlyph(p);
       continue;
     }
-    const n1 = dir(p.toDir);
+    const n1 = new THREE.Vector3(...p.endFace.normal);
     const { curve } = p;
     const a = curve.getPoint(0), b = curve.getPoint(1);
     group.userData.through += p.hits;
@@ -7789,8 +7795,8 @@ function makeArrows(paths: StickerPath[]) {
     // solid although, like the path, it is drawn over everything.
     if (!reduceMotion && !p.layer) {
       const copy = unitCopy(p);
-      const followed = [0, 1, 2, 3, 4, 5].find((d) => ROT_DIR[p.fromOri * 6 + d] === p.fromDir)!;
-      const turns = p.spin ? spinTurns(curve, p.spin, oriQuaternion(p.fromOri)) : runnerTurns(curve, dir(p.fromDir), dir(p.toDir), oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
+      const followed = stickerFace(p.piece, p.face)!.normal;
+      const turns = p.spin ? spinTurns(curve, p.spin, oriQuaternion(p.fromOri)) : runnerTurns(curve, new THREE.Vector3(...p.startFace.normal), n1, oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
       group.userData.runners.push({ copy, curve, followed, turns });
     }
   }
@@ -7863,7 +7869,7 @@ function makeArrows(paths: StickerPath[]) {
     const turned = (t: number) => ease((t - OUT - GAP) / (BACK - OUT - 2 * GAP));
     const turns = Array.from({ length: RUNNER_STEPS + 1 }, (_, k) => new THREE.Quaternion().setFromAxisAngle(axis, angle * turned(k / RUNNER_STEPS)).multiply(from));
     const place = (t: number) => home.clone().lerp(above, t < OUT ? ease(t / OUT) : t > BACK ? ease((1 - t) / (1 - BACK)) : 1);
-    const followed = P.pieces[p.piece].faces.find(({ sticker }) => sticker)?.sticker?.index ?? 0;
+    const followed = stickerFace(p.piece, p.face)?.normal ?? DIRS[0];
     group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home } });
   }
   return group;
@@ -7898,9 +7904,11 @@ const GUIDE_LOOP = { TRAVEL: 2000, REST: 700, GAP: 300 };
 /** One sticker's path through a step: from a slot and the direction it faces there, to a slot and facing. */
 interface StickerPath {
   from: number;
-  fromDir: number;
+  startFace: GuideFace;
   to: number;
-  toDir: number;
+  endFace: GuideFace;
+  /** The sticker on this piece whose path is drawn. */
+  face: number;
   /** The sticker's color, or null for the neutral path of a piece with no sticker. */
   color: Color | null;
   /** Whether this is the arrow of a whole layer's turn, which has no flying copy. */
@@ -7986,6 +7994,47 @@ function oriQuaternion(ori: number) {
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
 }
 
+interface GuideFace {
+  slot: number;
+  point: Vec3;
+  normal: Vec3;
+}
+
+function stickerFace(piece: number, face: number): ShapeFace | undefined {
+  return P.pieces[piece]?.faces.find(({ sticker }) => sticker?.index === face);
+}
+
+function guideFace(slot: number, orientation: number, face: ShapeFace): GuideFace {
+  const pose = ROTATIONS[orientation];
+  const center = matVec(pose, centroid(face.vertices));
+  const [x, y, z] = P.slotPos[slot];
+  return { slot, normal: matVec(pose, face.normal), point: [x + center[0], y + center[1], z + center[2]] };
+}
+
+/** The planes of each piece in the puzzle frame, for path clearance and view occlusion. */
+function guideSolids(st: State) {
+  return st.puzzle.pieces.map(({ id, faces }) => {
+    const slot = st.occ.indexOf(id), pose = ROTATIONS[st.ori[slot]];
+    const pos = P.slotPos[slot];
+    const planes = faces.map(({ normal, vertices }) => {
+      const n = matVec(pose, normal);
+      return { n, bound: dot(n, pos) + dot(normal, vertices[0]) };
+    });
+    const radius = Math.max(...faces.flatMap(({ vertices }) => vertices.map(([x, y, z]) => Math.hypot(x, y, z))));
+    return { slot, pos, planes, radius };
+  });
+}
+
+/** Signed distance to the most violated plane, a conservative clearance from a convex piece. */
+function solidClearance(planes: ReturnType<typeof guideSolids>[number]["planes"], x: number, y: number, z: number) {
+  let distance = -Infinity, normal = DIRS[0];
+  for (const { n, bound } of planes) {
+    const d = n[0] * x + n[1] * y + n[2] * z - bound;
+    if (d > distance) { distance = d; normal = n; }
+  }
+  return { distance, normal };
+}
+
 /**
  * A route from a sticker, as it faces before the step, to the face it will be on: it leaves
  * nearly straight out of the sticker and arrives nearly straight onto that face. Of a few
@@ -7996,10 +8045,10 @@ function oriQuaternion(ori: number) {
  * points that are inside the puzzle, away from the route's ends; `effort` is the route's
  * place in the list; `length` its length; `turning` how much it turns in all.
  */
-function route(st: State, from: number, fromDir: number, to: number, toDir: number, spin?: Spin) {
-  const n0 = new THREE.Vector3(...DIRS[fromDir]), n1 = new THREE.Vector3(...DIRS[toDir]);
-  const a = new THREE.Vector3(...P.slotPos[from]).addScaledVector(n0, 0.52);
-  const b = new THREE.Vector3(...P.slotPos[to]).addScaledVector(n1, 0.52);
+function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<typeof guideSolids> | undefined, spin?: Spin) {
+  const n0 = new THREE.Vector3(...start.normal), n1 = new THREE.Vector3(...end.normal);
+  const a = new THREE.Vector3(...start.point).addScaledVector(n0, 0.02);
+  const b = new THREE.Vector3(...end.point).addScaledVector(n1, 0.02);
   // At the fitted view this is about how far the tightest viewport reaches from the
   // puzzle's center. Zoom changes the projection, not the path: it stays attached to
   // the stickers and the canvas clips any part that leaves the view.
@@ -8011,23 +8060,34 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
   // be LEAN times as far from them as from the end, as a piece beside the end leaves
   // room for a route within 45 degrees of straight out.
   const MARGIN = 0.32, LEAN = 0.7, POINTS = 40;
-  // What is in the way: every piece and the puzzle's solid center, as boxes. No sticker
-  // is ever covered, so the way out of the sticker is clear. The spot the new face looks
-  // into may be filled now by a piece the step takes away, so that one doesn't count.
-  const p1 = P.slotPos[to];
-  const beyond = P.slotAtXYZ(p1[0] + DIRS[toDir][0], p1[1] + DIRS[toDir][1], p1[2] + DIRS[toDir][2]);
-  // Filled lattice spots, as a 5x5x5 grid from -2 to 2 (the center is filled).
-  const solid = new Uint8Array(125);
-  solid[62] = 1;
-  st.occ.forEach((id, s) => id >= 0 && s !== beyond && (solid[(P.slotPos[s][0] + 2) * 25 + (P.slotPos[s][1] + 2) * 5 + P.slotPos[s][2] + 2] = 1));
-  /**
-   * How far p is from the nearest box (0 inside one), up to FAR; `away` is set to the
-   * direction out of it. Only the 27 spots around p are looked at: a box farther than
-   * that is more than a piece away, beyond any margin a route keeps.
-   */
+  // The future sticker can land where a piece is now. Omit the body covering
+  // that endpoint when routing; the drawing still ghosts the hidden part.
+  const boxGrid = () => {
+    const p1 = P.slotPos[end.slot];
+    const beyond = P.slotAtXYZ(p1[0] + end.normal[0], p1[1] + end.normal[1], p1[2] + end.normal[2]);
+    const solid = new Uint8Array(125);
+    solid[62] = 1; // The core joins the centers.
+    st.occ.forEach((id, s) => id >= 0 && s !== beyond && (solid[(P.slotPos[s][0] + 2) * 25 + (P.slotPos[s][1] + 2) * 5 + P.slotPos[s][2] + 2] = 1));
+    return solid;
+  };
   const FAR = 1;
   const away = new THREE.Vector3();
-  const clearance = (p: any) => {
+  const obstacles = solids?.filter(({ planes }) => solidClearance(planes, b.x, b.y, b.z).distance > 0);
+  const convexClearance = (p: any) => {
+    let best = FAR;
+    for (const { pos, planes, radius } of obstacles!) {
+      if (Math.abs(p.x - pos[0]) > radius + best || Math.abs(p.y - pos[1]) > radius + best || Math.abs(p.z - pos[2]) > radius + best) continue;
+      const { distance, normal } = solidClearance(planes, p.x, p.y, p.z);
+      if (distance < best) {
+        best = Math.max(0, distance);
+        away.set(...normal);
+      }
+    }
+    return best;
+  };
+  // Unit cells have exact, cheap distance queries against their box-shaped pieces.
+  const solid = obstacles ? undefined : boxGrid();
+  const clearance = solid ? (p: any) => {
     let best = FAR * FAR;
     const cx = Math.round(p.x), cy = Math.round(p.y), cz = Math.round(p.z);
     for (let i = cx - 1; i <= cx + 1; i++) {
@@ -8048,7 +8108,7 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
     if (best > 1e-6) away.divideScalar(best);
     else away.copy(p).normalize(); // inside a piece: out from the puzzle's center
     return best;
-  };
+  } : convexClearance;
   // A route starts as an arc well outside the puzzle and is then pulled tight like an
   // elastic band: each point moves toward the middle of its neighbors, and back out of
   // whatever it is pulled into. So it ends as the shortest way of its kind around the
@@ -8266,8 +8326,8 @@ function layerArrow(st: State, turn: Turn): StickerPath[] {
   const curve = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, k) => start.clone().applyQuaternion(new THREE.Quaternion().slerp(whole, k / 16)).addScaledVector(axis, level * out)), false, "centripetal");
   // Show turns the view by the path's ends: here the layer's middle, seen from outside.
   const center = filled.find((s) => P.slotPos[s][u] === 0 && P.slotPos[s][v] === 0) ?? filled[0];
-  const d = dirIndex(axis.toArray() as Vec3);
-  return [{ from: center, fromDir: d, to: center, toDir: d, color: null, lands: false, dashed: false, layer: true, piece: -1, fromOri: 0, toOri: 0, curve, hits: 0, out: 0, turning: 0, bend: 0 }];
+  const face = { slot: center, point: P.slotPos[center], normal: axis.toArray() as Vec3 };
+  return [{ from: center, startFace: face, to: center, endFace: face, face: -1, color: null, lands: false, dashed: false, layer: true, piece: -1, fromOri: 0, toOri: 0, curve, hits: 0, out: 0, turning: 0, bend: 0 }];
 }
 
 /**
@@ -8287,28 +8347,32 @@ function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: 
   if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
   if (angle < -Math.PI + 1e-6) angle += 2 * Math.PI;
   const c = P.pieces[st.occ[s]];
-  const fromDir = d >= 0 ? ROT_DIR[st.ori[s] * 6 + d] : dirIndex(pos.map((v, k) => (k === pos.findIndex((x) => x !== 0) ? Math.sign(v) : 0)) as unknown as Vec3);
-  const toDir = d >= 0 ? ROT_DIR[ori * 6 + d] : fromDir;
+  const surface = stickerFace(c.id, d);
+  const fallback = { slot: s, point: pos, normal: DIRS.find((v) => dot(pos, v) > 0)! };
+  const startFace = surface ? guideFace(s, st.ori[s], surface) : fallback;
+  const endFace = surface ? guideFace(s, ori, surface) : fallback;
   const tip = new THREE.Vector3(...pos.map((v) => v + Math.sign(v) * 0.5));
   const STEM = 0.9;
   const curve = new THREE.LineCurve3(tip, tip.clone().addScaledVector(axis, STEM));
-  return { from: s, fromDir, to: s, toDir, color: c.faces[d]?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
+  return { from: s, startFace, to: s, endFace, face: d, color: surface?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
 }
 
-// The grid guide routes arrows using the world directions of the cell faces.
+// One path per piece, following the same face as the piece changes pose.
 function stickerPaths(st: State, step: SolveStep): StickerPath[] {
   // A parity step turns whole layers: paths for every piece in them would only tangle.
   // Each turn has one neutral arrow instead, around the face of the layer it turns.
   if (step.stage === "parity") return step.turns.flatMap((turn) => layerArrow(st, turn));
   const { after, pieces } = guideMotion(st, step);
-  const shown = [2, 4, 0];
+  const shown = [DIRS[2], DIRS[4], DIRS[0]];
+  const solids = P.gridFaces ? undefined : guideSolids(st);
+  const homeWeight = (normal: Vec3) => Math.max(0, ...shown.map((v) => dot(v, normal)));
   const out: StickerPath[] = [];
   const spins = singleTurnSpins(st, step, after);
   for (const { from, to, stickers, lands, dashed } of pieces) {
     const c = P.pieces[st.occ[from]];
     const unit = attached(st, from);
     const offsets = (around: number, xs: number[]) => xs.map((x) => ({ piece: st.occ[x], ori: st.ori[x], offset: [P.slotPos[x][0] - P.slotPos[around][0], P.slotPos[x][1] - P.slotPos[around][1], P.slotPos[x][2] - P.slotPos[around][2]] as Vec3 }));
-    if (to === from) {
+    if (to === from && !solids) {
       out.push(twistPath(st, from, after.ori[to], stickers[0]?.face ?? -1, offsets(from, unit), dashed, lands));
       continue;
     }
@@ -8326,12 +8390,14 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     for (const { slot, face: d, color } of followable) {
       if (follow && color !== follow) continue;
       const toSlot = slot === from ? to : after.occ.indexOf(st.occ[slot]);
-      const fromDir = ROT_DIR[st.ori[slot] * 6 + d], toDir = ROT_DIR[after.ori[toSlot] * 6 + d];
-      const r = route(st, slot, fromDir, toSlot, toDir, spin);
-      // A route clear of the puzzle first, then the shortest, then one on faces the Home view shows.
-      const score = r.cost - (shown.includes(fromDir) ? 0.6 : 0) - (shown.includes(toDir) ? 0.3 : 0);
+      const surface = stickerFace(st.occ[slot], d)!;
+      const startFace = guideFace(slot, st.ori[slot], surface);
+      const endFace = guideFace(toSlot, after.ori[toSlot], surface);
+      const r = route(st, startFace, endFace, solids, spin);
+      // Favor paths on the sides that Home shows.
+      const score = r.cost - 0.6 * homeWeight(startFace.normal) - 0.3 * homeWeight(endFace.normal);
       const others = slot === from ? unit : [from, ...unit.filter((x) => x !== slot)];
-      if (score < bestScore) [best, bestScore] = [{ from: slot, fromDir, to: toSlot, toDir, color, lands, dashed, piece: st.occ[slot], fromOri: st.ori[slot], toOri: after.ori[toSlot], unit: others.length ? offsets(slot, others) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined }, score];
+      if (score < bestScore) [best, bestScore] = [{ from: slot, startFace, to: toSlot, endFace, face: d, color, lands, dashed, piece: st.occ[slot], fromOri: st.ori[slot], toOri: after.ori[toSlot], unit: others.length ? offsets(slot, others) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined }, score];
     }
     if (best) out.push(best);
   }
@@ -9286,6 +9352,61 @@ function showFaces(st: State, faces: [number, number][], sides = false) {
   const best = bestView(st, faces, sides);
   goToView([best.x, best.y, best.z, best.w]);
 }
+/** Guide targets carry the normal and center of the same sticker in both poses. */
+function guideView(st: State, faces: GuideFace[]) {
+  if (!faces.length) return pivot.quaternion.clone();
+  // For box-shaped pieces, use the same inexpensive ray tests as the editor.
+  if (P.gridFaces) {
+    const boxes = sceneBoxes(st), half = new Map(boxes.map((box) => [box.slot, box.half]));
+    return bestFaceView(faces.map(({ normal }) => normal), () => {
+      const eye = eyeFrom(pivot.quaternion);
+      let seen = 0, total = 0;
+      for (const { slot, normal } of faces) {
+        const h = half.get(slot);
+        if (h === undefined) continue;
+        const [x, y, z] = P.slotPos[slot];
+        const [dx, dy, dz] = normal;
+        const neighbor = P.slotAtXYZ(x + dx, y + dy, z + dz);
+        if ((x + dx === 0 && y + dy === 0 && z + dz === 0) || (neighbor >= 0 && st.occ[neighbor] >= 0)) continue;
+        const out = h - 0.02;
+        const p = [x + dx * out, y + dy * out, z + dz * out];
+        const to = [eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]];
+        const cos = (to[0] * dx + to[1] * dy + to[2] * dz) / Math.hypot(to[0], to[1], to[2]);
+        if (cos >= 0.2 && firstBox(eye, p, boxes) === slot) {
+          seen++;
+          total += cos;
+        }
+      }
+      return seen * 10 + total / faces.length;
+    });
+  }
+  const solids = guideSolids(st);
+  const blocked = (eye: number[], point: Vec3) => solids.some(({ planes }) => {
+    let lo = 0, hi = 1 - 1e-4;
+    for (const { n, bound } of planes) {
+      const at = dot(n, eye as unknown as Vec3);
+      const slope = dot(n, point) - at;
+      if (Math.abs(slope) < 1e-9) {
+        if (at > bound) return false;
+        continue;
+      }
+      const t = (bound - at) / slope;
+      if (slope > 0) hi = Math.min(hi, t);
+      else lo = Math.max(lo, t);
+      if (lo > hi) return false;
+    }
+    return true;
+  });
+  return bestFaceView(faces.map(({ normal }) => normal), () => {
+    const eye = eyeFrom(pivot.quaternion);
+    return faces.reduce((sum, { point, normal }) => {
+      const to = new THREE.Vector3(eye[0] - point[0], eye[1] - point[1], eye[2] - point[2]).normalize();
+      const cos = to.dot(new THREE.Vector3(...normal));
+      return sum + (cos >= 0.2 && !blocked(eye, point) ? 10 + cos / faces.length : 0);
+    }, 0);
+  });
+}
+
 /**
  * The view that shows the given faces best (see showFaces). With `sides`, first the one
  * showing faces on the most sides of the puzzle, so the pieces show in depth (a view
@@ -9307,12 +9428,30 @@ function bestView(st: State, faces: [number, number][], sides = false): any {
     const from = new THREE.Vector3(0, 0, 1).applyQuaternion(pivot.quaternion.clone().invert());
     return new Set(seen.map(([, d]) => d)).size * 1000 + seen.length * 10 + cos + from.dot(now) * 0.01;
   };
-  const dirs = [...new Set(faces.map(([, d]) => d))];
+  return bestFaceView(faces.map(([, d]) => DIRS[d]), score);
+}
+
+function bestFaceView(normals: Vec3[], score: () => number) {
+  const dirs = [...new Map(normals.map((v) => [v.map((n) => Math.round(n * 1e8)).join(), v])).values()];
   const candidates: any[] = Object.values(VIEWS).map((q) => new THREE.Quaternion(q[0], q[1], q[2], q[3]));
-  for (let m = 1; m < 1 << dirs.length; m++) {
-    const v = new THREE.Vector3();
-    dirs.forEach((d, i) => m & (1 << i) && v.add(new THREE.Vector3(...DIRS[d])));
-    if (v.lengthSq() > 1e-6) candidates.push(lookFrom(v));
+  const add = (v: any) => { if (v.lengthSq() > 1e-6) candidates.push(lookFrom(v)); };
+  // Try all combinations for a small set of sides. For more directions try pairs
+  // and the overall direction, so the work stays bounded.
+  if (dirs.length <= 6) {
+    for (let m = 1; m < 1 << dirs.length; m++) {
+      const v = new THREE.Vector3();
+      dirs.forEach((d, i) => { if (m & (1 << i)) v.add(new THREE.Vector3(...d)); });
+      add(v);
+    }
+  } else {
+    const sum = new THREE.Vector3();
+    dirs.forEach((d, i) => {
+      const v = new THREE.Vector3(...d);
+      sum.add(v);
+      add(v);
+      for (const other of dirs.slice(0, i)) add(v.clone().add(new THREE.Vector3(...other)));
+    });
+    add(sum);
   }
   const own = pivot.quaternion.clone();
   let best = own, bestScore = -1;
@@ -9577,7 +9716,7 @@ function outlineImages(w: number, h: number): [Uint8Array, Uint8Array] {
   return [plain, ringed];
 }
 
-type ProbeHit = { slot: string; face: string | number; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
+type ProbeHit = { slot: string; face: string | number; sticker: number; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
 
 
 /** What the two passes show at pixel (px, py) from the top left. */
@@ -9594,11 +9733,9 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
   const g = root ?? meshes[piece];
   const slot = P.slotAtXYZ(Math.round(g.position.x), Math.round(g.position.y), Math.round(g.position.z));
   if (!surface) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
-  let face: string | number = surface.sticker?.index ?? "?";
-  if (P.gridFaces) {
-    const n = new THREE.Vector3(...surface.normal).applyQuaternion(g.quaternion);
-    face = COMPASS_FACES[dirIndex([Math.round(n.x), Math.round(n.y), Math.round(n.z)])];
-  }
+  const sticker = surface.sticker!.index;
+  const normal = new THREE.Vector3(...surface.normal).applyQuaternion(g.quaternion).toArray() as Vec3;
+  const face = probeFaceName(normal, sticker);
   let color = "?", best = Infinity;
   const named: [string, number][] = [...(Object.entries(STICKER) as [string, number][]), ["unstickered", probeUnstickered], ["plastic", PROBE_PLASTIC]];
   for (const [name, hex] of named) {
@@ -9606,7 +9743,7 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
     if (dist < best) [best, color] = [dist, name];
   }
   if (best > 12) color = "?";
-  return { slot: slot < 0 ? "?" : P.slotName(slot), face, color, piece, modelPiece: slot < 0 ? -1 : (edit?.placement?.position ?? app.current).occ[slot] };
+  return { slot: slot < 0 ? "?" : P.slotName(slot), face, sticker, color, piece, modelPiece: slot < 0 ? -1 : (edit?.placement?.position ?? app.current).occ[slot] };
 }
 
 /** Both passes of the 3D view, with a lookup by client coordinates. */
@@ -9618,14 +9755,20 @@ function probe3d() {
   return { r, at: (x: number, y: number) => probeDecode(ids, colors, size.x, size.y, ((x - r.left) / r.width) * size.x, ((y - r.top) / r.height) * size.y) };
 }
 
+/** Compass labels are kept for faces that line up with a compass direction. */
+function probeFaceName(normal: Vec3, index: number): string | number {
+  const direction = DIRS.findIndex((v) => dot(v, normal) > 1 - 1e-6);
+  return direction < 0 ? index : COMPASS_FACES[direction];
+}
+
 /** Faces can be addressed by each piece's sticker index. Grid callers may name a world direction. */
 function probeFaceAt(st: State, s: number, face: string | number): ShapeFace | undefined {
   const piece = st.puzzle.pieces[st.occ[s]];
   if (!piece) return undefined;
   if (typeof face === "number") return piece.faces.find(({ sticker }) => sticker?.index === face);
   const d = COMPASS_FACES.indexOf(face);
-  if (!st.puzzle.gridFaces || d < 0) return undefined;
-  return piece.faces[ROT_DIR[ROT_INV[st.ori[s]] * 6 + d]];
+  if (d < 0) return undefined;
+  return piece.faces.find((surface) => dot(matVec(ROTATIONS[st.ori[s]], surface.normal), DIRS[d]) > 1 - 1e-6);
 }
 
 function probeFacePose(st: State, s: number, face: ShapeFace) {
@@ -9661,6 +9804,17 @@ function installProbe() {
     /** Where the step guide's plan is made ("worker" or "page"), and making it on the page from now on. */
     planWhere: () => planner.where,
     planInPage: () => void (planner.inPage = true),
+    /** Model sticker and measured curve at each end of a path. */
+    guideEndpoints: () => (guide?.arrows ?? []).filter((p) => p.face >= 0 && !p.twist).map((p) => {
+      const end = (face: GuideFace, t: number) => {
+        const tip = p.curve.getPointAt(t);
+        const leg = p.curve.getPointAt(t === 0 ? 1 / 24 : 23 / 24).sub(tip).normalize();
+        return { slot: P.slotName(face.slot), point: face.point, tip: tip.toArray(), normal: face.normal,
+          client: probeScreen(pivot.localToWorld(tip.clone()), canvas().getBoundingClientRect()),
+          cosine: leg.dot(new THREE.Vector3(...face.normal)) };
+      };
+      return { piece: p.piece, face: p.face, from: end(p.startFace, 0), to: end(p.endFace, 1) };
+    }),
     /** The debug info Copy debug info copies, and putting it back (for reproducing what a person saw). */
     debugInfo: () => debugInfo(),
     restoreDebug: (json: string) => restoreDebug(json),
@@ -9895,7 +10049,7 @@ function installProbe() {
         darkGray: grays[1],
         arrows: guideArrows?.visible ? guideArrows.userData.count : 0,
         /** Each path: the sticker it follows, from where and facing which way, to where and facing which way. */
-        paths: guide.arrows.map((p) => `${p.color} ${P.slotName(p.from)}/${COMPASS_FACES[p.fromDir]} > ${P.slotName(p.to)}/${COMPASS_FACES[p.toDir]}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
+        paths: guide.arrows.map((p) => `${p.color} ${P.slotName(p.from)}/${probeFaceName(p.startFace.normal, p.face)} > ${P.slotName(p.to)}/${probeFaceName(p.endFace.normal, p.face)}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
         /** How many pieces fly together on each path (a core piece with the extension pieces against it is three, two or three). */
         units: guide.arrows.filter((p) => !p.layer).map((p) => 1 + (p.unit?.length ?? 0)),
         /**
@@ -9945,7 +10099,7 @@ function installProbe() {
         // Which way each flying copy's followed sticker faces at 13 even places along its flight.
         /** How each flying copy (a twist's included) is turned at 13 places evenly along its path, from how it starts, as quaternions [x, y, z, w]. */
         runnerTurned: guideArrows?.visible ? guideArrows.userData.runners.map((r: any) => Array.from({ length: 13 }, (_, k) => r.turns[(k * RUNNER_STEPS) / 12].clone().multiply(r.turns[0].clone().invert()).toArray().map((v: number) => Math.round(v * 100) / 100))) : [],
-        runnerFacing: guideArrows?.visible ? guideArrows.userData.runners.map((r: any) => Array.from({ length: 13 }, (_, k) => new THREE.Vector3(...DIRS[r.followed]).applyQuaternion(r.turns[(k * RUNNER_STEPS) / 12]).toArray().map((v: number) => Math.round(v * 100) / 100))) : [],
+        runnerFacing: guideArrows?.visible ? guideArrows.userData.runners.map((r: any) => Array.from({ length: 13 }, (_, k) => new THREE.Vector3(...r.followed).applyQuaternion(r.turns[(k * RUNNER_STEPS) / 12]).toArray().map((v: number) => Math.round(v * 100) / 100))) : [],
       };
     },
     view: () => pivot.quaternion.toArray(),
@@ -10144,7 +10298,7 @@ function installProbe() {
         answers: [...document.querySelectorAll<HTMLElement>("#lost-opts [data-lost]")].map((b) => b.dataset.lost),
         marked: !!lostMarker,
         outlined: !!lostOutlined(),
-        known: lostKnown().size,
+        known: [...lostKnown().values()].reduce((total, faces) => total + faces.size, 0),
         text: $("lost-q").textContent,
         gray: guideDimmed.filter((m) => stickerMesh3d.some((faces) => faces.includes(m))).length,
       },
@@ -10329,12 +10483,7 @@ function installProbe() {
         if (id < 0) continue;
         for (const face of P.pieces[id].faces) {
           if (!face.sticker) continue;
-          let address: string | number = face.sticker.index;
-          if (P.gridFaces) {
-            const dir = ROT_DIR[st.ori[s] * 6 + face.sticker.index];
-            if (!isExposed(st, s, dir)) continue;
-            address = COMPASS_FACES[dir];
-          }
+          const address = face.sticker.index;
           const { point, normal } = probeFacePose(st, s, face);
           if (normal.dot(camera.position.clone().sub(point)) <= 0) continue; // faces away
           const p = probeScreen(point, r);
@@ -10343,7 +10492,7 @@ function installProbe() {
           if (!h) out.push(`${name}: nothing drawn`);
           else if (h.slot !== slot) continue; // hidden behind another piece
           else if ("plastic" in h) out.push(`${name}: piece ${h.piece} drawn without it`);
-          else if (h.face !== address || h.piece !== id) out.push(`${name}: ${h.slot}/${h.face} of piece ${h.piece} drawn there`);
+          else if (h.sticker !== address || h.piece !== id) out.push(`${name}: ${h.slot}/${h.face} of piece ${h.piece} drawn there`);
         }
       }
       return out;

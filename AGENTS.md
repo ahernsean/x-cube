@@ -294,6 +294,19 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   positions and positions from the editor, and checks each step changes only what
   it says.
 
+**3x3x3 and Axis Cube.** The layer method in `solve-cube3.ts` takes the puzzle's
+mechanism and the method's wording and questions. It solves the starting layer's
+edges and corners, then the side edges. On the last layer it orients the edges,
+places and orients the corners, then places the edges. It works with each piece's
+identity and orientation. The Axis Cube starts with whichever two-color center
+is on top and names layers and holds by both colors. It orients the centers after
+the side edges using the owner's neighboring-center algorithms and top-center
+half rotation (`solve-centers.ts`, `ALGORITHMS.md`). An odd corner permutation
+requires an odd sum of center spins, so a quarter rotation can stay on the last
+layer until its pieces are solved. Last-layer algorithms and turns can rotate
+centers, so a final stage puts every center upright. The center route table is
+built on demand in the worker when the Lab plans a solve.
+
 ## One system for every puzzle
 
 The Lab is meant to hold a dozen or more puzzles. To the greatest reasonable degree, they
@@ -357,8 +370,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   based on appearance (look-alike twins compare equal).
 - `src/core/solve.ts` selects the next stage operation and builds a plan of regrips and
   checkpoints. The X-Cube method in `solve-xcube.ts` supplies its shape, core and outer
-  stages, turn sets, and commutators. The 3x3x3 method in `solve-cube3.ts` supplies its
-  seven layer goals and their allowed turns and algorithms, anchored on the starting top color.
+  stages, turn sets, and commutators. The layer method in `solve-cube3.ts` supplies
+  shared layer goals and algorithms for the 3x3x3 and Axis Cube, anchored on the
+  starting center.
 - `src/core/solve-search.ts` searches stage coordinates by iterative deepening, builds
   distance tables, and finds routes by breadth-first or easiest-first search. The stage
   chooses the goal and the representation of the pieces it tracks.
@@ -657,8 +671,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
-  guide), **Flat** (the flat view). The Lab opens on Start. For the Axis Cube the Lab
-  hides the Solve and Flat panels and tabs.
+  guide), **Flat** (the flat view). The Lab opens on Start. The Axis Cube has the Solve
+  panel and tab. The Flat panel and tab are hidden for it.
 - **Playback:** the buttons form one strip (one rounded outline, faint lines between the
   buttons), and the counter ("7/9") sits right after it. **Every button is grayed out
   (disabled) when it can't do anything** right now: the backward buttons at the start, the
@@ -1069,10 +1083,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Step guide:** before **Start solving**, the Solve panel shows the questions supplied by
   the puzzle's method. The X-Cube asks for the **Order**. The 3x3x3 asks for the **First
   layer**, with **White** selected by default and **The color on top now** using the center
-  facing up when the solve starts. The Lab keeps each puzzle's answers in the device's
+  facing up when the solve starts. The Axis Cube starts from the center on top and has
+  no solve questions. The Lab keeps each puzzle's answers in the device's
   `localStorage`, using `xcube.guideMode` for the X-Cube and `xcube.solve.cube3.startFrom`
   for the 3x3x3. Debug info and the restart dump carry the answers and the original starting
-  color of a 3x3x3 solve. A copy without `solveAnswers` restores the solve with each
+  center of a layer solve. A copy without `solveAnswers` restores the solve with each
   question's default answer, including **White** for the 3x3x3's first layer.
   During a solve the questions are hidden. Select **Stop solving** to change an answer.
   The panel shows Next step, Step start and Show step, the step's line, and the
@@ -1113,7 +1128,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   rather than see what a step is for; the paths stay. Before the step's first turn, **paths** in the 3D view
   show where each piece it moves will go and how it will be turned: a path follows one of
   the piece's stickers, in that sticker's color with a dark casing, leaving the sticker and
-  coming onto the face the sticker will be on within 45 degrees of straight out. A
+  coming onto the same piece face in its new pose within 45 degrees of that face's
+  normal. Paths, flying pieces, grays and the probe use the sticker's face on the piece. A
   piece that ends up solved has a full path and a ring where its sticker lands;
   one only passing through has a dashed path. In a shape or core step, which solves no
   piece, each piece it applies to that moves or turns has a plain path (no ring), read
@@ -1127,7 +1143,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   extension above it, straight up and over (the owner's idea). A core double edge
   has no sticker and is never seen, so its unit's path follows a sticker of one of the
   others, by the same rule, in that sticker's color: the only gray arrows are a parity
-  step's. A piece that stays in its spot and only turns
+  step's. On puzzles with box-shaped pieces, a piece that stays in its spot and only turns
   gets no path, which would show a move that isn't there (`twistPath`): a hairline stem
   runs straight out of its outermost corner or edge along the axis it turns about (always
   clear: nothing is beyond it), and on the stem's end a white disc, outlined dark, has the
@@ -1136,7 +1152,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   flying piece (with its unit) rises along the stem to just past the disc, turns there
   the same way the disc shows, and drops back in, each of the three eased at both ends.
   A path goes
-  around the puzzle, never through it (`route`). A piece whose move through the step is one quarter or half
+  around the puzzle's piece shapes (`route`). A piece whose move through the step is one quarter or half
   turn about the x, y or z axis (however many turns the step makes) has its path along
   that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
   layer, lifted off the sticker along the sticker's own facing as it turns (away from the
@@ -1218,7 +1234,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   takes the step's turns out of the turn list (a turn by hand, Clear, Edit) drops the step,
   its grays and its line; so does Edit puzzle. Going to another panel keeps the step. With
   no step, the line says what Next step does (drawn by CSS, so it isn't in the line's text).
-- **Lost?** (`#lost`, the fourth button of the Solve panel's row during a solve): for
+- **Lost?** (`#lost`, the fourth button of the Solve panel's row during a solve) is
+  available on puzzles with grid faces. On those puzzles it is for
   someone following a step on their own puzzle whose puzzle no longer matches the screen
   (a play-tester read a turn's ' wrong and couldn't get back). It asks about their puzzle
   instead of having them repaint it (`src/core/lost.ts`). It first asks which turn of the
