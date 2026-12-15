@@ -5372,6 +5372,21 @@ labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the 
     "Full color restores sticker colors and keeps the paths");
 });
 
+labTest("guide: an Axis Cube center step shows each center rotating in place on a disc", async ({ page, check, probe, settle }) => {
+  // The practice position for M E M' U M E' M' U': two centers a quarter rotation out.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:LILN FLKI BUUJ DRRG JRWZ SNIJ", turns: "", cursor: 0, view: [0, 0, 0, 1] }));
+  await settle();
+  await page.locator("#next-step").click();
+  let g = null;
+  for (let i = 0; i < 150 && !(g = await probe("guide")); i++) await page.waitForTimeout(100);
+  check(g?.stage === "cubeFinalCenters" && g.paths.length === 2 && g.paths.every((t) => / twist$/.test(t)),
+    `each center gets a twist, not a path (${g?.alg}: ${g?.paths.join("; ")})`);
+  check(g.twists.length === 2 && g.twists.every(({ angle }) => Math.abs(angle) === 90),
+    `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
+}, { motion: true });
+
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {
   const { line, next } = guideHelpers(page, settle);
   // One corner 3-cycle away from solved: the step is that cycle undone, written as a commutator.

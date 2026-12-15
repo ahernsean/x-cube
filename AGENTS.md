@@ -1143,7 +1143,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   extension above it, straight up and over (the owner's idea). A core double edge
   has no sticker and is never seen, so its unit's path follows a sticker of one of the
   others, by the same rule, in that sticker's color: the only gray arrows are a parity
-  step's. On puzzles with box-shaped pieces, a piece that stays in its spot and only turns
+  step's. A piece that stays in its spot and only turns
   gets no path, which would show a move that isn't there (`twistPath`): a hairline stem
   runs straight out of its outermost corner or edge along the axis it turns about (always
   clear: nothing is beyond it), and on the stem's end a white disc, outlined dark, has the

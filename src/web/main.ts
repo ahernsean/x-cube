@@ -8351,7 +8351,9 @@ function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: 
   const fallback = { slot: s, point: pos, normal: DIRS.find((v) => dot(pos, v) > 0)! };
   const startFace = surface ? guideFace(s, st.ori[s], surface) : fallback;
   const endFace = surface ? guideFace(s, ori, surface) : fallback;
-  const tip = new THREE.Vector3(...pos.map((v) => v + Math.sign(v) * 0.5));
+  // The piece's farthest point along that axis (a box's outermost corner or edge).
+  const reach = Math.max(...c.faces.flatMap(({ vertices }) => vertices.map((v) => dot(matVec(ROTATIONS[st.ori[s]], v), axis.toArray() as Vec3))));
+  const tip = new THREE.Vector3(...pos).addScaledVector(axis, reach);
   const STEM = 0.9;
   const curve = new THREE.LineCurve3(tip, tip.clone().addScaledVector(axis, STEM));
   return { from: s, startFace, to: s, endFace, face: d, color: surface?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
@@ -8372,7 +8374,7 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     const c = P.pieces[st.occ[from]];
     const unit = attached(st, from);
     const offsets = (around: number, xs: number[]) => xs.map((x) => ({ piece: st.occ[x], ori: st.ori[x], offset: [P.slotPos[x][0] - P.slotPos[around][0], P.slotPos[x][1] - P.slotPos[around][1], P.slotPos[x][2] - P.slotPos[around][2]] as Vec3 }));
-    if (to === from && !solids) {
+    if (to === from) {
       out.push(twistPath(st, from, after.ori[to], stickers[0]?.face ?? -1, offsets(from, unit), dashed, lands));
       continue;
     }
