@@ -71,15 +71,33 @@ const meshes: any[] = []; // indexed by piece id
 let buildPieceMeshes: () => void;
 let volumeOcclusion: VolumeOcclusion;
 let puzzleReflections: PuzzleReflections;
-/** Whether the plastic's rounded edges and corners reflect other pieces, or only the studio. */
+/** Whether the plastic's rounded edges and corners reflect other pieces at rest, or only the studio. */
 const roundedReflections = tunable("reflections.roundedPlastic", {
   label: "Reflections on rounded plastic", group: "Reflections", default: true,
-  help: "Let the plastic's rounded edges and corners reflect other pieces. Off, they reflect only the room, and only the plastic's flat faces reflect pieces.",
+  help: "Let the plastic's rounded edges and corners reflect other pieces once the view is still. Off, they reflect only the room, and only the plastic's flat faces reflect pieces. While anything moves they reflect only the room either way.",
   onChange: (on: boolean) => {
-    puzzleReflections?.setVariant({ roundedPlastic: on });
+    puzzleReflections?.setQuality({ rounded: on });
     requestDraw();
   },
 });
+/**
+ * While anything in the 3D view moves (a turn, the view turning, the guide's flying pieces, the
+ * halo's arrow, the labels folding), the reflections leave out what costs most and shows least
+ * (`ReflectionQuality`), and once it has been still for REFLECTION_REST_MS the view is drawn
+ * again with them. The probe and the timing audit can hold one or the other (`null`: neither).
+ */
+const REFLECTION_REST_MS = 150;
+let reflectionMotionAt = -Infinity;
+let reflectionMotionHeld: boolean | null = null;
+/** Still, but not yet drawn at rest: the probe's idle() waits for it. */
+let reflectionRestPending = false;
+/** Whether the 3D view's last frame was drawn as in motion. */
+let reflectionsDrawnMoving = false;
+function holdReflectionMotion(motion: boolean | null) {
+  reflectionMotionHeld = motion;
+  if (motion !== null) puzzleReflections?.setQuality({ motion });
+  requestDraw();
+}
 let reflectionBlankFaces: ShapeFace[] = [];
 let reflectionBlankRadius = 0;
 let volumePiecesReady = false;
@@ -411,7 +429,7 @@ function initScene(canvas: HTMLCanvasElement) {
   bodyMat.envMapIntensity = LIGHT.plasticEnv;
   const volume = volumeOcclusion = new VolumeOcclusion(THREE);
   const reflections = puzzleReflections = new PuzzleReflections(THREE, localReflectionsOn);
-  reflections.setVariant({ roundedPlastic: roundedReflections.value });
+  reflections.setQuality({ rounded: roundedReflections.value });
   const gridBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   const polygonBodyMat = reflections.material(volume.material(bodyMat.clone()), "plastic");
   reflections.material(bodyMat, "plastic");
@@ -1675,7 +1693,7 @@ let drawRequested = true;
 let drawRequestedBy = "start";
 function requestDraw(event?: unknown) {
   if (!drawRequested)
-    drawRequestedBy = event instanceof Event ? `${event.type} event` : (new Error().stack?.split("\n").slice(2, 4).map((l) => l.trim()).join(" < ") || "?");
+    drawRequestedBy = event instanceof Event ? `${event.type} event` : typeof event === "string" ? event : (new Error().stack?.split("\n").slice(2, 4).map((l) => l.trim()).join(" < ") || "?");
   drawRequested = true;
   shaderWarmup?.defer();
 }
@@ -1836,10 +1854,8 @@ const AUDIT_WARM_FRAMES = 2, AUDIT_BATCH = 3;
 const AUDIT_REFLECTION_PARTS: [string, Parameters<typeof puzzleReflections.setVariant>[0]][] = [
   ["Sticker reflections only", { plastic: false }],
   ["Plastic reflections only", { stickers: false }],
-  ["Sticker reflections, one ray", { stickerRays: 1 }],
   ["Plastic checking every piece", { faceLists: false }],
   ["Reflections without the coarse fill", { wash: false }],
-  ["Plastic reflections on flat faces only", { roundedPlastic: false }],
 ];
 const auditPixel = new Uint8Array(4);
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
@@ -1979,7 +1995,7 @@ function auditRocking(plan: AuditPlan) {
 function auditSteps(on: string[], full: number) {
   const ratios = AUDIT_RATIOS.filter((r) => r < full).length;
   const motions = 2 + on.filter((id) => AUDIT_MOTION_EFFECTS.has(id)).length + 1 + (full > 1 ? 1 : 0);
-  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length : 0) + 1 + ratios + 2 * motions;
+  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length + 2 : 0) + 1 + ratios + 2 * motions;
 }
 
 async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
@@ -2005,6 +2021,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     return input ? [[id, input.checked]] : [];
   })) as Record<string, boolean>;
   const fasterMotionWas = fasterMotion.value, speedWas = speedMs, variantWas = puzzleReflections.currentVariant;
+  const roundedWas = puzzleReflections.quality.rounded, motionHeldWas = reflectionMotionHeld;
   // What to put back: the position, turns and view as debug info has them, the other
   // puzzles' positions, and the start's label (debug info has no label).
   const was = debugInfo(), sessionsWas = new Map(puzzleSessions), labelWas = app.baseLabel;
@@ -2026,7 +2043,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
       gpu: debugInfoExt ? String(gl.getParameter(debugInfoExt.UNMASKED_RENDERER_WEBGL)) : null,
     },
-    effects, fasterMotion: fasterMotionWas, roundedPlasticReflections: variantWas.roundedPlastic, msPerTurn: plan.ms, puzzles: [], seconds: 0,
+    effects, fasterMotion: fasterMotionWas, roundedPlasticReflections: roundedWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
   };
   let failed: unknown = null;
   try {
@@ -2053,10 +2070,18 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
         parts: {}, frames: [], motion: [],
       };
       audit.puzzles.push(result);
+      // Frames are timed as drawn at rest, and in motion only where a row says so.
+      holdReflectionMotion(false);
       await say(`${name}, each part of a frame`);
       result.parts = await auditParts(plan);
       if (effects["local-reflections"]) result.reflectionLists = Object.fromEntries(Object.entries(puzzleReflections.lists).map(([k, v]) => [k, Math.round(v * 10) / 10])) as PuzzleAudit["reflectionLists"];
       result.frames.push({ label: "As set", frame: await auditFrames(plan) });
+      if (effects["local-reflections"]) {
+        await say(`${name}, drawn as in motion`);
+        holdReflectionMotion(true);
+        result.frames.push({ label: "In motion", frame: await auditFrames(plan) });
+        holdReflectionMotion(false);
+      }
       for (const [id, effect] of on) {
         await say(`${name}, ${effect} off`);
         setAuditSwitch(id, false);
@@ -2069,6 +2094,10 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
           result.frames.push({ label, frame: await auditFrames(plan) });
           puzzleReflections.setVariant(variantWas);
         }
+        await say(`${name}, plastic reflections on flat faces only`);
+        puzzleReflections.setQuality({ rounded: false });
+        result.frames.push({ label: "Plastic reflections on flat faces only", frame: await auditFrames(plan) });
+        puzzleReflections.setQuality({ rounded: roundedWas });
       }
       await say(`${name}, every effect off`);
       setAll(false);
@@ -2080,6 +2109,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
         result.frames.push({ label: `At ${ratio}× resolution`, frame: await auditFrames(plan) });
       }
       atRatio(full);
+      holdReflectionMotion(null);
       const motion = async (label: string) => {
         await say(`${name}, turning, ${label}`);
         result.motion.push({ label, motion: "turns", gaps: await auditTurns(plan) });
@@ -2111,6 +2141,8 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     flushAnimations();
     tween = null;
     puzzleReflections.setVariant(variantWas);
+    puzzleReflections.setQuality({ rounded: roundedWas });
+    holdReflectionMotion(motionHeldWas);
     atRatio(full);
     for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);
     speedMs = speedWas;
@@ -2235,6 +2267,18 @@ function frame(now?: number) {
       drawRequested = true;
     }
   }
+  // A single change of view (a tap on a label, a resize) is drawn at rest at once; motion goes on
+  // from frame to frame, and its last frame is drawn as in motion too, so the rest follows it.
+  const t = performance.now();
+  const inMotion = !!moving || arrowMoving || folding || !!tween || !!zoomTween || (drawingPointers.size > 0 && viewChanged);
+  if (inMotion) reflectionMotionAt = t;
+  const settling = t - reflectionMotionAt < REFLECTION_REST_MS && (viewChanged || !!puzzleReflections?.quality.motion);
+  const reflectionsMoving = reflectionMotionHeld ?? (inMotion || settling);
+  reflectionRestPending = reflectionsMoving && !inMotion && reflectionMotionHeld === null;
+  if (puzzleReflections && puzzleReflections.quality.motion !== reflectionsMoving) {
+    puzzleReflections.setQuality({ motion: reflectionsMoving });
+    if (!reflectionsMoving) requestDraw("reflections at rest");
+  }
   let drew = false;
   const active = moving || arrowMoving || drawRequested || folding || viewChanged;
   if (active) {
@@ -2253,6 +2297,7 @@ function frame(now?: number) {
       drawPuzzleView(camera);
       drawCount.view++;
       drew = true;
+      reflectionsDrawnMoving = !!puzzleReflections?.quality.motion;
       if (firstFrameMs[P.id] === undefined) firstFrameMs[P.id] = performance.now() - firstFrameStarted;
       if (busyLog.length < 20) busyLog.push("draw");
       const selected = edit?.placement?.selected ?? null;
@@ -3050,6 +3095,10 @@ function renderNetAnimation() {
   // edge-on, which a turning layer's faces aren't.
   const rampOff = turning();
   flatGlowDrawn = glowOn.flat && !rampOff;
+  // Its reflections go by its own motion, a layer turning, which its key (flatChanged) holds,
+  // so the view turning doesn't draw it again.
+  const qualityWas = puzzleReflections?.quality;
+  puzzleReflections?.setQuality({ motion: reflectionMotionHeld ?? rampOff });
   let calls = 0;
   for (const el of net.querySelectorAll<HTMLElement>(".netface")) {
     const name = el.querySelector(".netlabel")?.textContent ?? "";
@@ -3068,6 +3117,7 @@ function renderNetAnimation() {
     restore();
     calls += netRenderer.info.render.calls;
   }
+  if (qualityWas) puzzleReflections.setQuality(qualityWas);
   drawCount.flat++;
   drawCount.flatCalls = calls;
 }
@@ -9463,6 +9513,9 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
   const out = linear ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);
   const flatLayer = layer === NET_LAYER || layer === GLOWNET_LAYER || (layer >= FLAT_HALO_LAYER && layer < FLAT_HALO_LAYER + 6);
   const restoreFlat = flatLayer ? selectFlatFacing(cam) : undefined;
+  // What the view shows at rest, unless the probe holds the reflections as in motion.
+  const qualityWas = puzzleReflections?.quality;
+  puzzleReflections?.setQuality({ motion: reflectionMotionHeld ?? false });
   try {
     renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
@@ -9476,6 +9529,7 @@ function probeImage(cam: any, layer: number, w: number, h: number, mode: "id" | 
     cam.layers.mask = mask;
     restoreFlat?.();
     for (const [o, m] of swapped) o.material = m;
+    if (qualityWas) puzzleReflections.setQuality(qualityWas);
   }
   return out;
 }
@@ -9571,7 +9625,7 @@ function installProbe() {
   (window as any).xcubeProbe = {
     /** The view's turn in progress: its length, and how far it turns, in quarter turns. */
     viewTurn: () => tween && { ms: tween.ms, quarters: tween.from.angleTo(tween.to) / (Math.PI / 2) },
-    idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running,
+    idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running && !reflectionRestPending,
     viewZoom: () => camera.zoom,
     /** Project the guide paths to count samples clipped by the 3D viewport. */
     guidePathViewport: () => {
@@ -9656,6 +9710,11 @@ function installProbe() {
         requestDraw();
       }
       return puzzleReflections.variantKey;
+    },
+    /** Holds the reflections as drawn in motion (true) or at rest (false), or lets the view decide (null); returns how the view draws them now, and how its last frame drew them. */
+    reflectionMotion: (motion?: boolean | null) => {
+      if (motion !== undefined) holdReflectionMotion(motion);
+      return { ...puzzleReflections.quality, drawnMoving: reflectionsDrawnMoving };
     },
     failedPrograms: () => (renderer.info.programs ?? []).filter((program: any) => program.diagnostics && !program.diagnostics.runnable).length,
     reflectionEnabled(enabled: boolean) {

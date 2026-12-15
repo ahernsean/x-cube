@@ -400,8 +400,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   original look; light intensities are scaled by pi for newer three.js light units.
 - **Drawing on demand:** the views are drawn only when something in them may have changed
   (`requestDraw`): while something moves (a turn, a settle, a gesture, the view turning,
-  the guide's flying pieces, the halo's arrow), when the view's orientation or size
-  changes, after any input event, and when a function that changes what is shown asks
+  the guide's flying pieces, the halo's arrow), once more when motion stops (its
+  reflections drawn at rest, below), when the view's orientation or size changes, after
+  any input event, and when a function that changes what is shown asks
   (`render`, `syncMeshes`, `renderEdit`, `drawEdit`, the guide's, `applyShading`, any probe
   call that affects drawing). At rest nothing is drawn, which spares a phone's battery.
   After the first frame and a quiet spell, shader warm-up prepares one material per idle
@@ -637,11 +638,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   frames one at a time, waiting for the GPU after each part (`parts`: the CPU's shading and
   reflection updates, the glow light's depth pass, the drawing, the flat view); then whole
   frames, three at a time back to back with one wait (an iPhone's GPU slows its clock
-  between single frames, and a light frame timed as slow as a heavy one), as set, with
-  each Display effect that is on switched off in turn, with the reflections on stickers
-  only, on plastic only, with one ray on stickers instead of five, with the plastic checking
-  every piece, without the coarse fill, and with only the plastic's flat faces reflecting
-  pieces (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
+  between single frames, and a light frame timed as slow as a heavy one), as set (drawn
+  at rest), drawn as in motion (below, Reflections), with each Display effect that is on
+  switched off in turn, with the reflections on stickers only, on plastic only, with the
+  plastic checking every piece, without the coarse fill (`PuzzleReflections.setVariant`),
+  and with only the plastic's flat faces reflecting pieces, with every effect off, and at
+  lower resolutions. It
   also gives how many pieces the reflections' shader checks for a pixel, on average
   (`reflectionLists`). Then it plays quarter turns and rocks the view back and forth, as
   set, with Faster motion, with each costly effect off (Reflections, Shading, Glow), with
@@ -833,12 +835,18 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   its faces set in by the rounding radius (`localPlasticFaces`). Each face keeps both as
   sets of pieces, one bit a piece, and an edge or a corner checks the union of its faces'
   sets, so no piece is checked twice (checking each face's list in turn checked a piece on
-  two of them twice, and on an iPad that drew slower than checking every piece). On an iPad the plastic's
-  reflections were most of a frame's time while every plastic pixel checked every piece;
-  a browser test checks that the near reflections drawn are the same, value for value.
-  The Debug panel's **Reflections on rounded plastic** (group Reflections,
-  `reflections.roundedPlastic`, on by default) is being weighed: off, the plastic's rounded
-  edges and corners reflect only the room, and only its flat faces reflect pieces.
+  two of them twice, and on an iPad that drew slower than checking every piece). A browser
+  test checks that the near reflections drawn are the same, value for value, as checking
+  every piece. **In motion** (a turn, the view turning, the guide's flying pieces, the
+  halo's arrow, the labels folding), a sticker's blurred trace takes one ray instead of
+  five and the plastic's rounded edges and corners reflect only the room (the owner saw
+  their reflections of pieces as very subtle; on an iPad they were a third of a frame);
+  once the view has been still for `REFLECTION_REST_MS` (150 ms) it is drawn again with
+  them (`ReflectionQuality`, uniforms, so the change costs no shader). The flat view goes
+  by its own motion, a layer turning, so the 3D view turning doesn't draw it again. The
+  Debug panel's **Reflections on rounded plastic** (group Reflections,
+  `reflections.roundedPlastic`, on by default) is being weighed: off, the rounded edges and
+  corners reflect only the room at rest too.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on
   the X-Cube and 3x3x3. The editor engine matches colors to pieces by kind, reports
   problems, and offers correction hints. The Axis Cube offers a choice of pieces and

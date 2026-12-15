@@ -35,7 +35,13 @@ type Piece = {
   /** The rounding of its edges and corners: its plastic is its faces' polyhedron grown by this much. */
   radius: number;
 };
-export type ReflectionVariant = { stickers: boolean; plastic: boolean; stickerRays: 1 | 5; faceLists: boolean; wash: boolean; roundedPlastic: boolean };
+export type ReflectionVariant = { stickers: boolean; plastic: boolean; faceLists: boolean; wash: boolean };
+/**
+ * How much of the reflections a frame draws: in motion, a sticker's blurred trace takes one
+ * ray and the plastic's rounded edges and corners reflect only the room; `rounded` is the
+ * Debug panel's switch for those edges and corners at rest.
+ */
+export type ReflectionQuality = { motion: boolean; rounded: boolean };
 type Outline = { edges: number[][]; samples: Three.Vector3[] };
 
 // The body of the loops over the pieces a ray may hit (localReflection): checks piece `id`
@@ -69,6 +75,8 @@ uniform mat4 localFromWorld;
 uniform int localPieceCount;
 uniform int localReceiverCount;
 uniform int localReflectionMode;
+uniform int localRoundedPlastic;
+uniform int localStickerRays;
 varying vec3 vLocalPosition;
 varying vec3 vLocalNormal;
 flat varying float vLocalReceiver;
@@ -240,7 +248,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
   vec3 faceTangent = normalize(cross(abs(geometric.z) < 0.85 ? vec3(0, 0, 1) : vec3(0, 1, 0), geometric));
   vec3 tangent = turnTangent(faceTangent, cross(geometric, r), horizon);
   vec3 across = cross(r, tangent);
-  int rayCount = plastic ? 1 : 5;
+  int rayCount = plastic ? 1 : localStickerRays;
   vec3 rays[5] = vec3[5](
     r, normalize(r + spread * tangent), normalize(r - spread * tangent),
     normalize(r + spread * across), normalize(r - spread * across));
@@ -254,10 +262,8 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
 #ifdef LOCAL_FACE_LISTS
   int sets[3];
   int faces = plastic ? localPlasticFaces(ownerId, sets) : 1;
-#ifdef LOCAL_FLAT_PLASTIC_ONLY
-  // Rounded edges and corners reflect only the studio.
-  if (plastic && faces != 1) return vec4(0.0);
-#endif
+  // In motion (or with the Debug panel's switch off), rounded edges and corners reflect only the studio.
+  if (plastic && faces != 1 && localRoundedPlastic == 0) return vec4(0.0);
   if (plastic && faces >= 1 && faces <= 3) {
     // A face's sets: the pieces in front of its plane, then those in front of it set in by
     // the radius; each is the nearby pieces' bits, then the farther ones', 64 pieces a texel.
@@ -302,7 +308,7 @@ vec4 localReflection(vec3 incident, vec3 normal, float roughness, bool plastic, 
         float rearFeather = localFeather(spread, second.depth);
         tap += (1.0 - coverage) * localSample(second, p, rays[j], rearFeather, localCoverage(second, rearFeather), range);
       }
-      tap *= 0.20 * smoothstep(0.0, 0.035, dot(rays[j], geometric));
+      tap *= (rayCount == 5 ? 0.20 : 1.0) * smoothstep(0.0, 0.035, dot(rays[j], geometric));
     }
     near += tap;
   }
@@ -327,6 +333,9 @@ export class PuzzleReflections {
   private count = { value: 0 };
   private receivers = { value: 0 };
   private reflectionMode: { value: 0 | 1 | 2 }; // 0: room only, 1: clear coat, 2: near reflection probe
+  private roundedPlastic = { value: 1 };
+  private stickerRays = { value: 5 };
+  private drawing: ReflectionQuality = { motion: false, rounded: true };
   private materials = new Set<Three.MeshPhysicalMaterial>();
   private dirty = true;
   private matrix: Three.Matrix4;
@@ -343,13 +352,12 @@ export class PuzzleReflections {
   readonly lists = { plastic: 0, plasticFace: 0, plasticEdge: 0, stickerNear: 0, stickerAll: 0 };
   /**
    * Which reflections the shader draws, for the timing audit to tell their costs apart:
-   * on stickers, on plastic, the number of rays in a sticker's blurred trace, and whether
-   * plastic checks only the pieces in front of its face, edge or corner (`faceLists`), and
-   * whether a ray that hits no piece takes the coarse color volume's fill (`wash`), and
-   * whether the plastic's rounded edges and corners reflect pieces too (`roundedPlastic`;
-   * it takes the face lists to tell them from its faces).
+   * on stickers, on plastic, whether plastic checks only the pieces in front of its face,
+   * edge or corner (`faceLists`), and whether a ray that hits no piece takes the coarse color
+   * volume's fill (`wash`). Each variant is a program of its own; the quality (setQuality)
+   * is uniforms, so it changes from one frame to the next for nothing.
    */
-  private variant: ReflectionVariant = { stickers: true, plastic: true, stickerRays: 5, faceLists: true, wash: true, roundedPlastic: true };
+  private variant: ReflectionVariant = { stickers: true, plastic: true, faceLists: true, wash: true };
 
   constructor(three: typeof Three, enabled = true) {
     this.three = three;
@@ -384,20 +392,24 @@ export class PuzzleReflections {
 
   /** The shader with the variant's changes (setVariant), all of them for the timing audit only. */
   private variantShader() {
-    const { stickerRays: rays, wash } = this.variant;
-    let text = shader;
-    if (rays !== 5) {
-      text = text
-        .replace("int rayCount = plastic ? 1 : 5;", `int rayCount = plastic ? 1 : ${rays};`)
-        .replace("tap *= 0.20 *", `tap *= ${(1 / rays).toFixed(2)} *`);
-    }
-    if (!wash) text = text.replace("if (localReflectionMode == 2 || near.a >= 0.999) return near;", "return near;");
-    return text;
+    if (this.variant.wash) return shader;
+    return shader.replace("if (localReflectionMode == 2 || near.a >= 0.999) return near;", "return near;");
   }
 
   get variantKey() {
-    const { stickers, plastic, stickerRays, faceLists, wash, roundedPlastic } = this.variant;
-    return stickers && plastic && stickerRays === 5 && faceLists && wash && roundedPlastic ? "" : `/${+stickers}${+plastic}${stickerRays}${+faceLists}${+wash}${+roundedPlastic}`;
+    const { stickers, plastic, faceLists, wash } = this.variant;
+    return stickers && plastic && faceLists && wash ? "" : `/${+stickers}${+plastic}${+faceLists}${+wash}`;
+  }
+
+  get quality(): ReflectionQuality {
+    return { ...this.drawing };
+  }
+
+  setQuality(quality: Partial<ReflectionQuality>) {
+    this.drawing = { ...this.drawing, ...quality };
+    const { motion, rounded } = this.drawing;
+    this.roundedPlastic.value = rounded && !motion ? 1 : 0;
+    this.stickerRays.value = motion ? 1 : 5;
   }
 
   setMode(mode: 0 | 1 | 2) {
@@ -514,6 +526,7 @@ material.clearcoatF0 = vec3(${faceOnReflectance(COAT_IOR).toFixed(8)});
       Object.assign(program.uniforms, {
         localPlanes: { value: this.texture }, localColor: { value: this.colorVolume },
         localFromWorld: this.fromWorld, localPieceCount: this.count, localReceiverCount: this.receivers, localReflectionMode: this.reflectionMode,
+        localRoundedPlastic: this.roundedPlastic, localStickerRays: this.stickerRays,
       });
       if (!this.mode || !this.variant[plastic ? "plastic" : "stickers"]) return;
       program.vertexShader = `
@@ -529,8 +542,7 @@ vLocalNormal = mat3(localFromModel) * normal;
 vLocalReceiver = localReflectionReceiver;
 `);
       program.fragmentShader = program.fragmentShader
-        .replace("void main() {", (this.variant.faceLists ? "#define LOCAL_FACE_LISTS\n" : "") +
-          (this.variant.roundedPlastic ? "" : "#define LOCAL_FLAT_PLASTIC_ONLY\n") + this.variantShader() + "\nvoid main() {")
+        .replace("void main() {", (this.variant.faceLists ? "#define LOCAL_FACE_LISTS\n" : "") + this.variantShader() + "\nvoid main() {")
         .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
 #ifdef USE_CLEARCOAT
 vec4 local = vec4(0.0);

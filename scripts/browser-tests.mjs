@@ -1006,7 +1006,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
     check(frames[0] === "As set" && frames.includes("Reflections off") && frames.includes("Every effect off") && !frames.includes("Glow off") && p.frames.every((f) => f.frame.ms > 0),
       `${p.puzzle}: whole frames as set and with each effect that is on switched off (${frames.join(", ")})`);
     check(["shadingUpdate", "reflectionUpdate", "draw"].every((part) => p.parts[part]?.ms >= 0), `${p.puzzle}: each part of a frame (${Object.keys(p.parts).join(", ")})`);
-    check(["Sticker reflections only", "Plastic reflections only", "Sticker reflections, one ray", "Plastic checking every piece", "Reflections without the coarse fill", "Plastic reflections on flat faces only"].every((label) => frames.includes(label)),
+    check(["In motion", "Sticker reflections only", "Plastic reflections only", "Plastic checking every piece", "Reflections without the coarse fill", "Plastic reflections on flat faces only"].every((label) => frames.includes(label)),
       `${p.puzzle}: the reflections in part, to tell their costs apart`);
     const lists = p.reflectionLists;
     check(lists && lists.plastic > 0 && lists.stickerNear >= 0 && lists.stickerAll >= lists.stickerNear, `${p.puzzle}: how many pieces the reflections check for a pixel (${JSON.stringify(lists)})`);
@@ -3493,11 +3493,54 @@ labTest("reflections: the Debug panel's switch takes pieces out of the rounded p
     if (off[i] > on[i]) gained++;
   }
   check(gone > 200 && gone < lit / 2 && gained === 0, `off, some pixels stop reflecting pieces, most keep their reflections and none gains (${gone} of ${lit} stop)`);
-  check(await probe("reflectionVariant") !== "" && await probe("failedPrograms") === 0, "the shader without them compiles");
+  check(await probe("reflectionVariant") === "" && (await probe("reflectionMotion")).rounded === false && await probe("failedPrograms") === 0, "the switch changes a setting of the shader drawn, not the shader");
   await page.click("#tune-reflections-roundedPlastic");
   const back = await frame();
   check(back.every((v, i) => v === on[i]), "on again, the reflections are as they were");
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
+
+labTest("reflections: in motion the view leaves out the rounded plastic's and the stickers' blurred reflections, and draws them once it is still", async ({ page, probe, check, settle, gesture }) => {
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
+  await settle();
+  check((await probe("reflectionMotion")).motion === false, "still, the view draws every reflection");
+  const r = await page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const rest = p.reflectionFrame(2, 240, 240);
+    p.reflectionMotion(true);
+    const moving = p.reflectionFrame(2, 240, 240);
+    p.reflectionMotion(null);
+    let gone = 0, changed = 0, gained = 0, lit = 0;
+    for (let i = 3; i < rest.length; i += 4) {
+      if (rest[i] > 0) lit++;
+      if (rest[i] > 0 && moving[i] === 0) gone++;
+      else if (rest[i] > 0 && (rest[i - 3] !== moving[i - 3] || rest[i - 2] !== moving[i - 2] || rest[i - 1] !== moving[i - 1] || rest[i] !== moving[i])) changed++;
+      if (rest[i] === 0 && moving[i] > 0) gained++;
+    }
+    return { gone, changed, gained, lit };
+  });
+  check(r.gone > 200 && r.gone < r.lit / 2 && r.gained === 0, `in motion, the rounded plastic stops reflecting pieces, most pixels keep theirs and none gains (${r.gone} of ${r.lit} stop)`);
+  check(r.changed > 100, `in motion, the stickers' reflections are drawn with one ray (${r.changed} pixels change)`);
+  // A layer held part-way is motion; let go, the view is drawn again once it is still.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
+  await settle();
+  const at = await probe("sticker", "Fx.R", "F");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
+  await page.waitForFunction(() => window.xcubeProbe.reflectionMotion().drawnMoving);
+  check(true, "a layer held part-way is drawn as in motion");
+  await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
+  await settle();
+  // The labels fold for a moment after a touch, which is motion too.
+  await page.waitForFunction(() => !window.xcubeProbe.reflectionMotion().drawnMoving, null, { timeout: 3000 }).catch(() => {});
+  const still = await probe("reflectionMotion");
+  check(still.motion === false && still.drawnMoving === false, `once still, the view is drawn again with every reflection (${JSON.stringify(still)})`);
+  // The step guide's flying pieces are motion too.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U", cursor: 2 }));
+  await settle();
+  await page.locator("#next-step").click();
+  await page.waitForFunction(() => window.xcubeProbe.guide()?.stage, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.xcubeProbe.reflectionMotion().drawnMoving);
+  check(true, "with the step's flying pieces shown, the view is drawn as in motion");
+}, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
 
 labTest("reflections: X-Cube plastic still reflects yellow farther from the seam", async ({ page, probe, check, settle }) => {
   await probe("restoreDebug", JSON.stringify({
