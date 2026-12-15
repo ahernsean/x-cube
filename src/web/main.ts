@@ -4903,17 +4903,15 @@ function restoreDebug(json: string) {
   zoomTween = null;
   setViewZoom(typeof d.zoom === "number" && Number.isFinite(d.zoom) ? d.zoom : 1);
   trail = [];
-  // Older dumps recorded the X-Cube's order and always solved the 3x3x3 from the top.
-  // Saved debug info predating solve questions has puzzle-specific defaults.
-  const values = d.solveAnswers ?? (P === XCUBE && (d.order || d.solving) ? { order: d.order }
-    : P === CUBE3 && d.solving ? { startFrom: "top" } : null);
-  if (values) keepSolveAnswers(P, readSolveAnswers(P, values));
+  // A copy without answers uses the method defaults for this solve.
+  const answers = readSolveAnswers(P, d.solveAnswers);
+  if (d.solveAnswers != null) keepSolveAnswers(P, answers);
   if (METHODS.has(P) && d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) {
     const start = app.base.clone();
     const first = Number.isInteger(d.steps[0]?.start) ? d.steps[0].start : app.cursor;
     applyTurns(start, app.history.slice(0, first));
-    const options = solveOptions(start);
-    if (METHODS.get(P)?.initialTop && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+    const options = solveOptions(start, answers);
+    if (d.solveAnswers != null && METHODS.get(P)?.initialTop && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
     restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
@@ -6445,8 +6443,7 @@ function buildSolveQuestions() {
   }));
 }
 
-function solveOptions(st: State): PlanOptions {
-  const answers = getSolveAnswers(st.puzzle);
+function solveOptions(st: State, answers = getSolveAnswers(st.puzzle)): PlanOptions {
   return { ...solveContext(st, answers), answers };
 }
 

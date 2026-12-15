@@ -4773,6 +4773,42 @@ labTest("info: Paste debug info puts back an edit that isn't valid", async ({ pa
   check(field.shown && field.editable && /That isn't debug info/.test(refused) && typed.removed === "Fx.U" && typed.line === line, `without the clipboard the field takes it, refusing other text (${JSON.stringify({ field, refused, typed })})`);
 });
 
+labTest("info: Paste debug info without solve answers restores each solve with the defaults", async ({ page, check, probe, play, settle }) => {
+  const { next } = guideHelpers(page, settle);
+  for (const { id, question, fallback, preference, key } of [
+    { id: "xcube", question: "order", fallback: "kinds", preference: "layers", key: "xcube.guideMode" },
+    { id: "cube3", question: "startFrom", fallback: "white", preference: "top", key: "xcube.solve.cube3.startFrom" },
+  ]) {
+    await page.selectOption("#puzzle-picker", id);
+    await page.click('[data-tab="turn"]');
+    await play(id === "xcube" ? "R" : "R U F x");
+    await page.click('[data-tab="solve"]');
+    await next();
+    const saved = JSON.parse(await probe("debugInfo"));
+    check(saved.steps.length === 1 && saved.solveAnswers[question] === fallback, `${id}: saved a step with the default answer`);
+    delete saved.solveAnswers;
+    delete saved.solveTop;
+    saved.order = "layers";
+    await page.click("#guide-stop");
+    await page.click("#confirm-yes");
+    await page.click(`[data-guide-answer="${preference}"]`);
+
+    await page.evaluate((json) => Object.defineProperty(navigator, "clipboard", {
+      value: { readText: async () => json }, configurable: true,
+    }), JSON.stringify(saved));
+    await page.click("#info-btn");
+    await page.click("#paste-debug");
+    await settle();
+    const restored = JSON.parse(await probe("debugInfo"));
+    check(restored.solving && restored.solveAnswers[question] === fallback &&
+      restored.steps.length === 1 && restored.steps[0].alg === saved.steps[0].alg &&
+      (id !== "cube3" || restored.solveTop === "W"), `${id}: pasted the solve and its step using the default answer`);
+    check(await page.evaluate((key) => localStorage.getItem(key), key) === preference, `${id}: the device keeps its chosen answer`);
+    await page.click("#guide-stop");
+    await page.click("#confirm-yes");
+  }
+}, { url: hostedUrl });
+
 labTest("info: Paste debug info puts a solve's steps back, so Next step and Lost? go on from there", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, ten steps in (corners, then edges), with the last step shown.
   const debug = {"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null};
