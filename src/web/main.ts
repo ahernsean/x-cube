@@ -1780,7 +1780,7 @@ function showFps(on: boolean) {
 
 // Lower the backing resolution during zoomed-in motion, then restore it at rest.
 const fasterMotionSpec = {
-  label: "Faster motion", group: "Drawing", default: new URLSearchParams(location.search).has("motion-resolution"),
+  label: "Faster motion", group: "Drawing", default: true,
   help: "Lower the 3D view's resolution while the puzzle moves close up, then restore it at rest.",
   onChange: (enabled: boolean) => setMotionResolution(enabled),
 };
