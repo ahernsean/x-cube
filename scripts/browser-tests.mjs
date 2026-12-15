@@ -3888,6 +3888,10 @@ labTest("glow light: the flat view fades all glow together at the start and end 
   check(await opacity() === 1 && rest.every((alpha) => alpha > .1), "at rest the flat view draws its glow at full strength");
   const start = Date.now();
   await page.clock.install({ time: start });
+  // Let the Lab finish a frame so its next callback runs on the installed clock.
+  const framesBeforePause = (await probe("drawCount")).view;
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.waitForFunction((n) => window.xcubeProbe.drawCount().view > n, framesBeforePause);
   await page.clock.pauseAt(start + 10000);
   await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
   await page.evaluate(() => document.querySelector('[data-move="R"]').click());

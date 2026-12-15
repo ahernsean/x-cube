@@ -3056,7 +3056,7 @@ function updateFlatGlowFade(): boolean {
 }
 
 /** The glow opacity in the flat view's last drawing, for the probe. */
-let flatGlowDrawn = 0;
+let drawnFlatGlowOpacity = 0;
 
 /**
  * Whether what the flat view shows has changed since it was last drawn. Its drawing isn't
@@ -3121,7 +3121,7 @@ function renderNetAnimation() {
   // Each camera draws only the squares, and the stickers' glow, that face it: the others face
   // away from it, and would only be thrown out after the work of drawing them.
   const flat = flatFacingMeshes();
-  flatGlowDrawn = glowOn.flat ? flatGlowOpacity.value : 0;
+  drawnFlatGlowOpacity = glowOn.flat ? flatGlowOpacity.value : 0;
   // Its reflections go by its own motion, a layer turning, which its key (flatChanged) holds,
   // so the view turning doesn't draw it again.
   const qualityWas = puzzleReflections?.quality;
@@ -3138,7 +3138,7 @@ function renderNetAnimation() {
     netRenderer.setScissor(x, y, fw, el.offsetHeight);
     const restore = selectFlatFacing(cam, flat);
     const mask = cam.layers.mask;
-    if (!flatGlowDrawn) cam.layers.disable(GLOWNET_LAYER);
+    if (drawnFlatGlowOpacity === 0) cam.layers.disable(GLOWNET_LAYER);
     netRenderer.render(scene, cam);
     cam.layers.mask = mask;
     restore();
@@ -10289,8 +10289,7 @@ function installProbe() {
     effects: () => ({
       glow3d: camera.layers.isEnabled(SHAFT_LAYER),
       glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)),
-      flatGlowDrawn: flatGlowDrawn > 0,
-      flatGlowOpacity: flatGlowDrawn,
+      flatGlowOpacity: drawnFlatGlowOpacity,
       shadows: !!keyLight?.castShadow,
       shading: aoOn["3d"] && aoOn.flat,
       gloss: stickerMats.some((m) => m.clearcoat > 0 && m.clearcoatRoughnessMap),
