@@ -1197,6 +1197,28 @@ labTest("drawing: the flat view on screen is what a fresh drawing shows, after e
   await same("Shading off");
 }, { context: { viewport: { width: 1366, height: 1800 } } });
 
+labTest("drawing: the flat view is drawn again when the lighting changes", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
+  await settle();
+  const net = page.locator("#net-canvas");
+  for (const [key, value] of [["light.env", 0.1], ["light.key", 0.1]]) {
+    const before = await net.screenshot();
+    const flats = (await probe("drawCount")).flat;
+    await page.$eval(`[data-tune="${key}"] input[type="range"]`, (input, v) => { input.value = String(v); input.dispatchEvent(new Event("input", { bubbles: true })); }, value);
+    await settle();
+    const shown = await net.screenshot();
+    await probe("redrawFlat");
+    await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, (await probe("drawCount")).flat);
+    await settle();
+    const fresh = await net.screenshot();
+    const drawn = (await probe("drawCount")).flat > flats;
+    check(fresh.equals(before) || (shown.equals(fresh) && !shown.equals(before)), `${key}: the flat view on screen is what a fresh drawing shows (${fresh.equals(before) ? "the flat view doesn't show it" : shown.equals(fresh) ? "drawn again" : "left as it was"}; drawn ${drawn})`);
+  }
+}, { context: { viewport: { width: 1366, height: 1800 } } });
+
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
   // On a phone the Flat panel sits beside the others in the carousel, keeping its size, so
   // only whether it is in sight can tell it is hidden. A turn draws the views, so it is
