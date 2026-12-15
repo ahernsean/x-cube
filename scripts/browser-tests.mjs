@@ -3873,22 +3873,51 @@ labTest("glow light: the flat view's glow is the light's ramp, measured from the
   check(near(light), `the flat view's glow follows the ramp (${fmt(light)}, want ${fmt(want)})`);
 });
 
-labTest("glow light: the flat view shows the light's ramp only at rest, not while a layer turns", async ({ page, check, probe, flip, settle }) => {
+labTest("glow light: the flat view fades all glow together at the start and end of a turn", async ({ page, check, probe, settle }) => {
   // The flat view is drawn only while it is on screen.
   await page.click(`[data-tab="flat"]`);
   await settle();
   await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
-  check((await probe("effects")).flatGlowDrawn, "at rest the flat view draws its glow");
+  const opacity = async () => (await probe("effects")).flatGlowOpacity;
+  const samples = async () => {
+    const up = await probe("glowAt", "Lx.UB", "U", [[["U", .47], ["L", .55]]]);
+    const front = await probe("glowAt", "Lx.DF", "F", [[["F", .47], ["L", .55]]]);
+    return [up[0], front[0]];
+  };
+  const rest = await samples();
+  check(await opacity() === 1 && rest.every((alpha) => alpha > .1), "at rest the flat view draws its glow at full strength");
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  // Let the Lab finish a frame so its next callback runs on the installed clock.
+  const framesBeforePause = (await probe("drawCount")).view;
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.waitForFunction((n) => window.xcubeProbe.drawCount().view > n, framesBeforePause);
+  await page.clock.pauseAt(start + 10000);
   await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
   await page.evaluate(() => document.querySelector('[data-move="R"]').click());
-  const midTurn = () => page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done !== null && t.done > .2 && t.done < .9; });
-  await midTurn();
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  check(!(await probe("effects")).flatGlowDrawn, "while R turns it draws none");
-  await page.waitForFunction(() => document.getElementById("last")?.textContent === "▶", null, { timeout: 60000 });
-  await settle();
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  check((await probe("effects")).flatGlowDrawn, "once the turn ends, the glow is back");
+  const sharedFade = async (direction) => {
+    const drawn = await opacity();
+    const alphas = await samples();
+    check(drawn > 0 && drawn < 1 && alphas.every((alpha, i) => Math.abs(alpha - rest[i] * drawn) < .03),
+      `glow on both faces fades ${direction} at the same rate (${fmt(alphas)}, opacity ${drawn.toFixed(2)})`);
+  };
+  for (let i = 0; i < 10 && (await probe("turning")).done === null; i++) {
+    await page.clock.fastForward(16);
+  }
+  check((await probe("turning")).done !== null, "R has started");
+  await page.clock.fastForward(50);
+  await sharedFade("out");
+  await page.clock.fastForward(150);
+  check(await opacity() === 0 && (await samples()).every((alpha) => alpha === 0), "during R the flat view draws no glow");
+  await page.clock.fastForward(5000);
+  check(await probe("idle"), "the turn has settled");
+  await page.clock.fastForward(50);
+  await sharedFade("in");
+  await page.clock.fastForward(100);
+  check(await opacity() === 1, "the flat view redraws at full glow after the fade");
+  const frames = (await probe("drawCount")).flat;
+  await page.clock.fastForward(500);
+  check((await probe("drawCount")).flat === frames, "the flat view stops drawing when the fade ends");
 }, { motion: true });
 
 labTest("glow light: the light's settings are fixed, not in the Debug panel, and they change the light", async ({ page, check, probe, settle }) => {

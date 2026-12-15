@@ -1156,6 +1156,9 @@ const MAX_GLOW_RANGES = 8;
 const FLAT_LIGHT = { strength: 0.7, from: 0.1, to: 0.35 };
 /** The texture every glow material reads (one uniform, shared): FLAT_LIGHT's ramp. */
 const glowMap: { value: any } = { value: null };
+const FLAT_GLOW_FADE_MS = 100;
+const flatGlowOpacity = { value: 1 };
+let flatGlowFade = { from: 1, to: 1, start: 0 };
 
 /** Keep shader uniforms bounded, joining the smallest covered gaps if necessary. */
 function limitGlowRanges(ranges: ExposureRange[]): ExposureRange[] {
@@ -1205,7 +1208,7 @@ const glowOn = (() => {
  */
 function makeGlowMaterial(color: any) {
   return new THREE.ShaderMaterial({
-    uniforms: { map: glowMap, color: { value: color },
+    uniforms: { map: glowMap, color: { value: color }, flatGlowOpacity,
       glowRangeCount: { value: 0 }, glowRanges: { value: Array.from({ length: MAX_GLOW_RANGES }, () => new THREE.Vector2()) } },
     transparent: true,
     depthWrite: false,
@@ -1228,6 +1231,7 @@ function makeGlowMaterial(color: any) {
     fragmentShader: `
       uniform sampler2D map;
       uniform vec3 color;
+      uniform float flatGlowOpacity;
       uniform int glowRangeCount;
       uniform vec2 glowRanges[${MAX_GLOW_RANGES}];
       varying vec2 vUv;
@@ -1244,7 +1248,7 @@ function makeGlowMaterial(color: any) {
             coverage = max(coverage, enter * leave);
           }
         }
-        float a = texture2D(map, vUv).a * vFade * min(lo, hi) * coverage;
+        float a = texture2D(map, vUv).a * vFade * min(lo, hi) * coverage * flatGlowOpacity;
         if (a < 0.003) discard;
         gl_FragColor = vec4(color, a);
       }`,
@@ -2324,8 +2328,12 @@ function frame(now?: number) {
     $("busy").classList.remove("on");
     $("busy").hidden = true;
   }
-  // Checked only when something happened: at rest nothing is drawn and nothing is checked.
-  if (sceneChanged && flatChanged()) renderNetAnimation();
+  const glowFading = updateFlatGlowFade();
+  // The glow can still be fading in after the puzzle has settled.
+  if ((sceneChanged || glowFading) && flatChanged()) {
+    shaderWarmup?.defer();
+    renderNetAnimation();
+  }
   if (fpsShown.value) frameRate.tick(performance.now(), drew);
   if (drew && auditDrawn) auditDrawn.push(performance.now());
   shaderWarmup?.schedule();
@@ -3034,8 +3042,21 @@ function selectFlatFacing(cam: any, flat = flatFacingMeshes()) {
 function turning() {
   return !!(anim || queue.length || live || settle || shapeAnim);
 }
-/** Whether the flat view's last drawing had its glow. */
-let flatGlowDrawn = false;
+
+/** Move every flat glow together, starting from the current opacity if a fade reverses. */
+function updateFlatGlowFade(): boolean {
+  const to = turning() ? 0 : 1;
+  const before = flatGlowOpacity.value;
+  if (before === to && flatGlowFade.to === to) return false;
+  const now = performance.now();
+  if (to !== flatGlowFade.to) flatGlowFade = { from: before, to, start: now };
+  const t = reduceMotion ? 1 : Math.min(1, (now - flatGlowFade.start) / FLAT_GLOW_FADE_MS);
+  flatGlowOpacity.value = flatGlowFade.from + (to - flatGlowFade.from) * ease(t);
+  return glowOn.flat && flatGlowOpacity.value !== before;
+}
+
+/** The glow opacity in the flat view's last drawing, for the probe. */
+let drawnFlatGlowOpacity = 0;
 
 /**
  * Whether what the flat view shows has changed since it was last drawn. Its drawing isn't
@@ -3045,7 +3066,7 @@ let flatGlowDrawn = false;
  * it is relative to the puzzle (rounded, so the arithmetic of a turning view doesn't count),
  * its material and color (a glow's is a shader's color, with its uncovered stretches), and its
  * geometry's versions; with its size and whether a layer is
- * turning (its glow shows only at rest). A canvas keeps its picture until it is drawn again.
+ * turning and the opacity of the glow. A canvas keeps its picture until it is drawn again.
  * It is checked on the frames where something happened (about 0.6 ms in a desktop browser).
  */
 let flatKey: number[] | null = null;
@@ -3058,7 +3079,7 @@ function flatChanged(): boolean {
   const canvas = $("net-canvas");
   let mask = 0;
   for (const { cam } of netCams) mask |= cam.layers.mask;
-  const key = [canvas.clientWidth, canvas.clientHeight, netHalf(), turning() ? 1 : 0, glowOn.flat ? 1 : 0, aoOn.flat ? 1 : 0, mask];
+  const key = [canvas.clientWidth, canvas.clientHeight, netHalf(), turning() ? 1 : 0, glowOn.flat ? flatGlowOpacity.value : 0, aoOn.flat ? 1 : 0, mask];
   scene.updateMatrixWorld();
   flatToPuzzle.copy(pivot.matrixWorld).invert();
   scene.traverseVisible((o: any) => {
@@ -3100,14 +3121,11 @@ function renderNetAnimation() {
   // Each camera draws only the squares, and the stickers' glow, that face it: the others face
   // away from it, and would only be thrown out after the work of drawing them.
   const flat = flatFacingMeshes();
-  // The flat view's glow is the light's ramp, shown only at rest: it stands for light seen
-  // edge-on, which a turning layer's faces aren't.
-  const rampOff = turning();
-  flatGlowDrawn = glowOn.flat && !rampOff;
+  drawnFlatGlowOpacity = glowOn.flat ? flatGlowOpacity.value : 0;
   // Its reflections go by its own motion, a layer turning, which its key (flatChanged) holds,
   // so the view turning doesn't draw it again.
   const qualityWas = puzzleReflections?.quality;
-  puzzleReflections?.setQuality({ motion: reflectionMotionHeld ?? rampOff });
+  puzzleReflections?.setQuality({ motion: reflectionMotionHeld ?? turning() });
   let calls = 0;
   for (const el of net.querySelectorAll<HTMLElement>(".netface")) {
     const name = el.querySelector(".netlabel")?.textContent ?? "";
@@ -3120,7 +3138,7 @@ function renderNetAnimation() {
     netRenderer.setScissor(x, y, fw, el.offsetHeight);
     const restore = selectFlatFacing(cam, flat);
     const mask = cam.layers.mask;
-    if (rampOff) cam.layers.disable(GLOWNET_LAYER);
+    if (drawnFlatGlowOpacity === 0) cam.layers.disable(GLOWNET_LAYER);
     netRenderer.render(scene, cam);
     cam.layers.mask = mask;
     restore();
@@ -10271,7 +10289,7 @@ function installProbe() {
     effects: () => ({
       glow3d: camera.layers.isEnabled(SHAFT_LAYER),
       glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)),
-      flatGlowDrawn,
+      flatGlowOpacity: drawnFlatGlowOpacity,
       shadows: !!keyLight?.castShadow,
       shading: aoOn["3d"] && aoOn.flat,
       gloss: stickerMats.some((m) => m.clearcoat > 0 && m.clearcoatRoughnessMap),
