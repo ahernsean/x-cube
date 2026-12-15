@@ -2025,6 +2025,8 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   // What to put back: the position, turns and view as debug info has them, the other
   // puzzles' positions, and the start's label (debug info has no label).
   const was = debugInfo(), sessionsWas = new Map(puzzleSessions), labelWas = app.baseLabel;
+  // A reload or a republish while it runs picks up from before it, not from its scramble.
+  auditSession = { json: sessionWorthKeeping() ? was : null };
   const total = plan.puzzles.reduce((n, p) => n + auditSteps(AUDIT_EFFECTS.map(([id]) => id).filter((id) => effects[id]), full), 0);
   let step = 0;
   const say = async (what: string) => {
@@ -2147,6 +2149,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);
     speedMs = speedWas;
     setTunable("debug.fasterMotion", fasterMotionWas);
+    auditSession = null;
     restoreDebug(was);
     app.baseLabel = labelWas;
     puzzleSessions.clear();
@@ -10367,6 +10370,11 @@ let sessionTimer: ReturnType<typeof setTimeout> | undefined;
 let sessionLast = "";
 /** While the offer to pick up is open, nothing is saved over the dump it would restore. */
 let sessionOffered = false;
+/**
+ * While the timing audit runs, the dump from before it, kept in place of the positions it
+ * times (`json` null when there was nothing worth keeping).
+ */
+let auditSession: { json: string | null } | null = null;
 
 function scheduleSession() {
   if (sessionTimer !== undefined || sessionOffered) return;
@@ -10385,12 +10393,12 @@ function saveSession(now = false) {
   if (sessionOffered || restoring) return;
   if (!now && (anim || queue.length || live || settle || working || zoomTween)) return scheduleSession();
   try {
-    if (!sessionWorthKeeping()) {
+    const json = auditSession ? auditSession.json : sessionWorthKeeping() ? debugInfo() : null;
+    if (json === null) {
       if (sessionLast !== "none") localStorage.removeItem(SESSION_KEY);
       sessionLast = "none";
       return;
     }
-    const json = debugInfo();
     const key = json.replace(/"at": "[^"]*",?/, "");
     if (key === sessionLast) return;
     sessionLast = key;
@@ -10486,7 +10494,9 @@ function hotBoot() {
     });
     addEventListener("pagehide", () => saveSession(true));
   };
-  hot?.snapshot?.(() => ({ debug: debugInfo(), base: encodeState(app.base), baseLabel: app.baseLabel, history: formatAlg(app.history), cursor: app.cursor }));
+  hot?.snapshot?.(() => auditSession
+    ? (auditSession.json ? { debug: auditSession.json } : {})
+    : { debug: debugInfo(), base: encodeState(app.base), baseLabel: app.baseLabel, history: formatAlg(app.history), cursor: app.cursor });
   if (hot?.ready) hot.ready(start);
   else start(hot?.data ?? {});
 }

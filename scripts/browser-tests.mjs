@@ -975,6 +975,24 @@ labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a me
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("timing: while the audit runs, the copy kept on the device for a reload is the position from before it", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U F", cursor: 2 }));
+  await settle();
+  const kept = () => page.evaluate(() => JSON.parse(JSON.parse(localStorage.getItem("xcube.session") ?? "null")?.json ?? "null"));
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  const before = await kept();
+  check(before?.turns === "R U F" && before?.cursor === 2, `before the audit, the copy holds the turns (${before?.turns}, ${before?.cursor})`);
+  await page.evaluate(() => { window.__audit = window.xcubeProbe.runTimingAudit(["cube3"]); });
+  await page.waitForFunction(() => /^Timing \d/.test(document.querySelector("#audit-status").textContent) && window.xcubeProbe.state().startsWith("C2"));
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  const during = await kept();
+  check(during?.base === before.base && during?.turns === "R U F" && during?.cursor === 2, `while it runs on another puzzle, the page hidden keeps the position from before it (${during?.base}, ${during?.turns})`);
+  await page.evaluate(() => window.__audit);
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  const after = await kept();
+  check(after?.base === before.base && after?.turns === "R U F", `after it, the position is kept as before (${after?.base}, ${after?.turns})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("timing: the audit times each puzzle's frames and motion, puts everything back, and copies its results", async ({ page, check, probe }) => {
   // Something to put back on the 3x3x3 and on the X-Cube shown: turns, a view, a zoom, Glow off.
   await page.selectOption("#puzzle-picker", "cube3");
