@@ -28,6 +28,6 @@ test("fps: a short turn drawn smoothly reads as smooth, and a rest is not a slow
 });
 
 test("fps: ratings: good, questionable and bad", () => {
-  assert.deepEqual([60, 50, 49, 30, 29].map(rateFps), ["good", "good", "fair", "fair", "poor"]);
-  assert.deepEqual([17, 20, 21, 50, 51].map(rateFrameMs), ["good", "good", "fair", "fair", "poor"]);
+  assert.deepEqual([60, 50, 49, 30, 29, 25, 20, 19].map(rateFps), ["good", "good", "fair", "fair", "slow", "slow", "slow", "poor"]);
+  assert.deepEqual([17, 20, 21, 33, 34, 40, 50, 51].map(rateFrameMs), ["good", "good", "fair", "fair", "slow", "slow", "slow", "poor"]);
 });

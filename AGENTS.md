@@ -400,8 +400,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   original look; light intensities are scaled by pi for newer three.js light units.
 - **Drawing on demand:** the views are drawn only when something in them may have changed
   (`requestDraw`): while something moves (a turn, a settle, a gesture, the view turning,
-  the guide's flying pieces, the halo's arrow), when the view's orientation or size
-  changes, after any input event, and when a function that changes what is shown asks
+  the guide's flying pieces, the halo's arrow), once more when motion stops (its
+  reflections drawn at rest, below), when the view's orientation or size changes, after
+  any input event, and when a function that changes what is shown asks
   (`render`, `syncMeshes`, `renderEdit`, `drawEdit`, the guide's, `applyShading`, any probe
   call that affects drawing). At rest nothing is drawn, which spares a phone's battery.
   After the first frame and a quiet spell, shader warm-up prepares one material per idle
@@ -552,11 +553,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   A puzzle change shows it, and so does the page opening (on the puzzle it remembers): the
   first drawing of a puzzle prepares its materials, which for
   the Axis Cube took about a second in a desktop browser and a few on an iPhone.
-  Shadows, Gloss and turning Glow on also use the notice for first-use work.
+  Shadows, Gloss, Reflections and turning Glow on also use the notice for first-use work.
   Copy debug info includes the time from navigation to warm-up completion, its longest
   blocking slice and the time from starting the load or selection to each puzzle's first draw.
-- **Display panel:** the ◐ in the 3D view's corner opens the Glow,
-  Shading, Shadows and Gloss switches in a single column, over the view and over the edge labels. Keep
+- **Display panel:** the ◐ in the 3D view's corner opens the Glow, Shading, Shadows,
+  Gloss, Bump map and Reflections switches in a single column, over the view and over the edge labels. Keep
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
@@ -603,8 +604,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   for what must be redone. Every setting says what it does (`help`, required: the typecheck
   and `tunable` refuse one without it), and an ⓘ beside its name unfolds that under its row,
   one at a time (the owner forgot what some settings did; an unfolding line suits a phone
-  better than a floating panel). Under the heading, "Tunable settings. Tap ⓘ for what one
-  does, and a changed value to reset it to its default."
+  better than a floating panel). Under the group heading Tunable settings, "Tap ⓘ for what
+  one does, and a changed value to reset it to its default."
   A changed value shows in the highlight, and a tap on it resets it to its default; **Reset all** puts every one back, and **Copy changes** copies the changed ones
   as JSON, to hand to an agent to make them the defaults. The values are never kept: the
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
@@ -619,11 +620,40 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   "Idle" when none were. The Lab draws only when something changes, so a quarter turn is
   about 200 ms of drawing: counted over the whole second, a smooth turn read as 12 FPS, and
   a rest isn't a slow frame either. The two numbers differ where a hitch hides in a good
-  average (55 frames at 16 ms and one of 100 ms). Each is green, yellow or red: at least 50
-  FPS good and under 30 bad (`FPS_RATING`); at most 20 ms good and over 50 bad
-  (`FRAME_MS_RATING`). It counts only while it is on.
+  average (55 frames at 16 ms and one of 100 ms). Each is green, yellow, orange or red: at
+  least 50 FPS, 30 to 50, 20 to 30 (the owner found 25 usable on an iPad), under 20
+  (`FPS_RATING`); at most 20 ms, to 33, to 50, over 50 (`FRAME_MS_RATING`). It counts only while it is on.
+  **Faster motion** (group Drawing, `debug.fasterMotion`, there for good as the FPS switch
+  is, so it can be turned off; on by default: on an iPad it took
+  the X-Cube from 20 to 40 or more frames a second) draws the 3D view at a pixel ratio of at
+  most 1.25 while the puzzle or the view moves with the zoom past 1.25, and at full
+  resolution again 120 ms after it stops.
   The comment at the top of `src/web/tuning.ts` shows how to declare each kind (a slider,
   a switch, a menu).
+  At the top of the panel, **Run timing audit** times the drawing on the device it runs
+  on, for a developer to read: the owner runs it on an iPad or an iPhone and taps **Copy
+  results**, which copies them as JSON (where the browser won't, they show selected to
+  copy by hand); with the shared database they are also kept with the debug info
+  (`timingAudit`). It drives the Lab by itself, so nothing depends on a finger: for each
+  puzzle, from the same position (`AUDIT_SCRAMBLE`), the Home view and zoom 1.5, it draws
+  frames one at a time, waiting for the GPU after each part (`parts`: the CPU's shading and
+  reflection updates, the glow light's depth pass, the drawing, the flat view); then whole
+  frames, three at a time back to back with one wait (an iPhone's GPU slows its clock
+  between single frames, and a light frame timed as slow as a heavy one), as set (drawn
+  at rest), drawn as in motion (below, Reflections), with each Display effect that is on
+  switched off in turn, with the reflections on stickers only and on plastic only
+  (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
+  also gives how many pieces the reflections' shader checks for a pixel, on average
+  (`reflectionLists`). Then it plays quarter turns and rocks the view back and forth, as
+  set (Faster motion as the person has it), with each costly effect off (Reflections,
+  Shading, Glow), with all off and at a resolution of 1 (Faster motion off), timed by the gaps between frames drawn as the FPS
+  readout counts them (turns play even where the device asks for reduced motion). It
+  then puts back the puzzle, every puzzle's position and turns, the view, the zoom, the
+  switches, Faster motion and the turn speed. It takes a couple of minutes on a phone. It
+  won't start during turns, a solve, an edit or Lost?. The panel shows only how far it has
+  got and when it is done; the results are what Copy results gives. `src/web/timing-audit.ts`
+  has its statistics; the probe's `runTimingAudit` runs a short one for
+  the tests.
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
@@ -683,7 +713,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   It is drawn only while some of it is on screen (`netOnScreen`, an IntersectionObserver):
   on a phone the Flat panel keeps its size beside the others in the carousel, and drawing it
   there was nine tenths of the Lab's drawing. Each of its six cameras draws only the
-  squares and sticker glow that face it.
+  squares and sticker glow that face it. Its drawing isn't tied to the 3D view's: it is
+  drawn again only when what it shows changes (`flatChanged`), a fingerprint of everything
+  its cameras see (each mesh's place relative to the puzzle, rounded, its material, colors
+  and geometry's versions, a glow's uncovered stretches) with its size and whether a layer
+  is turning, checked on the frames where something happened (about 0.6 ms in a desktop
+  browser). Its cameras turn with the puzzle, so tumbling the view, the step guide's flying
+  pieces, the halo's arrow and the edge labels leave it alone; the canvas keeps its picture.
+  A test compares it on screen with a fresh drawing after each kind of change (the probe's
+  `redrawFlat`).
 - **State code** (a disclosure in Saved states): one single-line field, with Copy and Load
   beside the heading. It shows the current position's code as a read-out (no fill), drawn
   over the field at the size that fits it on one line, measured (13px at most, about 9.5px on an iPhone);
@@ -778,7 +816,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,
-  and its own dimmer copy of the environment so faces don't mirror the room. Neutral tone
+  and its own dimmer copy of the environment so faces don't mirror the room. The clear
+  coat also reflects nearby pieces in the plastic and stickers. Neutral tone
   mapping (exposure 1.33) compresses bright values instead of clipping them, which keeps
   well-lit yellow distinct from white; stickers have a reduced sheen for the same reason.
 - **Gloss:** the stickers' laminated film, as a clear coat over the color. Its surface
@@ -786,7 +825,25 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   dents, patches of more and less shine), turned and offset differently on each sticker
   from a frame along its face's first edge (`polygonSticker`, the same on every puzzle). Only the
   coat carries the crinkles, so they show in reflections while the color stays smooth.
-  The Gloss switch turns it off.
+  Turning off Gloss removes the film. Turning off Bump map gives the sticker a smooth
+  surface with sharp local reflections. With Bump map on, distant reflections soften.
+  Reflections controls reflections between pieces on stickers and plastic. The studio
+  reflections remain available with the switch off. For each pixel, the reflections'
+  shader checks only the pieces a ray from it can reach (`src/web/puzzle-reflections.ts`):
+  a sticker's, those in front of its face; the plastic's, those in front of the face its
+  pixel is on, or for a pixel on a rounded edge or corner, those in front of the planes of
+  its faces set in by the rounding radius (`localPlasticFaces`). Each face keeps both as
+  sets of pieces, one bit a piece, and an edge or a corner checks the union of its faces'
+  sets, so no piece is checked twice (checking each face's list in turn checked a piece on
+  two of them twice, and on an iPad that drew slower than checking every piece). A browser
+  test checks that the near reflections drawn are the same, value for value, as checking
+  every piece. **In motion** (a turn, the view turning, the guide's flying pieces, the
+  halo's arrow; not the edge labels folding, which are page elements and draw nothing), a sticker's blurred trace takes one ray instead of
+  five and the plastic's rounded edges and corners reflect only the room (the owner saw
+  their reflections of pieces as very subtle; on an iPad they were a third of a frame);
+  once the view has been still for `REFLECTION_REST_MS` (150 ms) it is drawn again with
+  them (`ReflectionQuality`, uniforms, so the change costs no shader). The flat view goes
+  by its own motion, a layer turning, so the 3D view turning doesn't draw it again.
 - **Editing the puzzle.** **Edit puzzle** in the Start panel uses a six-color palette on
   the X-Cube and 3x3x3. The editor engine matches colors to pieces by kind, reports
   problems, and offers correction hints. The Axis Cube offers a choice of pieces and

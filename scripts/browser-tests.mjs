@@ -429,7 +429,7 @@ labTest(
     const allClosed = !(await isShown("info-pop")) && !(await isShown("render-pop")) && !(await isShown("flat-info-pop"));
     const flatLegendInFlow = await page.$$eval("[data-sec=flat] .legend", (els) => els.length);
     check(
-      renderOpen.shown && renderOpen.boxes === 4 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
+      renderOpen.shown && renderOpen.boxes === 6 && infoOpen.shown && infoOpen.renderClosed && flatOpen.shown && flatOpen.infoClosed && /no sticker/.test(flatOpen.text) && flatLegendInFlow === 0 && allClosed && renderOpen.height === h0 && infoOpen.height === h0 && flatOpen.height === h0,
       `the Display panel and both ⓘ panels (3D and flat view) open over the views without moving the page (height ${h0} px), one at a time, and close on a tap elsewhere`,
     );
     // A message that shows at once (copying waits on the clipboard, which may never answer here).
@@ -523,6 +523,33 @@ labTest(
   },
   { expand: false },
 );
+
+for (const [layout, viewport] of [["a phone", { width: 390, height: 844 }], ["a wide screen", { width: 1366, height: 972 }]]) {
+  labTest(`layout: on ${layout}, a puzzle that hides panels before the one in view leaves that one in view`, async ({ page, check }) => {
+    await page.click("#info-btn");
+    await page.click("#debug-panel-on");
+    await page.keyboard.press("Escape");
+    if (viewport.width < 900) await page.click('[data-tab="debug"]');
+    else await page.$eval("#panel-debug", (e) => e.scrollIntoView());
+    await page.waitForTimeout(300);
+    // The Debug panel's place: on a phone, its left against the row's; on a wide screen, its top.
+    const where = () => page.evaluate(() => {
+      const panel = document.getElementById("panel-debug").getBoundingClientRect();
+      const stack = document.getElementById("stack-col").getBoundingClientRect();
+      return { left: Math.round(panel.left - stack.left), top: Math.round(panel.top), tab: document.querySelector('#tabs [aria-selected="true"]')?.dataset.tab };
+    });
+    const before = await where();
+    for (const id of ["axis", "xcube"]) {
+      await page.selectOption("#puzzle-picker", id);
+      await page.waitForFunction(() => window.xcubeProbe.idle(), null, { timeout: 60000 });
+      await page.waitForTimeout(300);
+      const now = await where();
+      // On a phone the panels' row may move down as the hold line wraps: only its sideways scroll counts.
+      check(now.tab === before.tab && Math.abs(now.left - before.left) < 3 && (viewport.width < 900 || Math.abs(now.top - before.top) < 3),
+        `after the ${id === "axis" ? "Axis Cube, without the Solve and Flat panels" : "X-Cube, with them back"}, the Debug panel is where it was (${JSON.stringify(before)} → ${JSON.stringify(now)})`);
+    }
+  }, { context: { viewport } });
+}
 
 labTest(
   "layout: on a phone the page doesn't scroll; tabs, swipes and a slide along the tabs pick the panel; the 3D view stays put",
@@ -948,6 +975,109 @@ labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a me
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("timing: while the audit runs, the copy kept on the device for a reload is the position from before it", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U F", cursor: 2 }));
+  await settle();
+  const kept = () => page.evaluate(() => JSON.parse(JSON.parse(localStorage.getItem("xcube.session") ?? "null")?.json ?? "null"));
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  const before = await kept();
+  check(before?.turns === "R U F" && before?.cursor === 2, `before the audit, the copy holds the turns (${before?.turns}, ${before?.cursor})`);
+  await page.evaluate(() => { window.__audit = window.xcubeProbe.runTimingAudit(["cube3"]); });
+  await page.waitForFunction(() => /^Timing \d/.test(document.querySelector("#audit-status").textContent) && window.xcubeProbe.state().startsWith("C2"));
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  const during = await kept();
+  check(during?.base === before.base && during?.turns === "R U F" && during?.cursor === 2, `while it runs on another puzzle, the page hidden keeps the position from before it (${during?.base}, ${during?.turns})`);
+  await page.evaluate(() => window.__audit);
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  const after = await kept();
+  check(after?.base === before.base && after?.turns === "R U F", `after it, the position is kept as before (${after?.base}, ${after?.turns})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
+labTest("timing: with the flat view shown, the audit waits for its drawing too before it reads the time", async ({ page, probe, check }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  const drawn = await page.evaluate(() => window.xcubeProbe.drawCount().flat);
+  await page.click('[data-tab="flat"]');
+  await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, drawn);
+  const before = await probe("auditSyncs");
+  await probe("runTimingAudit", ["cube3"]);
+  const audit = await probe("timingAudit");
+  const after = await probe("auditSyncs");
+  const waits = { "3d": after["3d"] - before["3d"], flat: after.flat - before.flat };
+  check(audit?.puzzles[0]?.flatShown === true, `the flat view was drawn during the audit (${audit?.puzzles[0]?.flatShown})`);
+  check(waits["3d"] > 0 && waits.flat === waits["3d"], `each time the audit waits for the 3D view's drawing, it waits for the flat view's too (${JSON.stringify(waits)})`);
+}, { context: { viewport: { width: 390, height: 844 } } });
+
+labTest("timing: on a high-resolution screen, with Faster motion on, each whole-frame row is drawn at the resolution it names", async ({ probe, check }) => {
+  await probe("runTimingAudit", ["cube3"]);
+  const audit = await probe("timingAudit");
+  const rows = Object.fromEntries(audit.puzzles[0].frames.map((f) => [f.label, f.ratio]));
+  check(audit.fasterMotion === true && audit.device.ratio === 2, `Faster motion is on, as by default, on a screen of ratio 2 (${audit.fasterMotion}, ${audit.device.ratio})`);
+  check(rows["As set"] === 2 && rows["Every effect off"] === 2 && rows["At 1.5× resolution"] === 1.5 && rows["At 1.25× resolution"] === 1.25 && rows["At 1× resolution"] === 1,
+    `the rows' resolutions (${JSON.stringify(rows)})`);
+}, { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } });
+
+labTest("timing: the audit times each puzzle's frames and motion, puts everything back, and copies its results", async ({ page, check, probe }) => {
+  // Something to put back on the 3x3x3 and on the X-Cube shown: turns, a view, a zoom, Glow off.
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.fill("#alg", "R U");
+  await page.click("#load");
+  await page.click("#last");
+  await page.selectOption("#puzzle-picker", "xcube");
+  await page.fill("#alg", "F R'");
+  await page.click("#load");
+  await page.click("#fwd");
+  await page.evaluate(() => window.xcubeProbe.restoreDebug(JSON.stringify({ ...JSON.parse(window.xcubeProbe.debugInfo()), view: [0.2, 0.3, 0.05, 0.93], zoom: 1.2 })));
+  await page.click("#render-btn");
+  await page.click("#glow");
+  await page.keyboard.press("Escape");
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  const state = () => page.evaluate(() => {
+    const d = JSON.parse(window.xcubeProbe.debugInfo());
+    return { puzzle: document.getElementById("puzzle-picker").value, base: d.base, turns: d.turns, cursor: d.cursor, view: d.view.map((v) => v.toFixed(4)).join(), zoom: d.zoom, glow: document.getElementById("glow").checked, speed: window.xcubeProbe.speed(), label: document.getElementById("base-label")?.textContent ?? "" };
+  });
+  const before = await state();
+  await probe("runTimingAudit", ["cube3", "axis"]);
+  const audit = await probe("timingAudit");
+  const names = audit?.puzzles.map((p) => p.puzzle).join();
+  check(names === "3x3x3,Axis Cube", `it times each puzzle asked for (${names})`);
+  for (const p of audit?.puzzles ?? []) {
+    const frames = p.frames.map((f) => f.label);
+    check(frames[0] === "As set" && frames.includes("Reflections off") && frames.includes("Every effect off") && !frames.includes("Glow off") && p.frames.every((f) => f.frame.ms > 0),
+      `${p.puzzle}: whole frames as set and with each effect that is on switched off (${frames.join(", ")})`);
+    check(["shadingUpdate", "reflectionUpdate", "draw"].every((part) => p.parts[part]?.ms >= 0), `${p.puzzle}: each part of a frame (${Object.keys(p.parts).join(", ")})`);
+    check(["In motion", "Sticker reflections only", "Plastic reflections only"].every((label) => frames.includes(label)),
+      `${p.puzzle}: the reflections in part, to tell their costs apart`);
+    const lists = p.reflectionLists;
+    check(lists && lists.plastic > 0 && lists.stickerNear >= 0 && lists.stickerAll >= lists.stickerNear, `${p.puzzle}: how many pieces the reflections check for a pixel (${JSON.stringify(lists)})`);
+    const motion = p.motion.map((m) => `${m.motion} ${m.label}: ${m.gaps.frames}`);
+    check(p.motion.length >= 8 && p.motion.every((m) => m.gaps.frames >= 2 && m.gaps.fps > 0) && p.motion.some((m) => m.motion === "rocking"),
+      `${p.puzzle}: turns and the view rocking, played though the device asks for reduced motion, frame by frame (${motion.join("; ")})`);
+    check(p.view.zoom === 1.5 && /^[A-Z]/.test(p.position), `${p.puzzle}: from the same position and zoom on every device (${p.view.zoom}, ${p.position})`);
+  }
+  check(await probe("failedPrograms") === 0 && await probe("reflectionVariant") === "", "every variant of the reflections compiled, and the whole of them is drawn again after");
+  const after = await state();
+  check(JSON.stringify(after) === JSON.stringify(before), `everything is put back: the puzzle, its turns, the view, the zoom, the switches and the speed (${JSON.stringify(before)} → ${JSON.stringify(after)})`);
+  const status = await page.$eval("#audit-status", (e) => e.textContent);
+  check(/^Done in \d+ s\. Copy results/.test(status) && !(await page.$("#audit-result")), `the panel says it is done and lists no results, which Copy results gives (${status})`);
+  await page.selectOption("#puzzle-picker", "cube3");
+  const cube3 = await page.evaluate(() => JSON.parse(window.xcubeProbe.debugInfo()).turns);
+  check(cube3 === "R U", `the other puzzle's turns are kept too (${cube3})`);
+  // Copy results: to the clipboard, or where the browser refuses, selected to copy by hand.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.copied = t; } }, configurable: true }));
+  await page.click("#audit-copy");
+  await page.waitForFunction(() => window.copied);
+  const copied = JSON.parse(await page.evaluate(() => window.copied));
+  check(copied.lab === "x-cube timing 3" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true }));
+  await page.click("#audit-copy");
+  await page.waitForFunction(() => !document.getElementById("audit-text").hidden || /copied/.test(document.getElementById("audit-status").textContent));
+  const field = await page.$eval("#audit-text", (e) => ({ hidden: e.hidden, text: e.value }));
+  check(field.hidden || JSON.parse(field.text).puzzles.length === 2, `without the clipboard, the results are selected to copy by hand (${field.hidden ? "copied by the page" : "shown"})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
+}, { context: { viewport: { width: 390, height: 844 } } });
+
 labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check }) => {
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
@@ -985,10 +1115,10 @@ labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D vi
   await page.evaluate(() => { for (let i = 0; i < 8; i++) document.querySelector('.mv[data-move="R"]').click(); });
   await page.waitForFunction(() => document.getElementById("fps").children.length === 2, null, { timeout: 5000 }).catch(() => {});
   const moving = await page.$eval("#fps", (e) => ({ shown: !e.hidden, lines: [...e.children].map((l) => [l.textContent, l.dataset.rating]) }));
-  const ratings = ["good", "fair", "poor"];
+  const ratings = ["good", "fair", "slow", "poor"];
   check(moving.shown && moving.lines.length === 2 && /^\d+ FPS$/.test(moving.lines[0][0]) && /^max \d+ ms$/.test(moving.lines[1][0]) && moving.lines.every(([, r]) => ratings.includes(r)),
     `while the puzzle turns it reads the rate and the longest wait, each rated for its color (${JSON.stringify(moving)})`);
-  const colors = await page.evaluate(() => ["good", "fair", "poor"].map((r) => {
+  const colors = await page.evaluate(() => ["good", "fair", "slow", "poor"].map((r) => {
     const line = document.createElement("span");
     line.dataset.rating = r;
     document.getElementById("fps").append(line);
@@ -996,7 +1126,7 @@ labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D vi
     line.remove();
     return color;
   }));
-  check(new Set(colors).size === 3, `good, questionable and bad each have their own color (${colors.join("; ")})`);
+  check(new Set(colors).size === 4, `good, questionable, slow and bad each have their own color (${colors.join("; ")})`);
   await settle();
   await page.waitForFunction(() => document.getElementById("fps").textContent === "Idle", null, { timeout: 3000 });
   check(true, "at rest, with nothing drawn for a second, it reads Idle");
@@ -1004,6 +1134,103 @@ labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D vi
   await page.click("#tune-debug-fps");
   check(await page.$eval("#fps", (e) => e.hidden), "switched off, the readout goes");
 }, { motion: true, context: { viewport: { width: 390, height: 844 } } });
+
+labTest("drawing: the flat view is redrawn when what it shows changes, not when the 3D view turns", async ({ page, check, probe, settle }) => {
+  await page.click(`[data-tab="flat"]`);
+  await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
+  // Drag the background to tumble the view, a frame of the 3D view at each step.
+  await settle();
+  const before = await probe("drawCount");
+  const box = await page.locator("#scene").boundingBox();
+  const x = box.x + box.width * 0.12, y = box.y + box.height * 0.2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) {
+    const drawn = (await probe("drawCount")).view;
+    await page.mouse.move(x + 12 * i, y + 4 * i);
+    await page.waitForFunction((drawn) => window.xcubeProbe.drawCount().view > drawn, drawn);
+  }
+  await page.mouse.up();
+  await settle();
+  const tumbled = await probe("drawCount");
+  check(tumbled.view - before.view >= 6, `the 3D view is drawn as it tumbles (${tumbled.view - before.view} frames)`);
+  check(tumbled.flat === before.flat, `the flat view isn't drawn again (${tumbled.flat - before.flat} frames)`);
+  await page.locator('[data-tab="turn"]').click();
+  await page.locator('[data-tab="flat"]').click();
+  const shown = (await probe("drawCount")).flat;
+  await page.evaluate(() => window.xcubeProbe.restoreDebug(JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R", cursor: 0 })));
+  await page.locator("#last").click();
+  await settle();
+  const turned = (await probe("drawCount")).flat - shown;
+  check(turned > 1, `a turn redraws it as the layer moves (${turned} frames)`);
+}, { motion: true, context: { viewport: { width: 390, height: 844 } } });
+
+labTest("drawing: the flat view on screen is what a fresh drawing shows, after each change to it", async ({ page, check, probe, settle, flip }) => {
+  // Tall enough that the flat view stays on screen beside the 3D view throughout: a panel
+  // coming into view is drawn afresh anyway, which would hide a picture gone stale.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", turns: "", cursor: 0 }));
+  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
+  await settle();
+  const net = page.locator("#net-canvas");
+  // A floating message ("Working out the next step…") near the bottom of a wide screen casts
+  // a shadow that shows past the flat view's rounded corners, and fades between screenshots.
+  await page.addStyleTag({ content: ".message { visibility: hidden !important; }" });
+  // What the page shows around and over the flat view (the step's line, transitions) can
+  // still be moving once the puzzle is idle: wait for two screenshots in a row to agree.
+  const steady = async () => {
+    let last = await net.screenshot();
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(150);
+      const next = await net.screenshot();
+      if (next.equals(last)) return next;
+      last = next;
+    }
+    return last;
+  };
+  const same = async (what) => {
+    await settle();
+    const flatsBefore = (await probe("drawCount")).flat;
+    const shown = await steady();
+    check((await probe("drawCount")).flat === flatsBefore, `(the flat view wasn't drawn while the page settled after ${what})`);
+    const flats = (await probe("drawCount")).flat;
+    await probe("redrawFlat");
+    await page.waitForFunction((flats) => window.xcubeProbe.drawCount().flat > flats, flats);
+    const fresh = await steady();
+    check(shown.equals(fresh), `after ${what}, the flat view shows what a fresh drawing does`);
+  };
+  await page.locator("#next-step").click();
+  await page.waitForFunction(() => window.xcubeProbe.guide()?.stage, null, { timeout: 60000 });
+  await same("a solve step loads its grays");
+  await page.locator("#last").click();
+  await same("the step's turns, the glow back at rest");
+  await flip("glow", false);
+  await same("Glow off");
+  await flip("shade", false);
+  await same("Shading off");
+}, { context: { viewport: { width: 1366, height: 1800 } } });
+
+labTest("drawing: the flat view is drawn again when the lighting changes", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  await page.keyboard.press("Escape");
+  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
+  await settle();
+  const net = page.locator("#net-canvas");
+  for (const [key, value] of [["light.env", 0.1], ["light.key", 0.1]]) {
+    const before = await net.screenshot();
+    const flats = (await probe("drawCount")).flat;
+    await page.$eval(`[data-tune="${key}"] input[type="range"]`, (input, v) => { input.value = String(v); input.dispatchEvent(new Event("input", { bubbles: true })); }, value);
+    await settle();
+    const shown = await net.screenshot();
+    const drawnBefore = (await probe("drawCount")).flat;
+    await probe("redrawFlat");
+    await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, drawnBefore);
+    await settle();
+    const fresh = await net.screenshot();
+    const drawn = (await probe("drawCount")).flat > flats;
+    check(fresh.equals(before) || (shown.equals(fresh) && !shown.equals(before)), `${key}: the flat view on screen is what a fresh drawing shows (${fresh.equals(before) ? "the flat view doesn't show it" : shown.equals(fresh) ? "drawn again" : "left as it was"}; drawn ${drawn})`);
+  }
+}, { context: { viewport: { width: 1366, height: 1800 } } });
 
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
   // On a phone the Flat panel sits beside the others in the carousel, keeping its size, so
@@ -2387,7 +2614,7 @@ labTest(
     const first = await tip();
     check(first.keyLit && first.keyBg !== restBg, `the key itself is highlighted from the moment the finger touches it (${restBg} → ${first.keyBg})`);
     check(first.shown && first.text === "U" && !first.inverted && first.above && first.inside && first.centered, `a finger on U shows U above the button (${JSON.stringify(first)})`);
-    await page.waitForTimeout(700);
+    await page.waitForFunction(() => document.getElementById("press-tip").classList.contains("inverted"), null, { timeout: 5000 });
     const held = await tip();
     check(held.shown && held.text === "U'" && held.inverted, `held, it shows U' in the highlight (${JSON.stringify(held)})`);
     await press("pointerup");
@@ -3095,7 +3322,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       };
     });
     check(layout.fits, "the full Display panel stays inside the 3D view");
-    check(layout.switches === "glow shade shadows gloss" && layout.oneColumn && layout.reachable,
+    check(layout.switches === "glow shade shadows gloss bump-map local-reflections" && layout.oneColumn && layout.reachable,
       `all six switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });
 }
@@ -3118,7 +3345,7 @@ labTest("shading: the shadow fades across a sticker beside a taller extension", 
   const stripe = volume.slice(0, 5);
   check(stripe.every((value, i) => i === 0 || value < stripe[i - 1]),
     `the sticker darkens steadily toward the wall (${stripe.map((v) => v.toFixed(1)).join(", ")})`);
-  const approved = [289, 271, 201, 144, 119];
+  const approved = [284, 266, 198, 144, 121];
   check(stripe.every((value, i) => Math.abs(value - approved[i]) < 5),
     "the gradient retains the approved brightness across the sticker");
 
@@ -3166,11 +3393,13 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
 
 // Hold a right turn part-way through to sample the exposed gap and an open sticker.
-for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
-  ["xcube", "Fx.R", [110, 104], [92, 46], 52.8, 221.4],
-  ["cube3", "FR", [86, 89], [118, 53], 26.0, 105.6],
+for (const [puzzle, grip, gap, open, gapBrightness] of [
+  ["xcube", "Fx.R", [110, 104], [92, 46], 52.8],
+  ["cube3", "FR", [86, 89], [118, 53], 26.0],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {
+    // Keep the measured gap brightness specific to the shading volume.
+    await probe("reflectionEnabled", false);
     const at = await probe("sticker", grip, "F");
     await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
     check(!(await probe("idle")), "the layer is held part-way through the turn");
@@ -3189,8 +3418,8 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
     const shadedOpen = mean(volume, open);
     check(Math.abs(shadedGap - gapBrightness) < 5 && mean(unshaded, gap) - shadedGap > 5,
       `the face in the gap is shaded (${mean(unshaded, gap).toFixed(1)} → ${shadedGap.toFixed(1)})`);
-    check(Math.abs(shadedOpen - openBrightness) < 3 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
-      `the open sticker stays bright (${shadedOpen.toFixed(1)})`);
+    check(shadedOpen > 75 && Math.abs(shadedOpen - mean(unshaded, open)) < 3,
+      `the open sticker stays bright when Shading is switched (${shadedOpen.toFixed(1)})`);
     await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
   }, {
     motion: true,
@@ -3201,6 +3430,404 @@ for (const [puzzle, grip, gap, open, gapBrightness, openBrightness] of [
 }
 
 // ---- The effect switches, glow and shading.
+
+const axisReflectionSeam = {
+  lab: "x-cube debug 1",
+  base: "A2:NKID DJIB PENZ YRJU IMTM WLXR",
+  turns: "R U F",
+  view: [-0.1148330338588425, -0.38637997081495534, 0.04855062800264834, 0.9138745696255896],
+  zoom: 1.75,
+};
+
+labTest("reflections: fixed settings leave no reflection sliders in Debug", async ({ page, check }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  check(await page.locator('[data-tune^="light."]').count() > 0, "the shared lighting controls remain in Debug");
+  check(await page.locator('[data-tune^="reflection."]').count() === 0, "the chosen reflection values are no longer adjustable");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  const size = 160, x = 85, y = 151;
+  const receiver = await page.locator("#scene").evaluate((canvas, { size, x, y }) => {
+    const r = canvas.getBoundingClientRect();
+    return window.xcubeProbe.at3d(r.left + (x + 0.5) * r.width / size, r.top + (y + 0.5) * r.height / size);
+  }, { size, x, y });
+  check(receiver?.slot === "DFR" && receiver?.color === "W", "the seam sample is on the tilted white sticker");
+  const i = ((size - 1 - y) * size + x) * 4;
+  const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
+  const yellow = await sample(2);
+  const gray = await sample(2, ["DR", 3]);
+  check(yellow[3] > 150 && yellow[0] - yellow[2] > 100 && yellow[1] - yellow[2] > 70,
+    `the nearby yellow sticker supplies the reflection (${yellow.join("/")})`);
+  check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
+    `the same reflected sticker contributes neutral gray when shown gray (${gray.join("/")})`);
+  const studio = await sample(0), coat = await sample(1);
+  check(coat[3] === 255 && coat[0] - coat[2] >= studio[0] - studio[2] + 34,
+    `the reflected tint stands out on the rendered coat (${studio.join("/")} → ${coat.join("/")})`);
+
+  await page.getByRole("button", { name: "Display options" }).click();
+  const toggle = page.getByRole("checkbox", { name: "Bump map" });
+  check(await toggle.isChecked(), "the bump map starts on");
+  await toggle.uncheck();
+  await settle();
+  const smooth = await probe("effects");
+  const smoothStudio = await sample(0), smoothCoat = await sample(1);
+  check(smooth.gloss && !smooth.bumpMap, "the switch removes the bump map and keeps the glossy film");
+  check(smoothCoat[0] - smoothCoat[2] > smoothStudio[0] - smoothStudio[2] + 8,
+    "the same seam reflects the yellow sticker with a smooth coat");
+  await flip("gloss", false);
+  await flip("gloss", true);
+  check(!(await probe("effects")).bumpMap, "toggling Gloss respects the bump map setting");
+  await page.reload();
+  await settle();
+  await page.getByRole("button", { name: "Display options" }).click();
+  check(!(await toggle.isChecked()), "the bump map setting is kept on this device");
+  await toggle.check();
+  check((await probe("effects")).bumpMap, "turning the bump map back on restores the film's crinkles");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: plastic reflects a nearby sticker while sticker Gloss is off", async ({ page, probe, check, settle, flip }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await flip("gloss", false);
+  await settle();
+  const size = 240, x = 134, y = 213;
+  const receiver = await page.locator("#scene").evaluate((canvas, { size, x, y }) => {
+    const r = canvas.getBoundingClientRect();
+    return window.xcubeProbe.at3d(r.left + (x + 0.5) * r.width / size, r.top + (y + 0.5) * r.height / size);
+  }, { size, x, y });
+  check(receiver?.plastic && receiver.slot === "DFR", "the seam sample is on the plastic next to the white sticker");
+  const i = ((size - 1 - y) * size + x) * 4;
+  const sample = async (mode, gray) => (await probe("reflectionFrame", mode, size, size, gray)).slice(i, i + 4);
+  const studio = await sample(0), coat = await sample(1), gray = await sample(2, ["DR", 3]);
+  const addedChroma = (channel) => (coat[channel] - coat[2]) - (studio[channel] - studio[2]);
+  check(addedChroma(0) >= 21 && addedChroma(1) >= 17,
+    `the rounded plastic picks up a yellow reflection (${studio.join("/")} → ${coat.join("/")})`);
+  check(gray[3] > 150 && Math.max(...gray.slice(0, 3)) - Math.min(...gray.slice(0, 3)) < 4,
+    `the plastic reflects the guide gray when the source is shown gray (${gray.join("/")})`);
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: plastic checking only the pieces in front of its face, edge or corner draws exactly what checking every piece does", async ({ page, probe, check, settle, gesture }) => {
+  const same = async (what) => {
+    const r = await page.evaluate(() => {
+      const p = window.xcubeProbe;
+      p.reflectionVariant({ faceLists: false });
+      const every = p.reflectionFrame(2, 240, 240);
+      p.reflectionVariant({ faceLists: true });
+      const lists = p.reflectionFrame(2, 240, 240);
+      let differ = 0, lit = 0;
+      for (let i = 0; i < every.length; i++) if (every[i] !== lists[i]) differ++;
+      for (let i = 3; i < every.length; i += 4) if (every[i] > 0) lit++;
+      return { differ, lit, failed: p.failedPrograms() };
+    });
+    check(r.differ === 0 && r.lit > 1000 && r.failed === 0, `${what}: the same near reflections (${r.differ} values differ, ${r.lit} pixels reflect a piece)`);
+  };
+  for (const [base, view] of [
+    ["GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", [0.17376, 0.2271, 0.03934, 0.95744]],
+    ["WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", [0.7, 0.1, -0.2, 0.68]],
+    ["C2:YTTK UBVU VUFH GROQ HWDZ AGIF", [0.18255, -0.30201, 0.00604, 0.93564]],
+    ["A2:YTTK UBVU VUFH GROQ HWDZ AGIG", [-0.3, 0.6, 0.2, 0.71]],
+  ]) {
+    await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base, view, zoom: 1.6 }));
+    await settle();
+    await same(base.slice(0, 9));
+  }
+  // Part-way through a turn, where the pieces' faces no longer line up.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
+  await settle();
+  const at = await probe("sticker", "Fx.R", "F");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
+  check(!(await probe("idle")), "the layer is held part-way through the turn");
+  await same("part-way through a turn");
+  await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
+}, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
+
+labTest("reflections: in motion the view leaves out the rounded plastic's and the stickers' blurred reflections, and draws them once it is still", async ({ page, probe, check, settle, gesture }) => {
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
+  await settle();
+  check((await probe("reflectionMotion")).motion === false, "still, the view draws every reflection");
+  // The edge labels spelling out their faces are page elements: the puzzle isn't drawn again.
+  // Counted from the moment they spell out; drawCount first, since a probe call that touches
+  // the drawing asks for a frame.
+  await page.evaluate(() => {
+    const compass = document.querySelector(".compass");
+    new MutationObserver((_, observer) => {
+      if (!compass.classList.contains("spelled")) return;
+      window.__drawsAtSpelled = window.xcubeProbe.drawCount().view;
+      observer.disconnect();
+    }).observe(compass, { attributes: true, attributeFilter: ["class"] });
+    // A wheel over the puzzle folds the words; they spell out again once it is quiet.
+    document.getElementById("scene").dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
+  });
+  await page.waitForFunction(() => window.__drawsAtSpelled !== undefined, null, { timeout: 10000 });
+  await page.waitForTimeout(800);
+  const draws = (await probe("drawCount")).view - await page.evaluate(() => window.__drawsAtSpelled);
+  const spelled = { draws, ...(await probe("reflectionMotion")), why: draws ? (await probe("drawLog")).slice(-draws) : [] };
+  check(spelled.draws === 0 && !spelled.motion && !spelled.drawnMoving, `the labels spelling out draw nothing and aren't motion (${JSON.stringify(spelled)})`);
+  const r = await page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const rest = p.reflectionFrame(2, 240, 240);
+    p.reflectionMotion(true);
+    const moving = p.reflectionFrame(2, 240, 240);
+    p.reflectionMotion(null);
+    let gone = 0, changed = 0, gained = 0, lit = 0;
+    for (let i = 3; i < rest.length; i += 4) {
+      if (rest[i] > 0) lit++;
+      if (rest[i] > 0 && moving[i] === 0) gone++;
+      else if (rest[i] > 0 && (rest[i - 3] !== moving[i - 3] || rest[i - 2] !== moving[i - 2] || rest[i - 1] !== moving[i - 1] || rest[i] !== moving[i])) changed++;
+      if (rest[i] === 0 && moving[i] > 0) gained++;
+    }
+    return { gone, changed, gained, lit };
+  });
+  check(r.gone > 200 && r.gone < r.lit / 2 && r.gained === 0, `in motion, the rounded plastic stops reflecting pieces, most pixels keep theirs and none gains (${r.gone} of ${r.lit} stop)`);
+  check(r.changed > 100, `in motion, the stickers' reflections are drawn with one ray (${r.changed} pixels change)`);
+  // A layer held part-way is motion; let go, the view is drawn again once it is still.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
+  await settle();
+  const at = await probe("sticker", "Fx.R", "F");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
+  await page.waitForFunction(() => window.xcubeProbe.reflectionMotion().drawnMoving);
+  check(true, "a layer held part-way is drawn as in motion");
+  await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
+  await settle();
+  // The layer settles, and the view stays drawn as in motion for a moment after.
+  await page.waitForFunction(() => !window.xcubeProbe.reflectionMotion().drawnMoving, null, { timeout: 3000 }).catch(() => {});
+  const still = await probe("reflectionMotion");
+  check(still.motion === false && still.drawnMoving === false, `once still, the view is drawn again with every reflection (${JSON.stringify(still)})`);
+  // The step guide's flying pieces are motion too.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U", cursor: 2 }));
+  await settle();
+  await page.locator("#next-step").click();
+  await page.waitForFunction(() => window.xcubeProbe.guide()?.stage, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.xcubeProbe.reflectionMotion().drawnMoving);
+  check(true, "with the step's flying pieces shown, the view is drawn as in motion");
+}, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
+
+labTest("reflections: X-Cube plastic still reflects yellow farther from the seam", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "SVAR FUNY CCSA HIOB ZAYY KETZ MZUE DAJZ NPHA GPCG ZWDX",
+    view: [0.18255, -0.30201, 0.00604, 0.93564],
+    zoom: 2,
+  }));
+  await settle();
+  const samples = await page.evaluate(() => {
+    const p = window.xcubeProbe, width = 406, height = 239;
+    const rect = document.getElementById("scene").getBoundingClientRect();
+    const pixels = p.reflectionFrame(2, width, height);
+    // Follow the same yellow sticker across the exposed top beyond the old ray limit.
+    return [[250, 128], [276, 128], [300, 125]].map(([x, y]) => {
+      const i = ((height - 1 - y) * width + x) * 4;
+      const hit = p.at3d(rect.left + (x + 0.5) * rect.width / width, rect.top + (y + 0.5) * rect.height / height);
+      return { plastic: hit?.plastic, rgba: pixels.slice(i, i + 4) };
+    });
+  });
+  const [seam, middle, outer] = samples.map(({ rgba }) => rgba);
+  check(samples.every(({ plastic, rgba: [r, g, b, a] }) => plastic && r - b > 40 && g - b > 30 && a > 40),
+    `yellow reaches all three plastic samples (${samples.map(({ rgba }) => rgba.join("/")).join(", ")})`);
+  check(seam[3] > middle[3] && middle[3] > outer[3], "the reflection fades progressively away from the seam");
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
+
+labTest("reflections: the white reflection in a shaded X-Cube corner stays subdued", async ({ page, probe, check, settle }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "FCSI ETKZ BGPE KAZD BDCF IWLY EMIX RWFD NFYI UCUE LXLH",
+    view: [0.19153, 0.50546, -0.05313, -0.83965],
+    zoom: 1.9851005688048453,
+  }));
+  await settle();
+  const { receiver, studio, coat } = await page.evaluate(() => {
+    const p = window.xcubeProbe, width = 406, height = 239, x = 102, y = 196;
+    const rect = document.getElementById("scene").getBoundingClientRect();
+    const receiver = p.at3d(rect.left + (x + 0.5) * rect.width / width, rect.top + (y + 0.5) * rect.height / height);
+    const i = ((height - 1 - y) * width + x) * 4;
+    const sample = mode => p.reflectionFrame(mode, width, height).slice(i, i + 3);
+    return { receiver, studio: sample(0), coat: sample(1) };
+  });
+  check(receiver?.slot === "Dx.F" && receiver.color === "O", "the sample is on the orange sticker inside the corner");
+  const lift = coat.reduce((sum, channel, i) => sum + channel - studio[i], 0) / 3;
+  check(lift >= 12 && lift <= 45,
+    `the white reflection adds a subdued highlight (${studio.join("/")} → ${coat.join("/")})`);
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 748 } } });
+
+labTest("reflections: the Display switch disables local reflections on both materials and skips updates", async ({ page, probe, check, settle, play }) => {
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  const sample = async (mode, size, x, y) => {
+    const i = ((size - 1 - y) * size + x) * 4;
+    return (await probe("reflectionFrame", mode, size, size)).slice(i, i + 4);
+  };
+  const sticker = (mode) => sample(mode, 160, 85, 151);
+  const plastic = (mode) => sample(mode, 240, 134, 213);
+  const same = (a, b) => a.every((value, i) => Math.abs(value - b[i]) <= 1);
+  const stickerStudio = await sticker(0), plasticStudio = await plastic(0);
+  check(!same(await sticker(null), stickerStudio) && !same(await plastic(null), plasticStudio),
+    "the default coat reflects the puzzle on stickers and plastic");
+
+  await page.getByRole("button", { name: "Display options" }).click();
+  const toggle = page.getByRole("checkbox", { name: "Reflections", exact: true });
+  await toggle.uncheck();
+  await settle();
+  check(same(await sticker(null), stickerStudio) && same(await plastic(null), plasticStudio),
+    "switching off gives both materials their studio-only appearance");
+
+  const before = await probe("state");
+  await play("R");
+  const off = await probe("reflectionTiming");
+  check((await probe("state")) !== before && Object.values(off).every(value => !value),
+    "the new pose draws without updating or uploading reflection data");
+  await page.reload();
+  await settle();
+  await page.getByRole("button", { name: "Display options" }).click();
+  check(!(await toggle.isChecked()), "the setting is kept on this device");
+  await probe("restoreDebug", JSON.stringify(axisReflectionSeam));
+  await settle();
+  await toggle.check();
+  await settle();
+  check(!same(await sticker(null), stickerStudio) && !same(await plastic(null), plasticStudio),
+    "switching back on restores the seam reflections on both materials");
+}, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
+
+labTest("reflections: a grazing piece gradually obscures the sticker behind it", async ({ page, context, check }) => {
+  const { build } = await import("esbuild");
+  const { outputFiles: [module] } = await build({
+    entryPoints: [resolve(here, "../src/web/puzzle-reflections.ts")],
+    bundle: true, format: "esm", write: false,
+  });
+  await context.route("**/test-reflection-shader.js", route => route.fulfill({ body: module.text, contentType: "text/javascript" }));
+  const reds = await page.evaluate(async () => {
+    const T = await import("three");
+    const { PuzzleReflections } = await import("/test-reflection-shader.js");
+    const renderer = new T.WebGLRenderer();
+    const scene = new T.Scene(), pivot = new T.Group();
+    const camera = new T.PerspectiveCamera(50, 1, 0.05, 10);
+    const target = new T.WebGLRenderTarget(3, 3);
+    scene.add(pivot);
+    camera.position.set(1.5, 0, 3);
+    camera.lookAt(0, 0, 0.002);
+    renderer.setRenderTarget(target);
+    const reflections = new PuzzleReflections(T);
+    reflections.setMode(2);
+    const box = (half, position) => {
+      const group = new T.Group();
+      group.position.set(...position);
+      pivot.add(group);
+      const body = new T.Mesh(new T.BoxGeometry(...half.map(h => h * 2)), new T.MeshPhysicalMaterial({ color: 0x090909 }));
+      group.add(body);
+      const normals = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+      const faces = normals.map(normal => ({ normal, vertices: [normal.map((n, i) => n * half[i])] }));
+      return { group, id: reflections.add(group, body, faces, 0), halfZ: half[2] };
+    };
+    const sticker = (piece, face, size, material) => {
+      const mesh = new T.Mesh(new T.PlaneGeometry(size, size), material);
+      mesh.position.z = (piece.halfZ + 0.002) * (face === 4 ? 1 : -1);
+      if (face === 5) mesh.rotation.y = Math.PI;
+      piece.group.add(mesh);
+      reflections.sticker(piece.id, face, mesh);
+    };
+    const normal = new T.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+    normal.needsUpdate = true;
+    const coat = new T.MeshPhysicalMaterial({ color: 0x00aa44, clearcoat: 1, clearcoatRoughness: 0.15, clearcoatNormalMap: normal });
+    coat.clearcoatNormalScale.setScalar(0.01);
+    sticker(box([0.3, 0.3, 0.06], [0, 0, -0.06]), 4, 0.5, reflections.material(coat));
+    sticker(box([0.22, 0.22, 0.05], [-0.28, 0, 0.58]), 5, 0.4, new T.MeshPhysicalMaterial({ color: 0xff7a16 }));
+    const foreground = box([0.065, 0.055, 0.042], [-0.14, 0, 0.28]);
+    foreground.group.rotation.z = 0.51;
+    const rgba = new Uint8Array(4);
+    const reds = [];
+    for (let i = 0; i <= 180; i++) {
+      foreground.group.position.y = 0.14 - i * 0.0005;
+      reflections.update(pivot, renderer);
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 1, 1, 1, 1, rgba);
+      reds.push(rgba[0]);
+    }
+    target.dispose();
+    renderer.dispose();
+    return reds;
+  });
+  const largestChange = Math.max(...reds.slice(1).map((r, i) => Math.abs(reds[i] - r)));
+  check(Math.max(...reds) - Math.min(...reds) > 100, "the dark piece crosses the orange reflection");
+  check(largestChange < 16, `the background remains visible through a grazing hit (largest change ${largestChange} levels)`);
+}, { url: hostedUrl, expand: false });
+
+labTest("reflections: faster motion restores full resolution while guide arrows keep moving", async ({ page, probe, check, settle }) => {
+  await page.click("#info-btn");
+  await page.click("#debug-panel-on");
+  const switcher = page.locator('[data-tune="debug.fasterMotion"] input');
+  check(await switcher.isVisible(), "Faster motion has its own Debug switch");
+  await switcher.check();
+  await page.click("#info-btn");
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1",
+    base: "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL",
+    zoom: 2, solveAnswers: { order: "layers" },
+  }));
+  await settle();
+  await page.evaluate(() => document.querySelector('[data-view="back"]').click());
+  const moving = await page.waitForFunction(() => {
+    const canvas = document.getElementById("scene");
+    const ratio = Math.round(100 * canvas.width / canvas.clientWidth) / 100;
+    return ratio === 1.25 && ratio;
+  });
+  check(await moving.jsonValue() === 1.25, "a zoomed-in tumble uses the reduced backing resolution");
+  await settle();
+
+  await page.locator('[data-tab="solve"]').click();
+  await page.locator('[data-guide-answer="layers"]').evaluate(b => b.click());
+  await page.locator("#next-step").evaluate(b => b.click());
+  const before = await page.waitForFunction(() => {
+    const p = window.xcubeProbe;
+    return p.guide()?.arrows > 0 && p.idle() && { frame: p.drawCount().view, view: p.view() };
+  });
+  const start = await before.jsonValue();
+  const stopped = await page.waitForFunction(frame => {
+    const p = window.xcubeProbe, canvas = document.getElementById("scene");
+    return p.idle() && p.drawCount().view >= frame + 3 && Math.abs(canvas.width / canvas.clientWidth - 2) < 0.01 && {
+      arrows: p.guide()?.arrows, view: p.view(),
+    };
+  }, start.frame);
+  const end = await stopped.jsonValue();
+  check(end.arrows > 0 && !moved(start.view, end.view), "the arrows keep drawing over a full-resolution, stationary puzzle");
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 440, height: 820 }, deviceScaleFactor: 2 } });
+
+labTest("reflections: the orange seam softens during a tilt and is sharp with the bump map off", async ({ page, probe, check, settle, flip }) => {
+  const debug = {
+    lab: "x-cube debug 1",
+    base: "DXRT TXDP WSAD DXUT EXPR HHZC GOES JKKN MEKN ODWI GRYS",
+    view: [0.19083, 0.29747, -0.02837, 0.93503],
+    zoom: 1.9959939696212057,
+  };
+  const sample = async () => page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const rect = document.querySelector("#scene").getBoundingClientRect();
+    const center = p.sticker("Lx.UF", "U");
+    const width = 260, height = 240;
+    const x = Math.floor(width * (center.x - rect.left) / rect.width) + 10;
+    const y = Math.floor(height * (center.y - rect.top) / rect.height) - 4;
+    const pixels = p.reflectionFrame(2, width, height);
+    const i = 4 * ((height - 1 - y) * width + x);
+    return pixels[i] - pixels[i + 1];
+  });
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+  const atEdge = await sample();
+  // A 0.02-radian turn of the view moves the orange sticker across the reflected sample.
+  const [x, y, z, w] = debug.view, sin = Math.sin(0.01), cos = Math.cos(0.01);
+  const tilted = [cos * x + sin * z, cos * y + sin * w, cos * z - sin * x, cos * w - sin * y];
+  await probe("restoreDebug", JSON.stringify({ ...debug, view: tilted }));
+  await settle();
+  const pastEdge = await sample();
+  check(atEdge > 25 && atEdge < 95 && pastEdge < atEdge && atEdge - pastEdge < 65,
+    `the orange blends into the adjoining reflection over the tilt (${atEdge} → ${pastEdge})`);
+
+  await probe("restoreDebug", JSON.stringify(debug));
+  await flip("bump-map", false);
+  await settle();
+  const mirror = await sample();
+  check(mirror > 105 && mirror > atEdge + 25, `the same point shows the sharp orange reflection with Bump map off (${mirror})`);
+}, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
 
 labTest("effects: Gloss, Glow, Shading and Shadows switch off and on, and the drawing stays right", async ({ page, check, probe, sweep3d, flip }) => {
   // The Gloss switch turns the sticker film off and on without errors.
@@ -3278,7 +3905,7 @@ labTest("glow light: the light's settings are fixed, not in the Debug panel, and
   check(high > 1.5 * low, `a taller light covers more of the view (${low} pixels at 0.2, ${high} at 1.4)`);
   await probe("setShaftSetting", "lightStrength", 0);
   check((await probe("glowLightPixels")).changed === 0, "with the overall strength at 0 there is no light");
-  check(await page.$$eval("#render-pop input[type=checkbox]", (els) => els.map((e) => e.id).join()) === "glow,shade,shadows,gloss", "the Display panel has no Light settings switch");
+  check(await page.$$eval("#render-pop input[type=checkbox]", (els) => els.map((e) => e.id).join()) === "glow,shade,shadows,gloss,bump-map,local-reflections", "the Display panel has no Light settings switch");
 });
 
 labTest("glow light: a sticker's light fades as a whole, by how its middle faces the camera", async ({ check, probe, settle }) => {

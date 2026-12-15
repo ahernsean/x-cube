@@ -135,6 +135,9 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .tune-help { grid-column: 1 / -1; margin: 0 0 6px; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .tune-help[hidden] { display: none; }
 .tune-actions { display: flex; gap: 8px; margin-top: 10px; }
+.audit-status:empty { display: none; }
+.audit-actions { margin-top: 0; }
+.audit-text { width: 100%; height: 6em; margin-top: 6px; font: 16px var(--f-mono); }
 /* The saved copies of debug info: a clock beside Paste, opening a short list by time. */
 .debug-history { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; vertical-align: middle; line-height: 0; }
 .debug-history svg { width: 18px; height: 18px; }
@@ -480,6 +483,7 @@ details[open] summary { margin-bottom: 8px; }
 .fps > span { display: block; }
 .fps > [data-rating="good"] { color: #7ee08f; }
 .fps > [data-rating="fair"] { color: #ffd166; }
+.fps > [data-rating="slow"] { color: #ffa25c; }
 .fps > [data-rating="poor"] { color: #ff7a7a; }
 .fps[hidden] { display: none; }
 .busy-pill.on { opacity: 1; transition: opacity 0.2s ease var(--busy-delay, 250ms); }
@@ -622,6 +626,8 @@ details[open] summary { margin-bottom: 8px; }
         <label class="keep" for="shade"><input type="checkbox" id="shade"> Shading</label>
         <label class="keep" for="shadows"><input type="checkbox" id="shadows"> Shadows</label>
         <label class="keep" for="gloss"><input type="checkbox" id="gloss"> Gloss</label>
+        <label class="keep" for="bump-map"><input type="checkbox" id="bump-map"> Bump map</label>
+        <label class="keep" for="local-reflections"><input type="checkbox" id="local-reflections"> Reflections</label>
       </div>
       <div class="compass" role="group" aria-label="Look at a face">
         <button class="cmp" id="compass-0"></button>
@@ -784,7 +790,12 @@ details[open] summary { margin-bottom: 8px; }
 
     <section class="panel" data-sec="debug" id="panel-debug" role="tabpanel" hidden>
       <h2>Debug</h2>
-      <p class="hint">Tunable settings. Tap ⓘ for what one does, and a changed value to reset it to its default.</p>
+      <div class="tune-actions audit-actions"><button class="btn small" id="audit-run">Run timing audit</button><button class="btn small" id="audit-copy" disabled>Copy results</button></div>
+      <p class="hint">Times the drawing on this device: each puzzle turning and its view rocking, with each effect off in turn and at lower resolutions, then puts everything back. It takes a couple of minutes; leave the puzzle alone meanwhile.</p>
+      <p class="hint audit-status" id="audit-status" role="status"></p>
+      <textarea class="audit-text" id="audit-text" readonly hidden aria-label="Timing results"></textarea>
+      <div class="tune-group">Tunable settings</div>
+      <p class="hint">Tap ⓘ for what one does, and a changed value to reset it to its default.</p>
       <div class="tune-list" id="tune-list"></div>
       <p class="hint" id="tune-empty" hidden>Nothing to tune right now.</p>
       <div class="tune-actions"><button class="btn small" id="tune-copy" disabled>Copy changes</button><button class="btn small" id="tune-reset" disabled>Reset all</button></div>
