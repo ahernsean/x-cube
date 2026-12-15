@@ -4824,8 +4824,7 @@ function isDebugInfo(text: string): boolean {
     const base = decodeState(d.base);
     parseAlgOf(d.turns ?? "", base.puzzle);
     if (d.edit) {
-      const shape = decodeState(d.edit.shape);
-      if (shape.puzzle !== base.puzzle) return false;
+      const shape = decodeState(d.edit.shape, base.puzzle);
       const rules = EDITOR_RULES.get(base.puzzle);
       if (rules?.tool === "placements") return readPlacementEdit(shape, d.edit) !== null;
       if (rules?.tool !== "colors") return false;

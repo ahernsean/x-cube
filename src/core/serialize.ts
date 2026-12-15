@@ -34,19 +34,14 @@ import { CUBE3, PUZZLES, XCUBE, State, cube3Ranking, xCubeRanking, type PuzzleDe
 const ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const ORI_ALPHABET = "abcdefghijklmnopqrstuvwx";
 
-function encodeSlots(st: State): string {
+/** Write the slot-by-slot code for this state. */
+export function encodeSlots(st: State): string {
   let out = st.puzzle.stateCode.slots.prefix;
   for (let s = 0; s < st.puzzle.numSlots; s++) {
     const id = st.occ[s];
     out += id < 0 ? ".." : ID_ALPHABET[id] + ORI_ALPHABET[st.ori[s]];
   }
   return out;
-}
-
-// X1 is the X-Cube’s own slot-by-slot format.
-export function encodeX1(st: State): string {
-  if (st.puzzle.stateCode.slots !== XCUBE.stateCode.slots) throw new Error("X1 is an X-Cube state code");
-  return encodeSlots(st);
 }
 
 function decodeSlots(body: string, puzzle: PuzzleDef): State {
@@ -216,10 +211,11 @@ export function encodeState(st: State): string {
   return (omitPrefixOnWrite ? "" : prefix) + indexCodec(format).encode(rank);
 }
 
-/** Read a state code and select its puzzle. */
-export function decodeState(code: string): State {
+/** Read a state code, checking its puzzle when one is expected. */
+export function decodeState(code: string, expectedPuzzle?: PuzzleDef): State {
   const c = code.trim();
   const puzzle = stateCodePuzzle(c);
+  if (expectedPuzzle && puzzle !== expectedPuzzle) throw new Error(`the state code is for ${puzzle.name}`);
   const format = puzzle.stateCode;
   const prefix = prefixOf(c);
   const upper = prefix.toUpperCase();

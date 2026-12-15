@@ -11,7 +11,7 @@ import {
   X2_POSITIONS,
   decodeState,
   encodeState,
-  encodeX1,
+  encodeSlots,
   encodeX2,
   positionAt,
   positionIndex,
@@ -83,9 +83,15 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
     const state = State.solved(puzzle);
     state.ori[puzzle.slotAt(slotDraft.point)] = axisRotation(slotDraft.axis, 1);
     assert.equal(unreachableReason(state), slotDraft.reason, puzzle.name);
-    assert.equal(encodeState(state), slotDraft.code, puzzle.name);
+    const code = encodeSlots(state);
+    assert.equal(code, slotDraft.code, puzzle.name);
+    assert.equal(encodeState(state), code, puzzle.name);
     assert.equal(stateCodePuzzle(slotDraft.code), puzzle, puzzle.name);
-    assert.ok(decodeState(slotDraft.code).equals(state), puzzle.name);
+    assert.ok(decodeState(code).equals(state), puzzle.name);
+    for (const expected of PUZZLES) {
+      if (expected === puzzle) assert.ok(decodeState(code, expected).equals(state), puzzle.name);
+      else assert.throws(() => decodeState(code, expected), { message: `the state code is for ${puzzle.name}` }, expected.name);
+    }
   }
 });
 
@@ -347,8 +353,8 @@ test("state codes: X1 codes still read, and convert to X2 when turns can reach t
   assert.equal(unreachableReason(owner), null);
   assert.ok(decodeState(encodeX2(owner)).equals(owner));
   const st = scrambled(rng(15), 120);
-  assert.ok(decodeState(encodeX1(st)).equals(st));
-  assert.equal(encodeState(decodeState(encodeX1(st))), encodeX2(st));
+  assert.ok(decodeState(encodeSlots(st)).equals(st));
+  assert.equal(encodeState(decodeState(encodeSlots(st))), encodeX2(st));
 });
 
 test("state codes: positions turns can't reach are refused by X2 with a reason, kept as X1", () => {
@@ -362,7 +368,7 @@ test("state codes: positions turns can't reach are refused by X2 with a reason, 
   }
   assert.match(unreachableReason(swapTwins)!, /swapped/);
   assert.throws(() => encodeX2(swapTwins), /swapped/);
-  assert.equal(encodeState(swapTwins), encodeX1(swapTwins));
+  assert.equal(encodeState(swapTwins), encodeSlots(swapTwins));
   assert.ok(decodeState(encodeState(swapTwins)).equals(swapTwins));
 
   const twisted = State.solved();
