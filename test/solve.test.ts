@@ -1,13 +1,14 @@
 // The step-by-step solver (src/core/solve.ts).
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isHomeX, isSolved } from "../src/core/analyze.ts";
 import { fitColors, visibleColors } from "../src/core/edit.ts";
 import { DIRS } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
-import { nextStep, planLessons, planSteps, readSolveAnswers, solveContext, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
+import { METHODS, nextStep, planLessons, planSteps, readSolveAnswers, solveContext, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
 import { guideMotion } from "../src/core/solve-effects.ts";
 import { planMessages } from "../src/web/planner.ts";
 
@@ -22,15 +23,15 @@ const scrambled = (rnd: (n: number) => number) => {
   for (let i = 5 + rnd(40); i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
   return st;
 };
-/** What shows on every face of every slot whose piece is not in `except`. */
-const look = (st: State, except: Set<number>) => {
-  let out = "";
-  for (let s = 0; s < NUM_SLOTS; s++) {
-    if (st.occ[s] < 0 || except.has(st.occ[s])) out += "|";
-    else for (let d = 0; d < 6; d++) out += st.colorAt(s, d) ?? "-";
+/** What shows in slots whose pieces the step leaves alone. */
+function checkEffects(before: State, after: State, step: SolveStep) {
+  const named = new Set([...step.moved.map(([from]) => before.occ[from]), ...step.free.map((slot) => before.occ[slot])]);
+  const was = before.appearanceKey(), now = after.appearanceKey();
+  for (let slot = 0; slot < before.occ.length; slot++) {
+    const appearance = (st: State, key: string) => st.occ[slot] < 0 || named.has(st.occ[slot]) ? "" : key[slot];
+    assert.equal(appearance(after, now), appearance(before, was), `${step.alg} changes only what it names at ${before.puzzle.slotName(slot)}`);
   }
-  return out;
-};
+}
 const usage = { turns: 0, back: 0 };
 const LAYER_CORE = ["coreTop", "coreTopC", "coreMiddle", "coreBottom", "coreBottomC"];
 /** How many core pieces of the i-th layer stage's kind are where they belong in st. */
@@ -95,9 +96,7 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
     usage.turns += step.turns.length;
     for (const t of step.turns) if (/^[Bb]/.test(turnName(t))) usage.back++;
     if (["corners", "edges"].includes(step.stage)) assert.ok(!/[bBSE]/.test(step.alg.slice(step.alg.indexOf(":") + 1)), `the cycle in ${step.alg} has no back turn and no S or E`);
-    // Every piece the step doesn't name, or free, shows the same in the same slot.
-    const named = new Set([...step.moved.map(([from]) => before.occ[from]), ...step.free.map((s) => before.occ[s])]);
-    assert.equal(look(seen, named), look(before, named), `${step.alg} changes only what it names`);
+    checkEffects(before, seen, step);
     if (LAYER_CORE.includes(step.stage)) {
       // One more piece of the stage's kind where it belongs, and every earlier kind kept.
       const k = LAYER_CORE.indexOf(step.stage);
@@ -128,7 +127,7 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
   return st;
 }
 
-test("solve: both puzzle guides keep their operation order, lesson counts and turn counts", () => {
+test("solve: the grid guides keep their operation order, lesson counts and turn counts", () => {
   const xcube = after("R E' L F M L M M M F D R E' M U E' E' S");
   const cube3 = State.solved(CUBE3);
   assert.ok(applyTurns(cube3, parseAlg("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F", CUBE3)).ok);
@@ -429,4 +428,56 @@ test("solve: the guide's plan says why, for a position turns can't reach", () =>
   const messages = [...planMessages(1, encodeState(st), "kinds")];
   assert.equal(messages.length, 1);
   assert.ok("error" in messages[0] && /turns can't reach/.test(messages[0].error));
+});
+
+test("solve: every method solves sampled positions and lessons change only the named pieces", () => {
+  let sawFinalCenters = false, sawEarlyCenters = false;
+  for (const puzzle of METHODS.keys()) {
+    const rnd = random(187);
+    for (let i = 0; i < 12; i++) {
+      const st = State.solved(puzzle);
+      for (let n = 0; n < 25; n++) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      const lessons = [...planLessons(st)];
+      const centers = lessons.findIndex((step) => step.stage === "cubeCenters");
+      const lastLayer = lessons.findIndex((step) => step.stage.startsWith("cubeBottom"));
+      if (centers >= 0 && lastLayer >= 0) {
+        assert.ok(centers < lastLayer);
+        sawEarlyCenters = true;
+      }
+      const final = lessons.findIndex((step) => step.stage === "cubeFinalCenters");
+      if (final >= 0 && lastLayer >= 0) {
+        assert.ok(lessons.slice(final).every((step) => step.stage === "cubeFinalCenters" || step.stage === "regrip"));
+        sawFinalCenters = true;
+      }
+      for (const step of lessons) {
+        const before = st.clone();
+        assert.ok(applyTurns(st, step.turns).ok);
+        if (step.stage === "regrip" || step.stage === "hold") continue;
+        checkEffects(before, st, step);
+        if (step.stage === "cubeCenters" || step.stage === "cubeFinalCenters") {
+          assert.ok(step.moved.length && step.moved.every(([from, to]) =>
+            from === to && puzzle.pieces[before.occ[from]].kind === "center"));
+          assert.deepEqual(step.free, []);
+        }
+      }
+      assert.ok(isSolved(st), puzzle.name);
+      if (puzzle === AXIS_CUBE) assert.ok(st.ori.every((ori) => ori === st.ori[0]), "every center is upright in this hold");
+    }
+  }
+  assert.ok(sawEarlyCenters && sawFinalCenters);
+});
+
+test("solve: sampled 3x3x3 steps, turns and goals match the guide before it was shared", () => {
+  let seed = 9382;
+  const rand = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
+  // Both operation and lesson plans from the pre-Axis guide revision.
+  const plans = createHash("sha256");
+  for (let i = 0; i < 12; i++) {
+    const st = State.solved(CUBE3);
+    const alg = Array.from({ length: 25 }, () => "RLUDFBMESxyz"[rand(12)] + ["", "2", "'"][rand(3)]).join(" ");
+    applyTurns(st, parseAlg(alg, CUBE3));
+    const top = i % 2 ? "W" : undefined;
+    plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }) + "\n");
+  }
+  assert.equal(plans.digest("hex"), "cd789279ec5f5f26fd80fddab623a88caa697caee280ab8f5f6ff96096cfa800");
 });

@@ -594,6 +594,6 @@ export const xcubeMethod: SolveMethod = {
     ],
   }],
   setup: (_st, answers) => ({ mode: answers.order === "layers" ? "layers" : "kinds" }),
-  center: xcubeCenter,
+  centerName: (st, direction) => COLOR_NAME[xcubeCenter(st, direction)],
   operations: xcubeOperations,
 };

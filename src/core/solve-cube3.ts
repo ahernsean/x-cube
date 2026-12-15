@@ -1,33 +1,58 @@
-// A layer-by-layer solve anchored on the starting top color. Each search follows only
+// A layer-by-layer solve anchored on the starting center. Each search follows only
 // the four pieces of its stage, using turn sequences that preserve earlier goals.
 import { CUBE3_ALGORITHMS } from "./algorithms.ts";
+import { centerStages } from "./solve-centers.ts";
 import { pieceStickerColors } from "./piece-faces.ts";
 import { isSolved } from "./analyze.ts";
 import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
-import { CUBE3, COLOR_NAME, FACE_COLOR, applyTurns, type Color, type State } from "./puzzle.ts";
+import { COLOR_NAME, applyTurns, type Color, type PuzzleDef, type State } from "./puzzle.ts";
 import { taughtAlgorithms, type SolveAction } from "./solve-algorithms.ts";
 import { bestSolveGrip, FACE_EASE, solveMotion, workingLayerCost } from "./solve-ease.ts";
 import { describeChanges } from "./solve-effects.ts";
 import { shortestPoseRoute } from "./solve-search.ts";
-import type { SolveContext, SolveLesson, SolveMethod, SolveOperation, SolveStep } from "./solve.ts";
+import type { SolveAnchor, SolveContext, SolveLesson, SolveMethod, SolveOperation, SolveStep } from "./solve.ts";
 
 const FACES = "RLUDFB";
-const SLOTS = CUBE3.slotPos;
-const motion = solveMotion(CUBE3, FACE_EASE);
-const { grips: GRIPS, poseSlots: POSE_SLOT } = motion;
-const algorithms = taughtAlgorithms(motion);
 const QUARTERS = ["", "2", "'"];
-
 const UP = 2, DOWN = 3;
-// The 3x3x3 guide names each grid layer by its single outward-facing center sticker.
-const cube3Center = (st: State, direction: number): Color => st.colorAt(CUBE3.slotAt(DIRS[direction]), direction)!;
 
-const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, CUBE3) }));
-const cornerPositions = [
-  ...algorithms.variants(CUBE3_ALGORITHMS.cornerCycle.alg, "corner cycle", true),
-  ...algorithms.variants(CUBE3_ALGORITHMS.cornerSwap.alg, "corner swap", true),
-];
+interface LayerWords {
+  label: (name: string, center: string) => string;
+  goals: Record<"edges" | "corners" | "edge orientation" | "corner positions" | "corner orientations" | "edge positions", LayerStage["goal"]>;
+}
+
+interface LayerMethodOptions extends Pick<SolveMethod, "questions" | "setup"> {
+  anchor(st: State, direction: number): SolveAnchor;
+  centerName(st: State, direction: number): string;
+  followColor?(st: State, direction: number): Color;
+  words: LayerWords;
+  centerAlgorithms?: readonly { alg: string }[];
+}
+
+export const colorLayerWords: LayerWords = {
+  label: (name, center) => `${center[0].toUpperCase()}${center.slice(1)} ${name}`,
+  goals: {
+    edges: (color) => `Make the ${color} cross with every edge solved`,
+    corners: (color) => `Place and orient the ${color} corners`,
+    "edge orientation": (color) => `Make the ${color} cross`,
+    "corner positions": (color) => `Put the ${color} corners in their positions`,
+    "corner orientations": (color, facing) => `Turn the ${color} corners so ${color} faces ${facing}`,
+    "edge positions": (color) => `Solve the ${color} edges`,
+  },
+};
+
+export const centerLayerWords: LayerWords = {
+  label: (name, center) => `${name[0].toUpperCase()}${name.slice(1)} around ${center}`,
+  goals: {
+    edges: (center) => `Solve the edges around ${center}`,
+    corners: (center) => `Solve the corners around ${center}`,
+    "edge orientation": (center) => `Orient the edges around ${center}`,
+    "corner positions": (center) => `Place the corners around ${center}`,
+    "corner orientations": (center) => `Orient the corners around ${center}`,
+    "edge positions": (center) => `Solve the edges around ${center}`,
+  },
+};
 
 type Criterion = "solved" | "down" | "position";
 interface LayerStage {
@@ -40,131 +65,156 @@ interface LayerStage {
   moves: SolveAction[];
 }
 
-// The last-layer algorithms are written with the working layer on top. The
-// inverted variants express them in the starting layer order before the search
-// prices each route in the hold a person would actually use.
-const STAGES: LayerStage[] = [
-  { stage: "cubeTopEdges", name: "edges", goal: (color) => `Make the ${color} cross with every edge solved`, kind: "edge", level: 1, criterion: "solved",
-    moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, CUBE3) }))) },
-  { stage: "cubeTopCorners", name: "corners", goal: (color) => `Place and orient the ${color} corners`, kind: "corner", level: 1, criterion: "solved",
-    moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.cornerTrigger.alg, "corner trigger"), ...algorithms.variants(CUBE3_ALGORITHMS.cornerTriggerFront.alg, "corner trigger")] },
-  { stage: "cubeSideEdges", name: "Side edges", goal: () => "Solve the edges in the middle layer", kind: "edge", level: 0, criterion: "solved",
-    moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.insertRight.alg, "middle-layer insertion", true), ...algorithms.variants(CUBE3_ALGORITHMS.insertLeft.alg, "middle-layer insertion", true)] },
-  { stage: "cubeBottomEdgeOrientation", name: "edge orientation", goal: (color) => `Make the ${color} cross`, kind: "edge", level: -1, criterion: "down",
-    moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.edgeOrientation.alg, "edge-orientation algorithm", true)] },
-  { stage: "cubeBottomCornerPositions", name: "corner positions", goal: (color) => `Put the ${color} corners in their positions`, kind: "corner", level: -1, criterion: "position",
-    moves: [...bottom, ...cornerPositions] },
-  { stage: "cubeBottomCornerOrientation", name: "corner orientations", goal: (color, facing) => `Turn the ${color} corners so ${color} faces ${facing}`, kind: "corner", level: -1, criterion: "solved",
-    moves: [...bottom, ...cornerPositions, ...algorithms.variants(CUBE3_ALGORITHMS.sune.alg, "Sune", true, "inverse Sune")] },
-  { stage: "cubeBottomEdgePositions", name: "edge positions", goal: (color) => `Solve the ${color} edges`, kind: "edge", level: -1, criterion: "solved",
-    moves: algorithms.variants(CUBE3_ALGORITHMS.uPermutation.alg, "U-permutation", true) },
-];
+export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): SolveMethod {
+  const SLOTS = puzzle.slotPos;
+  const motion = solveMotion(puzzle, FACE_EASE);
+  const { grips: GRIPS, poseSlots: POSE_SLOT } = motion;
+  const algorithms = taughtAlgorithms(motion);
+  const { anchor, centerName, words } = options;
+  let centers: ReturnType<typeof centerStages> | undefined;
+  const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, puzzle) }));
+  const cornerPositions = [
+    ...algorithms.variants(CUBE3_ALGORITHMS.cornerCycle.alg, "corner cycle", true),
+    ...algorithms.variants(CUBE3_ALGORITHMS.cornerSwap.alg, "corner swap", true),
+  ];
 
-function* cube3Operations(state: State, { top = cube3Center(state, UP) }: SolveContext): Generator<SolveOperation> {
-  if (isSolved(state)) return;
-  // One proper rotation carries every center to its current slot. This defines
-  // both the top color and the position each piece must finish in.
-  const actual = state;
-  const flipped = cube3Center(actual, UP) !== top;
-  const normalize = flipped ? GRIPS[4] : GRIPS[0];
-  if (flipped) {
-    state = actual.clone();
-    applyTurns(state, normalize.turns);
-    if (cube3Center(state, UP) !== top) {
-      const side = DIRS.findIndex((pos, d) => actual.colorAt(CUBE3.slotAt(pos), d) === top);
-      const turn = ["z'", "z", "", "", "x", "x'"][side];
-      yield () => ({ grip: parseAlg(turn, CUBE3) });
-      return;
+  // The last-layer algorithms are written with the working layer on top. The
+  // inverted variants express them in the starting layer order before the search
+  // prices each route in the hold a person would actually use.
+  const STAGES: LayerStage[] = [
+    { stage: "cubeTopEdges", name: "edges", goal: words.goals["edges"], kind: "edge", level: 1, criterion: "solved",
+      moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, puzzle) }))) },
+    { stage: "cubeTopCorners", name: "corners", goal: words.goals["corners"], kind: "corner", level: 1, criterion: "solved",
+      moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.cornerTrigger.alg, "corner trigger"), ...algorithms.variants(CUBE3_ALGORITHMS.cornerTriggerFront.alg, "corner trigger")] },
+    { stage: "cubeSideEdges", name: "Side edges", goal: () => "Solve the edges in the middle layer", kind: "edge", level: 0, criterion: "solved",
+      moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.insertRight.alg, "middle-layer insertion", true), ...algorithms.variants(CUBE3_ALGORITHMS.insertLeft.alg, "middle-layer insertion", true)] },
+    { stage: "cubeBottomEdgeOrientation", name: "edge orientation", goal: words.goals["edge orientation"], kind: "edge", level: -1, criterion: "down",
+      moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.edgeOrientation.alg, "edge-orientation algorithm", true)] },
+    { stage: "cubeBottomCornerPositions", name: "corner positions", goal: words.goals["corner positions"], kind: "corner", level: -1, criterion: "position",
+      moves: [...bottom, ...cornerPositions] },
+    { stage: "cubeBottomCornerOrientation", name: "corner orientations", goal: words.goals["corner orientations"], kind: "corner", level: -1, criterion: "solved",
+      moves: [...bottom, ...cornerPositions, ...algorithms.variants(CUBE3_ALGORITHMS.sune.alg, "Sune", true, "inverse Sune")] },
+    { stage: "cubeBottomEdgePositions", name: "edge positions", goal: words.goals["edge positions"], kind: "edge", level: -1, criterion: "solved",
+      moves: algorithms.variants(CUBE3_ALGORITHMS.uPermutation.alg, "U-permutation", true) },
+  ];
+
+  function* operations(state: State, { top = anchor(state, UP), previous }: SolveContext): Generator<SolveOperation> {
+    if (isSolved(state)) return;
+    // One proper rotation carries every center to its current slot. This defines
+    // both the top color and the position each piece must finish in.
+    const actual = state;
+    const flipped = anchor(actual, UP) !== top;
+    const normalize = flipped ? GRIPS[4] : GRIPS[0];
+    if (flipped) {
+      state = actual.clone();
+      applyTurns(state, normalize.turns);
+      if (anchor(state, UP) !== top) {
+        const side = DIRS.findIndex((_, d) => anchor(actual, d) === top);
+        const turn = ["z'", "z", "", "", "x", "x'"][side];
+        yield () => ({ grip: parseAlg(turn, puzzle) });
+        return;
+      }
     }
-  }
-  const slotOf = CUBE3.pieces.map(({ id }) => state.occ.indexOf(id));
-  const hold = ROTATIONS.findIndex((_, pose) => CUBE3.pieces.every(({ id, kind }) =>
-    kind !== "center" || POSE_SLOT[id][pose] === slotOf[id],
-  ));
-  const localDown = ROT_DIR[ROT_INV[hold] * 6 + 3];
-  for (const stage of STAGES) yield () => {
-    const ids = CUBE3.pieces.filter(({ id, kind }) => kind === stage.kind && SLOTS[POSE_SLOT[id][hold]][1] === stage.level).map(({ id }) => id);
-    const accepts = (id: number, pose: number) => {
-      if (stage.criterion === "down") return ROT_DIR[pose * 6 + localDown] === 3;
-      if (stage.criterion === "position") return POSE_SLOT[id][pose] === POSE_SLOT[id][hold];
-      return pose === hold;
+    const slotOf = puzzle.pieces.map(({ id }) => state.occ.indexOf(id));
+    const hold = ROTATIONS.findIndex((_, pose) => puzzle.pieces.every(({ id, kind }) =>
+      kind !== "center" || POSE_SLOT[id][pose] === slotOf[id],
+    ));
+    const localDown = ROT_DIR[ROT_INV[hold] * 6 + 3];
+    const orientCenters = (lastDirection?: number) => {
+      if (!options.centerAlgorithms) return null;
+      centers ??= centerStages(motion, options.centerAlgorithms, centerName);
+      const actualHold = ROT_MUL[ROT_INV[normalize.rotation] * NUM_ROT + hold];
+      return centers(actual, actualHold, lastDirection);
     };
-    const start = ids.map((id) => state.ori[slotOf[id]]);
-    if (ids.every((id, i) => accepts(id, start[i]))) return null;
-    const best = bestSolveGrip(GRIPS, ({ rotation }) => {
-      const held = ROT_MUL[rotation * NUM_ROT + normalize.rotation];
-      const direction = stage.level > 0 ? UP : DOWN;
-      const below = stage.level !== 0 && ROT_DIR[held * 6 + direction] === DOWN;
-      const actions = stage.moves.map((action) => algorithms.price(action, held, workingLayerCost(below, 1)));
-      const route = shortestPoseRoute(motion, ids, start, accepts, actions, held);
-      if (!route) throw new Error(`Could not finish the ${stage.name.toLowerCase()} step`);
-      return route;
-    })!;
-    if (best.regrip) return { grip: GRIPS[best.regrip].turns };
-    const route = best.candidate.moves.map((i) => stage.moves[i]);
-    const setupLimit = stage.stage === "cubeTopEdges" ? 2 : 3;
-    const progress = actual.clone();
-    const isComplete = (st: State, id: number) =>
-      accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + st.ori[st.occ.indexOf(id)]]);
-    const actions = algorithms.lessons(route, normalize.rotation, setupLimit, (turns) => {
-      const unfinished = ids.filter((id) => !isComplete(progress, id));
-      applyTurns(progress, turns);
-      return unfinished.some((id) => isComplete(progress, id));
-    });
-    const turns = actions.flatMap((action) => action.turns);
-    // Where the pieces go, as the puzzle was held when the operation began.
-    const after = actual.clone();
-    applyTurns(after, actions.flatMap((action) => action.effect));
-    const solved = (st: State, slot: number) => ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === hold;
-    const visible = CUBE3.pieces.filter(({ kind }) => kind !== "center").map(({ id }) => actual.occ.indexOf(id));
-    const effects = describeChanges(actual, after, visible, (id) => ids.includes(id), (_, slot) => solved(after, slot));
-    const layerColor: Color = stage.level < 0 ? FACE_COLOR[FACE_COLOR.indexOf(top) ^ 1] : top;
-    const color = COLOR_NAME[layerColor];
-    const label = stage.level === 0 ? stage.name : `${color[0].toUpperCase()}${color.slice(1)} ${stage.name}`;
-    const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
-    const goalText = stage.goal(color, facing);
-    const stageDone = ids.every((id) => isComplete(progress, id));
-    const lessonState = actual.clone();
-    const complete = (id: number) => accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]]);
-    const lessonSolved = ids.filter((id) => solved(after, after.occ.indexOf(id)));
-    const lessons: SolveLesson[] = actions.map((action, index) => {
-      if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
-      const unfinished = ids.filter((id) => !complete(id));
-      applyTurns(lessonState, action.effect);
-      // Landing means solved, in place and turned, not only meeting the stage's goal (an
-      // edge oriented, a corner in position), and staying so through the operation.
-      const lands = lessonSolved.filter((id) => solved(lessonState, lessonState.occ.indexOf(id)));
-      // A piece is named only when it is the one piece this checkpoint finishes.
-      const finished = stage.criterion === "solved" ? unfinished.filter(complete) : [];
-      const placed = finished.length === 1 ? finished[0] : undefined;
-      const piece = placed === undefined ? "" : pieceStickerColors(CUBE3.pieces[placed]).map((c) => COLOR_NAME[c]).join("-");
-      const last = index === actions.length - 1 && stageDone;
-      const result = piece ? ` to solve the ${piece} ${stage.kind}`
-        : last ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
-      const next = actions.slice(index + 1).find((a) => a.name)?.name;
-      const goal = action.name ? `Use the ${action.name}${result}`
-        : piece ? `Solve the ${piece} ${stage.kind}`
-        : last ? goalText
-        : next ? `Turn the working layer to set up the ${next}`
-        : "Position the highlighted edges for the next turns";
-      return { turns: action.turns.length, goal, lands, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
-    });
-    // Edges are placed by matching their stickers to the face centers.
-    const referenceCenters = stage.criterion === "solved" && stage.kind === "edge"
-      ? [...new Set(ids.flatMap((id) => pieceStickerColors(CUBE3.pieces[id])))]
-      : [];
-    return { stage: stage.stage, label, referenceCenters, followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, CUBE3), turns, lessons, lessonFocus: ids, lessonSolved,
-      ...effects, parts: [{ name: "turns", turns: turns.length }], regrip: "" };
-  };
-}
+    const piecesSolved = puzzle.pieces.every(({ id, kind }) => kind === "center" || state.ori[slotOf[id]] === hold);
+    for (const stage of STAGES) {
+      if (stage.stage === "cubeBottomEdgeOrientation" && !piecesSolved &&
+          !STAGES.some((s) => s.level === -1 && s.stage === previous)) {
+        yield () => orientCenters(flipped ? UP : DOWN);
+      }
+      yield () => {
+        const ids = puzzle.pieces.filter(({ id, kind }) => kind === stage.kind && SLOTS[POSE_SLOT[id][hold]][1] === stage.level).map(({ id }) => id);
+        const accepts = (id: number, pose: number) => {
+          if (stage.criterion === "down") return ROT_DIR[pose * 6 + localDown] === 3;
+          if (stage.criterion === "position") return POSE_SLOT[id][pose] === POSE_SLOT[id][hold];
+          return pose === hold;
+        };
+        const start = ids.map((id) => state.ori[slotOf[id]]);
+        if (ids.every((id, i) => accepts(id, start[i]))) return null;
+        const best = bestSolveGrip(GRIPS, ({ rotation }) => {
+          const held = ROT_MUL[rotation * NUM_ROT + normalize.rotation];
+          const direction = stage.level > 0 ? UP : DOWN;
+          const below = stage.level !== 0 && ROT_DIR[held * 6 + direction] === DOWN;
+          const actions = stage.moves.map((action) => algorithms.price(action, held, workingLayerCost(below, 1)));
+          const route = shortestPoseRoute(motion, ids, start, accepts, actions, held);
+          if (!route) throw new Error(`Could not finish the ${stage.name.toLowerCase()} step`);
+          return route;
+        })!;
+        if (best.regrip) return { grip: GRIPS[best.regrip].turns };
+        const route = best.candidate.moves.map((i) => stage.moves[i]);
+        const setupLimit = stage.stage === "cubeTopEdges" ? 2 : 3;
+        const progress = actual.clone();
+        const isComplete = (st: State, id: number) =>
+          accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + st.ori[st.occ.indexOf(id)]]);
+        const actions = algorithms.lessons(route, normalize.rotation, setupLimit, (turns) => {
+          const unfinished = ids.filter((id) => !isComplete(progress, id));
+          applyTurns(progress, turns);
+          return unfinished.some((id) => isComplete(progress, id));
+        });
+        const turns = actions.flatMap((action) => action.turns);
+        // Where the pieces go, as the puzzle was held when the operation began.
+        const after = actual.clone();
+        applyTurns(after, actions.flatMap((action) => action.effect));
+        const solved = (st: State, slot: number) => ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === hold;
+        const visible = puzzle.pieces.filter(({ kind }) => options.centerAlgorithms || kind !== "center").map(({ id }) => actual.occ.indexOf(id));
+        const effects = describeChanges(actual, after, visible, (id) => ids.includes(id), (_, slot) => solved(after, slot));
+        const layer = stage.level < 0 ? DOWN : UP;
+        const layerColor = options.followColor?.(state, layer);
+        const color = centerName(state, layer);
+        const label = stage.level === 0 ? stage.name : words.label(stage.name, color);
+        const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
+        const goalText = stage.goal(color, facing);
+        const stageDone = ids.every((id) => isComplete(progress, id));
+        const lessonState = actual.clone();
+        const complete = (id: number) => accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]]);
+        const lessonSolved = ids.filter((id) => solved(after, after.occ.indexOf(id)));
+        const lessons: SolveLesson[] = actions.map((action, index) => {
+          if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
+          const unfinished = ids.filter((id) => !complete(id));
+          applyTurns(lessonState, action.effect);
+          // Landing means solved, in place and turned, not only meeting the stage's goal (an
+          // edge oriented, a corner in position), and staying so through the operation.
+          const lands = lessonSolved.filter((id) => solved(lessonState, lessonState.occ.indexOf(id)));
+          // A piece is named only when it is the one piece this checkpoint finishes.
+          const finished = stage.criterion === "solved" ? unfinished.filter(complete) : [];
+          const placed = finished.length === 1 ? finished[0] : undefined;
+          const piece = placed === undefined ? "" : pieceStickerColors(puzzle.pieces[placed]).map((c) => COLOR_NAME[c]).join("-");
+          const last = index === actions.length - 1 && stageDone;
+          const result = piece ? ` to solve the ${piece} ${stage.kind}`
+            : last ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
+          const next = actions.slice(index + 1).find((a) => a.name)?.name;
+          const goal = action.name ? `Use the ${action.name}${result}`
+            : piece ? `Solve the ${piece} ${stage.kind}`
+            : last ? goalText
+            : next ? `Turn the working layer to set up the ${next}`
+            : "Position the highlighted edges for the next turns";
+          return { turns: action.turns.length, goal, lands, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
+        });
+        // Edges are placed by matching their stickers to the face centers.
+        const matchEdges = stage.criterion === "solved" && stage.kind === "edge";
+        const referenceCenters = layerColor && matchEdges ? [...new Set(ids.flatMap((id) => pieceStickerColors(puzzle.pieces[id])))] : [];
+        const referenceCenterPieces = !layerColor && matchEdges ? puzzle.pieces.filter(({ id, kind }) => {
+          if (kind !== "center") return false;
+          const center = SLOTS[POSE_SLOT[id][hold]];
+          return ids.some((edge) => SLOTS[POSE_SLOT[edge][hold]].every((v, i) => !center[i] || v === center[i]));
+        }).map(({ id }) => id) : [];
+        return { stage: stage.stage, label, referenceCenters, ...(referenceCenterPieces.length ? { referenceCenterPieces } : {}),
+          followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, puzzle), turns, lessons, lessonFocus: ids, lessonSolved,
+          ...effects, parts: [{ name: "turns", turns: turns.length }], regrip: "" };
+      };
+    }
+    yield () => orientCenters();
+  }
 
-export const cube3Method: SolveMethod = {
-  questions: [{
-    id: "startFrom", label: "First layer", default: "white", storageKey: "xcube.solve.cube3.startFrom",
-    answers: [{ id: "white", label: "White" }, { id: "top", label: "The color on top now" }],
-  }],
-  setup: (_st, answers) => ({ top: answers.startFrom === "white" ? "W" : undefined }),
-  center: cube3Center,
-  operations: cube3Operations,
-  initialTop: (st) => cube3Center(st, UP),
-};
+  return { questions: options.questions, setup: options.setup, centerName, operations, initialTop: (st) => anchor(st, UP) };
+}
