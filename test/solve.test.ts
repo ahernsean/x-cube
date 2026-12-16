@@ -477,7 +477,11 @@ test("solve: sampled 3x3x3 steps, turns and goals match the guide before it was 
     const alg = Array.from({ length: 25 }, () => "RLUDFBMESxyz"[rand(12)] + ["", "2", "'"][rand(3)]).join(" ");
     applyTurns(st, parseAlg(alg, CUBE3));
     const top = i % 2 ? "W" : undefined;
-    plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }) + "\n");
+    // Corner steps have since named the centers around their corners, which they keep in
+    // color (tested below); with those left out, the plans are as they were.
+    const before = (_: string, v: any) =>
+      v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
+    plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
   assert.equal(plans.digest("hex"), "cd789279ec5f5f26fd80fddab623a88caa697caee280ab8f5f6ff96096cfa800");
 });
@@ -502,4 +506,20 @@ test("solve: an Axis Cube step depends only on the position, so planning again i
     }
   }
   assert.ok(replans >= 4);
+});
+
+test("solve: a layer's corner step names the centers around its corners, on the Axis Cube and the 3x3x3", () => {
+  // The owner's Axis Cube solve at step 5, Corners around the blue and red center: that
+  // center is up, and the corners are placed against it and the side centers.
+  const st = decodeState("A2:YYCD AOBP BYLS WWGF HKZN OCFH");
+  applyTurns(st, parseAlg("y U' R2 F' U R U2", AXIS_CUBE));
+  const [step] = planSteps(st, "kinds", 4);
+  assert.equal(step.stage, "cubeTopCorners");
+  const up = st.occ[AXIS_CUBE.slotAtXYZ(0, 1, 0)];
+  assert.ok(step.referenceCenterPieces?.includes(up), `the center on top keeps its colors (${step.referenceCenterPieces})`);
+  // The 3x3x3's white corners: the white center among the centers named by color.
+  const cube = State.solved(CUBE3);
+  applyTurns(cube, parseAlg("R U R' U' F2 D L", CUBE3));
+  const corners = [...planSteps(cube, "kinds")].find((s) => s.stage === "cubeTopCorners");
+  assert.ok(corners?.referenceCenters?.includes("W"), `the white center keeps its colors (${corners?.referenceCenters})`);
 });

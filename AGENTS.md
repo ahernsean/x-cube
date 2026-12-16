@@ -1125,7 +1125,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   turns keep their colors (with the extension pieces moving with them as a unit), every other piece it moves or turns is
   darker gray (left for later steps), and every piece it leaves as it was is gray, even one it applies to that is not yet
   where it belongs (stickers and flat-view tiles; one gray for every color at each
-  level, so a gray white can't be taken for a white). **Full color**, a small switch beside
+  level, so a gray white can't be taken for a white). In a layer step that places edges or corners (the 3x3x3's and the Axis Cube's), the centers around their spots keep their colors too, though they don't move: the pieces are placed against them, and the step's goal names the center on top. **Full color**, a small switch beside
   the counts and kept on the device, turns the grays off: every piece keeps its colors
   and its glow, for someone who wants to match the screen to the puzzle in hand
   rather than see what a step is for; the paths stay. Before the step's first turn, **paths** in the 3D view

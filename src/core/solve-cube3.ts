@@ -203,10 +203,11 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
             : "Position the highlighted edges for the next turns";
           return { turns: action.turns.length, goal, lands, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
         });
-        // Edges are placed by matching their stickers to the face centers.
-        const matchEdges = stage.criterion === "solved" && stage.kind === "edge";
-        const referenceCenters = layerColor && matchEdges ? [...new Set(ids.flatMap((id) => pieceStickerColors(puzzle.pieces[id])))] : [];
-        const referenceCenterPieces = !layerColor && matchEdges ? puzzle.pieces.filter(({ id, kind }) => {
+        // Edges and corners are placed by matching their stickers to the face centers around
+        // their spots, so those centers keep their colors in the step guide.
+        const matchCenters = stage.criterion === "solved" && (stage.kind === "edge" || stage.kind === "corner");
+        const referenceCenters = layerColor && matchCenters ? [...new Set(ids.flatMap((id) => pieceStickerColors(puzzle.pieces[id])))] : [];
+        const referenceCenterPieces = !layerColor && matchCenters ? puzzle.pieces.filter(({ id, kind }) => {
           if (kind !== "center") return false;
           const center = SLOTS[POSE_SLOT[id][hold]];
           return ids.some((edge) => SLOTS[POSE_SLOT[edge][hold]].every((v, i) => !center[i] || v === center[i]));
