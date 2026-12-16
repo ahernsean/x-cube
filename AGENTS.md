@@ -1128,7 +1128,17 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   level, so a gray white can't be taken for a white). In a layer step that places edges or corners, the centers they are placed against keep their colors too, though they don't move: on the 3x3x3 the centers around their spots, whose colors they match; on the Axis Cube only the center the step's goal names, in the layer being solved (the side centers have nothing to do with the step, and colored, the owner took them for part of it). **Full color**, a small switch beside
   the counts and kept on the device, turns the grays off: every piece keeps its colors
   and its glow, for someone who wants to match the screen to the puzzle in hand
-  rather than see what a step is for; the paths stay. Before the step's first turn, **paths** in the 3D view
+  rather than see what a step is for; the paths stay.
+  **What the paths are for** (the owner's rule): a step's paths and flying pieces give a
+  mental image of what the step does to the puzzle as a whole: "it cycles these three
+  pieces like this", "it flips this piece around", "it makes a simple turn about this
+  face". A clear, simple image is the goal. Keeping a path clear of other pieces helps
+  that image, but it isn't the goal: where clearance and a simple image conflict, the simple
+  image wins. So a piece one turn moves follows a plain circle about the turn's axis even
+  where it passes behind other pieces. Don't add rules that make a path avoid pieces at
+  the cost of that image (earlier sessions did, more than once, and the owner had to ask
+  for the plain circle again each time).
+  Before the step's first turn, **paths** in the 3D view
   show where each piece it moves will go and how it will be turned: a path follows one of
   the piece's stickers, in that sticker's color with a dark casing, leaving the sticker and
   coming onto the same piece face in its new pose within 45 degrees of that face's
