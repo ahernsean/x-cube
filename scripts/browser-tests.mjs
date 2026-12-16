@@ -5392,6 +5392,32 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
     `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
 }, { motion: true });
 
+labTest("guide: the Debug panel's arc settings redraw a step's paths", async ({ page, check, probe, settle }) => {
+  // The owner's iPad position: an Axis Cube top-edge step, U' R2, where each piece moves by one turn.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:YYCD AOBP BYLS WWGF HKZN OCFH", turns: "y U' R2", cursor: 1,
+    view: [0.08313, -0.70019, -0.08265, 0.70426], solving: true, solveAnswers: {}, solveTop: 4, order: "kinds",
+    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U' R2", shown: true }] }));
+  let g = null;
+  for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  const length = (g) => g.pathPoints.reduce((n, pts) => n + pts.slice(1).reduce((m, p, k) => m + Math.hypot(...p.map((v, i) => v - pts[k][i])), 0), 0);
+  const at = async (settings) => {
+    for (const [key, value] of Object.entries(settings)) check(await probe("setTunable", key, value), `${key} is a setting`);
+    await settle();
+    return length(await probe("guide"));
+  };
+  const plain = length(g);
+  const swept = await at({ "guide.arcSwept": true });
+  check(swept < plain * 0.8, `turning the layer with the piece shortens the paths (${swept.toFixed(1)} against ${plain.toFixed(1)})`);
+  const back = await at({ "guide.arcSwept": false });
+  check(Math.abs(back - plain) < 1e-6, `switching it off draws the paths as before (${back.toFixed(1)})`);
+  const through = await at({ "guide.arcMargin": 0 });
+  check(through < plain * 0.8, `with no clearance the arcs are taken (${through.toFixed(1)})`);
+  const risen = await at({ "guide.arcMargin": 0, "guide.arcRise": 0.2, "guide.arcLift": 0.6 });
+  check(Math.abs(risen - through) > 0.1, `a higher lift and a rise before swinging change the arcs (${risen.toFixed(1)} against ${through.toFixed(1)})`);
+});
+
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {
   const { line, next } = guideHelpers(page, settle);
   // One corner 3-cycle away from solved: the step is that cycle undone, written as a commutator.

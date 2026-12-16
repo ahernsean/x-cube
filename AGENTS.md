@@ -630,7 +630,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. The **FPS** switch (group Drawing,
+  Lighting), as an example of a setting in use. The step guide's arcs along one turn of a layer have four there for now (group Step guide): whether the layer's pieces turn with the arc when it is checked for clearance (`guide.arcSwept`, off by default), how much of the way a piece rises before it swings (`guide.arcRise`), the lowest lift tried (`guide.arcLift`), and how far an arc keeps from the puzzle (`guide.arcMargin`; at 0 every single-turn move takes the arc). A change draws every step's paths again. The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or

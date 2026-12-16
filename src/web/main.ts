@@ -7949,6 +7949,8 @@ interface StickerPath {
 interface Spin {
   axis: Vec3;
   angle: number;
+  /** The slots of the layer that turns with the piece, when the step's turn that moves it is known. */
+  layer?: number[];
 }
 
 /**
@@ -7971,19 +7973,19 @@ function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, 
     let angle = 2 * Math.atan2(sin, q.w) * Math.sign(v.getComponent(k));
     if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
     if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
-    // A half turn goes either way: the way the step's first turn about that axis that
-    // moves this piece goes (in D F U2, the U2 that carries a top piece, not the D).
-    if (Math.abs(Math.abs(angle) - Math.PI) < 1e-3) {
-      const sim = st.clone();
-      const turn = step.turns.find((x) => {
-        const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
-        applyTurn(sim, x);
-        const now = sim.occ.indexOf(id);
-        return P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k && (now !== was || sim.ori[now] !== wasOri);
-      });
-      if (turn) angle = Math.PI * Math.sign(turnAngle(turn));
-    }
-    spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle });
+    // The step's first turn about that axis that moves this piece (in D F U2, the U2 that
+    // carries a top piece, not the D). A half turn goes the way it goes, and its layer
+    // turns with the piece.
+    const sim = st.clone();
+    const turn = step.turns.find((x) => {
+      const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
+      applyTurn(sim, x);
+      const now = sim.occ.indexOf(id);
+      return P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k && (now !== was || sim.ori[now] !== wasOri);
+    });
+    if (turn && Math.abs(Math.abs(angle) - Math.PI) < 1e-3) angle = Math.PI * Math.sign(turnAngle(turn));
+    const layer = turn && P.moves[turn.def].slots.includes(s) ? [...P.moves[turn.def].slots] : undefined;
+    spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle, layer });
   });
   return spins;
 }
@@ -8045,6 +8047,22 @@ function solidClearance(planes: ReturnType<typeof guideSolids>[number]["planes"]
  * points that are inside the puzzle, away from the route's ends; `effort` is the route's
  * place in the list; `length` its length; `turning` how much it turns in all.
  */
+// Settings for the arc a piece takes along one turn of its layer (`route`), tuned by eye.
+// A change draws every step's paths again.
+const redoGuidePaths = () => {
+  for (const g of trail) if (g.arrows.length) g.arrows = stickerPaths(g.from, g.step);
+  drawGuide.key = "\0"; // matches no key, so the paths are drawn again
+  render();
+};
+const arcSwept = tunable("guide.arcSwept", { label: "Arcs turn the layer", group: "Step guide", default: false, onChange: redoGuidePaths,
+  help: "On, an arc along one turn of a layer only has to clear the layer's pieces as they turn with it, so it stays short where the layer's shape changes as it turns. Off, it must clear the puzzle as it is before the turn, and goes the long way where it can't." });
+const arcRise = tunable("guide.arcRise", { label: "Rise before swinging", group: "Step guide", default: 0, min: 0, max: 0.3, step: 0.01, onChange: redoGuidePaths,
+  help: "The share of an arc a piece spends coming straight out before it swings around, and going straight in at the end. At 0 it swings at once where that clears, else it waits 0.1 or 0.15 of the way." });
+const arcLift = tunable("guide.arcLift", { label: "Lowest lift", group: "Step guide", default: 0.3, min: 0.05, max: 1.5, step: 0.05, onChange: redoGuidePaths,
+  help: "How far above its sticker, in pieces, an arc rises at least. Higher arcs are tried, 0.05 at a time, until one clears." });
+const arcMargin = tunable("guide.arcMargin", { label: "Arc clearance", group: "Step guide", default: 0.32, min: 0, max: 0.5, step: 0.01, onChange: redoGuidePaths,
+  help: "How far, in pieces, an arc must keep from the puzzle (less near its ends). At 0 it may pass through the puzzle, so every single-turn move takes the arc." });
+
 function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<typeof guideSolids> | undefined, spin?: Spin) {
   const n0 = new THREE.Vector3(...start.normal), n1 = new THREE.Vector3(...end.normal);
   const a = new THREE.Vector3(...start.point).addScaledVector(n0, 0.02);
@@ -8062,20 +8080,20 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
   const MARGIN = 0.32, LEAN = 0.7, POINTS = 40;
   // The future sticker can land where a piece is now. Omit the body covering
   // that endpoint when routing; the drawing still ghosts the hidden part.
-  const boxGrid = () => {
+  const boxGrid = (keep: (slot: number) => boolean = () => true) => {
     const p1 = P.slotPos[end.slot];
     const beyond = P.slotAtXYZ(p1[0] + end.normal[0], p1[1] + end.normal[1], p1[2] + end.normal[2]);
     const solid = new Uint8Array(125);
     solid[62] = 1; // The core joins the centers.
-    st.occ.forEach((id, s) => id >= 0 && s !== beyond && (solid[(P.slotPos[s][0] + 2) * 25 + (P.slotPos[s][1] + 2) * 5 + P.slotPos[s][2] + 2] = 1));
+    st.occ.forEach((id, s) => id >= 0 && s !== beyond && keep(s) && (solid[(P.slotPos[s][0] + 2) * 25 + (P.slotPos[s][1] + 2) * 5 + P.slotPos[s][2] + 2] = 1));
     return solid;
   };
   const FAR = 1;
   const away = new THREE.Vector3();
   const obstacles = solids?.filter(({ planes }) => solidClearance(planes, b.x, b.y, b.z).distance > 0);
-  const convexClearance = (p: any) => {
+  const convexClearance = (p: any, among = obstacles!) => {
     let best = FAR;
-    for (const { pos, planes, radius } of obstacles!) {
+    for (const { pos, planes, radius } of among) {
       if (Math.abs(p.x - pos[0]) > radius + best || Math.abs(p.y - pos[1]) > radius + best || Math.abs(p.z - pos[2]) > radius + best) continue;
       const { distance, normal } = solidClearance(planes, p.x, p.y, p.z);
       if (distance < best) {
@@ -8087,7 +8105,7 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
   };
   // Unit cells have exact, cheap distance queries against their box-shaped pieces.
   const solid = obstacles ? undefined : boxGrid();
-  const clearance = solid ? (p: any) => {
+  const gridClearance = (p: any, solid: Uint8Array) => {
     let best = FAR * FAR;
     const cx = Math.round(p.x), cy = Math.round(p.y), cz = Math.round(p.z);
     for (let i = cx - 1; i <= cx + 1; i++) {
@@ -8108,7 +8126,8 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     if (best > 1e-6) away.divideScalar(best);
     else away.copy(p).normalize(); // inside a piece: out from the puzzle's center
     return best;
-  } : convexClearance;
+  };
+  const clearance = solid ? (p: any) => gridClearance(p, solid) : (p: any) => convexClearance(p);
   // A route starts as an arc well outside the puzzle and is then pulled tight like an
   // elastic band: each point moves toward the middle of its neighbors, and back out of
   // whatever it is pulled into. So it ends as the shortest way of its kind around the
@@ -8207,10 +8226,27 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
       const t = i / (POINTS - 1);
       const bump = lift * (hold ? 1 - (1 - Math.min(1, Math.min(t, 1 - t) / (3 * hold))) ** 2 : 1 - (1 - Math.sin(Math.PI * t)) ** 4);
       const u = Math.min(1, Math.max(0, (t - hold) / (1 - 2 * hold))), turned = u * u * (3 - 2 * u);
-      const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * (hold ? turned : t));
-      return a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), bump);
+      const share = hold ? turned : t;
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * share);
+      return Object.assign(a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), bump), { share });
     });
-    const clear = (pts: any[]) => pts.every((p) => clearance(p) >= Math.min(MARGIN, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
+    // With Arcs turn the layer on, the layer turns with the piece, as a hand turning it
+    // carries its other pieces out of the way: a point of the arc is clear of them as they
+    // are turned as far as it has. Off, the arc is tested against the puzzle as it is at the
+    // step's start, which a layer that looks different turned (the Axis Cube's always, the
+    // X-Cube's with an extension on one side) fills where its pieces were.
+    const layer = new Set(arcSwept.value ? spin.layer ?? [] : []);
+    const fixedGrid = solid && boxGrid((slot) => !layer.has(slot)), layerGrid = solid && boxGrid((slot) => layer.has(slot));
+    if (layerGrid) layerGrid[62] = 0;
+    const fixedSolids = obstacles?.filter(({ slot }) => !layer.has(slot)), layerSolids = obstacles?.filter(({ slot }) => layer.has(slot));
+    const back = new THREE.Vector3(), unturn = new THREE.Quaternion();
+    const sweptClearance = (p: any) => {
+      if (!layer.size) return clearance(p);
+      back.copy(p).applyQuaternion(unturn.setFromAxisAngle(axis, -spin.angle * p.share));
+      return solid ? Math.min(gridClearance(p, fixedGrid!), gridClearance(back, layerGrid!))
+        : Math.min(convexClearance(p, fixedSolids), convexClearance(back, layerSolids));
+    };
+    const clear = (pts: any[]) => pts.every((p) => sweptClearance(p) >= Math.min(arcMargin.value, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
     // Off straight out at most 44 degrees, where the guide's checks sample it: a
     // twenty-fourth of the way along, at each end.
     const COS44 = Math.cos((44 * Math.PI) / 180);
@@ -8220,8 +8256,9 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     };
     // Turning at once if any lift clears, the lowest; the turn held back, as little as
     // clears, only where none does.
-    for (const hold of [0, 0.1, 0.15])
-      for (let lift = 0.3; lift < ROOM; lift += 0.05) {
+    const rise = arcRise.value;
+    for (const hold of [rise, ...[0.1, 0.15].filter((h) => h > rise)])
+      for (let lift = arcLift.value; lift < ROOM; lift += 0.05) {
         const pts = arc(lift, hold);
         if (pts.some((p) => p.length() > ROOM + SLACK)) break;
         if (clear(pts) && steep(pts)) return pts;
@@ -9846,6 +9883,8 @@ function installProbe() {
     drawLog: () => drawLog.slice(),
     // Declares a setting for the Debug panel (spec as tunable takes it, without onChange), so a test can show each kind.
     declareTunable: (key: string, spec: any) => void tunable(key, spec),
+    /** Sets a Debug panel setting, as its control does. */
+    setTunable: (key: string, value: any) => setTunable(key, value),
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).
