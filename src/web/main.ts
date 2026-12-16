@@ -7657,11 +7657,16 @@ function spinTurns(curve: any, spin: Spin, from: any): any[] {
   for (let k = 1; k <= RUNNER_STEPS; k++) {
     const p = flat(k / RUNNER_STEPS);
     if (p.lengthSq() > 1e-8 && before.lengthSq() > 1e-8) around += Math.atan2(new THREE.Vector3().crossVectors(before, p).dot(axis), before.dot(p));
-    angles.push(around);
+    // Never back against the turn: a sticker tipped toward the turn's axis (the Axis
+    // Cube's) first moves back around it as it rises straight out.
+    angles.push(Math.sign(spin.angle) * Math.max(Math.sign(spin.angle) * around, Math.sign(spin.angle) * angles[k - 1]));
     before = p;
   }
-  // Exactly the turn by the end, whatever rounding the path's sampling left.
-  const scale = Math.abs(around) > 1e-6 ? spin.angle / around : 0;
+  // Exactly the turn by the end, whatever rounding the path's sampling left. A path that
+  // goes around the axis the other way, or not at all, turns the copy evenly along it
+  // instead: never against the layer's own turn.
+  const last = angles[RUNNER_STEPS];
+  const scale = last * spin.angle > 1e-6 ? spin.angle / last : 0;
   return angles.map((a, k) => new THREE.Quaternion().setFromAxisAngle(axis, scale ? a * scale : (spin.angle * k) / RUNNER_STEPS).multiply(from));
 }
 
@@ -7814,8 +7819,8 @@ function makeArrows(paths: StickerPath[]) {
     if (!reduceMotion && !p.layer) {
       const copy = unitCopy(p);
       const followed = stickerFace(p.piece, p.face)!.normal;
-      const turns = p.spin ? spinTurns(curve, p.spin, oriQuaternion(p.fromOri)) : runnerTurns(curve, new THREE.Vector3(...p.startFace.normal), n1, oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
-      group.userData.runners.push({ copy, curve, followed, turns });
+      const turns = p.turn ? spinTurns(curve, p.turn, oriQuaternion(p.fromOri)) : runnerTurns(curve, new THREE.Vector3(...p.startFace.normal), n1, oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
+      group.userData.runners.push({ copy, curve, followed, turns, turn: p.turn });
     }
   }
   /**
@@ -7955,8 +7960,10 @@ interface StickerPath {
   turning: number;
   /** The most its heading turns over one piece's width, in radians. */
   bend: number;
-  /** For a path along one turn of its layer, that turn: the flying copy turns with it. */
+  /** For a path along one turn of its layer, that turn. */
   spin?: Spin;
+  /** For a piece one turn of its layer moves, that turn, whatever its path: the flying copy turns the way it goes. */
+  turn?: Spin;
 }
 
 /**
@@ -8295,7 +8302,9 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
         return Object.assign(a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), y), { share });
       });
     };
-    const clear = (pts: any[]) => pts.every((p) => sweptClearance(p) >= Math.min(arcMargin.value, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
+    // How far the arc falls short of the clearance it must keep, where it falls shortest: 0 if clear.
+    const short = (pts: any[]) => Math.max(0, ...pts.map((p) => Math.min(arcMargin.value, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - sweptClearance(p)));
+    const clear = (pts: any[]) => short(pts) <= 1e-3;
     // Off straight out at most 44 degrees, where the guide's checks sample it: a
     // twenty-fourth of the way along, at each end.
     const COS44 = Math.cos((44 * Math.PI) / 180);
@@ -8305,14 +8314,21 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     };
     // Turning at once if any lift clears, the lowest; the turn held back, as little as
     // clears, only where none does.
+    // A piece a single turn moves takes an arc, the way the turn goes, even where none
+    // clears: the one that comes nearest (a route around the puzzle instead cut across a
+    // face, and its flying piece turned against the turn).
     const rise = arcRise.value;
+    let nearest: { pts: any[]; by: number } | null = null;
     for (const hold of arcBend.value > 0 ? [0] : [rise, ...[0.1, 0.15].filter((h) => h > rise)])
       for (let lift = arcLift.value; lift < ROOM; lift += 0.05) {
         const pts = arcBend.value > 0 ? rounded(lift) : arc(lift, hold);
         if (pts.some((p) => p.length() > ROOM + SLACK)) break;
-        if (clear(pts) && steep(pts)) return pts;
+        if (!steep(pts)) continue;
+        const by = short(pts);
+        if (by <= 1e-3) return pts;
+        if (!nearest || by < nearest.by - 1e-3) nearest = { pts, by };
       }
-    return null;
+    return nearest?.pts ?? null;
   })() : null;
   // The arcs to start from: the short way around, and for ends on opposite sides of the
   // puzzle, by way of each of the six directions.
@@ -8485,7 +8501,7 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
       // Favor paths on the sides that Home shows.
       const score = r.cost - 0.6 * homeWeight(startFace.normal) - 0.3 * homeWeight(endFace.normal);
       const others = slot === from ? unit : [from, ...unit.filter((x) => x !== slot)];
-      if (score < bestScore) [best, bestScore] = [{ from: slot, startFace, to: toSlot, endFace, face: d, color, lands, dashed, piece: st.occ[slot], fromOri: st.ori[slot], toOri: after.ori[toSlot], unit: others.length ? offsets(slot, others) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined }, score];
+      if (score < bestScore) [best, bestScore] = [{ from: slot, startFace, to: toSlot, endFace, face: d, color, lands, dashed, piece: st.occ[slot], fromOri: st.ori[slot], toOri: after.ori[toSlot], unit: others.length ? offsets(slot, others) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined, turn: spin }, score];
     }
     if (best) out.push(best);
   }
@@ -10143,12 +10159,30 @@ function installProbe() {
         paths: guide.arrows.map((p) => `${p.color} ${P.slotName(p.from)}/${probeFaceName(p.startFace.normal, p.face)} > ${P.slotName(p.to)}/${probeFaceName(p.endFace.normal, p.face)}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
         /** How many pieces fly together on each path (a core piece with the extension pieces against it is three, two or three). */
         units: guide.arrows.filter((p) => !p.layer).map((p) => 1 + (p.unit?.length ?? 0)),
+        /** For each path, whether it is an arc along the one turn that moves its piece. */
+        arcs: guide.arrows.map((p) => !!p.spin),
         /**
          * Each piece that turns in place: its slot, how far the disc says it turns (degrees,
          * right-handed about the axis out through it), how far its flying piece has turned
          * halfway through its flight, and how far out along the axis the flying piece is
          * at 25 even times of its flight.
          */
+        /**
+         * Each flying piece one turn of a layer moves: that turn (degrees, right-handed about
+         * its axis), and whether the piece only ever turns that way along its flight.
+         */
+        turnsWith: guideArrows?.visible
+          ? guideArrows.userData.runners.filter((r: any) => r.turn).map((r: any) => {
+              const axis = new THREE.Vector3(...r.turn.axis);
+              const about = (q: any) => {
+                const d = q.clone().multiply(r.turns[0].clone().invert());
+                return 2 * Math.atan2(new THREE.Vector3(d.x, d.y, d.z).dot(axis), d.w);
+              };
+              const angles = r.turns.map(about);
+              const way = Math.sign(r.turn.angle);
+              return { angle: Math.round((r.turn.angle * 180) / Math.PI), withTurn: angles.every((x: number, k: number) => !k || way * (x - angles[k - 1]) > -1e-3) };
+            })
+          : [],
         twists: guideArrows?.visible
           ? guideArrows.userData.runners.filter((r: any) => r.twist).map((r: any) => {
               const q = r.turns[RUNNER_STEPS / 2].clone().multiply(r.turns[0].clone().invert());

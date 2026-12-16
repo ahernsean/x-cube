@@ -1169,8 +1169,12 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   rising on until three times that, so it bends into the swing gradually, only
   where no arc turning at once clears, and as little as clears (an arc that
   swung around as it rose ran into the notch's sides, and the owner saw the short way
-  taken for a `U2`). Where no lift clears within the room the view shows (an X-Cube
-  layer's extension in the way), the short way around is taken. It starts as an arc well outside the
+  taken for a `U2`). Where no lift clears, the arc that comes nearest to clearing is
+  taken, so a piece one turn moves always follows that turn (a route around the puzzle cut
+  across a face, and its flying piece turned against the turn); only where no arc stays
+  within the room the view shows is the short way around taken. Either way its flying piece
+  turns only the way the layer turns, never back (a sticker tipped toward the axis, as the
+  Axis Cube's are, first moves back around it as it rises). Any other path starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six
   directions) and is pulled tight like an elastic band: each point moves toward the
   middle of its neighbors and back out of whatever it is pulled into, keeping a margin

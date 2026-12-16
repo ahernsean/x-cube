@@ -5448,7 +5448,16 @@ labTest("guide: the Debug panel's arc settings redraw a step's paths", async ({ 
   await at({ "guide.arcBend": 0.6 });
   const round = tightest(await probe("guide"));
   check(round > sharp * 1.5, `a bend radius rounds the arcs' sharpest bends (${round.toFixed(2)} against ${sharp.toFixed(2)})`);
-});
+  // A clearance no arc keeps: each piece still takes an arc, and its flying piece turns
+  // only the way its layer turns (a route around the puzzle cut across a face, and its
+  // flying piece turned against the turn).
+  for (const swept of [true, false]) {
+    await at({ "guide.arcSwept": swept, "guide.arcRise": 0.3, "guide.arcLift": 0.1, "guide.arcBend": 1, "guide.arcMargin": 0.5 });
+    const g = await probe("guide");
+    check(g.arcs.length > 0 && g.arcs.every(Boolean), `with no arc clear, every path is still an arc (Arcs turn the layer ${swept ? "on" : "off"}: ${JSON.stringify(g.arcs)})`);
+    check(g.turnsWith.length === g.arcs.length && g.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(g.turnsWith)})`);
+  }
+}, { motion: true });
 
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {
   const { line, next } = guideHelpers(page, settle);
