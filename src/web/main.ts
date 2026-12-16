@@ -1344,6 +1344,20 @@ function setSceneHeight(px: number | null) {
 }
 
 /**
+ * While the 3D view is dragged taller, the panels may run off the bottom of the screen, and
+ * a swipe on a panel scrolls only the panel (on an iPad it never went on to scroll the page,
+ * so the bottom of the Debug panel couldn't be reached). So a touch on the panels or the
+ * tabs (once the finger lifts, so the page doesn't move under it), or a tab picked, scrolls the page to show the panels whole, as far as their top
+ * allows.
+ */
+function revealPanels() {
+  if (WIDE.matches || !document.documentElement.classList.contains("scene-sized")) return;
+  const r = $("stack-col").getBoundingClientRect();
+  const by = Math.min(r.bottom - innerHeight, r.top);
+  if (by > 1) window.scrollBy({ top: by, behavior: reduceMotionView() ? "auto" : "smooth" });
+}
+
+/**
  * The grip on the 3D view's bottom edge: dragging it sets the view's height, kept on the
  * device; a double tap puts back the layout's own height.
  */
@@ -4213,7 +4227,11 @@ function setupTabs() {
     const anchor = before.filter(({ p }) => !p.hidden).sort((a, b) => away(a.r) - away(b.r))[0];
     if (anchor) window.scrollBy(0, anchor.p.getBoundingClientRect().top - anchor.r.top);
   };
-  for (const t of tabs) t.addEventListener("click", () => show(t, true));
+  for (const t of tabs) t.addEventListener("click", () => {
+    show(t, true);
+    revealPanels();
+  });
+  for (const el of [stack, $("tabs")]) for (const type of ["touchend", "pointerup"]) el.addEventListener(type, revealPanels, { passive: true });
   // A swipe across the panels: the tab of the panel nearest in view is marked at once, as
   // the panels move, not when they come to rest.
   const nearest = () => visibleTabs().reduce((a, b) => (Math.abs(offsetIn(panelOf(a), stack) - stack.scrollLeft) <= Math.abs(offsetIn(panelOf(b), stack) - stack.scrollLeft) ? a : b));

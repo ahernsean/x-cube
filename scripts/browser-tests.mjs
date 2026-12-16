@@ -1333,6 +1333,18 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
   check(JSON.stringify(await labels()) === JSON.stringify(labelsBefore), `the edge labels keep their size (${await labels()}, ${labelsBefore} before)`);
   check(await overscroll() === "auto", `dragged tall, a swipe on a panel at its end goes on to scroll the page, so the bottom of a panel can be reached (${await overscroll()})`);
   check(below.stackH >= 0.4 * 844 - 1 && Math.abs(below.panelH - below.stackH) < 12, `the panels keep room to be used (${below.stackH}, panel ${below.panelH})`);
+  // A tab picked, or a finger lifted from the panels, brings the panels on screen whole,
+  // since on an iPad a swipe on a panel never scrolled the page.
+  for (const [what, act] of [
+    ["a tab picked", () => page.locator('[data-tab="turn"]').dispatchEvent("click")],
+    ["a finger lifted from a panel", () => page.locator("#panel-turn").dispatchEvent("touchend")],
+  ]) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await act();
+    await page.waitForFunction(() => document.getElementById("stack-col").getBoundingClientRect().bottom <= innerHeight + 1, null, { timeout: 3000 }).catch(() => {});
+    const shown = await layout();
+    check(shown.stackBottom <= shown.h + 1 && shown.stackTop >= 0, `${what} scrolls the page to show the panels whole (${shown.stackTop} to ${shown.stackBottom} of ${shown.h})`);
+  }
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   const scrolled = await layout();
   check(scrolled.stackBottom <= scrolled.h + 1 && scrolled.stackTop >= 0, `scrolled down, the panels show whole (${scrolled.stackTop} to ${scrolled.stackBottom} of ${scrolled.h})`);
