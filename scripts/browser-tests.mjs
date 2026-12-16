@@ -5407,7 +5407,7 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
     `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
 }, { motion: true });
 
-labTest("guide: the Debug panel's arc settings redraw a step's paths", async ({ page, check, probe, settle }) => {
+labTest("guide: a piece one turn moves follows a plain circle, and the Debug panel's arc settings redraw it", async ({ page, check, probe, settle }) => {
   // The owner's iPad position: an Axis Cube top-edge step, U' R2, where each piece moves by one turn.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
@@ -5422,7 +5422,19 @@ labTest("guide: the Debug panel's arc settings redraw a step's paths", async ({ 
     await settle();
     return length(await probe("guide"));
   };
-  const plain = length(g);
+  // Plain circles, the default, ignore what is around them: no clearance changes them.
+  const circle = length(g);
+  const circleArcs = g.arcs;
+  check(circleArcs.length > 0 && circleArcs.every(Boolean), `with plain circles every path is an arc (${JSON.stringify(circleArcs)})`);
+  const circleClear = await at({ "guide.arcMargin": 0.5 });
+  check(Math.abs(circleClear - circle) < 1e-6, `a plain circle doesn't change with the clearance (${circleClear.toFixed(2)} against ${circle.toFixed(2)})`);
+  const wider = await at({ "guide.arcCircleLift": 0.7 });
+  check(wider > circle * 1.05, `a higher circle lift draws longer paths (${wider.toFixed(2)} against ${circle.toFixed(2)})`);
+  const circled = await probe("guide");
+  check(circled.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(circled.turnsWith)})`);
+  await at({ "guide.arcCircleLift": 0.4, "guide.arcMargin": 0.32 });
+  // The arcs shaped to clear the puzzle.
+  const plain = await at({ "guide.arcCircle": false });
   const swept = await at({ "guide.arcSwept": true });
   check(swept < plain * 0.8, `turning the layer with the piece shortens the paths (${swept.toFixed(1)} against ${plain.toFixed(1)})`);
   const back = await at({ "guide.arcSwept": false });
@@ -5809,10 +5821,9 @@ labTest("guide: dashed paths, the order switch, a layered core step, and a turn 
 
 labTest("guide: a path goes the short way around the puzzle, at an even speed", async ({ page, check, probe, settle }) => {
   // Out of shape, the first top-to-bottom step from here is R2, which takes a white core
-  // edge from the bottom of the right side to its top. The spot above where its white
-  // sticker will be is filled until the turn takes that piece away. Its sticker faces down
-  // between two pieces, so its path rises straight out before it swings around the right
-  // layer by the front, the way R2 turns.
+  // edge from the bottom of the right side to its top. Its path is a plain circle about the
+  // x axis, in the right layer, by the front, the way R2 turns: off its sticker, around at
+  // one distance from the axis, and back onto its new face.
   await page.locator("summary", { hasText: "State code" }).click();
   await page.fill("#code", "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL");
   await page.click("#import");
@@ -5824,7 +5835,10 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   const g = await probe("guide");
   const k = g.paths.findIndex((t) => /DR\/D > UR\/U/.test(t));
   const pts = g.pathPoints[k] ?? [];
-  check(g.alg === "R2" && k >= 0 && pts.length === 25 && pts.every(([x]) => Math.abs(x - 1) < 0.05) && pts[12][2] > 2.5 && Math.abs(pts[2][2]) < 0.05 && g.pathsThrough === 0, `the path from the bottom of the right side to its top rises straight out and goes around the right layer by the front, through nothing but the piece the turn takes away (${g.alg}; ${g.paths.join("; ")}; ${JSON.stringify(pts)})`);
+  const fromAxis = pts.map(([, y, z]) => Math.hypot(y, z));
+  const around = fromAxis.slice(4, 21);
+  check(g.alg === "R2" && k >= 0 && pts.length === 25 && pts.every(([x]) => Math.abs(x - 1) < 0.05) && pts[12][2] > 1.8 && Math.max(...around) - Math.min(...around) < 0.05 && fromAxis[12] > fromAxis[0] + 0.3,
+    `the path from the bottom of the right side to its top is a plain circle about the x axis, in the right layer, by the front (${g.alg}; ${g.paths.join("; ")}; ${JSON.stringify(pts)})`);
   // The flying copies' places at equal times are equally far apart (a chord across a
   // bend is a little shorter than the path), on every path; and no path leaves the view.
   const gaps = g.pathPoints.map((path) => path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1], q[2] - path[i][2])));

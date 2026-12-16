@@ -8079,6 +8079,10 @@ const redoGuidePaths = () => {
   drawGuide.key = "\0"; // matches no key, so the paths are drawn again
   render();
 };
+const arcCircle = tunable("guide.arcCircle", { label: "Plain circles", group: "Step guide", default: true, onChange: redoGuidePaths,
+  help: "On, a piece one turn moves follows a plain circle about the turn's axis, a little off the puzzle, whatever is around it. Off, its arc is shaped to clear the puzzle by the settings below." });
+const arcCircleLift = tunable("guide.arcCircleLift", { label: "Circle lift", group: "Step guide", default: 0.4, min: 0.02, max: 0.8, step: 0.01, onChange: redoGuidePaths,
+  help: "How far off its sticker, in pieces, a plain circle runs." });
 const arcSwept = tunable("guide.arcSwept", { label: "Arcs turn the layer", group: "Step guide", default: false, onChange: redoGuidePaths,
   help: "On, an arc along one turn of a layer only has to clear the layer's pieces as they turn with it, so it stays short where the layer's shape changes as it turns. Off, it must clear the puzzle as it is before the turn, and goes the long way where it can't." });
 const arcRise = tunable("guide.arcRise", { label: "Rise before swinging", group: "Step guide", default: 0, min: 0, max: 0.3, step: 0.01, onChange: redoGuidePaths,
@@ -8278,12 +8282,12 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     // each corner rounded along a circle of that radius (less where the lift or the swing
     // is shorter), so it never bends more sharply than that. It is laid out flat, with the
     // swing's length measured at the lift's height, then wrapped around the axis.
-    const rounded = (lift: number) => {
+    const rounded = (lift: number, bend = arcBend.value) => {
       const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
       const top = a.clone().addScaledVector(n0, lift);
       const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
       const wide = swing * radius;
-      const r = Math.min(arcBend.value, lift, wide / 2);
+      const r = Math.min(bend, lift, wide / 2);
       const legs = [lift - r, (Math.PI / 2) * r, wide - 2 * r, (Math.PI / 2) * r, lift - r];
       const whole = legs.reduce((x, y) => x + y, 0);
       return Array.from({ length: POINTS }, (_, i) => {
@@ -8317,6 +8321,11 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     // A piece a single turn moves takes an arc, the way the turn goes, even where none
     // clears: the one that comes nearest (a route around the puzzle instead cut across a
     // face, and its flying piece turned against the turn).
+    // A plain circle about the axis, as the layer turns it: the sticker's middle lifted a
+    // little off it, rounding into the circle and out of it along a quarter circle of that
+    // lift. It says "the piece only turns about this axis", so it is the same whatever is
+    // around it, even where it passes behind other pieces (drawn faintly there).
+    if (arcCircle.value) return rounded(arcCircleLift.value, arcCircleLift.value);
     const rise = arcRise.value;
     let nearest: { pts: any[]; by: number } | null = null;
     for (const hold of arcBend.value > 0 ? [0] : [rise, ...[0.1, 0.15].filter((h) => h > rise)])

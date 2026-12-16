@@ -630,7 +630,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. The step guide's arcs along one turn of a layer have five there for now (group Step guide): whether the layer's pieces turn with the arc when it is checked for clearance (`guide.arcSwept`, off by default), how much of the way a piece rises before it swings (`guide.arcRise`), the lowest lift tried (`guide.arcLift`), how far an arc keeps from the puzzle (`guide.arcMargin`; at 0 every single-turn move takes the arc), and a bend radius (`guide.arcBend`): above 0, the arc rises straight out, swings at its lift and comes straight down, each corner rounded along a circle of that radius, where the shape the other settings give bends within about a tenth of a piece. A change draws every step's paths again. The **FPS** switch (group Drawing,
+  Lighting), as an example of a setting in use. The step guide's arcs along one turn of a layer have seven there for now (group Step guide): whether they are plain circles (`guide.arcCircle`, on by default) and how far off the sticker a circle runs (`guide.arcCircleLift`, 0.4), and, for arcs shaped to clear the puzzle instead, whether the layer's pieces turn with the arc when it is checked for clearance (`guide.arcSwept`, off by default), how much of the way a piece rises before it swings (`guide.arcRise`), the lowest lift tried (`guide.arcLift`), how far an arc keeps from the puzzle (`guide.arcMargin`; at 0 every single-turn move takes the arc), and a bend radius (`guide.arcBend`): above 0, the arc rises straight out, swings at its lift and comes straight down, each corner rounded along a circle of that radius, where the shape the other settings give bends within about a tenth of a piece. A change draws every step's paths again. The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
@@ -1158,7 +1158,13 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   around the puzzle's piece shapes (`route`). A piece whose move through the step is one quarter or half
   turn about the x, y or z axis (however many turns the step makes) has its path along
   that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
-  layer, lifted off the sticker along the sticker's own facing as it turns (away from the
+  layer. By default the arc is a plain circle about the axis, whatever is around it (the
+  owner's "think of their movement like this"): it leaves the sticker straight out, rounds
+  into the circle along a quarter circle as wide as its lift (0.4 of a piece; lower, a
+  long path's bend jumped more than 50 degrees between one stride of its flying piece and
+  the next), and comes onto the new face the same way; where it passes behind pieces it
+  is drawn faintly. With Plain circles off in the Debug panel, the arc is shaped to clear
+  the puzzle instead: lifted off the sticker along the sticker's own facing as it turns (away from the
   axis left a corner's side sticker at a slant, and the arc was dropped), just enough to
   clear the puzzle and to leave and arrive within 45 degrees of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
   which the owner read as a swing out of the layer). A half turn goes the way the step's
