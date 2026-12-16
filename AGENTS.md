@@ -1223,7 +1223,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   casting and taking shadows, its pieces hiding each other as solid ones do) flies along its path, turning as the piece will turn (it leaves showing its
   stickers as they are and arrives showing them as they will be), rests where it
   arrives, vanishes, and after a short gap the loop starts again; none of this moves
-  where the device asks for reduced motion. Only the pieces the step applies to have
+  where the device asks for reduced motion. With **Land in place** (`guide.landFade`, a
+  Debug panel switch, on for now while the owner tries it; `LANDED_LOOP`), the loop shows
+  the step's result on the puzzle itself: each piece a copy leaves fades out as the copy
+  lifts off; when the copies arrive, each grows to full size in the spot it lands in while
+  the piece there fades out (whatever moves that piece: only in a cycle has it already
+  left); the result holds a moment, then the puzzle fades back to where the step starts.
+  A fading piece is drawn by a stand-in, a full-size copy of it as drawn, while the piece
+  itself is left out of the 3D view (`landingFades`); the flat view keeps it. A piece that
+  turns in place lands in its own spot. A landed copy is a flying piece, not a piece of
+  the puzzle: it keeps its colors whatever the step's grays, and has no glow. Only the pieces the step applies to have
   glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second
   drawing that passes only behind what is already drawn, without the path's dark

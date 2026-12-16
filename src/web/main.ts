@@ -1723,8 +1723,16 @@ function drawPuzzleView(cam: any) {
   if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
   else volumeOcclusion.update(pivot, false);
   puzzleReflections.update(pivot, renderer);
-  if (glow3dOn() && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
-  renderer.render(scene, cam);
+  // With Land in place, a piece fading as the step's copies leave or land on it is drawn
+  // by its stand-in instead (the flat view still shows it).
+  const faded = guideArrows?.visible && guideArrows.userData.fades ? guideArrows.userData.fades.map((f: any) => meshes[f.piece]).filter((m: any) => m?.userData.guideFaded && m.visible) : [];
+  for (const m of faded) m.visible = false;
+  try {
+    if (glow3dOn() && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
+    renderer.render(scene, cam);
+  } finally {
+    for (const m of faded) m.visible = true;
+  }
 }
 
 /**
@@ -2237,23 +2245,7 @@ function frame(now?: number) {
   }
   tickAnimation();
   tickSettle();
-  if (guideArrows?.visible) {
-    // One loop: the copies travel (eased at both ends), rest where they arrive, vanish, and
-    // after a short gap start again.
-    const { TRAVEL, REST, GAP } = GUIDE_LOOP;
-    const at = performance.now() % (TRAVEL + REST + GAP);
-    const t = Math.min(1, at / TRAVEL);
-    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    const shown = at < TRAVEL + REST;
-    for (const r of guideArrows.userData.runners) {
-      r.copy.visible = shown;
-      // A twist in place eases each of its parts itself, so it goes by the loop's plain time.
-      const u = r.raw ? t : e;
-      r.copy.position.copy(r.place ? r.place(u) : runnerPoint(r, u));
-      const at = Math.min(RUNNER_STEPS - 1e-9, u * RUNNER_STEPS), k = Math.floor(at);
-      r.copy.quaternion.copy(r.turns[k]).slerp(r.turns[k + 1], at - k);
-    }
-  }
+  if (guideArrows?.visible) placeGuideCopies(performance.now());
   const puzzleMoving = puzzleIsMoving();
   const moving = puzzleMoving || guideArrows?.visible;
   stepShapeAnim();
@@ -7634,7 +7626,7 @@ function drawGuide() {
       });
     }
     if (within) {
-      guideArrows = makeArrows(g!.arrows);
+      guideArrows = makeArrows(g!.arrows, g!.from);
       guideArrows.visible = app.cursor === g!.start && !anim && !queue.length;
       pivot.add(guideArrows);
     }
@@ -7725,7 +7717,7 @@ function spinTurns(curve: any, spin: Spin, from: any): any[] {
 /** Where a flying copy is when it has gone the share e of its way: by distance along its path, so it neither lingers nor rushes. */
 const runnerPoint = (r: { curve: any }, e: number) => r.curve.getPointAt(e);
 
-function makeArrows(paths: StickerPath[]) {
+function makeArrows(paths: StickerPath[], st?: State) {
   const group = new THREE.Group();
   group.userData.count = paths.length;
   group.userData.runners = [];
@@ -7772,6 +7764,8 @@ function makeArrows(paths: StickerPath[]) {
       for (const ghost of [true, false]) {
         const m = new THREE.Mesh(geo, mat.clone());
         Object.assign(m.material, { transparent: true, depthWrite: !ghost, opacity: ghost ? GHOST : 1, depthFunc: ghost ? THREE.GreaterDepth : THREE.LessEqualDepth });
+        m.material.userData.full = m.material.opacity;
+        m.material.userData.ghost = ghost;
         if (ghost) m.material.side = THREE.FrontSide;
         else m.castShadow = m.receiveShadow = true;
         place?.(m);
@@ -7872,7 +7866,7 @@ function makeArrows(paths: StickerPath[]) {
       const copy = unitCopy(p);
       const followed = stickerFace(p.piece, p.face)!.normal;
       const turns = p.turn ? spinTurns(curve, p.turn, oriQuaternion(p.fromOri)) : runnerTurns(curve, new THREE.Vector3(...p.startFace.normal), n1, oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
-      group.userData.runners.push({ copy, curve, followed, turns, turn: p.turn });
+      group.userData.runners.push({ copy, curve, followed, turns, turn: p.turn, path: p, small: COPY, landAt: new THREE.Vector3(...P.slotPos[p.to]) });
     }
   }
   /**
@@ -7945,9 +7939,66 @@ function makeArrows(paths: StickerPath[]) {
     const turns = Array.from({ length: RUNNER_STEPS + 1 }, (_, k) => new THREE.Quaternion().setFromAxisAngle(axis, angle * turned(k / RUNNER_STEPS)).multiply(from));
     const place = (t: number) => home.clone().lerp(above, t < OUT ? ease(t / OUT) : t > BACK ? ease((1 - t) / (1 - BACK)) : 1);
     const followed = stickerFace(p.piece, p.face)?.normal ?? DIRS[0];
-    group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home } });
+    group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home }, path: p, small: COPY, landAt: home.clone() });
   }
+  if (st && landFade.value && group.userData.runners.length) group.userData.fades = landingFades(st, group);
   return group;
+}
+
+/**
+ * With Land in place, the pieces that fade while the copies fly: each piece a copy leaves
+ * (`departs`, fading as its copy lifts off) and each piece in a spot a copy lands in
+ * (fading as it lands), whatever moves it. Each has a stand-in, a full-size copy of it as it
+ * is drawn, which fades in its place while the piece itself is left out of the 3D view.
+ */
+function landingFades(st: State, group: any) {
+  const nearest = (v: any) => {
+    let best = -1, d = 0.3;
+    P.slotPos.forEach((q, s) => {
+      const dq = v.distanceTo(new THREE.Vector3(...q));
+      if (dq < d) (best = s), (d = dq);
+    });
+    return best;
+  };
+  const departs = new Map<number, boolean>();
+  for (const r of group.userData.runners) {
+    const p: StickerPath = r.path;
+    const undo = oriQuaternion(p.fromOri).invert(), to = oriQuaternion(p.toOri);
+    const parts = [{ from: p.from, to: p.to }, ...(p.unit ?? []).map((o) => {
+      const off = new THREE.Vector3(...o.offset);
+      return { from: nearest(off.clone().add(new THREE.Vector3(...P.slotPos[p.from]))), to: nearest(off.applyQuaternion(undo).applyQuaternion(to).add(new THREE.Vector3(...P.slotPos[p.to]))) };
+    })];
+    for (const { from, to } of parts) {
+      if (from >= 0 && st.occ[from] >= 0) departs.set(st.occ[from], true);
+      if (to >= 0 && st.occ[to] >= 0 && !departs.has(st.occ[to])) departs.set(st.occ[to], false);
+    }
+  }
+  // A piece left by one copy and landed on by another fades as it is left.
+  for (const r of group.userData.runners) if (st.occ[r.path.from] >= 0) departs.set(st.occ[r.path.from], true);
+  return [...departs].map(([piece, leaves]) => {
+    const real = meshes[piece];
+    const stand = new THREE.Group();
+    stand.position.copy(real.position);
+    stand.quaternion.copy(real.quaternion);
+    stand.scale.copy(real.scale);
+    for (const c of real.children) {
+      if (!c.isMesh || c.layers.mask !== 1 || !c.material?.isMeshPhysicalMaterial) continue;
+      const mat = c.material.clone();
+      mat.onBeforeCompile = c.material.onBeforeCompile;
+      mat.customProgramCacheKey = c.material.customProgramCacheKey;
+      Object.assign(mat, { transparent: true, depthWrite: true });
+      const m = new THREE.Mesh(c.geometry.clone(), mat);
+      m.position.copy(c.position);
+      m.quaternion.copy(c.quaternion);
+      m.scale.copy(c.scale);
+      m.renderOrder = 6;
+      m.layers.set(HALO_LAYER);
+      stand.add(m);
+    }
+    stand.visible = false;
+    group.add(stand);
+    return { piece, departs: leaves, stand, shown: 1 };
+  });
 }
 
 /** The share of a whole turn a piece turns in place, on its disc: the page's highlight blue (--accent). */
@@ -7975,6 +8026,52 @@ let noGlow: any = null;
 
 /** The flying copies' loop, in milliseconds. */
 const GUIDE_LOOP = { TRAVEL: 2000, REST: 700, GAP: 300 };
+/**
+ * The loop with Land in place (`guide.landFade`): the copies travel, then each grows to full
+ * size in the spot it lands in (LAND), the step's result holds (HOLD), and the puzzle fades
+ * back to where the step starts (BACK) before the gap.
+ */
+const LANDED_LOOP = { TRAVEL: 2000, LAND: 450, HOLD: 900, BACK: 450, GAP: 300, DEPART: 300 };
+const landFade = tunable("guide.landFade", { label: "Land in place", group: "Step guide", default: true, onChange: () => redoGuidePaths(),
+  help: "On, each flying piece grows to full size in the spot it lands in, the piece there fades out as it lands (a piece fades as its flying copy leaves), the step's result holds a moment, and the puzzle fades back to where the step starts. Off, the small copies rest where they land and vanish." });
+
+/** Where the flying copies are at time `now`, and how far the pieces they leave and land on have faded. */
+function placeGuideCopies(now: number) {
+  const arrows = guideArrows!;
+  const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  const landing = !!arrows.userData.fades;
+  const { TRAVEL, GAP } = GUIDE_LOOP;
+  const L = LANDED_LOOP;
+  const length = landing ? L.TRAVEL + L.LAND + L.HOLD + L.BACK + L.GAP : TRAVEL + GUIDE_LOOP.REST + GAP;
+  const at = now % length;
+  const t = Math.min(1, at / TRAVEL);
+  const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const shown = at < length - (landing ? L.GAP : GAP);
+  // Landing: 0 to 1 as the copies grow into their spots; back: 0 to 1 as the puzzle fades back.
+  const land = landing ? ease((at - L.TRAVEL) / L.LAND) : 0;
+  const back = landing ? ease((at - L.TRAVEL - L.LAND - L.HOLD) / L.BACK) : 0;
+  for (const r of arrows.userData.runners) {
+    r.copy.visible = shown;
+    // A twist in place eases each of its parts itself, so it goes by the loop's plain time.
+    const u = r.raw ? t : e;
+    r.copy.position.copy(r.place ? r.place(u) : runnerPoint(r, u));
+    const k0 = Math.min(RUNNER_STEPS - 1e-9, u * RUNNER_STEPS), k = Math.floor(k0);
+    r.copy.quaternion.copy(r.turns[k]).slerp(r.turns[k + 1], k0 - k);
+    if (!landing) continue;
+    r.copy.position.lerp(r.landAt, land);
+    r.copy.scale.setScalar(r.small + (1 - r.small) * land);
+    // Landed, a copy is a piece of the puzzle: its faint drawing through what is in front goes.
+    r.copy.traverse((o: any) => o.isMesh && (o.material.opacity = o.material.userData.full * (1 - back) * (o.material.userData.ghost ? 1 - land : 1)));
+  }
+  if (!landing) return;
+  for (const f of arrows.userData.fades) {
+    const gone = shown ? (f.departs ? ease(at / L.DEPART) : land) * (1 - back) : 0;
+    f.shown = 1 - gone;
+    meshes[f.piece].userData.guideFaded = gone > 0;
+    f.stand.visible = gone > 0 && gone < 1;
+    f.stand.traverse((o: any) => o.isMesh && (o.material.opacity = 1 - gone));
+  }
+}
 
 /** One sticker's path through a step: from a slot and the direction it faces there, to a slot and facing. */
 interface StickerPath {
@@ -10011,6 +10108,20 @@ function installProbe() {
     declareTunable: (key: string, spec: any) => void tunable(key, spec),
     /** Sets a Debug panel setting, as its control does. */
     setTunable: (key: string, value: any) => setTunable(key, value),
+    /**
+     * Places the step guide's flying copies as at `ms` into their loop, and reports each
+     * copy's scale and how far it is from the spot it lands in, and what the probe's guide
+     * reports as `fades`.
+     */
+    guideAt: (ms: number) => {
+      if (!guideArrows?.visible) return null;
+      placeGuideCopies(ms);
+      requestDraw("probe");
+      return {
+        copies: guideArrows.userData.runners.map((r: any) => ({ scale: Math.round(r.copy.scale.x * 100) / 100, off: Math.round(r.copy.position.distanceTo(r.landAt) * 100) / 100, shown: r.copy.visible })),
+        fades: (guideArrows.userData.fades ?? []).map((f: any) => ({ slot: P.slotName(guide!.from.occ.indexOf(f.piece)), departs: f.departs, shown: Math.round(f.shown * 100) / 100 })),
+      };
+    },
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).
@@ -10232,6 +10343,8 @@ function installProbe() {
          * Each flying piece one turn of a layer moves: that turn (degrees, right-handed about
          * its axis), and whether the piece only ever turns that way along its flight.
          */
+        /** With Land in place, each piece that fades: its slot, whether its copy leaves it, and how much of it shows now (1 whole, 0 gone). */
+        fades: guideArrows?.userData.fades ? guideArrows.userData.fades.map((f: any) => ({ slot: P.slotName(guide!.from.occ.indexOf(f.piece)), departs: f.departs, shown: Math.round(f.shown * 100) / 100 })) : [],
         turnsWith: guideArrows?.visible
           ? guideArrows.userData.runners.filter((r: any) => r.turn).map((r: any) => {
               const axis = new THREE.Vector3(...r.turn.axis);
