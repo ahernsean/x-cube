@@ -1,6 +1,7 @@
 // A layer-by-layer solve anchored on the starting center. Each search follows only
 // the four pieces of its stage, using turn sequences that preserve earlier goals.
 import { CUBE3_ALGORITHMS } from "./algorithms.ts";
+import { centerOnAxis } from "./center-faces.ts";
 import { centerStages } from "./solve-centers.ts";
 import { pieceStickerColors } from "./piece-faces.ts";
 import { isSolved } from "./analyze.ts";
@@ -203,15 +204,15 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
             : "Position the highlighted edges for the next turns";
           return { turns: action.turns.length, goal, lands, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };
         });
-        // Edges and corners are placed by matching their stickers to the face centers around
-        // their spots, so those centers keep their colors in the step guide.
+        // The centers a step's pieces are placed against keep their colors in the step guide.
+        // On a puzzle whose layers follow a color (the 3x3x3), an edge or a corner matches its
+        // stickers to the centers around its spot. Otherwise (the Axis Cube) only the center
+        // the goal names, the one in the layer being solved: the side centers have nothing to
+        // do with the step, and colored, they were taken for part of it.
         const matchCenters = stage.criterion === "solved" && (stage.kind === "edge" || stage.kind === "corner");
         const referenceCenters = layerColor && matchCenters ? [...new Set(ids.flatMap((id) => pieceStickerColors(puzzle.pieces[id])))] : [];
-        const referenceCenterPieces = !layerColor && matchCenters ? puzzle.pieces.filter(({ id, kind }) => {
-          if (kind !== "center") return false;
-          const center = SLOTS[POSE_SLOT[id][hold]];
-          return ids.some((edge) => SLOTS[POSE_SLOT[edge][hold]].every((v, i) => !center[i] || v === center[i]));
-        }).map(({ id }) => id) : [];
+        const named = !layerColor && matchCenters && stage.level !== 0 ? centerOnAxis(state, layer) : undefined;
+        const referenceCenterPieces = named ? [named.piece.id] : [];
         return { stage: stage.stage, label, referenceCenters, ...(referenceCenterPieces.length ? { referenceCenterPieces } : {}),
           followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, puzzle), turns, lessons, lessonFocus: ids, lessonSolved,
           ...effects, parts: [{ name: "turns", turns: turns.length }], regrip: "" };

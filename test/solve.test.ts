@@ -508,15 +508,19 @@ test("solve: an Axis Cube step depends only on the position, so planning again i
   assert.ok(replans >= 4);
 });
 
-test("solve: a layer's corner step names the centers around its corners, on the Axis Cube and the 3x3x3", () => {
-  // The owner's Axis Cube solve at step 5, Corners around the blue and red center: that
-  // center is up, and the corners are placed against it and the side centers.
+test("solve: a layer step names the centers its pieces are placed against: on the Axis Cube the one its goal names, on the 3x3x3 those around them", () => {
+  // The owner's Axis Cube solve at steps 4 and 5, edges and corners around the blue and red
+  // center: only that center, on top, keeps its colors, not the side centers.
   const st = decodeState("A2:YYCD AOBP BYLS WWGF HKZN OCFH");
-  applyTurns(st, parseAlg("y U' R2 F' U R U2", AXIS_CUBE));
+  applyTurns(st, parseAlg("y U' R2 F' U", AXIS_CUBE));
+  const up = st.occ[AXIS_CUBE.slotAtXYZ(0, 1, 0)];
+  const [edges] = planSteps(st, "kinds", 4);
+  assert.equal(edges.stage, "cubeTopEdges");
+  assert.deepEqual(edges.referenceCenterPieces, [up], "the edges step: the center on top alone");
+  applyTurns(st, edges.turns);
   const [step] = planSteps(st, "kinds", 4);
   assert.equal(step.stage, "cubeTopCorners");
-  const up = st.occ[AXIS_CUBE.slotAtXYZ(0, 1, 0)];
-  assert.ok(step.referenceCenterPieces?.includes(up), `the center on top keeps its colors (${step.referenceCenterPieces})`);
+  assert.deepEqual(step.referenceCenterPieces, [st.occ[AXIS_CUBE.slotAtXYZ(0, 1, 0)]], "the corners step: the center on top alone");
   // The 3x3x3's white corners: the white center among the centers named by color.
   const cube = State.solved(CUBE3);
   applyTurns(cube, parseAlg("R U R' U' F2 D L", CUBE3));
