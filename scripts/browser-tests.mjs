@@ -1303,14 +1303,16 @@ labTest("view: dragging the grip under the 3D view changes its height, kept on t
   check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
-labTest("view: a 3D view dragged tall lets the page scroll to the controls under it, and fits the screen again when it turns", async ({ page, check, settle }) => {
+labTest("view: a 3D view dragged tall lets the page scroll to the controls under it, even from a panel, and fits the screen again when it turns", async ({ page, check, settle }) => {
   const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
   const layout = () => page.evaluate(() => {
     const tabs = document.querySelector(".tabs").getBoundingClientRect(), stack = document.getElementById("stack-col").getBoundingClientRect();
     const panel = document.getElementById("panel-start");
     return { scroll: document.documentElement.scrollHeight, h: innerHeight, tabsBottom: tabs.bottom, stackTop: stack.top, stackBottom: stack.bottom, stackH: stack.height, panelH: panel.clientHeight };
   });
+  const overscroll = () => page.$eval("#panel-start", (e) => getComputedStyle(e).overscrollBehaviorY);
   const usual = await layout();
+  check(await overscroll() === "contain", `at the usual height a panel's scroll stops at its end (${await overscroll()})`);
   check(usual.scroll <= usual.h, `the page doesn't scroll at the usual height (${usual.scroll} for ${usual.h})`);
   const labels = () => page.$$eval(".compass .cmp", (els) => els.map((e) => Math.round(e.offsetHeight)));
   const labelsBefore = await labels();
@@ -1329,6 +1331,7 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
   const below = await layout();
   check(below.tabsBottom > below.h && below.scroll > below.h, `the tabs are pushed below the screen and the page can scroll (${below.tabsBottom}, ${below.scroll} for ${below.h})`);
   check(JSON.stringify(await labels()) === JSON.stringify(labelsBefore), `the edge labels keep their size (${await labels()}, ${labelsBefore} before)`);
+  check(await overscroll() === "auto", `dragged tall, a swipe on a panel at its end goes on to scroll the page, so the bottom of a panel can be reached (${await overscroll()})`);
   check(below.stackH >= 0.4 * 844 - 1 && Math.abs(below.panelH - below.stackH) < 12, `the panels keep room to be used (${below.stackH}, panel ${below.panelH})`);
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   const scrolled = await layout();

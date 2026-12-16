@@ -591,7 +591,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   for a finger to scroll the page, since the view takes every touch, and is fitted again
   when the screen changes size, so a phone turned on its side keeps the grip in reach and
   turned back gets the dragged height again; while it is set (`scene-sized` on the root),
-  the page scrolls to whatever it pushes off the bottom, the owner's choice, and the panels
+  the page scrolls to whatever it pushes off the bottom, the owner's choice (a swipe on a panel that has reached its end goes on to scroll the page, which may still hold the rest of the panel below the screen), and the panels
   keep at least 40% of the screen's height), one row with Home (the other view buttons are left out: a tap on an
   edge label does the same) and the hold line, and the
   **playback strip**: the turn list on one row that scrolls sideways (kept so the current
