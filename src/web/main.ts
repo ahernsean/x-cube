@@ -8060,6 +8060,8 @@ const arcRise = tunable("guide.arcRise", { label: "Rise before swinging", group:
   help: "The share of an arc a piece spends coming straight out before it swings around, and going straight in at the end. At 0 it swings at once where that clears, else it waits 0.1 or 0.15 of the way." });
 const arcLift = tunable("guide.arcLift", { label: "Lowest lift", group: "Step guide", default: 0.3, min: 0.05, max: 1.5, step: 0.05, onChange: redoGuidePaths,
   help: "How far above its sticker, in pieces, an arc rises at least. Higher arcs are tried, 0.05 at a time, until one clears." });
+const arcBend = tunable("guide.arcBend", { label: "Bend radius", group: "Step guide", default: 0, min: 0, max: 1, step: 0.05, onChange: redoGuidePaths,
+  help: "Above 0, an arc rises straight out of its sticker, swings along the turn at its lift and comes straight down onto the new face, each corner rounded along a circle of this radius, in pieces, or as large as the lift and the swing allow. Rise before swinging then has no effect. At 0, the arc is shaped as before." });
 const arcMargin = tunable("guide.arcMargin", { label: "Arc clearance", group: "Step guide", default: 0.32, min: 0, max: 0.5, step: 0.01, onChange: redoGuidePaths,
   help: "How far, in pieces, an arc must keep from the puzzle (less near its ends). At 0 it may pass through the puzzle, so every single-turn move takes the arc." });
 
@@ -8246,6 +8248,35 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
       return solid ? Math.min(gridClearance(p, fixedGrid!), gridClearance(back, layerGrid!))
         : Math.min(convexClearance(p, fixedSolids), convexClearance(back, layerSolids));
     };
+    // With a Bend radius, the arc is drawn as a person would draw it: straight out of the
+    // sticker to the lift, along the turn at that height, and straight onto the new face,
+    // each corner rounded along a circle of that radius (less where the lift or the swing
+    // is shorter), so it never bends more sharply than that. It is laid out flat, with the
+    // swing's length measured at the lift's height, then wrapped around the axis.
+    const rounded = (lift: number) => {
+      const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
+      const top = a.clone().addScaledVector(n0, lift);
+      const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
+      const wide = swing * radius;
+      const r = Math.min(arcBend.value, lift, wide / 2);
+      const legs = [lift - r, (Math.PI / 2) * r, wide - 2 * r, (Math.PI / 2) * r, lift - r];
+      const whole = legs.reduce((x, y) => x + y, 0);
+      return Array.from({ length: POINTS }, (_, i) => {
+        let s = (i / (POINTS - 1)) * whole, leg = 0;
+        while (leg < legs.length - 1 && s > legs[leg]) s -= legs[leg++];
+        const f = r > 0 ? s / r : 0;
+        const [x, y] = [
+          [0, s],
+          [r - r * Math.cos(f), lift - r + r * Math.sin(f)],
+          [r + s, lift],
+          [wide - r + r * Math.sin(f), lift - r + r * Math.cos(f)],
+          [wide, lift - r - s],
+        ][leg];
+        const share = wide ? x / wide : 0;
+        const q = new THREE.Quaternion().setFromAxisAngle(axis, sign * swing * share);
+        return Object.assign(a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), y), { share });
+      });
+    };
     const clear = (pts: any[]) => pts.every((p) => sweptClearance(p) >= Math.min(arcMargin.value, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
     // Off straight out at most 44 degrees, where the guide's checks sample it: a
     // twenty-fourth of the way along, at each end.
@@ -8257,9 +8288,9 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     // Turning at once if any lift clears, the lowest; the turn held back, as little as
     // clears, only where none does.
     const rise = arcRise.value;
-    for (const hold of [rise, ...[0.1, 0.15].filter((h) => h > rise)])
+    for (const hold of arcBend.value > 0 ? [0] : [rise, ...[0.1, 0.15].filter((h) => h > rise)])
       for (let lift = arcLift.value; lift < ROOM; lift += 0.05) {
-        const pts = arc(lift, hold);
+        const pts = arcBend.value > 0 ? rounded(lift) : arc(lift, hold);
         if (pts.some((p) => p.length() > ROOM + SLACK)) break;
         if (clear(pts) && steep(pts)) return pts;
       }

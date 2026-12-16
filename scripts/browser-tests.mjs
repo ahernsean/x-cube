@@ -5416,6 +5416,23 @@ labTest("guide: the Debug panel's arc settings redraw a step's paths", async ({ 
   check(through < plain * 0.8, `with no clearance the arcs are taken (${through.toFixed(1)})`);
   const risen = await at({ "guide.arcMargin": 0, "guide.arcRise": 0.2, "guide.arcLift": 0.6 });
   check(Math.abs(risen - through) > 0.1, `a higher lift and a rise before swinging change the arcs (${risen.toFixed(1)} against ${through.toFixed(1)})`);
+  // The tightest bend on any path, as a radius in pieces, from its points.
+  const tightest = (g) => Math.min(...g.pathPoints.map((pts) => {
+    let r = Infinity;
+    for (let k = 1; k + 1 < pts.length; k++) {
+      const u = pts[k].map((v, i) => v - pts[k - 1][i]), w = pts[k + 1].map((v, i) => v - pts[k][i]);
+      const lu = Math.hypot(...u), lw = Math.hypot(...w);
+      const angle = Math.acos(Math.max(-1, Math.min(1, u.reduce((n, x, i) => n + x * w[i], 0) / lu / lw)));
+      if (angle > 1e-3) r = Math.min(r, (lu + lw) / 2 / angle);
+    }
+    return r;
+  }));
+  // The owner's settings, with and without a rounded bend into and out of the swing.
+  await at({ "guide.arcSwept": true, "guide.arcRise": 0.26, "guide.arcLift": 0.9, "guide.arcMargin": 0.09 });
+  const sharp = tightest(await probe("guide"));
+  await at({ "guide.arcBend": 0.6 });
+  const round = tightest(await probe("guide"));
+  check(round > sharp * 1.5, `a bend radius rounds the arcs' sharpest bends (${round.toFixed(2)} against ${sharp.toFixed(2)})`);
 });
 
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {
