@@ -9718,7 +9718,7 @@ function outlineImages(w: number, h: number): [Uint8Array, Uint8Array] {
   return [plain, ringed];
 }
 
-type ProbeHit = { slot: string; face: string | number; sticker: number; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
+type ProbeHit = { slot: string; face: string | number; sticker?: number; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
 
 
 /** What the two passes show at pixel (px, py) from the top left. */
@@ -9735,7 +9735,8 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
   const g = root ?? meshes[piece];
   const slot = P.slotAtXYZ(Math.round(g.position.x), Math.round(g.position.y), Math.round(g.position.z));
   if (!surface) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
-  const sticker = surface.sticker!.index;
+  // A flat view tile for a face without a sticker is drawn dark, with no sticker index.
+  const sticker = surface.sticker?.index;
   const normal = new THREE.Vector3(...surface.normal).applyQuaternion(g.quaternion).toArray() as Vec3;
   const face = probeFaceName(normal, sticker);
   let color = "?", best = Infinity;
@@ -9758,9 +9759,9 @@ function probe3d() {
 }
 
 /** Compass labels are kept for faces that line up with a compass direction. */
-function probeFaceName(normal: Vec3, index: number): string | number {
+function probeFaceName(normal: Vec3, index: number | undefined): string | number {
   const direction = DIRS.findIndex((v) => dot(v, normal) > 1 - 1e-6);
-  return direction < 0 ? index : COMPASS_FACES[direction];
+  return direction >= 0 ? COMPASS_FACES[direction] : index ?? "?";
 }
 
 /** Faces can be addressed by each piece's sticker index. Grid callers may name a world direction. */
