@@ -1422,6 +1422,7 @@ labTest("axis: arrow keys keep the selected tab among visible panels", async ({ 
   const start = page.locator('[data-tab="start"]');
   const turn = page.locator('[data-tab="turn"]');
   const algorithms = page.locator('[data-tab="algs"]');
+  const solve = page.locator('[data-tab="solve"]');
   await start.focus();
   await page.keyboard.press("ArrowRight");
   check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
@@ -1429,19 +1430,23 @@ labTest("axis: arrow keys keep the selected tab among visible panels", async ({ 
   await page.keyboard.press("ArrowRight");
   check(await algorithms.getAttribute("aria-selected") === "true" && await algorithms.evaluate((t) => t === document.activeElement),
     "ArrowRight selects and focuses Algorithms");
+  await page.keyboard.press("ArrowRight");
+  check(await solve.getAttribute("aria-selected") === "true" && await solve.evaluate((t) => t === document.activeElement),
+    "ArrowRight selects and focuses Solve");
 
+  // Flat is hidden on the Axis Cube, so Solve is the last tab.
   await page.evaluate(() => document.addEventListener("keydown", () => {
     const tab = document.querySelector('#tabs [aria-selected="true"]');
     document.getElementById("tabs").dataset.keySelection = `${tab?.dataset.tab} ${tab?.tabIndex}`;
   }, { once: true }));
   await page.keyboard.press("ArrowRight");
-  check(await page.locator("#tabs").getAttribute("data-key-selection") === "algs 0" &&
-    await algorithms.evaluate((t) => t === document.activeElement),
-    "ArrowRight at Algorithms keeps it selected and in the tab order");
+  check(await page.locator("#tabs").getAttribute("data-key-selection") === "solve 0" &&
+    await solve.evaluate((t) => t === document.activeElement),
+    "ArrowRight at Solve keeps it selected and in the tab order");
 
   await page.keyboard.press("ArrowLeft");
-  check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
-    "ArrowLeft moves back to Turn");
+  check(await algorithms.getAttribute("aria-selected") === "true" && await algorithms.evaluate((t) => t === document.activeElement),
+    "ArrowLeft moves back to Algorithms");
 }, { url: hostedUrl });
 
 // Local sticker indices on the Axis Cube's solved shell.
@@ -1452,14 +1457,14 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   const tab = (name) => page.locator(`[data-tab="${name}"]`).click();
   const xcube = await probe("state");
   const sharedHome = await probe("view");
-  await tab("solve");
+  await tab("flat");
   await pick("axis");
   await settle();
   const solved = await probe("state");
   check(/^A2:/.test(solved) && await page.locator("#shape-chip").isVisible(), "the picker opens a solved Axis Cube");
-  check(await page.locator("#edit-start").isVisible() && await page.locator('[data-tab="solve"]').isHidden() &&
+  check(await page.locator("#edit-start").isVisible() && await page.locator('[data-tab="solve"]').isVisible() &&
     await page.locator('[data-tab="flat"]').isHidden() && await page.locator('[data-tab="start"]').getAttribute("aria-selected") === "true",
-  "the picker brings Start and Edit puzzle into view and leaves Solve and Flat out");
+  "the picker brings Start and Edit puzzle into view from Flat, shows Solve and leaves Flat out");
   const layout = await page.locator("#hold").evaluate((e) => ({
     fits: e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     words: e.innerText.replace(/\s+/g, " "),
