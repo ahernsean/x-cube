@@ -513,7 +513,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   and how to read a step's grays and paths), and Edit puzzle (what a tap does with the
   color or the Shape tool picked; drags only tumble). Under the help, **Copy debug info**
   copies, as JSON, what the Lab is showing and doing (`debugInfo`): the start, the turns
-  and the cursor, the view, the solve's steps, the device (user agent, touch points, size),
+  and the cursor, the view, the solve's steps, the device (user agent, touch points, size), the last 30 pointer events and clicks (`taps`: what each landed on, where, the page's zoom, scroll and visual viewport offset, and whether the ⓘ panel was open after it; kept on the device as `xcube.taps`, so the next page's debug info has those from before a reload as `earlierTaps`, for a control that stopped answering),
   and an edit in progress with
   its shape (a state code, X1 when turns can't reach it), pieces taken off and put in,
   paint and problems; once copied, the ⓘ panel closes so the message shows; where the browser won't let it write the clipboard, the text shows selected under the link, to copy by hand, and the panel stays open. It is for the owner to hand to a developer when something looks

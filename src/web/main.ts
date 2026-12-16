@@ -4556,6 +4556,8 @@ function debugInfo(): string {
       lab: "x-cube debug 1",
       at: new Date().toISOString(),
       device: { agent: navigator.userAgent, touch: navigator.maxTouchPoints, width: innerWidth, height: innerHeight, ratio: devicePixelRatio },
+      taps,
+      earlierTaps,
       shaderWarmup: shaderTimings(),
       base: encodeState(app.base),
       turns: formatAlg(app.history, app.base.puzzle),
@@ -5094,6 +5096,55 @@ function fillNotationHelp() {
     `<p class="hint">${esc(note)}</p>`;
 }
 
+/**
+ * The last taps, for debug info: what each pointer event landed on, where, the page's zoom
+ * and scroll then, and whether the 3D view's ⓘ panel was open after it. Kept on the device
+ * too (`xcube.taps`), so taps made before a reload (a page that stopped answering) come
+ * back in the next page's debug info as `earlierTaps`.
+ */
+const TAPS_KEY = "xcube.taps";
+const TAPS_KEEP = 30;
+type Tap = { e: string; t: number; x: number; y: number; on: string; zoom: number; vx: number; vy: number; sy: number; info: boolean };
+const taps: Tap[] = [];
+let earlierTaps: { savedAt: number; taps: Tap[] } | null = null;
+let tapsTimer: ReturnType<typeof setTimeout> | undefined;
+function describeElement(el: Element | null): string {
+  if (!el) return "";
+  const own = el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}${el.classList.length ? "." + [...el.classList].join(".") : ""}`;
+  const holder = el.id ? null : el.closest("[id]");
+  return holder ? `${own} in #${holder.id}` : own;
+}
+function saveTaps() {
+  tapsTimer = undefined;
+  try {
+    localStorage.setItem(TAPS_KEY, JSON.stringify({ savedAt: Date.now(), taps }));
+  } catch {
+    // No storage on this device: the taps stay in this page's debug info only.
+  }
+}
+function recordTaps() {
+  try {
+    earlierTaps = JSON.parse(localStorage.getItem(TAPS_KEY) ?? "null");
+  } catch {
+    earlierTaps = null;
+  }
+  const r = (v: number) => Math.round(v * 100) / 100;
+  const log = (e: PointerEvent | MouseEvent) => {
+    const vv = window.visualViewport;
+    taps.push({
+      e: e.type.replace("pointer", ""), t: Math.round(performance.now()), x: Math.round(e.clientX), y: Math.round(e.clientY),
+      on: describeElement(e.target as Element), zoom: r(vv?.scale ?? 1), vx: Math.round(vv?.offsetLeft ?? 0), vy: Math.round(vv?.offsetTop ?? 0),
+      sy: Math.round(scrollY), info: !$("info-pop").hidden,
+    });
+    if (taps.length > TAPS_KEEP) taps.shift();
+    if (tapsTimer === undefined) tapsTimer = setTimeout(saveTaps, 1000);
+  };
+  for (const type of ["pointerdown", "pointerup", "pointercancel"]) document.addEventListener(type, log as EventListener, true);
+  // A click is logged after its handlers ran, so `info` says whether it opened the panel.
+  document.addEventListener("click", log);
+  addEventListener("pagehide", saveTaps);
+}
+
 /** The ⓘ and Display buttons beside the 3D and flat views' headings, and the Turn panel's ⓘ, each open a small panel. */
 function bindViewTools() {
   const pairs: [string, string][] = [
@@ -5263,6 +5314,7 @@ function bindUI() {
   $("zoom-reset").addEventListener("click", () => resetViewZoom());
   $("guide-show").addEventListener("click", () => ($("guide-show").textContent === "Home" ? goToView(VIEWS.home) : showGuide()));
   bindViewTools();
+  recordTaps();
   $("edit-start").addEventListener("click", () => endingSolve(() => startEdit()));
   $("edit-done").addEventListener("click", () => endEdit(true));
   $("edit-cancel").addEventListener("click", () => endEdit(false));

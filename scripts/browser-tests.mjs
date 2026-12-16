@@ -4759,6 +4759,23 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
   }
 });
 
+labTest("info: debug info records the last taps, and those from before a reload", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await settle();
+  const taps = JSON.parse(await probe("debugInfo")).taps;
+  const click = taps.findLast((t) => t.e === "click");
+  check(taps.some((t) => t.e === "down" && t.on.endsWith("#info-btn")) && click?.on.endsWith("#info-btn") && click.info === true && click.zoom === 1,
+    `a tap on the 3D view's ⓘ is recorded with what it landed on, the page's zoom, and the panel open after it (${JSON.stringify(taps)})`);
+  await page.click("#info-btn");
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.drawCount().view > 0);
+  const after = JSON.parse(await probe("debugInfo"));
+  const before = after.earlierTaps?.taps ?? [];
+  check(before.filter((t) => t.e === "click" && t.on.endsWith("#info-btn")).map((t) => t.info).join() === "true,false",
+    `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
+});
+
 labTest("info: Paste debug info puts back an edit that isn't valid", async ({ page, check, probe, settle, gesture }) => {
   // An edit whose shape isn't valid has no state code; its debug info is the way back to it.
   await page.click("#edit-start");
