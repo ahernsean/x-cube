@@ -7742,7 +7742,9 @@ function makeArrows(paths: StickerPath[], st?: State) {
   // faint ghost where the puzzle is in the way (the same shape, passing only where
   // something nearer has already been drawn). Neither writes depth, so the parts of a
   // path never hide each other, and all of it is marked transparent so that it is drawn
-  // after the puzzle, in the order given.
+  // after the puzzle, in the order given. The paths are drawn after the flying copies
+  // (PATH_ORDER), which write depth, so a path is faint where a copy is in front of it too.
+  const PATH_ORDER = 6;
   const GHOST = 0.22;
   const pair = (color: number, opacity: number, side: number) =>
     [false, true].map((ghost) => new THREE.MeshBasicMaterial({ color, depthWrite: false, transparent: true, opacity: ghost ? opacity * GHOST : opacity, side, depthFunc: ghost ? THREE.GreaterDepth : THREE.LessEqualDepth }));
@@ -7753,7 +7755,7 @@ function makeArrows(paths: StickerPath[], st?: State) {
     for (const mat of mats) {
       const m = new THREE.Mesh(geo, mat);
       place?.(m);
-      m.renderOrder = order;
+      m.renderOrder = order + PATH_ORDER;
       m.layers.set(HALO_LAYER);
       to.add(m);
     }
@@ -10172,6 +10174,19 @@ function installProbe() {
           const v = new THREE.Vector3(d.x, d.y, d.z);
           return { aboutAxis: v.length() < 1e-4 || Math.abs(v.normalize().dot(axis)) > 0.999, along: Math.round(r.copy.position.clone().sub(r.startAt).dot(axis) * 100) / 100 };
         })() : {}) })),
+        /** Whether every part of the paths is drawn after every flying copy (so a copy in front of a path ghosts it). */
+        pathsAfterCopies: (() => {
+          const copies = new Set<any>();
+          for (const r of guideArrows.userData.runners) r.copy.traverse((o: any) => copies.add(o));
+          for (const f of guideArrows.userData.fades ?? []) f.stand.traverse((o: any) => copies.add(o));
+          let copyMax = -Infinity, pathMin = Infinity;
+          guideArrows.traverse((o: any) => {
+            if (!o.isMesh) return;
+            if (copies.has(o)) copyMax = Math.max(copyMax, o.renderOrder);
+            else pathMin = Math.min(pathMin, o.renderOrder);
+          });
+          return pathMin > copyMax;
+        })(),
         fades: (guideArrows.userData.fades ?? []).map((f: any) => ({ slot: P.slotName(guide!.from.occ.indexOf(f.piece)), departs: f.departs, shown: Math.round(f.shown * 100) / 100 })),
       };
     },

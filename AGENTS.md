@@ -1247,7 +1247,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second
   drawing that passes only behind what is already drawn, without the path's dark
-  casing), so a path on the far side can't be taken for one on the near side.
+  casing), so a path on the far side can't be taken for one on the near side. A path is
+  drawn after the flying copies, so it is faint where a copy is in front of it too.
   **Show** turns the 3D view to where the paths begin and end (as the editor's Show
   does for a problem). A parity step, which turns whole layers, has one neutral arrow for each turn instead:
   an arc around the outside of the layer, where a finger would swipe to turn it, as far

@@ -5435,6 +5435,7 @@ labTest("guide: with Land in place, each copy grows into the spot it lands in wh
   const from = g.paths.map((t) => t.split(" ")[1].split("/")[0]);
   const to = g.paths.map((t) => t.split(" ")[3].split("/")[0]);
   const at = (ms) => probe("guideAt", ms);
+  check((await at(0)).pathsAfterCopies, "the paths are drawn after the flying copies, so a path is faint where a copy is in front of it");
   const mid = await at(700), arriving = await at(1800), landed = await at(2400), back = await at(3500);
   const departs = mid.fades.filter((f) => f.departs).map((f) => f.slot).sort();
   const lands = mid.fades.filter((f) => !f.departs).map((f) => f.slot).sort();
