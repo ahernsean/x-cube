@@ -1236,7 +1236,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   left); the result holds a moment, then the puzzle fades back to where the step starts.
   A fading piece is drawn by a stand-in, a full-size copy of it as drawn, while the piece
   itself is left out of the 3D view (`landingFades`); the flat view keeps it. A piece that
-  turns in place lands in its own spot. **Full-size flying pieces** (`guide.copyFull`, off, being tried): with
+  turns in place lands in its own spot. **Full-size flying pieces** (`guide.copyFull`, on by default, the owner's choice): with
   Land in place, each copy is full size the whole way; at the start of each loop the pieces
   it moves are taken away at once and the copy is there in their place, its middle kept
   where the followed sticker's path puts it, corrected evenly along the way so it starts

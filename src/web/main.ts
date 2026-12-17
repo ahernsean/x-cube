@@ -8056,7 +8056,7 @@ const landFade = tunable("guide.landFade", { label: "Land in place", group: "Ste
   help: "On, each flying piece grows to full size in the spot it lands in, the piece there fades out as it lands (a piece fades as its flying copy leaves), the step's result holds a moment, and the puzzle fades back to where the step starts. Off, the small copies rest where they land and vanish." });
 const landFadeStart = tunable("guide.landFadeStart", { label: "Landing fade starts", group: "Step guide", default: 0.4, min: 0, max: 0.75, step: 0.05, onChange: () => requestDraw("tuning"),
   help: "With Land in place, when the piece in a spot a copy lands in starts to fade, as a share of the flight. It is gone by the time the copy starts to grow into the spot." });
-const copyFull = tunable("guide.copyFull", { label: "Full-size flying pieces", group: "Step guide", default: false, onChange: () => redoGuidePaths(),
+const copyFull = tunable("guide.copyFull", { label: "Full-size flying pieces", group: "Step guide", default: true, onChange: () => redoGuidePaths(),
   help: "With Land in place, each flying piece is full size the whole way: at the start of each loop the piece it moves is taken away and its full-size copy is there in its place, and flies to where it lands. Off, the copies fly small and grow as they land." });
 
 /** Where the flying copies are at time `now`, and how far the pieces they leave and land on have faded. */

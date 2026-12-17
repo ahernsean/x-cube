@@ -5432,6 +5432,9 @@ labTest("guide: with Land in place, each copy grows into the spot it lands in wh
     steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U' R2", shown: false }, { index: 3, stage: "cubeTopEdges", start: 3, alg: "F' U", shown: true }] }));
   let g = null;
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  // Small copies first; full size, the default, below.
+  await probe("setTunable", "guide.copyFull", false);
+  await settle();
   const from = g.paths.map((t) => t.split(" ")[1].split("/")[0]);
   const to = g.paths.map((t) => t.split(" ")[3].split("/")[0]);
   const at = (ms) => probe("guideAt", ms);
