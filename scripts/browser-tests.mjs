@@ -5435,19 +5435,31 @@ labTest("guide: with Land in place, each copy grows into the spot it lands in wh
   const from = g.paths.map((t) => t.split(" ")[1].split("/")[0]);
   const to = g.paths.map((t) => t.split(" ")[3].split("/")[0]);
   const at = (ms) => probe("guideAt", ms);
-  const mid = await at(1000), arriving = await at(1800), landed = await at(2400), back = await at(3500);
+  const mid = await at(700), arriving = await at(1800), landed = await at(2400), back = await at(3500);
   const departs = mid.fades.filter((f) => f.departs).map((f) => f.slot).sort();
   const lands = mid.fades.filter((f) => !f.departs).map((f) => f.slot).sort();
   check(JSON.stringify(departs) === JSON.stringify([...new Set(from)].sort()) && JSON.stringify(lands) === JSON.stringify(to.filter((s) => !from.includes(s)).sort()),
     `the pieces that fade are those the copies leave, and those in spots they land in that nothing leaves (${JSON.stringify(mid.fades)}; ${g.paths.join("; ")})`);
   check(mid.fades.every((f) => f.shown === (f.departs ? 0 : 1)) && mid.copies.every((c) => c.scale < 0.6),
     `halfway through their flight, the pieces left are gone, the ones landed on still show, and the copies are small (${JSON.stringify(mid)})`);
-  check(arriving.copies.every((c) => c.scale > 0.6 && c.scale < 1) && arriving.fades.filter((f) => !f.departs).every((f) => f.shown > 0 && f.shown < 1),
-    `the copies grow as they arrive, with no pause first, while the pieces they land on fade (${JSON.stringify(arriving)})`);
+  const fading = await at(1200);
+  check(fading.fades.filter((f) => !f.departs).every((f) => f.shown > 0 && f.shown < 1), `the pieces the copies land on fade while the copies are still in flight (${JSON.stringify(fading)})`);
+  check(arriving.copies.every((c) => c.scale > 0.6 && c.scale < 1) && arriving.fades.filter((f) => !f.departs).every((f) => f.shown === 0),
+    `the copies grow as they arrive, with no pause first, the pieces they land on already gone (${JSON.stringify(arriving)})`);
   check(landed.fades.every((f) => f.shown === 0) && landed.copies.every((c) => c.scale === 1 && c.off === 0 && c.shown),
     `landed, every copy is full size in its spot and every piece under one is gone (${JSON.stringify(landed)})`);
   check(back.fades.every((f) => f.shown === 1) && back.copies.every((c) => !c.shown),
     `the puzzle fades back to where the step starts before the loop begins again (${JSON.stringify(back)})`);
+  // Full size: the pieces a copy moves are taken away at once, its full-size copy in their place,
+  // and it flies full size into the spot it lands in.
+  check(await probe("setTunable", "guide.copyFull", true), "Full-size flying pieces is a setting");
+  await settle();
+  const start = await at(1), flying = await at(1000), there = await at(2400);
+  check(start.copies.every((c) => c.scale === 1 && c.fromStart < 0.02) && start.fades.filter((f) => f.departs).every((f) => f.shown === 0),
+    `full size, each copy starts in its piece's spot, which it takes over at once (${JSON.stringify(start)})`);
+  check(flying.copies.every((c) => c.scale === 1) && there.copies.every((c) => c.scale === 1 && c.off < 0.02),
+    `...stays full size, and ends in the spot it lands in (${JSON.stringify(there)})`);
+  await probe("setTunable", "guide.copyFull", false);
   check(await probe("setTunable", "guide.landFade", false), "Land in place is a setting");
   await settle();
   const off = await at(2500);

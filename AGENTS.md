@@ -1227,11 +1227,17 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Debug panel switch, on for now while the owner tries it; `LANDED_LOOP`), the loop shows
   the step's result on the puzzle itself: each piece a copy leaves fades out as the copy
   lifts off; as the copies arrive, each grows to full size coming into the spot it lands in (over
-  the last 450 ms of its flight, with no pause first) while the piece there fades out (whatever moves that piece: only in a cycle has it already
+  the last 450 ms of its flight, with no pause first), the piece there having faded out
+  while the copies were still in flight (from `guide.landFadeStart`, 0.4 of the way, until
+  they start to grow) (whatever moves that piece: only in a cycle has it already
   left); the result holds a moment, then the puzzle fades back to where the step starts.
   A fading piece is drawn by a stand-in, a full-size copy of it as drawn, while the piece
   itself is left out of the 3D view (`landingFades`); the flat view keeps it. A piece that
-  turns in place lands in its own spot. A landed copy is a flying piece, not a piece of
+  turns in place lands in its own spot. **Full-size flying pieces** (`guide.copyFull`, off, being tried): with
+  Land in place, each copy is full size the whole way; at the start of each loop the pieces
+  it moves are taken away at once and the copy is there in their place, its middle kept
+  where the followed sticker's path puts it, corrected evenly along the way so it starts
+  and ends exactly in its spots. A landed copy is a flying piece, not a piece of
   the puzzle: it keeps its colors whatever the step's grays, and has no glow. Only the pieces the step applies to have
   glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second
