@@ -474,19 +474,13 @@ function initScene(canvas: HTMLCanvasElement) {
   // Grays for the step guide: level 1 for pieces a step leaves alone, level 2 (darker)
   // for those it may leave anywhere, the same for every color.
   const grayMats = new Map<string, { sticker: any; tile: any; glow: any }>();
-  // The Debug panel's gray settings change the grays already made, in place.
-  repaintGrays = () => {
-    for (const [key, { sticker, tile, glow }] of grayMats) {
-      const v = guideGray[key.endsWith("/1") ? 0 : 1].value;
-      for (const color of [sticker.color, tile.color, glow.uniforms.color.value]) color.setScalar(v);
-    }
-    render();
-  };
   grayMaterial = (c: Color, level: 1 | 2) => {
     const key = `${c}/${level}`;
     if (!grayMats.has(key)) {
       // One gray for every color at each level, so a gray white can't be taken for a white.
-      const v = guideGray[level - 1].value;
+      // Lit by the room and the key light, a gray facing the light comes out much paler than
+      // its value: at 0.55 the owner couldn't tell it from a white sticker in shadow.
+      const v = level === 1 ? 0.3 : 0.12;
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = volume.material(new THREE.MeshPhysicalMaterial({ color: gray, roughness: 1, metalness: 0, specularIntensity: 0 }));
@@ -1211,18 +1205,6 @@ const glowOn = (() => {
  * edge-on, so the glow shows fully. It fades out along its length at each end:
  * the flat view sees only one side of a piece's corner.
  */
-// The step guide's grays, tuned by eye in the Debug panel: level 1 for pieces a step leaves
-// alone, level 2 for those it may leave anywhere. Lit by the room and the key light, a gray
-// facing the light comes out much paler than its value; at 0.55 it was hard to tell from a
-// white sticker in shadow.
-let repaintGrays = () => {};
-const guideGray = [
-  tunable("guide.grayAlone", { label: "Gray, left alone", group: "Step guide", default: 0.3, min: 0, max: 1, step: 0.01, onChange: () => repaintGrays(),
-    help: "How light the stickers of pieces a step leaves alone are drawn (0 black, 1 white). Every color gets the same gray." }),
-  tunable("guide.grayAnywhere", { label: "Gray, left for later", group: "Step guide", default: 0.12, min: 0, max: 1, step: 0.01, onChange: () => repaintGrays(),
-    help: "How light the stickers of pieces a step may leave anywhere (for later steps) are drawn. Darker than Gray, left alone, so the two can be told apart." }),
-];
-
 function makeGlowMaterial(color: any) {
   return new THREE.ShaderMaterial({
     uniforms: { map: glowMap, color: { value: color }, flatGlowOpacity,
@@ -7923,7 +7905,7 @@ function makeArrows(paths: StickerPath[], st?: State) {
       // Where the path's start is on the piece, in the piece's own frame.
       const sticker = curve.getPointAt(0).sub(startAt).applyQuaternion(turns[0].clone().invert());
       const endError = landAt.clone().sub(curve.getPointAt(1).sub(sticker.clone().applyQuaternion(turns[turns.length - 1])));
-      group.userData.runners.push({ copy, curve, followed, turns, turn: p.turn, path: p, small: COPY, startAt, landAt, sticker, endError });
+      group.userData.runners.push({ copy, curve, followed, turns, turn: p.turn, path: p, startAt, landAt, sticker, endError });
     }
   }
   /**
@@ -7996,12 +7978,9 @@ function makeArrows(paths: StickerPath[], st?: State) {
     const turns = Array.from({ length: RUNNER_STEPS + 1 }, (_, k) => new THREE.Quaternion().setFromAxisAngle(axis, angle * turned(k / RUNNER_STEPS)).multiply(from));
     const place = (t: number) => home.clone().lerp(above, t < OUT ? ease(t / OUT) : t > BACK ? ease((1 - t) / (1 - BACK)) : 1);
     const followed = stickerFace(p.piece, p.face)?.normal ?? DIRS[0];
-    group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home }, path: p, small: COPY, startAt: home.clone(), landAt: home.clone() });
+    group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home }, path: p, startAt: home.clone(), landAt: home.clone() });
   }
-  if (st && landFade.value && group.userData.runners.length) {
-    group.userData.fades = landingFades(st, group);
-    group.userData.full = copyFull.value;
-  }
+  if (st && group.userData.runners.length) group.userData.fades = landingFades(st, group);
   return group;
 }
 
@@ -8087,17 +8066,12 @@ let noGlow: any = null;
 /** The flying copies' loop, in milliseconds. */
 const GUIDE_LOOP = { TRAVEL: 2000, REST: 700, GAP: 300 };
 /**
- * The loop with Land in place (`guide.landFade`): the copies travel, each growing to full
- * size as it comes into the spot it lands in (over the last LAND of its travel), the step's
- * result holds (HOLD), and the puzzle fades back to where the step starts (BACK) before the gap.
+ * The loop of a step's flying pieces (landing in place): each piece is taken away at once,
+ * its full-size copy flies to where it lands, the piece in that spot fading out meanwhile
+ * (from LAND_FADE of the way until the last LAND of the travel), the step's result holds
+ * (HOLD), and the puzzle fades back to where the step starts (BACK) before the gap.
  */
-const LANDED_LOOP = { TRAVEL: 2000, LAND: 450, HOLD: 900, BACK: 450, GAP: 300, DEPART: 300 };
-const landFade = tunable("guide.landFade", { label: "Land in place", group: "Step guide", default: true, onChange: () => redoGuidePaths(),
-  help: "On, each flying piece grows to full size in the spot it lands in, the piece there fades out as it lands (a piece fades as its flying copy leaves), the step's result holds a moment, and the puzzle fades back to where the step starts. Off, the small copies rest where they land and vanish." });
-const landFadeStart = tunable("guide.landFadeStart", { label: "Landing fade starts", group: "Step guide", default: 0.4, min: 0, max: 0.75, step: 0.05, onChange: () => requestDraw("tuning"),
-  help: "With Land in place, when the piece in a spot a copy lands in starts to fade, as a share of the flight. It is gone by the time the copy starts to grow into the spot." });
-const copyFull = tunable("guide.copyFull", { label: "Full-size flying pieces", group: "Step guide", default: true, onChange: () => redoGuidePaths(),
-  help: "With Land in place, each flying piece is full size the whole way: at the start of each loop the piece it moves is taken away and its full-size copy is there in its place, and flies to where it lands. Off, the copies fly small and grow as they land." });
+const LANDED_LOOP = { TRAVEL: 2000, LAND: 450, HOLD: 900, BACK: 450, GAP: 300, LAND_FADE: 0.4 };
 
 /** Where the flying copies are at time `now`, and how far the pieces they leave and land on have faded. */
 function placeGuideCopies(now: number) {
@@ -8115,10 +8089,9 @@ function placeGuideCopies(now: number) {
   // it); back: 0 to 1 as the puzzle fades back.
   const land = landing ? ease((at - (L.TRAVEL - L.LAND)) / L.LAND) : 0;
   const back = landing ? ease((at - L.TRAVEL - L.HOLD) / L.BACK) : 0;
-  // The pieces in the spots the copies land in fade from Landing fade starts until the copies start to grow.
-  const fadeFrom = landFadeStart.value * L.TRAVEL, fadeTo = Math.max(fadeFrom + 150, L.TRAVEL - L.LAND);
+  // The pieces in the spots the copies land in fade from LAND_FADE of the way until the last LAND of it.
+  const fadeFrom = L.LAND_FADE * L.TRAVEL, fadeTo = Math.max(fadeFrom + 150, L.TRAVEL - L.LAND);
   const landed = landing ? ease((at - fadeFrom) / (fadeTo - fadeFrom)) : 0;
-  const full = landing && arrows.userData.full;
   for (const r of arrows.userData.runners) {
     r.copy.visible = shown;
     // A twist in place eases each of its parts itself, so it goes by the loop's plain time.
@@ -8126,8 +8099,7 @@ function placeGuideCopies(now: number) {
     r.copy.position.copy(r.place ? r.place(u) : runnerPoint(r, u));
     const k0 = Math.min(RUNNER_STEPS - 1e-9, u * RUNNER_STEPS), k = Math.floor(k0);
     r.copy.quaternion.copy(r.turns[k]).slerp(r.turns[k + 1], k0 - k);
-    if (!landing) continue;
-    if (full) {
+    if (landing) {
       // Full size, the piece's middle goes where the followed sticker's path puts it,
       // corrected evenly along the way so that it starts and ends in its spots exactly.
       const rigid = r.path.spin && r.curve.points[0].out !== undefined;
@@ -8143,17 +8115,15 @@ function placeGuideCopies(now: number) {
         r.copy.quaternion.copy(q).multiply(r.turns[0]);
       } else if (!r.place) r.copy.position.sub(r.sticker.clone().applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
       r.copy.scale.setScalar(1);
-    } else {
-      r.copy.position.lerp(r.landAt, land);
-      r.copy.scale.setScalar(r.small + (1 - r.small) * land);
     }
+    if (!landing) continue;
     // Landed, a copy is a piece of the puzzle: its faint drawing through what is in front goes.
     r.copy.traverse((o: any) => o.isMesh && (o.material.opacity = o.material.userData.full * (1 - back) * (o.material.userData.ghost ? 1 - land : 1)));
   }
   if (!landing) return;
   for (const f of arrows.userData.fades) {
     // Full size, a piece is taken away at once: its copy is there in its place.
-    const gone = shown ? (f.departs ? (full ? 1 : ease(at / L.DEPART)) : landed) * (1 - back) : 0;
+    const gone = shown ? (f.departs ? 1 : landed) * (1 - back) : 0;
     f.shown = 1 - gone;
     meshes[f.piece].userData.guideFaded = gone > 0;
     f.stand.visible = gone > 0 && gone < 1;

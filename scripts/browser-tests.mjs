@@ -5439,7 +5439,7 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
     `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
 }, { motion: true });
 
-labTest("guide: with Land in place, each copy grows into the spot it lands in while the pieces it leaves and lands on fade", async ({ page, check, probe, settle }) => {
+labTest("guide: each piece's full-size copy flies into the spot it lands in while the pieces it leaves and lands on fade", async ({ page, check, probe, settle }) => {
   // The owner's Axis Cube step F' U: four pieces move, one by two turns.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
@@ -5447,48 +5447,35 @@ labTest("guide: with Land in place, each copy grows into the spot it lands in wh
     steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U' R2", shown: false }, { index: 3, stage: "cubeTopEdges", start: 3, alg: "F' U", shown: true }] }));
   let g = null;
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
-  // Small copies first; full size, the default, below.
-  await probe("setTunable", "guide.copyFull", false);
-  await settle();
   const from = g.paths.map((t) => t.split(" ")[1].split("/")[0]);
   const to = g.paths.map((t) => t.split(" ")[3].split("/")[0]);
   const at = (ms) => probe("guideAt", ms);
   check((await at(0)).pathsAfterCopies, "the paths are drawn after the flying copies, so a path is faint where a copy is in front of it");
-  const mid = await at(700), arriving = await at(1800), landed = await at(2400), back = await at(3500);
+  const mid = await at(700), landed = await at(2400), back = await at(3500);
   const departs = mid.fades.filter((f) => f.departs).map((f) => f.slot).sort();
   const lands = mid.fades.filter((f) => !f.departs).map((f) => f.slot).sort();
   check(JSON.stringify(departs) === JSON.stringify([...new Set(from)].sort()) && JSON.stringify(lands) === JSON.stringify(to.filter((s) => !from.includes(s)).sort()),
     `the pieces that fade are those the copies leave, and those in spots they land in that nothing leaves (${JSON.stringify(mid.fades)}; ${g.paths.join("; ")})`);
-  check(mid.fades.every((f) => f.shown === (f.departs ? 0 : 1)) && mid.copies.every((c) => c.scale < 0.6),
-    `halfway through their flight, the pieces left are gone, the ones landed on still show, and the copies are small (${JSON.stringify(mid)})`);
+  check(mid.fades.every((f) => f.shown === (f.departs ? 0 : 1)),
+    `halfway through their flight, the pieces left are gone and the ones landed on still show (${JSON.stringify(mid)})`);
   const fading = await at(1200);
   check(fading.fades.filter((f) => !f.departs).every((f) => f.shown > 0 && f.shown < 1), `the pieces the copies land on fade while the copies are still in flight (${JSON.stringify(fading)})`);
-  check(arriving.copies.every((c) => c.scale > 0.6 && c.scale < 1) && arriving.fades.filter((f) => !f.departs).every((f) => f.shown === 0),
-    `the copies grow as they arrive, with no pause first, the pieces they land on already gone (${JSON.stringify(arriving)})`);
-  check(landed.fades.every((f) => f.shown === 0) && landed.copies.every((c) => c.scale === 1 && c.off === 0 && c.shown),
-    `landed, every copy is full size in its spot and every piece under one is gone (${JSON.stringify(landed)})`);
+  check(landed.fades.every((f) => f.shown === 0) && landed.copies.every((c) => c.scale === 1 && c.off < 0.02 && c.shown),
+    `landed, every copy is in its spot and every piece under one is gone (${JSON.stringify(landed)})`);
   check(back.fades.every((f) => f.shown === 1) && back.copies.every((c) => !c.shown),
     `the puzzle fades back to where the step starts before the loop begins again (${JSON.stringify(back)})`);
-  // Full size: the pieces a copy moves are taken away at once, its full-size copy in their place,
+  // The pieces a copy moves are taken away at once, its full-size copy in their place,
   // and it flies full size into the spot it lands in.
-  check(await probe("setTunable", "guide.copyFull", true), "Full-size flying pieces is a setting");
-  await settle();
-  const start = await at(1), flying = await at(1000), there = await at(2400);
+  const start = await at(1), flying = await at(1000);
   check(start.copies.every((c) => c.scale === 1 && c.fromStart < 0.02) && start.fades.filter((f) => f.departs).every((f) => f.shown === 0),
-    `full size, each copy starts in its piece's spot, which it takes over at once (${JSON.stringify(start)})`);
-  check(flying.copies.every((c) => c.scale === 1) && there.copies.every((c) => c.scale === 1 && c.off < 0.02),
-    `...stays full size, and ends in the spot it lands in (${JSON.stringify(there)})`);
+    `each copy starts in its piece's spot, which it takes over at once (${JSON.stringify(start)})`);
+  check(flying.copies.every((c) => c.scale === 1), `...and stays full size (${JSON.stringify(flying)})`);
   // A piece one turn moves turns with its layer as one rigid piece: only about the turn's
   // axis, its middle going around a plain circle (lifted off along its sticker's facing).
   const spun = [];
   for (const ms of [200, 600, 1000, 1400, 1800]) spun.push(...(await at(ms)).copies.filter((c) => "aboutAxis" in c));
   check(spun.length > 0 && spun.every((c) => c.aboutAxis && Math.abs(c.along) <= 0.02),
-    `full size, a piece one turn moves turns only about that turn's axis all the way, in its layer: never toward the next one, as a tipped sticker's own facing took it (${JSON.stringify(spun)})`);
-  await probe("setTunable", "guide.copyFull", false);
-  check(await probe("setTunable", "guide.landFade", false), "Land in place is a setting");
-  await settle();
-  const off = await at(2500);
-  check(off.fades.length === 0 && off.copies.every((c) => c.scale < 0.6), `with it off, nothing fades and the copies stay small (${JSON.stringify(off)})`);
+    `a piece one turn moves turns only about that turn's axis all the way, in its layer: never toward the next one, as a tipped sticker's own facing took it (${JSON.stringify(spun)})`);
 }, { motion: true });
 
 labTest("guide: a piece one turn moves follows a plain circle, and the Debug panel's Circle lift redraws it", async ({ page, check, probe, settle }) => {
@@ -5516,18 +5503,13 @@ labTest("guide: a piece one turn moves follows a plain circle, and the Debug pan
   check(circled.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(circled.turnsWith)})`);
 }, { motion: true });
 
-labTest("guide: the Debug panel's two gray settings redraw the step's grays in place", async ({ page, check, probe, settle, play }) => {
+labTest("guide: the step's grays are dark enough not to pass for white", async ({ page, check, probe, settle, play }) => {
   const { next } = guideHelpers(page, settle);
   // An edge cycle: three edges keep their colors, the rest are gray.
   await play("(F' M' F) r (F' M F) r'");
   await next();
-  const before = await probe("guide");
-  check(before.gray > 0 && JSON.stringify(before.grayValues[0]) === "[0.3]", `pieces left alone are gray at 0.3 (${JSON.stringify(before.grayValues)})`);
-  check(await probe("setTunable", "guide.grayAlone", 0.6), "Gray, left alone is a setting");
-  check(await probe("setTunable", "guide.grayAnywhere", 0.05), "Gray, left for later is a setting");
-  await settle();
-  const after = await probe("guide");
-  check(after.gray === before.gray && JSON.stringify(after.grayValues[0]) === "[0.6]", `changing it redraws the same stickers lighter (${JSON.stringify(after.grayValues)}, ${after.gray} stickers)`);
+  const g = await probe("guide");
+  check(g.gray > 0 && JSON.stringify(g.grayValues[0]) === "[0.3]", `pieces left alone are gray at 0.3, the same for every color (${JSON.stringify(g.grayValues)})`);
 });
 
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {

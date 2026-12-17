@@ -630,7 +630,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. How far off the sticker the step guide's plain circles run (`guide.arcCircleLift`, 0.4, group Step guide) is there for now. So are the step guide's two grays (`guide.grayAlone`, 0.3, for pieces a step leaves alone, and `guide.grayAnywhere`, 0.12, for those it may leave anywhere; Lost? uses the same): lit by the room and the key light, a gray facing the light comes out much paler than its value, and at 0.55 the owner couldn't tell it from a white sticker. A change draws every step's paths again. The **FPS** switch (group Drawing,
+  Lighting), as an example of a setting in use. How far off the sticker the step guide's plain circles run (`guide.arcCircleLift`, 0.4, group Step guide) is there for now. A change draws every step's paths again. The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
@@ -1207,24 +1207,21 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   was nearer, and the owner saw a copy spin against its path. The sticker
   followed is the one whose route costs least, so a hop to a neighboring spot stays a
   short hop and the sticker facing the way the piece goes is preferred to one whose
-  path would turn back on itself; one on the faces the Home view shows is favored a little. Each loop
-  (`GUIDE_LOOP`): a small copy of each piece (a **flying piece**, made like the
+  path would turn back on itself; one on the faces the Home view shows is favored a little. Each loop:
+  a full-size copy of each piece (a **flying piece**, made like the
   puzzle's own: the same rounded plastic and stickers, lit by the same room and key light,
   casting and taking shadows, its pieces hiding each other as solid ones do) flies along its path, turning as the piece will turn (it leaves showing its
-  stickers as they are and arrives showing them as they will be), rests where it
-  arrives, vanishes, and after a short gap the loop starts again; none of this moves
-  where the device asks for reduced motion. With **Land in place** (`guide.landFade`, a
-  Debug panel switch, on for now while the owner tries it; `LANDED_LOOP`), the loop shows
-  the step's result on the puzzle itself: each piece a copy leaves fades out as the copy
-  lifts off; as the copies arrive, each grows to full size coming into the spot it lands in (over
-  the last 450 ms of its flight, with no pause first), the piece there having faded out
-  while the copies were still in flight (from `guide.landFadeStart`, 0.4 of the way, until
-  they start to grow) (whatever moves that piece: only in a cycle has it already
-  left); the result holds a moment, then the puzzle fades back to where the step starts.
+  stickers as they are and arrives showing them as they will be), and after a short gap
+  the loop starts again; none of this moves
+  where the device asks for reduced motion. The loop shows the step's result on the
+  puzzle itself (**landing in place**, `LANDED_LOOP`, the owner's choice): each copy lands in
+  its spot, the piece there having faded out while the copies were still in flight (from
+  0.4 of the way until the last 450 ms; whatever moves that piece: only in a cycle has it
+  already left); the result holds a moment, then the puzzle fades back to where the step starts.
   A fading piece is drawn by a stand-in, a full-size copy of it as drawn, while the piece
   itself is left out of the 3D view (`landingFades`); the flat view keeps it. A piece that
-  turns in place lands in its own spot. **Full-size flying pieces** (`guide.copyFull`, on by default, the owner's choice): with
-  Land in place, each copy is full size the whole way; at the start of each loop the pieces
+  turns in place lands in its own spot. Each copy is full size the whole way (the owner's
+  choice; small copies growing as they landed were tried first): at the start of each loop the pieces
   it moves are taken away at once and the copy is there in their place, its middle kept
   where the followed sticker's path puts it, corrected evenly along the way so it starts
   and ends exactly in its spots; a piece one turn moves instead turns with its layer as one
