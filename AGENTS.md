@@ -1237,7 +1237,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Land in place, each copy is full size the whole way; at the start of each loop the pieces
   it moves are taken away at once and the copy is there in their place, its middle kept
   where the followed sticker's path puts it, corrected evenly along the way so it starts
-  and ends exactly in its spots. A landed copy is a flying piece, not a piece of
+  and ends exactly in its spots; a piece one turn moves instead turns with its layer as one
+  rigid piece, lifted off along its sticker's facing as its path is, so its middle goes
+  around a plain circle (following the sticker, a tipped Axis Cube sticker's lift moved
+  the middle off the circle). A landed copy is a flying piece, not a piece of
   the puzzle: it keeps its colors whatever the step's grays, and has no glow. Only the pieces the step applies to have
   glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second

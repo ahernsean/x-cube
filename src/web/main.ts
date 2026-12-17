@@ -8077,7 +8077,18 @@ function placeGuideCopies(now: number) {
     if (full) {
       // Full size, the piece's middle goes where the followed sticker's path puts it,
       // corrected evenly along the way so that it starts and ends in its spots exactly.
-      if (!r.place) r.copy.position.sub(r.sticker.clone().applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
+      const rigid = r.path.spin && r.curve.points[0].share !== undefined;
+      if (rigid) {
+        // A piece one turn moves turns with its layer as one rigid piece, lifted off along
+        // its sticker's facing as its path is: its middle goes around a plain circle.
+        const pts = r.curve.points, f = r.curve.getUtoTmapping(u) * (pts.length - 1);
+        const i = Math.min(pts.length - 2, Math.floor(f)), w = f - i;
+        const share = pts[i].share + (pts[i + 1].share - pts[i].share) * w;
+        const lift = pts[i].lift + (pts[i + 1].lift - pts[i].lift) * w;
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...r.path.spin.axis), r.path.spin.angle * share);
+        r.copy.position.copy(r.startAt).addScaledVector(new THREE.Vector3(...r.path.startFace.normal), lift).applyQuaternion(q);
+        r.copy.quaternion.copy(q).multiply(r.turns[0]);
+      } else if (!r.place) r.copy.position.sub(r.sticker.clone().applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
       r.copy.scale.setScalar(1);
     } else {
       r.copy.position.lerp(r.landAt, land);
@@ -8476,7 +8487,7 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
         ][leg];
         const share = wide ? x / wide : 0;
         const q = new THREE.Quaternion().setFromAxisAngle(axis, sign * swing * share);
-        return Object.assign(a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), y), { share });
+        return Object.assign(a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), y), { share, lift: y });
       });
     };
     // How far the arc falls short of the clearance it must keep, where it falls shortest: 0 if clear.
@@ -10142,7 +10153,14 @@ function installProbe() {
       placeGuideCopies(ms);
       requestDraw("probe");
       return {
-        copies: guideArrows.userData.runners.map((r: any) => ({ scale: Math.round(r.copy.scale.x * 100) / 100, off: Math.round(r.copy.position.distanceTo(r.landAt) * 100) / 100, fromStart: Math.round(r.copy.position.distanceTo(r.startAt) * 100) / 100, shown: r.copy.visible })),
+        copies: guideArrows.userData.runners.map((r: any) => ({ scale: Math.round(r.copy.scale.x * 100) / 100, off: Math.round(r.copy.position.distanceTo(r.landAt) * 100) / 100, fromStart: Math.round(r.copy.position.distanceTo(r.startAt) * 100) / 100, shown: r.copy.visible, ...(r.path.spin ? (() => {
+          // For a piece one turn moves: whether the copy has turned only about that turn's
+          // axis, and how far its middle is along the axis from where it started.
+          const axis = new THREE.Vector3(...r.path.spin.axis);
+          const d = r.copy.quaternion.clone().multiply(r.turns[0].clone().invert());
+          const v = new THREE.Vector3(d.x, d.y, d.z);
+          return { aboutAxis: v.length() < 1e-4 || Math.abs(v.normalize().dot(axis)) > 0.999, along: Math.round(r.copy.position.clone().sub(r.startAt).dot(axis) * 100) / 100 };
+        })() : {}) })),
         fades: (guideArrows.userData.fades ?? []).map((f: any) => ({ slot: P.slotName(guide!.from.occ.indexOf(f.piece)), departs: f.departs, shown: Math.round(f.shown * 100) / 100 })),
       };
     },
