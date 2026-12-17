@@ -5516,6 +5516,20 @@ labTest("guide: a piece one turn moves follows a plain circle, and the Debug pan
   check(circled.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(circled.turnsWith)})`);
 }, { motion: true });
 
+labTest("guide: the Debug panel's two gray settings redraw the step's grays in place", async ({ page, check, probe, settle, play }) => {
+  const { next } = guideHelpers(page, settle);
+  // An edge cycle: three edges keep their colors, the rest are gray.
+  await play("(F' M' F) r (F' M F) r'");
+  await next();
+  const before = await probe("guide");
+  check(before.gray > 0 && JSON.stringify(before.grayValues[0]) === "[0.3]", `pieces left alone are gray at 0.3 (${JSON.stringify(before.grayValues)})`);
+  check(await probe("setTunable", "guide.grayAlone", 0.6), "Gray, left alone is a setting");
+  check(await probe("setTunable", "guide.grayAnywhere", 0.05), "Gray, left for later is a setting");
+  await settle();
+  const after = await probe("guide");
+  check(after.gray === before.gray && JSON.stringify(after.grayValues[0]) === "[0.6]", `changing it redraws the same stickers lighter (${JSON.stringify(after.grayValues)}, ${after.gray} stickers)`);
+});
+
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {
   const { line, next } = guideHelpers(page, settle);
   // One corner 3-cycle away from solved: the step is that cycle undone, written as a commutator.

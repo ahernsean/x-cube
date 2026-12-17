@@ -630,7 +630,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. How far off the sticker the step guide's plain circles run (`guide.arcCircleLift`, 0.4, group Step guide) is there for now. A change draws every step's paths again. The **FPS** switch (group Drawing,
+  Lighting), as an example of a setting in use. How far off the sticker the step guide's plain circles run (`guide.arcCircleLift`, 0.4, group Step guide) is there for now. So are the step guide's two grays (`guide.grayAlone`, 0.3, for pieces a step leaves alone, and `guide.grayAnywhere`, 0.12, for those it may leave anywhere; Lost? uses the same): lit by the room and the key light, a gray facing the light comes out much paler than its value, and at 0.55 the owner couldn't tell it from a white sticker. A change draws every step's paths again. The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or

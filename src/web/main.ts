@@ -474,11 +474,19 @@ function initScene(canvas: HTMLCanvasElement) {
   // Grays for the step guide: level 1 for pieces a step leaves alone, level 2 (darker)
   // for those it may leave anywhere, the same for every color.
   const grayMats = new Map<string, { sticker: any; tile: any; glow: any }>();
+  // The Debug panel's gray settings change the grays already made, in place.
+  repaintGrays = () => {
+    for (const [key, { sticker, tile, glow }] of grayMats) {
+      const v = guideGray[key.endsWith("/1") ? 0 : 1].value;
+      for (const color of [sticker.color, tile.color, glow.uniforms.color.value]) color.setScalar(v);
+    }
+    render();
+  };
   grayMaterial = (c: Color, level: 1 | 2) => {
     const key = `${c}/${level}`;
     if (!grayMats.has(key)) {
       // One gray for every color at each level, so a gray white can't be taken for a white.
-      const v = level === 1 ? 0.55 : 0.24;
+      const v = guideGray[level - 1].value;
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = volume.material(new THREE.MeshPhysicalMaterial({ color: gray, roughness: 1, metalness: 0, specularIntensity: 0 }));
@@ -1203,6 +1211,18 @@ const glowOn = (() => {
  * edge-on, so the glow shows fully. It fades out along its length at each end:
  * the flat view sees only one side of a piece's corner.
  */
+// The step guide's grays, tuned by eye in the Debug panel: level 1 for pieces a step leaves
+// alone, level 2 for those it may leave anywhere. Lit by the room and the key light, a gray
+// facing the light comes out much paler than its value; at 0.55 it was hard to tell from a
+// white sticker in shadow.
+let repaintGrays = () => {};
+const guideGray = [
+  tunable("guide.grayAlone", { label: "Gray, left alone", group: "Step guide", default: 0.3, min: 0, max: 1, step: 0.01, onChange: () => repaintGrays(),
+    help: "How light the stickers of pieces a step leaves alone are drawn (0 black, 1 white). Every color gets the same gray." }),
+  tunable("guide.grayAnywhere", { label: "Gray, left for later", group: "Step guide", default: 0.12, min: 0, max: 1, step: 0.01, onChange: () => repaintGrays(),
+    help: "How light the stickers of pieces a step may leave anywhere (for later steps) are drawn. Darker than Gray, left alone, so the two can be told apart." }),
+];
+
 function makeGlowMaterial(color: any) {
   return new THREE.ShaderMaterial({
     uniforms: { map: glowMap, color: { value: color }, flatGlowOpacity,
@@ -10327,6 +10347,8 @@ function installProbe() {
         focus: [...guide.focus].map((id) => P.slotName(app.current.occ.indexOf(id))).sort(),
         gray: grays[0],
         darkGray: grays[1],
+        /** How light each level's gray is drawn, from the stickers in it: [left alone, left for later]. */
+        grayValues: [1, 2].map((level) => [...new Set(guideDimmed.filter((m) => P.pieces.some((c) => c.faces.some(({ sticker }) => sticker && grayMaterial!(sticker.color, level as 1 | 2).sticker === m.material))).map((m) => +m.material.color.r.toFixed(3)))]),
         arrows: guideArrows?.visible ? guideArrows.userData.count : 0,
         /** Each path: the sticker it follows, from where and facing which way, to where and facing which way. */
         paths: guide.arrows.map((p) => `${p.color} ${P.slotName(p.from)}/${probeFaceName(p.startFace.normal, p.face)} > ${P.slotName(p.to)}/${probeFaceName(p.endFace.normal, p.face)}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
