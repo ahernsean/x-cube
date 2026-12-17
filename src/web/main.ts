@@ -7714,6 +7714,17 @@ function spinTurns(curve: any, spin: Spin, from: any): any[] {
   return angles.map((a, k) => new THREE.Quaternion().setFromAxisAngle(axis, scale ? a * scale : (spin.angle * k) / RUNNER_STEPS).multiply(from));
 }
 
+/**
+ * The way a plain circle lifts off its sticker: the sticker's facing, square to the turn's
+ * axis, so the whole circle stays in one plane across the axis, in its layer (a tipped Axis
+ * Cube sticker's own facing took it toward the next layer before it went around). A sticker
+ * facing along the axis lifts along it, and the circle runs in a plane above its layer.
+ */
+function circleLift(normal: any, axis: any): any {
+  const across = normal.clone().projectOnPlane(axis);
+  return across.length() > 0.3 ? across.normalize() : normal.clone();
+}
+
 /** Where a flying copy is when it has gone the share e of its way: by distance along its path, so it neither lingers nor rushes. */
 const runnerPoint = (r: { curve: any }, e: number) => r.curve.getPointAt(e);
 
@@ -8077,7 +8088,7 @@ function placeGuideCopies(now: number) {
     if (full) {
       // Full size, the piece's middle goes where the followed sticker's path puts it,
       // corrected evenly along the way so that it starts and ends in its spots exactly.
-      const rigid = r.path.spin && r.curve.points[0].share !== undefined;
+      const rigid = r.path.spin && r.curve.points[0].out !== undefined;
       if (rigid) {
         // A piece one turn moves turns with its layer as one rigid piece, lifted off along
         // its sticker's facing as its path is: its middle goes around a plain circle.
@@ -8086,7 +8097,7 @@ function placeGuideCopies(now: number) {
         const share = pts[i].share + (pts[i + 1].share - pts[i].share) * w;
         const lift = pts[i].lift + (pts[i + 1].lift - pts[i].lift) * w;
         const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...r.path.spin.axis), r.path.spin.angle * share);
-        r.copy.position.copy(r.startAt).addScaledVector(new THREE.Vector3(...r.path.startFace.normal), lift).applyQuaternion(q);
+        r.copy.position.copy(r.startAt).addScaledVector(pts[0].out, lift).applyQuaternion(q);
         r.copy.quaternion.copy(q).multiply(r.turns[0]);
       } else if (!r.place) r.copy.position.sub(r.sticker.clone().applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
       r.copy.scale.setScalar(1);
@@ -8466,9 +8477,9 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     // each corner rounded along a circle of that radius (less where the lift or the swing
     // is shorter), so it never bends more sharply than that. It is laid out flat, with the
     // swing's length measured at the lift's height, then wrapped around the axis.
-    const rounded = (lift: number, bend = arcBend.value) => {
+    const rounded = (lift: number, bend = arcBend.value, out = n0) => {
       const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
-      const top = a.clone().addScaledVector(n0, lift);
+      const top = a.clone().addScaledVector(out, lift);
       const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
       const wide = swing * radius;
       const r = Math.min(bend, lift, wide / 2);
@@ -8487,7 +8498,7 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
         ][leg];
         const share = wide ? x / wide : 0;
         const q = new THREE.Quaternion().setFromAxisAngle(axis, sign * swing * share);
-        return Object.assign(a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), y), { share, lift: y });
+        return Object.assign(a.clone().applyQuaternion(q).addScaledVector(out.clone().applyQuaternion(q), y), { share, lift: y, out });
       });
     };
     // How far the arc falls short of the clearance it must keep, where it falls shortest: 0 if clear.
@@ -8509,7 +8520,7 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     // little off it, rounding into the circle and out of it along a quarter circle of that
     // lift. It says "the piece only turns about this axis", so it is the same whatever is
     // around it, even where it passes behind other pieces (drawn faintly there).
-    if (arcCircle.value) return rounded(arcCircleLift.value, arcCircleLift.value);
+    if (arcCircle.value) return rounded(arcCircleLift.value, arcCircleLift.value, circleLift(n0, axis));
     const rise = arcRise.value;
     let nearest: { pts: any[]; by: number } | null = null;
     for (const hold of arcBend.value > 0 ? [0] : [rise, ...[0.1, 0.15].filter((h) => h > rise)])

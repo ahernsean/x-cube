@@ -5463,8 +5463,8 @@ labTest("guide: with Land in place, each copy grows into the spot it lands in wh
   // axis, its middle going around a plain circle (lifted off along its sticker's facing).
   const spun = [];
   for (const ms of [200, 600, 1000, 1400, 1800]) spun.push(...(await at(ms)).copies.filter((c) => "aboutAxis" in c));
-  check(spun.length > 0 && spun.every((c) => c.aboutAxis && Math.abs(c.along) <= 0.41),
-    `full size, a piece one turn moves turns only about that turn's axis all the way (${JSON.stringify(spun)})`);
+  check(spun.length > 0 && spun.every((c) => c.aboutAxis && Math.abs(c.along) <= 0.02),
+    `full size, a piece one turn moves turns only about that turn's axis all the way, in its layer: never toward the next one, as a tipped sticker's own facing took it (${JSON.stringify(spun)})`);
   await probe("setTunable", "guide.copyFull", false);
   check(await probe("setTunable", "guide.landFade", false), "Land in place is a setting");
   await settle();

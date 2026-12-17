@@ -1169,7 +1169,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   turn about the x, y or z axis (however many turns the step makes) has its path along
   that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
   layer. By default the arc is a plain circle about the axis, whatever is around it (the
-  owner's "think of their movement like this"): it leaves the sticker straight out, rounds
+  owner's "think of their movement like this"): it leaves the sticker square to the turn's
+  axis (`circleLift`; a tipped Axis Cube sticker's own facing bent it toward the next
+  layer first, which the owner saw as no plain circle), so the whole circle stays in one
+  plane across the axis, in its layer, and it rounds
   into the circle along a quarter circle as wide as its lift (0.4 of a piece; lower, a
   long path's bend jumped more than 50 degrees between one stride of its flying piece and
   the next), and comes onto the new face the same way; where it passes behind pieces it
@@ -1238,9 +1241,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   it moves are taken away at once and the copy is there in their place, its middle kept
   where the followed sticker's path puts it, corrected evenly along the way so it starts
   and ends exactly in its spots; a piece one turn moves instead turns with its layer as one
-  rigid piece, lifted off along its sticker's facing as its path is, so its middle goes
-  around a plain circle (following the sticker, a tipped Axis Cube sticker's lift moved
-  the middle off the circle). A landed copy is a flying piece, not a piece of
+  rigid piece, lifted off as its path is, so its middle goes around a plain circle
+  (following the sticker, a tipped Axis Cube sticker's lift moved the middle off it). A landed copy is a flying piece, not a piece of
   the puzzle: it keeps its colors whatever the step's grays, and has no glow. Only the pieces the step applies to have
   glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second
