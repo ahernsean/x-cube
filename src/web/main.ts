@@ -8171,8 +8171,6 @@ interface StickerPath {
 interface Spin {
   axis: Vec3;
   angle: number;
-  /** The slots of the layer that turns with the piece, when the step's turn that moves it is known. */
-  layer?: number[];
 }
 
 /**
@@ -8196,8 +8194,7 @@ function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, 
     if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
     if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
     // The step's first turn about that axis that moves this piece (in D F U2, the U2 that
-    // carries a top piece, not the D). A half turn goes the way it goes, and its layer
-    // turns with the piece.
+    // carries a top piece, not the D). A half turn goes the way it goes.
     const sim = st.clone();
     const turn = step.turns.find((x) => {
       const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
@@ -8206,8 +8203,7 @@ function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, 
       return P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k && (now !== was || sim.ori[now] !== wasOri);
     });
     if (turn && Math.abs(Math.abs(angle) - Math.PI) < 1e-3) angle = Math.PI * Math.sign(turnAngle(turn));
-    const layer = turn && P.moves[turn.def].slots.includes(s) ? [...P.moves[turn.def].slots] : undefined;
-    spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle, layer });
+    spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle });
   });
   return spins;
 }
@@ -8276,20 +8272,8 @@ const redoGuidePaths = () => {
   drawGuide.key = "\0"; // matches no key, so the paths are drawn again
   render();
 };
-const arcCircle = tunable("guide.arcCircle", { label: "Plain circles", group: "Step guide", default: true, onChange: redoGuidePaths,
-  help: "On, a piece one turn moves follows a plain circle about the turn's axis, a little off the puzzle, whatever is around it. Off, its arc is shaped to clear the puzzle by the settings below." });
 const arcCircleLift = tunable("guide.arcCircleLift", { label: "Circle lift", group: "Step guide", default: 0.4, min: 0.02, max: 0.8, step: 0.01, onChange: redoGuidePaths,
-  help: "How far off its sticker, in pieces, a plain circle runs." });
-const arcSwept = tunable("guide.arcSwept", { label: "Arcs turn the layer", group: "Step guide", default: false, onChange: redoGuidePaths,
-  help: "On, an arc along one turn of a layer only has to clear the layer's pieces as they turn with it, so it stays short where the layer's shape changes as it turns. Off, it must clear the puzzle as it is before the turn, and goes the long way where it can't." });
-const arcRise = tunable("guide.arcRise", { label: "Rise before swinging", group: "Step guide", default: 0, min: 0, max: 0.3, step: 0.01, onChange: redoGuidePaths,
-  help: "The share of an arc a piece spends coming straight out before it swings around, and going straight in at the end. At 0 it swings at once where that clears, else it waits 0.1 or 0.15 of the way." });
-const arcLift = tunable("guide.arcLift", { label: "Lowest lift", group: "Step guide", default: 0.3, min: 0.05, max: 1.5, step: 0.05, onChange: redoGuidePaths,
-  help: "How far above its sticker, in pieces, an arc rises at least. Higher arcs are tried, 0.05 at a time, until one clears." });
-const arcBend = tunable("guide.arcBend", { label: "Bend radius", group: "Step guide", default: 0, min: 0, max: 1, step: 0.05, onChange: redoGuidePaths,
-  help: "Above 0, an arc rises straight out of its sticker, swings along the turn at its lift and comes straight down onto the new face, each corner rounded along a circle of this radius, in pieces, or as large as the lift and the swing allow. Rise before swinging then has no effect. At 0, the arc is shaped as before." });
-const arcMargin = tunable("guide.arcMargin", { label: "Arc clearance", group: "Step guide", default: 0.32, min: 0, max: 0.5, step: 0.01, onChange: redoGuidePaths,
-  help: "How far, in pieces, an arc must keep from the puzzle (less near its ends). At 0 it may pass through the puzzle, so every single-turn move takes the arc." });
+  help: "How far off its sticker, in pieces, the circle a piece one turn moves follows runs." });
 
 function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<typeof guideSolids> | undefined, spin?: Spin) {
   const n0 = new THREE.Vector3(...start.normal), n1 = new THREE.Vector3(...end.normal);
@@ -8431,110 +8415,39 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     }
     return pts;
   };
-  // A piece whose move is one turn: the sticker's own way around that turn's axis, staying
-  // in its layer, lifted off the puzzle just enough to clear it and to leave and arrive
-  // within 45 degrees of straight out (see Spin). Where no lift clears the puzzle within
-  // the room the view shows (an X-Cube layer's extension in the way), the short way
-  // around the puzzle is taken instead.
+  // A piece whose move is one turn follows a plain circle about the turn's axis, as the
+  // layer turns it, whatever is around it, even where it passes behind other pieces (drawn
+  // faintly there): it says "the piece only turns about this axis" (the owner's rule, in
+  // AGENTS.md). The sticker's middle is lifted off square to the axis (`circleLift`), and
+  // the path rounds into the circle and out of it along a quarter circle as wide as the
+  // lift. It is laid out flat, with the swing's length measured at the lift's height, then
+  // wrapped around the axis; each point carries how far around it is (`share`), its lift
+  // and the way it lifts (`out`), which a full-size flying piece follows.
   const spinRoute = spin ? (() => {
     const axis = new THREE.Vector3(...spin.axis);
-    // The sticker's middle turned about the axis, lifted along the sticker's own facing as
-    // it turns with the piece: straight out of the sticker at the start and straight onto
-    // the face it lands on at the end, which the turn carries the one to. (Lifting away
-    // from the axis instead leaves a corner's side sticker at a slant.) The lift rises
-    // fast (four times as steep as a sine), runs level, and drops fast onto the new face:
-    // a gentler rise met the 45 degree cone only by going far out of the puzzle. The turn
-    // may wait while it rises (`hold`, a share of the way at each end), so a sticker set in
-    // a notch, with pieces on both sides of the spot it faces, comes straight out of it
-    // before it swings around, and goes straight into the notch it lands in. It goes on
-    // rising, more slowly, until three times the hold, so it bends into the swing over
-    // about a piece's width rather than at a corner (until twice the hold, a path bent
-    // 74 degrees in one stride).
-    const arc = (lift: number, hold: number) => Array.from({ length: POINTS }, (_, i) => {
-      const t = i / (POINTS - 1);
-      const bump = lift * (hold ? 1 - (1 - Math.min(1, Math.min(t, 1 - t) / (3 * hold))) ** 2 : 1 - (1 - Math.sin(Math.PI * t)) ** 4);
-      const u = Math.min(1, Math.max(0, (t - hold) / (1 - 2 * hold))), turned = u * u * (3 - 2 * u);
-      const share = hold ? turned : t;
-      const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * share);
-      return Object.assign(a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), bump), { share });
+    const lift = arcCircleLift.value, out = circleLift(n0, axis);
+    const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
+    const top = a.clone().addScaledVector(out, lift);
+    const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
+    const wide = swing * radius;
+    const r = Math.min(lift, wide / 2);
+    const legs = [lift - r, (Math.PI / 2) * r, wide - 2 * r, (Math.PI / 2) * r, lift - r];
+    const whole = legs.reduce((x, y) => x + y, 0);
+    return Array.from({ length: POINTS }, (_, i) => {
+      let s = (i / (POINTS - 1)) * whole, leg = 0;
+      while (leg < legs.length - 1 && s > legs[leg]) s -= legs[leg++];
+      const f = r > 0 ? s / r : 0;
+      const [x, y] = [
+        [0, s],
+        [r - r * Math.cos(f), lift - r + r * Math.sin(f)],
+        [r + s, lift],
+        [wide - r + r * Math.sin(f), lift - r + r * Math.cos(f)],
+        [wide, lift - r - s],
+      ][leg];
+      const share = wide ? x / wide : 0;
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, sign * swing * share);
+      return Object.assign(a.clone().applyQuaternion(q).addScaledVector(out.clone().applyQuaternion(q), y), { share, lift: y, out });
     });
-    // With Arcs turn the layer on, the layer turns with the piece, as a hand turning it
-    // carries its other pieces out of the way: a point of the arc is clear of them as they
-    // are turned as far as it has. Off, the arc is tested against the puzzle as it is at the
-    // step's start, which a layer that looks different turned (the Axis Cube's always, the
-    // X-Cube's with an extension on one side) fills where its pieces were.
-    const layer = new Set(arcSwept.value ? spin.layer ?? [] : []);
-    const fixedGrid = solid && boxGrid((slot) => !layer.has(slot)), layerGrid = solid && boxGrid((slot) => layer.has(slot));
-    if (layerGrid) layerGrid[62] = 0;
-    const fixedSolids = obstacles?.filter(({ slot }) => !layer.has(slot)), layerSolids = obstacles?.filter(({ slot }) => layer.has(slot));
-    const back = new THREE.Vector3(), unturn = new THREE.Quaternion();
-    const sweptClearance = (p: any) => {
-      if (!layer.size) return clearance(p);
-      back.copy(p).applyQuaternion(unturn.setFromAxisAngle(axis, -spin.angle * p.share));
-      return solid ? Math.min(gridClearance(p, fixedGrid!), gridClearance(back, layerGrid!))
-        : Math.min(convexClearance(p, fixedSolids), convexClearance(back, layerSolids));
-    };
-    // With a Bend radius, the arc is drawn as a person would draw it: straight out of the
-    // sticker to the lift, along the turn at that height, and straight onto the new face,
-    // each corner rounded along a circle of that radius (less where the lift or the swing
-    // is shorter), so it never bends more sharply than that. It is laid out flat, with the
-    // swing's length measured at the lift's height, then wrapped around the axis.
-    const rounded = (lift: number, bend = arcBend.value, out = n0) => {
-      const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
-      const top = a.clone().addScaledVector(out, lift);
-      const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
-      const wide = swing * radius;
-      const r = Math.min(bend, lift, wide / 2);
-      const legs = [lift - r, (Math.PI / 2) * r, wide - 2 * r, (Math.PI / 2) * r, lift - r];
-      const whole = legs.reduce((x, y) => x + y, 0);
-      return Array.from({ length: POINTS }, (_, i) => {
-        let s = (i / (POINTS - 1)) * whole, leg = 0;
-        while (leg < legs.length - 1 && s > legs[leg]) s -= legs[leg++];
-        const f = r > 0 ? s / r : 0;
-        const [x, y] = [
-          [0, s],
-          [r - r * Math.cos(f), lift - r + r * Math.sin(f)],
-          [r + s, lift],
-          [wide - r + r * Math.sin(f), lift - r + r * Math.cos(f)],
-          [wide, lift - r - s],
-        ][leg];
-        const share = wide ? x / wide : 0;
-        const q = new THREE.Quaternion().setFromAxisAngle(axis, sign * swing * share);
-        return Object.assign(a.clone().applyQuaternion(q).addScaledVector(out.clone().applyQuaternion(q), y), { share, lift: y, out });
-      });
-    };
-    // How far the arc falls short of the clearance it must keep, where it falls shortest: 0 if clear.
-    const short = (pts: any[]) => Math.max(0, ...pts.map((p) => Math.min(arcMargin.value, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - sweptClearance(p)));
-    const clear = (pts: any[]) => short(pts) <= 1e-3;
-    // Off straight out at most 44 degrees, where the guide's checks sample it: a
-    // twenty-fourth of the way along, at each end.
-    const COS44 = Math.cos((44 * Math.PI) / 180);
-    const steep = (pts: any[]) => {
-      const c = new THREE.CatmullRomCurve3(pts, false, "centripetal");
-      return c.getPointAt(1 / 24).sub(a).normalize().dot(n0) >= COS44 && c.getPointAt(23 / 24).sub(b).normalize().dot(n1) >= COS44;
-    };
-    // Turning at once if any lift clears, the lowest; the turn held back, as little as
-    // clears, only where none does.
-    // A piece a single turn moves takes an arc, the way the turn goes, even where none
-    // clears: the one that comes nearest (a route around the puzzle instead cut across a
-    // face, and its flying piece turned against the turn).
-    // A plain circle about the axis, as the layer turns it: the sticker's middle lifted a
-    // little off it, rounding into the circle and out of it along a quarter circle of that
-    // lift. It says "the piece only turns about this axis", so it is the same whatever is
-    // around it, even where it passes behind other pieces (drawn faintly there).
-    if (arcCircle.value) return rounded(arcCircleLift.value, arcCircleLift.value, circleLift(n0, axis));
-    const rise = arcRise.value;
-    let nearest: { pts: any[]; by: number } | null = null;
-    for (const hold of arcBend.value > 0 ? [0] : [rise, ...[0.1, 0.15].filter((h) => h > rise)])
-      for (let lift = arcLift.value; lift < ROOM; lift += 0.05) {
-        const pts = arcBend.value > 0 ? rounded(lift) : arc(lift, hold);
-        if (pts.some((p) => p.length() > ROOM + SLACK)) break;
-        if (!steep(pts)) continue;
-        const by = short(pts);
-        if (by <= 1e-3) return pts;
-        if (!nearest || by < nearest.by - 1e-3) nearest = { pts, by };
-      }
-    return nearest?.pts ?? null;
   })() : null;
   // The arcs to start from: the short way around, and for ends on opposite sides of the
   // puzzle, by way of each of the six directions.

@@ -5491,7 +5491,7 @@ labTest("guide: with Land in place, each copy grows into the spot it lands in wh
   check(off.fades.length === 0 && off.copies.every((c) => c.scale < 0.6), `with it off, nothing fades and the copies stay small (${JSON.stringify(off)})`);
 }, { motion: true });
 
-labTest("guide: a piece one turn moves follows a plain circle, and the Debug panel's arc settings redraw it", async ({ page, check, probe, settle }) => {
+labTest("guide: a piece one turn moves follows a plain circle, and the Debug panel's Circle lift redraws it", async ({ page, check, probe, settle }) => {
   // The owner's iPad position: an Axis Cube top-edge step, U' R2, where each piece moves by one turn.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
@@ -5506,53 +5506,14 @@ labTest("guide: a piece one turn moves follows a plain circle, and the Debug pan
     await settle();
     return length(await probe("guide"));
   };
-  // Plain circles, the default, ignore what is around them: no clearance changes them.
+  // Each piece takes a plain circle about its turn's axis, whatever is around it.
   const circle = length(g);
-  const circleArcs = g.arcs;
-  check(circleArcs.length > 0 && circleArcs.every(Boolean), `with plain circles every path is an arc (${JSON.stringify(circleArcs)})`);
-  const circleClear = await at({ "guide.arcMargin": 0.5 });
-  check(Math.abs(circleClear - circle) < 1e-6, `a plain circle doesn't change with the clearance (${circleClear.toFixed(2)} against ${circle.toFixed(2)})`);
+  check(g.arcs.length > 0 && g.arcs.every(Boolean), `every path is an arc about its turn's axis (${JSON.stringify(g.arcs)})`);
+  check(g.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(g.turnsWith)})`);
   const wider = await at({ "guide.arcCircleLift": 0.7 });
   check(wider > circle * 1.05, `a higher circle lift draws longer paths (${wider.toFixed(2)} against ${circle.toFixed(2)})`);
   const circled = await probe("guide");
   check(circled.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(circled.turnsWith)})`);
-  await at({ "guide.arcCircleLift": 0.4, "guide.arcMargin": 0.32 });
-  // The arcs shaped to clear the puzzle.
-  const plain = await at({ "guide.arcCircle": false });
-  const swept = await at({ "guide.arcSwept": true });
-  check(swept < plain * 0.8, `turning the layer with the piece shortens the paths (${swept.toFixed(1)} against ${plain.toFixed(1)})`);
-  const back = await at({ "guide.arcSwept": false });
-  check(Math.abs(back - plain) < 1e-6, `switching it off draws the paths as before (${back.toFixed(1)})`);
-  const through = await at({ "guide.arcMargin": 0 });
-  check(through < plain * 0.8, `with no clearance the arcs are taken (${through.toFixed(1)})`);
-  const risen = await at({ "guide.arcMargin": 0, "guide.arcRise": 0.2, "guide.arcLift": 0.6 });
-  check(Math.abs(risen - through) > 0.1, `a higher lift and a rise before swinging change the arcs (${risen.toFixed(1)} against ${through.toFixed(1)})`);
-  // The tightest bend on any path, as a radius in pieces, from its points.
-  const tightest = (g) => Math.min(...g.pathPoints.map((pts) => {
-    let r = Infinity;
-    for (let k = 1; k + 1 < pts.length; k++) {
-      const u = pts[k].map((v, i) => v - pts[k - 1][i]), w = pts[k + 1].map((v, i) => v - pts[k][i]);
-      const lu = Math.hypot(...u), lw = Math.hypot(...w);
-      const angle = Math.acos(Math.max(-1, Math.min(1, u.reduce((n, x, i) => n + x * w[i], 0) / lu / lw)));
-      if (angle > 1e-3) r = Math.min(r, (lu + lw) / 2 / angle);
-    }
-    return r;
-  }));
-  // The owner's settings, with and without a rounded bend into and out of the swing.
-  await at({ "guide.arcSwept": true, "guide.arcRise": 0.26, "guide.arcLift": 0.9, "guide.arcMargin": 0.09 });
-  const sharp = tightest(await probe("guide"));
-  await at({ "guide.arcBend": 0.6 });
-  const round = tightest(await probe("guide"));
-  check(round > sharp * 1.5, `a bend radius rounds the arcs' sharpest bends (${round.toFixed(2)} against ${sharp.toFixed(2)})`);
-  // A clearance no arc keeps: each piece still takes an arc, and its flying piece turns
-  // only the way its layer turns (a route around the puzzle cut across a face, and its
-  // flying piece turned against the turn).
-  for (const swept of [true, false]) {
-    await at({ "guide.arcSwept": swept, "guide.arcRise": 0.3, "guide.arcLift": 0.1, "guide.arcBend": 1, "guide.arcMargin": 0.5 });
-    const g = await probe("guide");
-    check(g.arcs.length > 0 && g.arcs.every(Boolean), `with no arc clear, every path is still an arc (Arcs turn the layer ${swept ? "on" : "off"}: ${JSON.stringify(g.arcs)})`);
-    check(g.turnsWith.length === g.arcs.length && g.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(g.turnsWith)})`);
-  }
 }, { motion: true });
 
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {

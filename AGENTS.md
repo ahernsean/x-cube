@@ -630,7 +630,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. The step guide's arcs along one turn of a layer have seven there for now (group Step guide): whether they are plain circles (`guide.arcCircle`, on by default) and how far off the sticker a circle runs (`guide.arcCircleLift`, 0.4), and, for arcs shaped to clear the puzzle instead, whether the layer's pieces turn with the arc when it is checked for clearance (`guide.arcSwept`, off by default), how much of the way a piece rises before it swings (`guide.arcRise`), the lowest lift tried (`guide.arcLift`), how far an arc keeps from the puzzle (`guide.arcMargin`; at 0 every single-turn move takes the arc), and a bend radius (`guide.arcBend`): above 0, the arc rises straight out, swings at its lift and comes straight down, each corner rounded along a circle of that radius, where the shape the other settings give bends within about a tenth of a piece. A change draws every step's paths again. The **FPS** switch (group Drawing,
+  Lighting), as an example of a setting in use. How far off the sticker the step guide's plain circles run (`guide.arcCircleLift`, 0.4, group Step guide) is there for now. A change draws every step's paths again. The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
@@ -1168,7 +1168,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   around the puzzle's piece shapes (`route`). A piece whose move through the step is one quarter or half
   turn about the x, y or z axis (however many turns the step makes) has its path along
   that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
-  layer. By default the arc is a plain circle about the axis, whatever is around it (the
+  layer. The arc is a plain circle about the axis, whatever is around it (the
   owner's "think of their movement like this"): it leaves the sticker square to the turn's
   axis (`circleLift`; a tipped Axis Cube sticker's own facing bent it toward the next
   layer first, which the owner saw as no plain circle), so the whole circle stays in one
@@ -1176,22 +1176,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   into the circle along a quarter circle as wide as its lift (0.4 of a piece; lower, a
   long path's bend jumped more than 50 degrees between one stride of its flying piece and
   the next), and comes onto the new face the same way; where it passes behind pieces it
-  is drawn faintly. With Plain circles off in the Debug panel, the arc is shaped to clear
-  the puzzle instead: lifted off the sticker along the sticker's own facing as it turns (away from the
-  axis left a corner's side sticker at a slant, and the arc was dropped), just enough to
-  clear the puzzle and to leave and arrive within 45 degrees of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
-  which the owner read as a swing out of the layer). A half turn goes the way the step's
+  is drawn faintly (`singleTurnSpins` finds these moves). A half turn goes the way the step's
   first turn that moves the piece goes (in `D F U2`, a top piece goes the way `U2` turns,
-  not `D`). Where the sticker faces into a notch, with pieces on both sides of the spot it
-  faces, the arc rises straight out of it before it swings around (and drops straight into
-  one where it lands), holding the turn back for 0.1 or 0.15 of the way at each end and
-  rising on until three times that, so it bends into the swing gradually, only
-  where no arc turning at once clears, and as little as clears (an arc that
-  swung around as it rose ran into the notch's sides, and the owner saw the short way
-  taken for a `U2`). Where no lift clears, the arc that comes nearest to clearing is
-  taken, so a piece one turn moves always follows that turn (a route around the puzzle cut
-  across a face, and its flying piece turned against the turn); only where no arc stays
-  within the room the view shows is the short way around taken. Either way its flying piece
+  not `D`). Its flying piece
   turns only the way the layer turns, never back (a sticker tipped toward the axis, as the
   Axis Cube's are, first moves back around it as it rises). Any other path starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six
