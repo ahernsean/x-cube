@@ -1226,8 +1226,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   where the device asks for reduced motion. With **Land in place** (`guide.landFade`, a
   Debug panel switch, on for now while the owner tries it; `LANDED_LOOP`), the loop shows
   the step's result on the puzzle itself: each piece a copy leaves fades out as the copy
-  lifts off; when the copies arrive, each grows to full size in the spot it lands in while
-  the piece there fades out (whatever moves that piece: only in a cycle has it already
+  lifts off; as the copies arrive, each grows to full size coming into the spot it lands in (over
+  the last 450 ms of its flight, with no pause first) while the piece there fades out (whatever moves that piece: only in a cycle has it already
   left); the result holds a moment, then the puzzle fades back to where the step starts.
   A fading piece is drawn by a stand-in, a full-size copy of it as drawn, while the piece
   itself is left out of the 3D view (`landingFades`); the flat view keeps it. A piece that

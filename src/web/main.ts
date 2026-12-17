@@ -8027,9 +8027,9 @@ let noGlow: any = null;
 /** The flying copies' loop, in milliseconds. */
 const GUIDE_LOOP = { TRAVEL: 2000, REST: 700, GAP: 300 };
 /**
- * The loop with Land in place (`guide.landFade`): the copies travel, then each grows to full
- * size in the spot it lands in (LAND), the step's result holds (HOLD), and the puzzle fades
- * back to where the step starts (BACK) before the gap.
+ * The loop with Land in place (`guide.landFade`): the copies travel, each growing to full
+ * size as it comes into the spot it lands in (over the last LAND of its travel), the step's
+ * result holds (HOLD), and the puzzle fades back to where the step starts (BACK) before the gap.
  */
 const LANDED_LOOP = { TRAVEL: 2000, LAND: 450, HOLD: 900, BACK: 450, GAP: 300, DEPART: 300 };
 const landFade = tunable("guide.landFade", { label: "Land in place", group: "Step guide", default: true, onChange: () => redoGuidePaths(),
@@ -8042,14 +8042,15 @@ function placeGuideCopies(now: number) {
   const landing = !!arrows.userData.fades;
   const { TRAVEL, GAP } = GUIDE_LOOP;
   const L = LANDED_LOOP;
-  const length = landing ? L.TRAVEL + L.LAND + L.HOLD + L.BACK + L.GAP : TRAVEL + GUIDE_LOOP.REST + GAP;
+  const length = landing ? L.TRAVEL + L.HOLD + L.BACK + L.GAP : TRAVEL + GUIDE_LOOP.REST + GAP;
   const at = now % length;
   const t = Math.min(1, at / TRAVEL);
   const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
   const shown = at < length - (landing ? L.GAP : GAP);
-  // Landing: 0 to 1 as the copies grow into their spots; back: 0 to 1 as the puzzle fades back.
-  const land = landing ? ease((at - L.TRAVEL) / L.LAND) : 0;
-  const back = landing ? ease((at - L.TRAVEL - L.LAND - L.HOLD) / L.BACK) : 0;
+  // Landing: 0 to 1 as the copies grow into their spots, while they arrive (no pause before
+  // it); back: 0 to 1 as the puzzle fades back.
+  const land = landing ? ease((at - (L.TRAVEL - L.LAND)) / L.LAND) : 0;
+  const back = landing ? ease((at - L.TRAVEL - L.HOLD) / L.BACK) : 0;
   for (const r of arrows.userData.runners) {
     r.copy.visible = shown;
     // A twist in place eases each of its parts itself, so it goes by the loop's plain time.
