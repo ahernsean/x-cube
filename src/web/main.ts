@@ -8,7 +8,7 @@ import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../cor
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
-import { CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
+import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { centerOnAxis } from "../core/center-faces.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
@@ -3584,7 +3584,7 @@ let pendingAlgDelete: string | null = null;
 const algorithmEntry = (a: KnownAlgorithm, i: number): SavedAlg =>
   ({ id: a.id, name: a.name, alg: a.alg, code: encodeState(a.start()), note: a.situation, savedAt: i + 1, source: "claude" });
 // The layer-guide practice cases are part of the Lab, alongside the saved algorithms.
-const guidePractice = [...Object.values(CUBE3_ALGORITHMS), ...CENTER_ALGORITHMS].map(algorithmEntry);
+const guidePractice = [...Object.values(CUBE3_ALGORITHMS), ...AXIS_LAYER_ALGORITHMS, ...CENTER_ALGORITHMS].map(algorithmEntry);
 
 function readDeviceAlgs(): SavedAlg[] {
   try {

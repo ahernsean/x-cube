@@ -3181,6 +3181,21 @@ labTest("algorithms: a known algorithm loads its position and turns, and playing
   );
 });
 
+labTest("algorithms: the Axis Cube lists the layer guide's algorithms, and Sune turns three corners in their own spots", async ({ page, check, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await page.locator('[data-tab="algs"]').click();
+  const sune = page.locator("#known-list li").filter({ has: page.locator(".saved-name").filter({ hasText: /^Sune$/ }) });
+  check(await sune.count() === 1 && /R U R' U R U2 R' U2/.test(await sune.textContent()) && await page.locator("#known-list .saved-name").filter({ hasText: /^Inverse Sune$/ }).count() === 1,
+    "the Axis Cube's list has Sune, ending with U2, and the rest of the layer guide's algorithms");
+  await sune.getByRole("button", { name: "Load" }).click();
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "false", "Sune loads an unsolved Axis Cube practice position");
+  await page.click("#last");
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "playing Sune solves the example");
+});
+
 labTest("algorithms: one can be deleted, and the turn list saved as one and loaded back", async ({ page, check, startFresh, counter, turnList }) => {
   // Saved like saved states; on this device the list starts as the known algorithms.
   await page.click(`[data-tab="algs"]`);

@@ -98,8 +98,8 @@ positions. The practice cases and their solved results are checked in
 | Edge orientation | `F R U R' U' F'` | Hold the top cross's line from left to right. The other two top edges need orienting. |
 | Corner cycle | `U R U' L' U R' U' L` | The top front-right corner belongs there. Cycle the other three top corners. |
 | Corner swap (A-permutation) | `R' F R' B2 R F' R' B2 R2` | Two neighboring top corners need to trade places. Hold them at top front left and top front right; afterward a top-layer turn (`U'`) lines the corners up. On its own it cycles the back-left, back-right and front-right corners, keeping front left. The guide rarely picks it: its two `B2` turns make it cost more than the corner cycle by the turn weights. |
-| Sune | `R U R' U R U2 R'` | The top cross is oriented and the top corners need turning. |
-| Inverse Sune | `R U2 R' U' R U' R'` | The reverse Sune case. Keep the top cross and the first two layers. |
+| Sune | `R U R' U R U2 R' U2` | The top cross is oriented and the top corners need turning. Turns three top corners in their own spots (without the last `U2` they also trade places diagonally, which is harder to picture). |
+| Inverse Sune | `R U2 R' U' R U' R' U2` | The reverse Sune case: turns three top corners in their own spots the other way. Keep the top cross and the first two layers. |
 | U-permutation | `R U' R U R U R U' R' U' R2` | The top corners are solved and three top edges need cycling. |
 
 ## Axis Cube center orientation

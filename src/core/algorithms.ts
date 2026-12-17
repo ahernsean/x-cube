@@ -129,12 +129,17 @@ export const CUBE3_ALGORITHMS = {
   edgeOrientation: cube3Algorithm("edge-orientation", "Edge orientation", "Hold the top cross's line from left to right, then orient the other two top edges.", "F R U R' U' F'"),
   cornerCycle: cube3Algorithm("corner-cycle", "Corner cycle", "Keep the correctly positioned corner at top front right and cycle the other three top corners.", "U R U' L' U R' U' L"),
   cornerSwap: cube3Algorithm("corner-swap", "Corner swap (A-permutation)", "Two neighboring top corners need to trade places: hold them at top front left and top front right, play it, then turn the top layer to line the corners up (U').", "R' F R' B2 R F' R' B2 R2"),
-  sune: cube3Algorithm("sune", "Sune", "Orient top corners while keeping the top cross and the first two layers.", "R U R' U R U2 R'"),
-  inverseSune: cube3Algorithm("inverse-sune", "Inverse Sune", "Orient top corners from the inverse Sune case while keeping the top cross and the first two layers.", "R U2 R' U' R U' R'"),
+  // Each ends with U2, so the three corners it turns end up back in their own spots (without
+  // it, the corners trade places diagonally), which is easier to picture and to learn.
+  sune: cube3Algorithm("sune", "Sune", "Turn three top corners in place while keeping the top cross and the first two layers.", "R U R' U R U2 R' U2"),
+  inverseSune: cube3Algorithm("inverse-sune", "Inverse Sune", "Turn three top corners in place the other way, while keeping the top cross and the first two layers.", "R U2 R' U' R U' R' U2"),
   uPermutation: cube3Algorithm("u-permutation", "U-permutation", "Cycle three top edges while keeping all four corners in place.", "R U' R U R U R U' R' U' R2"),
 };
 
 const axisAlgorithm = practiceAlgorithm.bind(null, AXIS_CUBE);
+
+/** The layer guide's sequences on the Axis Cube, whose solve uses them too, with practice cases in the Lab. */
+export const AXIS_LAYER_ALGORITHMS = Object.values(CUBE3_ALGORITHMS).map((a) => axisAlgorithm(a.id.slice(CUBE3.id.length + 1), a.name, a.situation, a.alg));
 
 /** Center turns from the owner's Axis Cube method. */
 export const CENTER_ALGORITHMS = [

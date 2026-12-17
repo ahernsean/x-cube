@@ -150,10 +150,10 @@ test("solve: the grid guides keep their operation order, lesson counts and turn 
       ],
     },
     {
-      state: cube3, mode: "kinds", lessons: 31, turns: 106,
+      state: cube3, mode: "kinds", lessons: 31, turns: 108,
       operations: [
         "cubeTopEdges:6 cubeTopCorners:23 regrip:1 cubeSideEdges:34 cubeBottomEdgeOrientation:7",
-        "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:14 cubeBottomEdgePositions:12",
+        "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:17 cubeBottomEdgePositions:11",
       ],
     },
   ] as const;
@@ -483,7 +483,7 @@ test("solve: sampled 3x3x3 steps, turns and goals match the guide before it was 
       v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
     plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
-  assert.equal(plans.digest("hex"), "cd789279ec5f5f26fd80fddab623a88caa697caee280ab8f5f6ff96096cfa800");
+  assert.equal(plans.digest("hex"), "7b5a53cab76f49c733c0587b58e54c2292c51c88feaa355220ea2d54adc7a656");
 });
 
 test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {
