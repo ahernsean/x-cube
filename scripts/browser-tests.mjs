@@ -5402,12 +5402,13 @@ labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the 
     `the first layer step shows paths and grays, with Lost? hidden (${gray.stage}, ${gray.gray} grays, ${pathEnds.length} paths)`);
   check(pathEnds.every(({ from, to }) => [from, to].every(({ point, tip, normal, cosine }) =>
     Math.hypot(...tip.map((v, i) => v - point[i] - normal[i] * 0.02)) < 1e-6 && cosine >= Math.SQRT1_2 - 1e-3)),
-    `each path meets its sticker within 45 degrees (${JSON.stringify(pathEnds)})`);
+    `each path meets its sticker, or its piece's outward point, within 45 degrees (${JSON.stringify(pathEnds)})`);
   const visibleStarts = () => page.evaluate(() => {
     const probe = window.xcubeProbe;
     return probe.guideEndpoints().filter(({ piece, face, from }) => {
-      const hit = probe.at3d(from.client.x, from.client.y);
-      return hit?.piece === piece && hit?.sticker === face && hit?.slot === from.slot;
+      const hit = probe.at3d(from.onPiece.x, from.onPiece.y);
+      // A path that follows the whole piece (face -1) starts on the piece, not on one sticker.
+      return hit?.piece === piece && (face < 0 || hit?.sticker === face) && hit?.slot === from.slot;
     }).length;
   });
   await page.evaluate(() => document.querySelector('[data-view="bottom"]').click());
@@ -5502,6 +5503,25 @@ labTest("guide: a piece one turn moves follows a plain circle, and the Debug pan
   const circled = await probe("guide");
   check(circled.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(circled.turnsWith)})`);
 }, { motion: true });
+
+labTest("guide: a piece a step only moves aside follows a neutral path from the piece itself, not one of its stickers", async ({ page, check, probe, settle }) => {
+  // The owner's Axis Cube step 13: a middle-layer insertion that takes a wrong edge out.
+  // No piece lands solved, so no sticker matters: each path follows the piece.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({"lab": "x-cube debug 1", "base": "A2:GIGA XTQJ FFUJ GJUQ SPFJ SAKB", "turns": "y2 R2 D' L' F y' R' D R y R' D R R' D R y R D' R' x2 U' L' U L U F U' F'", "cursor": 21, "solving": true, "solveAnswers": {}, "solveTop": 15, "order": "kinds", "steps": [{"index": 1, "stage": "regrip", "start": 0, "alg": "y2", "shown": false}, {"index": 2, "stage": "cubeTopEdges", "start": 1, "alg": "R2", "shown": false}, {"index": 3, "stage": "cubeTopEdges", "start": 2, "alg": "D' L'", "shown": false}, {"index": 4, "stage": "cubeTopEdges", "start": 4, "alg": "F", "shown": false}, {"index": 5, "stage": "regrip", "start": 5, "alg": "y'", "shown": false}, {"index": 6, "stage": "cubeTopCorners", "start": 6, "alg": "R' D R", "shown": false}, {"index": 7, "stage": "regrip", "start": 9, "alg": "y", "shown": false}, {"index": 8, "stage": "cubeTopCorners", "start": 10, "alg": "R' D R", "shown": false}, {"index": 9, "stage": "cubeTopCorners", "start": 13, "alg": "R' D R", "shown": false}, {"index": 10, "stage": "regrip", "start": 16, "alg": "y", "shown": false}, {"index": 11, "stage": "cubeTopCorners", "start": 17, "alg": "R D' R'", "shown": false}, {"index": 12, "stage": "regrip", "start": 20, "alg": "x2", "shown": false}, {"index": 13, "stage": "cubeSideEdges", "start": 21, "alg": "U' L' U L U F U' F'", "shown": true}]}));
+  let g = null;
+  for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  const expected = "piece FL > UB dashed; piece UL > UR dashed; piece UF > FL dashed";
+  check(g.paths.join("; ") === expected, `each piece moved aside has a piece path (${g.paths.join("; ")})`);
+  // Its color was the sticker's, which one changed with the circle's lift; now nothing does.
+  for (const lift of [0.2, 0.5, 0.8]) {
+    await probe("setTunable", "guide.arcCircleLift", lift);
+    await settle();
+    const now = await probe("guide");
+    check(now.paths.join("; ") === expected, `with a circle lift of ${lift}, the same piece paths (${now.paths.join("; ")})`);
+  }
+});
 
 labTest("guide: the step's grays are dark enough not to pass for white", async ({ page, check, probe, settle, play }) => {
   const { next } = guideHelpers(page, settle);

@@ -12,7 +12,7 @@ import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGOR
 import { centerOnAxis } from "../core/center-faces.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
-import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
+import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
@@ -7899,7 +7899,7 @@ function makeArrows(paths: StickerPath[], st?: State) {
     // solid although, like the path, it is drawn over everything.
     if (!reduceMotion && !p.layer) {
       const copy = unitCopy(p);
-      const followed = stickerFace(p.piece, p.face)!.normal;
+      const followed = p.outward ?? stickerFace(p.piece, p.face)!.normal;
       const turns = p.turn ? spinTurns(curve, p.turn, oriQuaternion(p.fromOri)) : runnerTurns(curve, new THREE.Vector3(...p.startFace.normal), n1, oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
       const startAt = new THREE.Vector3(...P.slotPos[p.from]), landAt = new THREE.Vector3(...P.slotPos[p.to]);
       // Where the path's start is on the piece, in the piece's own frame.
@@ -8169,6 +8169,8 @@ interface StickerPath {
   bend: number;
   /** For a path along one turn of its layer, that turn. */
   spin?: Spin;
+  /** For a path that follows the whole piece (face -1, no color), the way it faces out, in the piece's own frame. */
+  outward?: Vec3;
   /** For a piece one turn of its layer moves, that turn, whatever its path: the flying copy turns the way it goes. */
   turn?: Spin;
 }
@@ -8590,6 +8592,26 @@ function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: 
   return { from: s, startFace, to: s, endFace, face: d, color: surface?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
 }
 
+/**
+ * A piece's outward point and direction, in its own frame: the direction is the mean of
+ * its stickers' facings, and the point is where a line from the piece's middle that way
+ * leaves the piece (on a cube's edge piece, the ridge between its two stickers).
+ */
+function pieceOutward(piece: (typeof P.pieces)[number]): [Vec3, Vec3] {
+  const sum = piece.faces.reduce((a, { sticker, normal }) => sticker ? [a[0] + normal[0], a[1] + normal[1], a[2] + normal[2]] : a, [0, 0, 0] as number[]);
+  const length = Math.hypot(...sum) || 1;
+  const dir = sum.map((v) => v / length) as unknown as Vec3;
+  const corners = piece.faces.flatMap(({ vertices }) => vertices);
+  const middle = [0, 1, 2].map((i) => corners.reduce((n, v) => n + v[i], 0) / corners.length) as unknown as Vec3;
+  let t = Infinity;
+  for (const { normal, vertices } of piece.faces) {
+    const along = dot(normal, dir);
+    if (along > 1e-6) t = Math.min(t, dot(normal, subtract(vertices[0], middle)) / along);
+  }
+  if (!Number.isFinite(t)) t = 0;
+  return [[middle[0] + dir[0] * t, middle[1] + dir[1] * t, middle[2] + dir[2] * t], dir];
+}
+
 // One path per piece, following the same face as the piece changes pose.
 function stickerPaths(st: State, step: SolveStep): StickerPath[] {
   // A parity step turns whole layers: paths for every piece in them would only tangle.
@@ -8611,6 +8633,28 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     }
     let best: StickerPath | null = null, bestScore = Infinity;
     const spin = spins.get(c.id);
+    // A piece the step only moves aside or passes through (dashed), where the step names no
+    // color to follow: none of its stickers matters, only where the piece goes, so its path
+    // follows the piece, in a neutral color, from its outward point (the ridge between an
+    // edge's stickers, a corner's tip). Followed a sticker, the path said that sticker
+    // mattered, and which one it took could change with as little as the circle's lift.
+    if (dashed && !(step.followColor && hasColor(c, step.followColor)) && stickers.length) {
+      const [face, local] = pieceOutward(c);
+      const at = (slot: number, ori: number): GuideFace => {
+        const pose = ROTATIONS[ori], [x, y, z] = P.slotPos[slot], q = matVec(pose, face);
+        return { slot, normal: matVec(pose, local), point: [x + q[0], y + q[1], z + q[2]] };
+      };
+      const startFace = at(from, st.ori[from]), endFace = at(to, after.ori[to]);
+      // On a plain circle it leaves and arrives square to the turn's axis, as the circle
+      // lifts off (from an edge's ridge, the face of its turn rather than the diagonal).
+      if (spin) {
+        const axis = new THREE.Vector3(...spin.axis);
+        for (const f of [startFace, endFace]) f.normal = circleLift(new THREE.Vector3(...f.normal), axis).toArray();
+      }
+      const r = route(st, startFace, endFace, solids, spin);
+      out.push({ from, startFace, to, endFace, face: -1, color: null, lands, dashed, piece: c.id, fromOri: st.ori[from], toOri: after.ori[to], outward: local, unit: unit.length ? offsets(from, unit) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined, turn: spin });
+      continue;
+    }
     // The stickers a path may follow: the piece's own, and those of the extension pieces
     // that move with it as a unit (all a core double edge has, as it has none of its own).
     // Where the step names a color to follow and the unit shows it, only stickers of that
@@ -10039,12 +10083,16 @@ function installProbe() {
     planWhere: () => planner.where,
     planInPage: () => void (planner.inPage = true),
     /** Model sticker and measured curve at each end of a path. */
-    guideEndpoints: () => (guide?.arrows ?? []).filter((p) => p.face >= 0 && !p.twist).map((p) => {
+    guideEndpoints: () => (guide?.arrows ?? []).filter((p) => (p.face >= 0 || p.outward) && !p.twist).map((p) => {
       const end = (face: GuideFace, t: number) => {
         const tip = p.curve.getPointAt(t);
         const leg = p.curve.getPointAt(t === 0 ? 1 / 24 : 23 / 24).sub(tip).normalize();
+        // For a path from the whole piece, a point a little inside it behind its outward
+        // point, where a hit test finds the piece (the ridge itself is the piece's outline).
+        const onPiece = p.outward ? new THREE.Vector3(...face.point).addScaledVector(new THREE.Vector3(...face.normal), -0.12) : tip;
         return { slot: P.slotName(face.slot), point: face.point, tip: tip.toArray(), normal: face.normal,
           client: probeScreen(pivot.localToWorld(tip.clone()), canvas().getBoundingClientRect()),
+          onPiece: probeScreen(pivot.localToWorld(onPiece.clone()), canvas().getBoundingClientRect()),
           cosine: leg.dot(new THREE.Vector3(...face.normal)) };
       };
       return { piece: p.piece, face: p.face, from: end(p.startFace, 0), to: end(p.endFace, 1) };
@@ -10321,7 +10369,7 @@ function installProbe() {
         grayValues: [1, 2].map((level) => [...new Set(guideDimmed.filter((m) => P.pieces.some((c) => c.faces.some(({ sticker }) => sticker && grayMaterial!(sticker.color, level as 1 | 2).sticker === m.material))).map((m) => +m.material.color.r.toFixed(3)))]),
         arrows: guideArrows?.visible ? guideArrows.userData.count : 0,
         /** Each path: the sticker it follows, from where and facing which way, to where and facing which way. */
-        paths: guide.arrows.map((p) => `${p.color} ${P.slotName(p.from)}/${probeFaceName(p.startFace.normal, p.face)} > ${P.slotName(p.to)}/${probeFaceName(p.endFace.normal, p.face)}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
+        paths: guide.arrows.map((p) => p.outward ? `piece ${P.slotName(p.from)} > ${P.slotName(p.to)}${p.dashed ? " dashed" : ""}` : `${p.color} ${P.slotName(p.from)}/${probeFaceName(p.startFace.normal, p.face)} > ${P.slotName(p.to)}/${probeFaceName(p.endFace.normal, p.face)}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
         /** How many pieces fly together on each path (a core piece with the extension pieces against it is three, two or three). */
         units: guide.arrows.filter((p) => !p.layer).map((p) => 1 + (p.unit?.length ?? 0)),
         /** For each path, whether it is an arc along the one turn that moves its piece. */

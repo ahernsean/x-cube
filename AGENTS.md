@@ -1144,7 +1144,16 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   coming onto the same piece face in its new pose within 45 degrees of that face's
   normal. Paths, flying pieces, grays and the probe use the sticker's face on the piece. A
   piece that ends up solved has a full path and a ring where its sticker lands;
-  one only passing through has a dashed path. In a shape or core step, which solves no
+  one only passing through has a dashed path. **Sticker or piece** (the owner's rule): a path
+  follows a sticker where a sticker matters, and the piece where only its place does. Where
+  the step names a color to follow, or the piece lands solved (one sticker's path and ring
+  then fix the whole piece), it follows a sticker. A piece the step only moves aside or
+  passes through (dashed, no color named) follows the piece instead (`pieceOutward`): a
+  neutral dashed path from its outward point, where a line from its middle along the mean
+  of its stickers' facings leaves it (an edge's ridge between its stickers, a corner's tip),
+  with no end mark. Drawn in one of its sticker colors, it said that sticker mattered, and
+  which sticker it took changed with as little as the circle's lift (the owner saw an
+  Axis Cube edge's path go purple, yellow, purple as the lift slid). In a shape or core step, which solves no
   piece, each piece it applies to that moves or turns has a plain path (no ring), read
   from where it ends. Shape and core steps have only inner turns, which carry each core
   corner, single edge and double edge rigidly with the extension pieces against it (two,
