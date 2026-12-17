@@ -3422,16 +3422,23 @@ function changePuzzle(next: PuzzleDef) {
 }
 
 function pickPuzzle(next: PuzzleDef) {
-  flushAnimations();
-  changePuzzle(next);
-  Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0 });
-  recompute();
-  syncMeshes(app.current);
-  dismissMessage();
-  render();
+  keepPanelInView(() => {
+    flushAnimations();
+    changePuzzle(next);
+    Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0 });
+    recompute();
+    syncMeshes(app.current);
+    dismissMessage();
+    render();
+  });
 }
 
 function setBase(st: State, label: string) {
+  if (st.puzzle !== P) keepPanelInView(() => startFrom(st, label));
+  else startFrom(st, label);
+}
+
+function startFrom(st: State, label: string) {
   flushAnimations();
   changePuzzle(st.puzzle);
   app.base = st.clone();
@@ -4203,8 +4210,14 @@ function setupTabs() {
   // A puzzle without a flat view or a solver hides those panels. On a phone the row of
   // panels keeps its scroll offset, which then shows another panel (iOS doesn't snap back
   // to the one it showed), so the selected one is shown again. On a wide screen the page
-  // gets shorter or longer above the panel in view, so the page scrolls by as much.
+  // gets shorter or longer above the panel in view, so the page scrolls by as much. A
+  // puzzle change also rebuilds other panels (the turn buttons, the algorithms), so the
+  // whole change goes through here: measured after only some of it, a page scrolled to the
+  // bottom was clamped while shorter, and the panel moved when the rest grew back.
+  let keeping = false;
   keepPanelInView = (change) => {
+    // Inside another call, the outer one measures after every change.
+    if (keeping) return change();
     if (!WIDE.matches) {
       change();
       const selected = tabs.find((t) => t.getAttribute("aria-selected") === "true");
@@ -4215,9 +4228,16 @@ function setupTabs() {
     const middle = innerHeight / 2;
     const away = (r: DOMRect) => (r.top > middle ? r.top - middle : r.bottom < middle ? middle - r.bottom : 0);
     const before = [...stack.querySelectorAll<HTMLElement>(".panel")].filter((p) => !p.hidden).map((p) => ({ p, r: p.getBoundingClientRect() }));
-    change();
+    keeping = true;
+    try {
+      change();
+    } finally {
+      keeping = false;
+    }
     const anchor = before.filter(({ p }) => !p.hidden).sort((a, b) => away(a.r) - away(b.r))[0];
-    if (anchor) window.scrollBy(0, anchor.p.getBoundingClientRect().top - anchor.r.top);
+    // To a place on the page, not by a difference: scrolled to the bottom, WebKit gives the
+    // panel's place before it clamps the scroll to the shorter page, and then clamps it.
+    if (anchor) window.scrollTo(0, anchor.p.getBoundingClientRect().top + scrollY - anchor.r.top);
   };
   for (const t of tabs) t.addEventListener("click", () => {
     show(t, true);
