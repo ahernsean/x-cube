@@ -5761,10 +5761,11 @@ labTest("guide: Next step loads one step, grays what it leaves alone, and shows 
   const grayDrawn = (await sweep3d()).wrong.length;
   await page.click("#last");
   await settle();
-  const played = { g: await probe("guide"), status: await status(), line: await line(), wrong: (await sweep3d()).wrong.length };
+  const played = { g: await probe("guide"), status: await status(), card: await page.locator("#solve-done").innerText(), wrong: (await sweep3d()).wrong.length };
+  // The step solved the puzzle, so the finished solve's card takes the step's line.
   check(
-    grayDrawn > 0 && played.wrong === 0 && played.g?.gray === 0 && played.g.arrows === 0 && /Solved/.test(played.status) && /^Step \d+ of \d+ — Corners: /.test(played.line) && !/done/.test(played.line),
-    `playing the step solves the puzzle and returns every sticker's color (${grayDrawn} gray stickers seen before, ${played.wrong} wrong after; ${played.status}; "${played.line}")`,
+    grayDrawn > 0 && played.wrong === 0 && played.g?.gray === 0 && played.g.arrows === 0 && /Solved/.test(played.status) && /Solved! 1 step, \d+ turns/.test(played.card),
+    `playing the step solves the puzzle and returns every sticker's color (${grayDrawn} gray stickers seen before, ${played.wrong} wrong after; ${played.status}; "${played.card}")`,
   );
   // The step is boxed in the turn list behind a tag. Step start, and the tag, go back to
   // where the step begins, with its grays and arrows.
