@@ -3176,6 +3176,11 @@ labTest("shuffle: plays 30 legal turns, and the result becomes the new start", a
   check(shuffled.msg === "Shuffled.", `the message doesn't give the turns away ("${shuffled.msg}")`);
   const scramble = await page.evaluate(() => window.xcubeProbe.shuffleTurns());
   await startFresh();
+  // The replay checks only where the turns end, so it plays them at the fastest speed.
+  await page.$eval("#speed", (el) => {
+    el.value = "100";
+    el.dispatchEvent(new Event("input"));
+  });
   await page.fill("#alg", scramble);
   await page.click("#load");
   await page.click("#last");
