@@ -2745,9 +2745,12 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     }), `${id}: every slice and rotation mark follows its defined axis`);
     const saved = await probe("debugInfo");
     for (const move of offered) {
-      await probe("restoreDebug", saved);
-      await settle();
+      // Turns follow one another; only a turn the position refuses starts again from the start.
       const button = page.locator(`[data-move="${move.name}"]`);
+      if (await button.evaluate((b) => b.classList.contains("blocked"))) {
+        await probe("restoreDebug", saved);
+        await settle();
+      }
       if (await button.evaluate((b) => b.classList.contains("blocked"))) {
         await page.locator('[data-move="x"]').click();
         await settle();
