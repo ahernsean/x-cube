@@ -7059,3 +7059,38 @@ labTest(
     },
   },
 );
+
+labTest("guide: holding the big button flips it to Play step, and a release plays the rest of the step", async ({ page, check, probe, settle, play }) => {
+  await play("R U R' F");
+  await page.click(`[data-tab="solve"]`);
+  await page.click("#next-step");
+  await settle();
+  const info = async () => JSON.parse(await probe("debugInfo"));
+  const big = () => page.$eval("#big-next", (b) => ({ kind: b.dataset.kind, text: b.textContent.trim(), held: b.classList.contains("held") }));
+  const box = await page.locator("#big-next").boundingBox();
+  const middle = [box.x + box.width / 2, box.y + box.height / 2];
+  // Held, then slid off: nothing is played, and the button shows the next turn again.
+  const start = (await info()).cursor;
+  await page.mouse.move(...middle);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  const flipped = await big();
+  await page.mouse.move(middle[0], box.y - 120);
+  await page.mouse.up();
+  await settle();
+  const off = { cursor: (await info()).cursor, big: await big() };
+  check(flipped.kind === "turn" && flipped.held && /Play step/.test(flipped.text), `held, it flips to Play step (${JSON.stringify(flipped)})`);
+  check(off.cursor === start && !off.big.held && !/Play step/.test(off.big.text), `slid off, nothing plays and it shows the next turn again (${JSON.stringify(off)})`);
+  // Held and released over it: the whole step plays, and no single turn besides.
+  await page.mouse.move(...middle);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await settle();
+  const after = await info();
+  const step = after.steps.at(-1);
+  const end = step.start + after.turns.split(" ").slice(step.start).length;
+  check(after.cursor === end && after.cursor > start + 1, `released, the rest of the step plays (cursor ${start} to ${after.cursor} of ${end})`);
+  const now = await big();
+  check(now.kind === "step" && !now.held, `then the button offers the next step (${JSON.stringify(now)})`);
+});

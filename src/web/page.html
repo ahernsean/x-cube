@@ -461,7 +461,9 @@ details[open] summary { margin-bottom: 8px; }
 .solve-bar .btn { min-height: 48px; border-radius: 10px; font-size: 20px; }
 .big-back { flex: 0 0 72px; }
 .big-back sub, .big-next sub { font-size: 11px; margin-left: 1px; }
-.big-next { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.big-next { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 12px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Held: flipped to Play step, darker as a key held down. */
+.big-next.held { filter: brightness(0.82); }
 .big-turn { font: 700 28px var(--f-display); letter-spacing: 0.02em; }
 .big-word { font-size: 18px; font-weight: 700; }
 /* On a wide screen, straight under the 3D view and larger (placeSolveBar). */
