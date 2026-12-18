@@ -323,6 +323,12 @@ position and the starting center, so planning again partway through gives the re
 the same plan. The center route table is built on demand in the worker when the Lab
 plans a solve.
 
+A layer step marks a piece as landing (a ring in the guide) where the step ends with it
+solved as a person sees it: in place and turned, with the center it is placed against
+turned into place too. Only a step's start and end count (the end justifies the means,
+the owner's words): a piece moved out on the way and put back lands, and one in its final
+spot beside a center still a quarter turn out doesn't.
+
 A layer step's line says what its turns do, never only the stage again (its heading
 names the stage): the one piece it solves ("Solve the yellow-green edge"); where the
 layer's own last turn finishes several pieces already in order around it, "Turn the top

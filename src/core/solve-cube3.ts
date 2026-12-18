@@ -196,20 +196,21 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const lessonState = actual.clone();
         const complete = (id: number) => accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]]);
         const lessonSolved = ids.filter((id) => solved(after, after.occ.indexOf(id)));
-        // The position after each checkpoint, to tell a piece that stays solved from one
-        // solved for a moment on the way (as against a center not yet turned into place).
-        const ends: State[] = [];
-        actions.reduce((st, action) => { const next = st.clone(); applyTurns(next, action.effect); ends.push(next); return next; }, actual);
+        // A center the step turns into place with its pieces (the Axis Cube's first layer):
+        // until it is turned, nothing around it looks solved.
+        const centers = ids.filter((id) => puzzle.pieces[id].kind === "center");
         const lessons: SolveLesson[] = actions.map((action, index) => {
           if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
           const unfinished = ids.filter((id) => !complete(id));
           const layerOf = (st: State, id: number) => SLOTS[st.occ.indexOf(id)][1];
           const inLayer = ids.filter((id) => puzzle.pieces[id].kind === stage.kind && layerOf(lessonState, id) === stage.level);
           applyTurns(lessonState, action.effect);
-          // Landing means solved, in place and turned, not only meeting the stage's goal (an
-          // edge oriented, a corner in position), and staying so through every later checkpoint
-          // of the operation.
-          const lands = lessonSolved.filter((id) => ends.slice(index).every((st) => solved(st, st.occ.indexOf(id))));
+          // Landing means solved where the checkpoint ends, as a person sees it: in place and
+          // turned, not only meeting the stage's goal (an edge oriented, a corner in position),
+          // and with the center it is placed against turned into place too. Only the start and
+          // the end count: a piece moved out on the way and put back lands.
+          const looksSolved = (id: number) => solved(lessonState, lessonState.occ.indexOf(id));
+          const lands = centers.every(looksSolved) ? ids.filter(looksSolved) : [];
           // A piece is named only when it is the one edge or corner this checkpoint finishes
           // (a center turned into place with them isn't named).
           const finished = stage.criterion === "solved" ? unfinished.filter((id) => complete(id) && puzzle.pieces[id].kind === stage.kind) : [];

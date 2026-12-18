@@ -552,25 +552,26 @@ test("solve: the Axis Cube's first layer edges line up with the center on top, w
   }
 });
 
-test("solve: a layer checkpoint marks a piece as landing only if it stays solved to the end of its step", () => {
+test("solve: a layer checkpoint marks a piece as landing only where it ends solved, the center it rings turned into place too", () => {
   // The owner's Axis Cube first step, R U R' L' U L R: R U put two edges where they end,
-  // but the center they ring was still a quarter turn out and R' L' took them away again.
+  // but the center they ring was still a quarter turn out, so neither looked solved.
   const st = decodeState("A2:NVOA ULVK HGFC RWAV WHZZ RJJG");
   const lessons = [...planLessons(st, "kinds", 21)].filter((l) => l.stage === "cubeTopEdges");
   assert.deepEqual(lessons.map((l) => l.alg), ["R U", "R' L'", "U", "L", "R"]);
   assert.deepEqual(lessons[0].lands, [], "R U lands nothing");
   assert.match(lessons[2].goal, /^Turn the top layer: the two edges already in order around it turn into place together/);
-  // Every piece marked as landing is in its final spot and turn at every later checkpoint.
+  // Each piece marked as landing is turned as the center on top is where its checkpoint ends.
   // (A checkpoint's lands are the spots its pieces start from.)
+  const up = AXIS_CUBE.slotAtXYZ(0, 1, 0);
   const at = st.clone();
-  const states = [at.clone(), ...lessons.map((l) => { applyTurns(at, l.turns); return at.clone(); })];
-  lessons.forEach((l, i) => {
+  for (const l of lessons) {
+    const before = at.clone();
+    applyTurns(at, l.turns);
     for (const slot of l.lands) {
-      const id = states[i].occ[slot];
-      const spot = states[i + 1].occ.indexOf(id);
-      for (const later of states.slice(i + 1)) assert.equal(later.occ.indexOf(id), spot, `${l.alg}: the piece from ${slot} stays where it lands`);
+      const id = before.occ[slot];
+      assert.equal(at.ori[at.occ.indexOf(id)], at.ori[up], `${l.alg}: the piece from ${AXIS_CUBE.slotName(slot)} ends turned as the center is`);
     }
-  });
+  }
 });
 
 test("solve: a layer step names the centers its pieces are placed against: on the Axis Cube the one its goal names, on the 3x3x3 those around them", () => {
