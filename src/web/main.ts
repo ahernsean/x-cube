@@ -7525,6 +7525,7 @@ function bindBigNext() {
     }
   };
   b.addEventListener("pointerdown", (e) => {
+    swallowClick = false;
     if ((e.pointerType === "mouse" && e.button !== 0) || b.dataset.kind !== "turn" || b.disabled) return;
     // Touch pointers are captured by default; release so sliding off is noticed.
     if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
@@ -7545,10 +7546,15 @@ function bindBigNext() {
     swallowClick = true;
     if (over && app.cursor < app.history.length) playToEnd(stepEndAt(app.cursor));
   });
-  b.addEventListener("pointerleave", (e) => {
-    if (e.pointerId === active) release();
-  });
-  b.addEventListener("pointercancel", release);
+  // Sliding off cancels the press, even if the finger comes back before it lifts: the click
+  // the browser still sends then makes no turn.
+  const cancel = (e: PointerEvent) => {
+    if (e.pointerId !== active) return;
+    swallowClick = true;
+    release();
+  };
+  b.addEventListener("pointerleave", cancel);
+  b.addEventListener("pointercancel", cancel);
   b.addEventListener("contextmenu", (e) => e.preventDefault());
   b.addEventListener("click", () => {
     if (swallowClick) swallowClick = false;

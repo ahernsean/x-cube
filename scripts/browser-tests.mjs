@@ -7081,6 +7081,22 @@ labTest("guide: holding the big button flips it to Play step, and a release play
   const off = { cursor: (await info()).cursor, big: await big() };
   check(flipped.kind === "turn" && flipped.held && /Play step/.test(flipped.text), `held, it flips to Play step (${JSON.stringify(flipped)})`);
   check(off.cursor === start && !off.big.held && !/Play step/.test(off.big.text), `slid off, nothing plays and it shows the next turn again (${JSON.stringify(off)})`);
+  // Pressed, slid off and back, then released over it: the press stays cancelled, no turn.
+  await page.mouse.move(...middle);
+  await page.mouse.down();
+  await page.mouse.move(middle[0], box.y - 120);
+  await page.mouse.move(...middle);
+  await page.mouse.up();
+  await settle();
+  const back = (await info()).cursor;
+  check(back === start, `slid off and back before the release, it makes no turn (cursor ${start} to ${back})`);
+  // A plain tap after that still makes one turn.
+  await page.mouse.click(...middle);
+  await settle();
+  const tapped = (await info()).cursor;
+  check(tapped === start + 1, `a tap after that still makes one turn (cursor ${start} to ${tapped})`);
+  await page.click("#big-back");
+  await settle();
   // Held and released over it: the whole step plays, and no single turn besides.
   await page.mouse.move(...middle);
   await page.mouse.down();
