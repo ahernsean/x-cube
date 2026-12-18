@@ -75,11 +75,12 @@ test("cli: solve prints steps for the X-Cube and 3x3x3", () => {
   assert.match(cube3.out, /cubeTopEdges +R'/);
 });
 
-test("cli: solve is refused for a puzzle without a solve method", () => {
-  const r = xc("solve", "R", "--puzzle", "axis");
-  assert.equal(r.status, 1);
-  assert.equal(r.out, "");
-  assert.equal(r.err.trim(), "There is no solve guide for this puzzle.");
+test("cli: solve prints the final center step for the Axis Cube", () => {
+  const r = xc("solve", "(U R U R')5", "--puzzle", "axis");
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.out, /^ 1 cubeFinalCenters /m);
+  assert.match(r.out, /Rotate the purple and white center/);
+  assert.match(r.out, /20 turns in 1 step/);
 });
 
 test("cli: effect says the corner 3-cycle moves 3 pieces and prints no flat view", () => {
@@ -114,6 +115,9 @@ test("cli: the net and visible face changes use the grid capability", () => {
         assert.equal(report.visibleChanges, 0);
         assert.doesNotMatch(out, /visible face changes|^\s+L\s+F\s+R\s+B$/m);
         assert.match(out, /^  twisted in place: U$/m);
+        const pieces = out.match(/^\w+ {2}\w+ {2}orientation \d+ {2}.+$/gm) ?? [];
+        assert.equal(pieces.length, command === "show" ? puzzle.numSlots : 0);
+        if (command === "show") assert.match(out, /^U {2}U {2}orientation \d+ {2}purple, white$/m);
       }
     }
   }

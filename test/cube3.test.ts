@@ -4,13 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, NUM_ROT, ROTATIONS } from "../src/core/geometry.ts";
-import { CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
 import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, formatGrouped, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
-import { planLessons, readSolveAnswers, solveContext, solveSteps } from "../src/core/solve.ts";
+import { METHODS, planSteps, planLessons, readSolveAnswers, solveContext, solveSteps, type SolveStep } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
 
 const after = (alg: string) => {
@@ -270,6 +270,7 @@ test("cube3 editor: turn constraints distinguish a corner twist, an odd swap and
 
 test("cube3 solver: all seven stages preserve earlier goals across regrips", () => {
   const scramble = "L L2 R2 U L U D2 B' L' B2 R D2 U D' D' F2 R2 B R' D'";
+  // The 3x3x3's first layer is solved against the side centers, so it is never lined up.
   const stages = [
     "cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
     "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions",
@@ -282,9 +283,10 @@ test("cube3 solver: all seven stages preserve earlier goals across regrips", () 
     const topEdges = groups("edge", 1), topCorners = groups("corner", 1), sideEdges = groups("edge", 0);
     const bottomEdges = groups("edge", -1), bottomCorners = groups("corner", -1);
     let checkState = st;
-    const correct = (slots: number[]) => slots.every((s) => checkState.occ[s] === target.occ[s] && checkState.ori[s] === target.ori[s]);
+    const correctIn = (state: State, slots: number[]) => slots.every((s) => state.occ[s] === target.occ[s] && state.ori[s] === target.ori[s]);
+    const correct = (slots: number[]) => correctIn(checkState, slots);
     const goals = [
-      () => correct(topEdges), () => correct(topCorners), () => correct(sideEdges),
+      () => correct(topEdges), () => correct([...topEdges, ...topCorners]), () => correct(sideEdges),
       () => bottomEdges.every((s) => checkState.colorAt(s, 3) === target.colorAt(s, 3)),
       () => bottomCorners.every((s) => checkState.occ[s] === target.occ[s]),
       () => correct(bottomCorners), () => correct(bottomEdges),
@@ -299,12 +301,14 @@ test("cube3 solver: all seven stages preserve earlier goals across regrips", () 
       regrips.push(...step.turns.filter((t) => CUBE3.moves[t.def].kind === "rotation"));
       if (step.stage !== "regrip") {
         const i = stages.indexOf(step.stage);
-        assert.ok(i > completed, "working stages advance in order");
+        assert.ok(i >= completed, "working stages advance in order");
         completed = i;
       }
       checkState = st.clone();
       applyTurns(checkState, invertTurns(regrips));
-      for (let earlier = 0; earlier <= completed; earlier++)
+      // A stage may take several steps (the first layer's edges, one at a time), so its goal
+      // is checked from the first step of a later stage on.
+      for (let earlier = 0; earlier < completed; earlier++)
         assert.ok(goals[earlier](), `${step.stage} preserves ${stages[earlier]}`);
     }
     assert.equal(checkState.appearanceKey(), target.appearanceKey());
@@ -330,23 +334,30 @@ test("cube3 solver: the lesson route keeps setups short and named algorithms int
   const operations = solveSteps(st);
   const lessons = [...planLessons(st)];
   assert.ok(lessons.length > operations.length);
-  assert.deepEqual(lessons.flatMap((step) => step.turns), operations.flatMap((step) => step.turns));
+  // The same turns, except that regrips in a row are made as one.
+  const byLessons = st.clone(), byOperations = st.clone();
+  applyTurns(byLessons, lessons.flatMap((step) => step.turns));
+  applyTurns(byOperations, operations.flatMap((step) => step.turns));
+  assert.equal(byLessons.appearanceKey(), byOperations.appearanceKey());
+  const notGrip = (steps: SolveStep[]) => steps.filter((step) => step.stage !== "regrip").flatMap((step) => step.turns);
+  assert.deepEqual(formatAlg(notGrip(lessons), CUBE3).replace(/[xyz]['2]? ?/g, ""), formatAlg(notGrip(operations), CUBE3).replace(/[xyz]['2]? ?/g, ""));
   assert.ok(lessons.some((step) => step.parts[0].name === "setup" && /position|line up|set up/i.test(step.goal)));
   assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /insertion/.test(step.goal)));
   assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /Sune/.test(step.goal)));
-  assert.ok(lessons.every((step) => step.turns.length <= (step.parts[0].name === "algorithm" ? 11 : 3)));
+  // A first-layer edge's step is one lesson, of at most four turns.
+  assert.ok(lessons.every((step) => step.turns.length <= (step.parts[0].name === "algorithm" ? 11 : step.stage === "cubeTopEdges" ? 4 : 3)));
   for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
   assert.ok(isSolved(st));
 });
 
-test("cube3 solver: stop a lesson as soon as its named edge is placed", () => {
+test("cube3 solver: the first layer's edges are solved one at a time, each step naming its edge", () => {
   const st = decodeState("C1:ThJvZjWmPsUpAtSkXhBrNoHmEjVrDjMjLlIpFoRsOuKsYvGrQvCw-1251b961");
   const lessons = [...planLessons(st, "kinds", "B")];
-  assert.equal(lessons[0].alg, "D2 R2");
-  assert.equal(lessons[1].alg, "F");
-  assert.match(lessons[1].goal, /red-blue edge/);
-  assert.equal(lessons[2].alg, "D' L2");
-  assert.match(lessons[2].goal, /white-blue edge/);
+  const edges = lessons.filter((l) => l.stage === "cubeTopEdges");
+  assert.deepEqual(edges.map((l) => [l.alg, l.goal]), [
+    ["F", "Solve the red-blue edge"], ["D2 R2", "Solve the yellow-blue edge"], ["U' F' U", "Solve the white-blue edge"],
+  ]);
+  for (const edge of edges) assert.equal(edge.lands.length, 1, edge.alg);
   for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
   assert.ok(isSolved(st));
 });
@@ -369,10 +380,11 @@ test("cube3 solver: a checkpoint marks every piece it leaves solved as landing, 
   // The owner's debug session: the cross's last turn, U, puts all four edges in place, one
   // of which was solved before the cross began and was moved out and back.
   const lessons = [...planLessons(decodeState("C1:ThDlZjQsMcWkXcSnGbYwVxOqPuKuHwEsUjIpBhRsFhNwLwAjJjCk-a2488f87"), "kinds", "O")];
-  assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2 F", "U"]);
-  assert.equal(lessons[3].moved.length, 4);
-  assert.deepEqual([...lessons[3].lands].sort(), lessons[3].moved.map(([from]) => from).sort());
-  assert.match(lessons[3].goal, /^Make the orange cross/);
+  // One edge a step: each lands the edge it solves. R U F' U' takes the orange-yellow edge
+  // out and puts it back, so it has no path and doesn't land again.
+  assert.deepEqual(lessons.slice(0, 3).map((s) => [s.alg, s.goal, s.lands.length]), [
+    ["R F'", "Solve the orange-yellow edge", 1], ["R U F' U'", "Solve the orange-green edge", 1], ["L' U' F U", "Solve the orange-blue edge", 1],
+  ]);
   // In every stage that solves its pieces, its last checkpoint lands every piece it moves.
   const finishing = new Set(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"]);
   for (const scramble of ["R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'", "B R2 D' L F2 U' R B'"]) {
@@ -431,11 +443,97 @@ test("cube3 solver: a checkpoint marks a piece as landing only when it is solved
       const home = CUBE3.pieces[id].home;
       const centers = (s: State) => [0, 1, 2, 3, 4, 5].map((d) => s.colorAt(CUBE3.slotAt([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][d] as [number, number, number]), d));
       const c = centers(next);
+      // The first layer is built around its own center alone: only its face toward that center counts.
+      const firstLayer = step.stage === "cubeTopEdges" || step.stage === "cubeTopCorners";
       for (let d = 0; d < 6; d++) {
+        if (firstLayer && d !== 2) continue;
         const color = next.colorAt(to, d);
         if (color) assert.equal(color, c[d], `${step.alg}: a piece marked as landing shows the center's color on every face (piece ${id}, home ${home})`);
       }
     }
     applyTurns(st, step.turns);
+  }
+});
+
+test("cube3 solver: the first layer is built around a center that shows its turn, else against the side centers", () => {
+  // A solved puzzle with its top layer turned. The Axis Cube's top center shows which way it
+  // is turned, so its first layer is done, only lined up wrong.
+  const turned = State.solved(AXIS_CUBE);
+  applyTurns(turned, parseAlg("U", AXIS_CUBE));
+  const lessons = [...planLessons(turned)];
+  assert.deepEqual(lessons.map((l) => [l.stage, l.alg]), [["cubeTopAlign", "U'"]]);
+  assert.match(lessons[0].goal, /line it up with the side centers/);
+  // An edge at a time, around the center: the second turns the layer to bring the first
+  // along, and the layer needs no lining up after.
+  const st = State.solved(AXIS_CUBE);
+  applyTurns(st, parseAlg("U' R U R'", AXIS_CUBE));
+  const steps = [...planLessons(st)];
+  assert.deepEqual(steps.map((l) => [l.stage, l.alg]), [["cubeTopEdges", "R"], ["cubeTopEdges", "U' R' U"]]);
+  for (const step of steps) applyTurns(st, step.turns);
+  assert.ok(isSolved(st));
+  // The 3x3x3's top center looks the same however it is turned, so an edge is solved only
+  // against its side center: the turned layer's edges are unsolved, and nothing is lined up
+  // after the cross.
+  const cube = State.solved(CUBE3);
+  applyTurns(cube, parseAlg("U", CUBE3));
+  assert.deepEqual([...planLessons(cube)].map((l) => [l.stage, l.alg]), [["cubeTopEdges", "U'"]]);
+  for (const scramble of ["U' R U R'", "R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'"]) {
+    assert.ok(!solveSteps(after(scramble)).some((step) => step.stage === "cubeTopAlign"), scramble);
+  }
+  // The Axis Cube's first layer solved but turned away from the side centers, its center turned
+  // on its own: lining the layer up turns the center with it, so a center algorithm turns it.
+  const own = State.solved(AXIS_CUBE);
+  applyTurns(own, parseAlg("M E M' U M E' M' U' U", AXIS_CUBE));
+  const ownSteps = solveSteps(own);
+  assert.deepEqual(ownSteps.map((s) => s.stage), ["cubeTopAlign", "cubeFinalCenters"]);
+  for (const step of ownSteps) applyTurns(own, step.turns);
+  assert.ok(isSolved(own));
+});
+
+test("cube3 solver: regrips in a row are one regrip, in the fewest turns", () => {
+  // These shuffles each had regrips in a row (y then y2, x2 y then y2, x' then x2, z' then x2).
+  for (const [P, scramble] of [
+    [CUBE3, "D B2 D2 L F F' R2 L' B D2 D' R' D' F2 U' F2 B L2 R2 R2 F B D U R"],
+    [AXIS_CUBE, "U F2 R R U2 U R U' R2 L' D2 F' B' B F2 L2 F2 L2 F D2 L' D' U F2 R"],
+    [AXIS_CUBE, "U U2 L' F R D L U2 F' D2 R' L R' R B2 D2 R' R L B2 F' L U' D L"],
+  ] as const) {
+    const st = State.solved(P);
+    applyTurns(st, parseAlg(scramble, P));
+    const lessons = [...planLessons(st)];
+    lessons.forEach((step, i) => {
+      if (step.stage !== "regrip") return;
+      assert.notEqual(lessons[i + 1]?.stage, "regrip", `${P.name}: ${step.alg} is followed by another regrip`);
+      assert.ok(step.turns.length <= 2, `${P.name}: ${step.alg} is one tilt and one spin at most`);
+    });
+    for (const step of lessons) applyTurns(st, step.turns);
+    assert.ok(isSolved(st), P.name);
+  }
+});
+
+test("cube3 solver: a route that costs a little more to avoid a clash is kept", () => {
+  // The middle-layer edges here have two routes to the same poses: the cheaper one so far
+  // ended where the next insertion met its layer (F' U F then F U F'), and kept by poses
+  // alone, the search dropped the other and the solve had two such meetings. Now one is left,
+  // where turning the layer between two insertions can't be avoided as cheaply.
+  const st = decodeState("A2:DJMJ NOPR NAIQ OBCM PCPK JFWC");
+  const steps = solveSteps(st);
+  const meetings = steps.flatMap((step) => step.turns.filter((turn, i) => i > 0 && turn.def === step.turns[i - 1].def).map(() => step.alg));
+  assert.ok(meetings.length <= 1, meetings.join("\n"));
+  for (const step of steps) applyTurns(st, step.turns);
+  assert.ok(isSolved(st));
+});
+
+test("cube3 solver: no first-layer edge is solved twice, on either puzzle", () => {
+  // On the Axis Cube a step could solve its edge in another frame than the one before,
+  // taking that one apart: "Solve the purple-yellow edge" came twice in a solve.
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (const P of [CUBE3, AXIS_CUBE]) {
+    for (let i = 0; i < 10; i++) {
+      const st = State.solved(P);
+      applyTurns(st, parseAlg(Array.from({ length: 25 }, () => "UDRLFB"[rnd(6)] + ["", "'", "2"][rnd(3)]).join(" "), P));
+      const goals = [...planSteps(st, "kinds", METHODS.get(P)?.initialTop?.(st))].filter((s) => s.stage === "cubeTopEdges").map((s) => s.goal);
+      assert.ok(goals.length <= 4 && new Set(goals).size === goals.length, `${P.name}: ${goals.join("; ")}`);
+    }
   }
 });

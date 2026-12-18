@@ -11,7 +11,8 @@
 
 import { effect, isHomeShape, netView, statusLine } from "../core/analyze.ts";
 import { formatAlg, parseAlg } from "../core/notation.ts";
-import { PUZZLES, State, XCUBE, applyTurns, turnName } from "../core/puzzle.ts";
+import { pieceStickerColors } from "../core/piece-faces.ts";
+import { COLOR_NAME, PUZZLES, State, XCUBE, applyTurns, turnName } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
 import { METHODS, planLessons } from "../core/solve.ts";
 
@@ -47,8 +48,15 @@ function main(argv: string[]) {
       console.log(`alg: ${formatAlg(turns, start.puzzle)}  (${turns.length} turns)`);
       if (!r.ok) console.log(`STOPPED: ${r.error}`);
       console.log(statusLine(st));
-      // The text net and the face-change count describe axis-aligned grid cells.
-      if (cmd === "show" && puzzle.gridFaces) console.log("\n" + netView(st) + "\n");
+      if (cmd === "show") {
+        const listing = puzzle.gridFaces ? netView(st) : Array.from(st.occ, (id, slot) => {
+          const piece = puzzle.pieces[id];
+          const name = puzzle.slotName(slot);
+          return piece ? `${name}  ${piece.name}  orientation ${st.ori[slot]}  ${pieceStickerColors(piece).map((color) => COLOR_NAME[color]).join(", ")}`
+            : `${name}  empty`;
+        }).join("\n");
+        console.log("\n" + listing + "\n");
+      }
       const e = effect(start, st);
       if (puzzle.gridFaces) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
       console.log(`pieces moved: ${e.moved.length}`);

@@ -895,7 +895,9 @@ labTest("drawing: the views are drawn only when something in them changes", asyn
   check(differ === 0, `the last frame drawn after the turn is the same as a fresh one (${differ} pixels differ)`);
 });
 
-labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, sets the lighting live and keeps no value", async ({ page, check, probe }) => {
+labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, sets a slider live and keeps no value", async ({ page, check, probe }) => {
+  await probe("declareTunable", "test.a", { label: "Slider A", group: "Sliders", help: "A test setting.", default: 1.33, min: 0.5, max: 2, step: 0.01 });
+  await probe("declareTunable", "test.b", { label: "Slider B", group: "Sliders", help: "A test setting.", default: 0.78, min: 0, max: 1.5, step: 0.01 });
   const shown = () => page.evaluate(() => ({ tab: !document.querySelector('[data-tab="debug"]').hidden, panel: !document.getElementById("panel-debug").hidden }));
   const s0 = await shown();
   check(!s0.tab && !s0.panel, `hidden until asked for (${JSON.stringify(s0)})`);
@@ -904,46 +906,45 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   const s1 = await shown();
   check(s1.tab && s1.panel, `the switch shows its tab and panel (${JSON.stringify(s1)})`);
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
-  check(["light.exposure", "light.key", "light.env"].every((k) => rows.includes(k)), `it lists the lighting settings (${rows.join(", ")})`);
+  check(["test.a", "test.b", "debug.fps"].every((k) => rows.includes(k)), `it lists the settings declared (${rows.join(", ")})`);
   const slide = (key, v) => page.$eval(`[data-tune="${key}"] input`, (el, v) => { el.value = String(v); el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
   const readout = (key) => page.$eval(`[data-tune="${key}"] .tune-value`, (el) => ({ text: el.textContent, changed: el.classList.contains("changed") }));
   const near = (a, b) => Math.abs(a - b) < 1e-6;
-  await slide("light.exposure", 1.5);
-  await slide("light.key", 0.8);
-  let light = await probe("lighting");
-  check(near(light.exposure, 1.5) && near(light.key, 0.8), `its sliders set the 3D view's exposure and key light (${JSON.stringify(light)})`);
-  const r = await readout("light.exposure");
+  const tuning = async () => JSON.parse(await page.evaluate(() => window.xcubeProbe.debugInfo())).tuning ?? {};
+  await slide("test.a", 1.5);
+  await slide("test.b", 0.8);
+  let t = await tuning();
+  check(near(t["test.a"], 1.5) && near(t["test.b"], 0.8), `its sliders set the values, and debug info names the settings changed (${JSON.stringify(t)})`);
+  const r = await readout("test.a");
   check(r.text === "1.50" && r.changed, `a changed value shows in the highlight (${JSON.stringify(r)})`);
-  const fonts = await page.$eval('[data-tune="light.exposure"]', (row) => [row, row.querySelector(".tune-value")].map((e) => {
+  const fonts = await page.$eval('[data-tune="test.a"]', (row) => [row, row.querySelector(".tune-value")].map((e) => {
     const { fontFamily, fontVariantNumeric } = getComputedStyle(e);
     return { fontFamily, fontVariantNumeric };
   }));
   check(fonts[1].fontFamily === fonts[0].fontFamily && fonts[1].fontVariantNumeric === "tabular-nums",
     `its values are in the panel's own font, with digits of one width (${fonts[1].fontFamily}; ${fonts[1].fontVariantNumeric})`);
-  const info = JSON.parse(await page.evaluate(() => window.xcubeProbe.debugInfo()));
-  check(near(info.tuning?.["light.exposure"], 1.5) && near(info.tuning?.["light.key"], 0.8) && !("light.env" in (info.tuning ?? {})), `debug info names the settings changed (${JSON.stringify(info.tuning)})`);
-  const focusedReset = await page.$eval('[data-tune="light.exposure"]', (row) => {
+  const focusedReset = await page.$eval('[data-tune="test.a"]', (row) => {
     const input = row.querySelector("input");
     input.focus();
     row.querySelector(".tune-value").click();
     return { focused: document.activeElement === input, value: input.valueAsNumber };
   });
-  light = await probe("lighting");
-  check(focusedReset.focused && near(focusedReset.value, 1.33) && near(light.exposure, 1.33) && near(light.key, 0.8),
-    `reset moves the slider thumb and restores the light while the slider has focus (${JSON.stringify(focusedReset)})`);
+  t = await tuning();
+  check(focusedReset.focused && near(focusedReset.value, 1.33) && !("test.a" in t) && near(t["test.b"], 0.8),
+    `reset moves the slider thumb and restores the value while the slider has focus (${JSON.stringify(focusedReset)}; ${JSON.stringify(t)})`);
   await page.$eval("#tune-reset", (el) => el.click());
-  light = await probe("lighting");
-  check(near(light.key, 0.78) && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(light)})`);
-  await slide("light.exposure", 1.6);
+  t = await tuning();
+  check(Object.keys(t).length === 0 && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(t)})`);
   await page.click('[data-tab="debug"]');
+  await page.$eval("#tune-debug-fps", (el) => el.click());
+  check("debug.fps" in await tuning(), "a real setting changed");
   await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
   const s2 = await shown();
-  light = await probe("lighting");
   check(s2.tab && s2.panel && await page.$eval("#debug-panel-on", (e) => e.checked), "the switch is kept on the device");
   const sel = await page.$eval('#tabs [aria-selected="true"]', (t) => t.dataset.tab);
   check(sel === "debug", `its tab, selected, is the one shown after a reload, as any panel's is (${sel})`);
-  check(near(light.exposure, 1.33), `a value is not: the Lab opens at the defaults (${JSON.stringify(light)})`);
+  check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "a value is not kept: the Lab opens at the defaults");
   check(!(await page.evaluate(() => "tuning" in JSON.parse(window.xcubeProbe.debugInfo()))), "with nothing changed, debug info has no tuning");
 });
 
@@ -1078,28 +1079,30 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
-labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check }) => {
+labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check, probe }) => {
+  await probe("declareTunable", "test.a", { label: "Slider A", group: "Sliders", help: "A test setting with a longer explanation.", default: 1, min: 0, max: 2 });
+  await probe("declareTunable", "test.b", { label: "A slider with a much longer name", group: "Sliders", help: "A test setting with a longer explanation.", default: 1, min: 0, max: 2 });
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
   await page.keyboard.press("Escape");
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((r) => ({ key: r.dataset.tune, info: !!r.querySelector(".tune-info"), help: r.querySelector(".tune-help")?.textContent ?? "", hidden: r.querySelector(".tune-help")?.hidden })));
-  check(rows.length >= 4 && rows.every((r) => r.info && r.help.length > 20 && r.hidden), `every setting has an ⓘ and an explanation, folded (${JSON.stringify(rows.map((r) => [r.key, r.help.length]))})`);
+  check(rows.length >= 3 && rows.every((r) => r.info && r.help.length > 20 && r.hidden), `every setting has an ⓘ and an explanation, folded (${JSON.stringify(rows.map((r) => [r.key, r.help.length]))})`);
   const state = () => page.$$eval("#tune-list .tune-row", (els) => Object.fromEntries(els.map((r) => [r.dataset.tune, { open: !r.querySelector(".tune-help").hidden, expanded: r.querySelector(".tune-info").getAttribute("aria-expanded") }])));
-  await page.click('[data-tune="light.exposure"] .tune-info');
+  await page.click('[data-tune="test.a"] .tune-info');
   let s = await state();
-  check(s["light.exposure"].open && s["light.exposure"].expanded === "true" && Object.values(s).filter((x) => x.open).length === 1, `a tap on Exposure's ⓘ unfolds its explanation alone (${JSON.stringify(s)})`);
-  const box = await page.$eval('[data-tune="light.exposure"] .tune-help', (e) => { const h = e.getBoundingClientRect(), r = e.closest(".tune-row").querySelector("input").getBoundingClientRect(); return { below: h.top >= r.bottom - 1, width: h.width }; });
+  check(s["test.a"].open && s["test.a"].expanded === "true" && Object.values(s).filter((x) => x.open).length === 1, `a tap on a slider's ⓘ unfolds its explanation alone (${JSON.stringify(s)})`);
+  const box = await page.$eval('[data-tune="test.a"] .tune-help', (e) => { const h = e.getBoundingClientRect(), r = e.closest(".tune-row").querySelector("input").getBoundingClientRect(); return { below: h.top >= r.bottom - 1, width: h.width }; });
   check(box.below && box.width > 200, `it unfolds under the row, across it (${JSON.stringify(box)})`);
   await page.click('[data-tune="debug.fps"] .tune-info');
   s = await state();
-  check(s["debug.fps"].open && !s["light.exposure"].open && s["light.exposure"].expanded === "false", `opening another folds the first (${JSON.stringify(s)})`);
+  check(s["debug.fps"].open && !s["test.a"].open && s["test.a"].expanded === "false", `opening another folds the first (${JSON.stringify(s)})`);
   check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "the ⓘ beside a switch doesn't flip it");
   await page.click('[data-tune="debug.fps"] .tune-info');
   s = await state();
   check(Object.values(s).every((x) => !x.open), "a second tap folds it");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
-  const starts = await page.$$eval('#tune-list [data-tune^="light."] input[type="range"]', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
-  check(starts.length === 3 && new Set(starts).size === 1, `within a group the sliders line up, whatever the length of each name (${starts.join(", ")})`);
+  const starts = await page.$$eval('#tune-list [data-tune^="test."] input[type="range"]', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+  check(starts.length === 2 && new Set(starts).size === 1, `within a group the sliders line up, whatever the length of each name (${starts.join(", ")})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
 labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D view's frame rate over it", async ({ page, check, probe, settle }) => {
@@ -1209,29 +1212,6 @@ labTest("drawing: the flat view on screen is what a fresh drawing shows, after e
   await same("Shading off");
 }, { context: { viewport: { width: 1366, height: 1800 } } });
 
-labTest("drawing: the flat view is drawn again when the lighting changes", async ({ page, check, probe, settle }) => {
-  await page.click("#info-btn");
-  await page.click("#debug-panel-on");
-  await page.keyboard.press("Escape");
-  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
-  await settle();
-  const net = page.locator("#net-canvas");
-  for (const [key, value] of [["light.env", 0.1], ["light.key", 0.1]]) {
-    const before = await net.screenshot();
-    const flats = (await probe("drawCount")).flat;
-    await page.$eval(`[data-tune="${key}"] input[type="range"]`, (input, v) => { input.value = String(v); input.dispatchEvent(new Event("input", { bubbles: true })); }, value);
-    await settle();
-    const shown = await net.screenshot();
-    const drawnBefore = (await probe("drawCount")).flat;
-    await probe("redrawFlat");
-    await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, drawnBefore);
-    await settle();
-    const fresh = await net.screenshot();
-    const drawn = (await probe("drawCount")).flat > flats;
-    check(fresh.equals(before) || (shown.equals(fresh) && !shown.equals(before)), `${key}: the flat view on screen is what a fresh drawing shows (${fresh.equals(before) ? "the flat view doesn't show it" : shown.equals(fresh) ? "drawn again" : "left as it was"}; drawn ${drawn})`);
-  }
-}, { context: { viewport: { width: 1366, height: 1800 } } });
-
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
   // On a phone the Flat panel sits beside the others in the carousel, keeping its size, so
   // only whether it is in sight can tell it is hidden. A turn draws the views, so it is
@@ -1303,14 +1283,16 @@ labTest("view: dragging the grip under the 3D view changes its height, kept on t
   check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
-labTest("view: a 3D view dragged tall lets the page scroll to the controls under it, and fits the screen again when it turns", async ({ page, check, settle }) => {
+labTest("view: a 3D view dragged tall lets the page scroll to the controls under it, even from a panel, and fits the screen again when it turns", async ({ page, check, settle }) => {
   const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
   const layout = () => page.evaluate(() => {
     const tabs = document.querySelector(".tabs").getBoundingClientRect(), stack = document.getElementById("stack-col").getBoundingClientRect();
     const panel = document.getElementById("panel-start");
     return { scroll: document.documentElement.scrollHeight, h: innerHeight, tabsBottom: tabs.bottom, stackTop: stack.top, stackBottom: stack.bottom, stackH: stack.height, panelH: panel.clientHeight };
   });
+  const overscroll = () => page.$eval("#panel-start", (e) => getComputedStyle(e).overscrollBehaviorY);
   const usual = await layout();
+  check(await overscroll() === "contain", `at the usual height a panel's scroll stops at its end (${await overscroll()})`);
   check(usual.scroll <= usual.h, `the page doesn't scroll at the usual height (${usual.scroll} for ${usual.h})`);
   const labels = () => page.$$eval(".compass .cmp", (els) => els.map((e) => Math.round(e.offsetHeight)));
   const labelsBefore = await labels();
@@ -1329,7 +1311,34 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
   const below = await layout();
   check(below.tabsBottom > below.h && below.scroll > below.h, `the tabs are pushed below the screen and the page can scroll (${below.tabsBottom}, ${below.scroll} for ${below.h})`);
   check(JSON.stringify(await labels()) === JSON.stringify(labelsBefore), `the edge labels keep their size (${await labels()}, ${labelsBefore} before)`);
+  check(await overscroll() === "auto", `dragged tall, a swipe on a panel at its end goes on to scroll the page, so the bottom of a panel can be reached (${await overscroll()})`);
   check(below.stackH >= 0.4 * 844 - 1 && Math.abs(below.panelH - below.stackH) < 12, `the panels keep room to be used (${below.stackH}, panel ${below.panelH})`);
+  // A tab picked, or a finger lifted from the panels, brings the panels on screen whole,
+  // since on an iPad a swipe on a panel never scrolled the page.
+  for (const [what, act] of [
+    ["a tab picked", () => page.locator('[data-tab="turn"]').dispatchEvent("click")],
+    ["a tap on a panel", () => page.$eval("#panel-turn", (el) => {
+      for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 100, clientY: 600 }));
+    })],
+  ]) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await act();
+    await page.waitForFunction(() => document.getElementById("stack-col").getBoundingClientRect().bottom <= innerHeight + 1, null, { timeout: 3000 }).catch(() => {});
+    const shown = await layout();
+    check(shown.stackBottom <= shown.h + 1 && shown.stackTop >= 0, `${what} scrolls the page to show the panels whole (${shown.stackTop} to ${shown.stackBottom} of ${shown.h})`);
+  }
+  // A swipe on a panel that scrolls the page back up leaves it there: scrolled back down
+  // once the finger lifted, the page could never get back to the top.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const swipedUp = await page.$eval("#panel-turn", async (el) => {
+    const bottom = scrollY;
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 500 }));
+    scrollTo(0, 0);
+    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 100, clientY: 700 }));
+    await new Promise((done) => setTimeout(done, 600));
+    return { bottom, now: scrollY };
+  });
+  check(swipedUp.bottom > 0 && swipedUp.now === 0, `a swipe that scrolls the page to the top leaves it there (${JSON.stringify(swipedUp)})`);
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   const scrolled = await layout();
   check(scrolled.stackBottom <= scrolled.h + 1 && scrolled.stackTop >= 0, `scrolled down, the panels show whole (${scrolled.stackTop} to ${scrolled.stackBottom} of ${scrolled.h})`);
@@ -1422,6 +1431,7 @@ labTest("axis: arrow keys keep the selected tab among visible panels", async ({ 
   const start = page.locator('[data-tab="start"]');
   const turn = page.locator('[data-tab="turn"]');
   const algorithms = page.locator('[data-tab="algs"]');
+  const solve = page.locator('[data-tab="solve"]');
   await start.focus();
   await page.keyboard.press("ArrowRight");
   check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
@@ -1429,19 +1439,23 @@ labTest("axis: arrow keys keep the selected tab among visible panels", async ({ 
   await page.keyboard.press("ArrowRight");
   check(await algorithms.getAttribute("aria-selected") === "true" && await algorithms.evaluate((t) => t === document.activeElement),
     "ArrowRight selects and focuses Algorithms");
+  await page.keyboard.press("ArrowRight");
+  check(await solve.getAttribute("aria-selected") === "true" && await solve.evaluate((t) => t === document.activeElement),
+    "ArrowRight selects and focuses Solve");
 
+  // Flat is hidden on the Axis Cube, so Solve is the last tab.
   await page.evaluate(() => document.addEventListener("keydown", () => {
     const tab = document.querySelector('#tabs [aria-selected="true"]');
     document.getElementById("tabs").dataset.keySelection = `${tab?.dataset.tab} ${tab?.tabIndex}`;
   }, { once: true }));
   await page.keyboard.press("ArrowRight");
-  check(await page.locator("#tabs").getAttribute("data-key-selection") === "algs 0" &&
-    await algorithms.evaluate((t) => t === document.activeElement),
-    "ArrowRight at Algorithms keeps it selected and in the tab order");
+  check(await page.locator("#tabs").getAttribute("data-key-selection") === "solve 0" &&
+    await solve.evaluate((t) => t === document.activeElement),
+    "ArrowRight at Solve keeps it selected and in the tab order");
 
   await page.keyboard.press("ArrowLeft");
-  check(await turn.getAttribute("aria-selected") === "true" && await turn.evaluate((t) => t === document.activeElement),
-    "ArrowLeft moves back to Turn");
+  check(await algorithms.getAttribute("aria-selected") === "true" && await algorithms.evaluate((t) => t === document.activeElement),
+    "ArrowLeft moves back to Algorithms");
 }, { url: hostedUrl });
 
 // Local sticker indices on the Axis Cube's solved shell.
@@ -1452,14 +1466,14 @@ labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async
   const tab = (name) => page.locator(`[data-tab="${name}"]`).click();
   const xcube = await probe("state");
   const sharedHome = await probe("view");
-  await tab("solve");
+  await tab("flat");
   await pick("axis");
   await settle();
   const solved = await probe("state");
   check(/^A2:/.test(solved) && await page.locator("#shape-chip").isVisible(), "the picker opens a solved Axis Cube");
-  check(await page.locator("#edit-start").isVisible() && await page.locator('[data-tab="solve"]').isHidden() &&
+  check(await page.locator("#edit-start").isVisible() && await page.locator('[data-tab="solve"]').isVisible() &&
     await page.locator('[data-tab="flat"]').isHidden() && await page.locator('[data-tab="start"]').getAttribute("aria-selected") === "true",
-  "the picker brings Start and Edit puzzle into view and leaves Solve and Flat out");
+  "the picker brings Start and Edit puzzle into view from Flat, shows Solve and leaves Flat out");
   const layout = await page.locator("#hold").evaluate((e) => ({
     fits: e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     words: e.innerText.replace(/\s+/g, " "),
@@ -1848,6 +1862,7 @@ labTest("guide: start-of-solve answers apply to the chosen puzzle and survive de
 labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click('[data-tab="turn"]');
+  // A shuffle whose solve needs every stage and flips the puzzle over.
   await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
   await page.click('[data-tab="solve"]');
   await page.getByRole("button", { name: "The color on top now" }).click();
@@ -1871,17 +1886,32 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
       `step ${i + 1} names its target color in the heading and turn list (${label})`);
       if (["cubeTopEdges", "cubeSideEdges", "cubeBottomEdgePositions"].includes(guide.stage)) {
         const centers = ["U", "D", "R", "L", "F", "B"];
-        const expected = guide.stage === "cubeSideEdges" ? 4 : 5;
         const focused = centers.filter((center) => guide.focus.includes(center));
-        check(focused.length === expected, `the ${guide.stage} step keeps its reference centers colored`);
+        // The cross is built an edge at a step: the top center and the side centers of the
+        // edges it keeps or solves.
+        check(guide.stage === "cubeTopEdges" ? focused.includes("U") && focused.length >= 2 && focused.length <= 5
+          : focused.length === (guide.stage === "cubeSideEdges" ? 4 : 5), `the ${guide.stage} step keeps its reference centers colored (${focused})`);
         if (guide.stage === "cubeTopEdges" && seen.length === 0) {
-          const at = await probe("sticker", "F", "F");
-          check((await probe("at3d", at.x, at.y))?.color === "G", "the front center is drawn in its green color during the first step");
-          await page.click("#guide-start");
+          // A side center the step places its edge against, its color by the hold line (a
+          // regrip may come first).
+          const hold = await page.$eval("#hold-sides", (e) => e.textContent);
+          const letter = { green: "G", blue: "B", red: "R", orange: "O" };
+          const opposite = { G: "B", B: "G", R: "O", O: "R" };
+          const front = letter[hold.match(/(\w+) front/)[1]], right = letter[hold.match(/(\w+) right/)[1]];
+          const colors = { F: front, R: right, B: opposite[front], L: opposite[right] };
+          const side = ["F", "R", "B", "L"].find((face) => focused.includes(face));
+          const view = { F: "front", R: "right", B: "back", L: "left" }[side];
+          await page.evaluate((v) => document.querySelector(`[data-view="${v}"]`).click(), view);
+          await settle();
+          const at = await probe("sticker", side, side);
+          check((await probe("at3d", at.x, at.y))?.color === colors[side], `the ${side} center is drawn in its color during the first step (${colors[side]})`);
+          await page.evaluate(() => document.querySelector('[data-view="home"]').click());
           await settle();
           await page.click("#guide-start");
           await settle();
-          check((await probe("guide")).focus.includes("F"), "going back to the step keeps the center colored");
+          await page.click("#guide-start");
+          await settle();
+          check((await probe("guide")).focus.includes(side), "going back to the step keeps the center colored");
         }
       }
       if (seen.at(-1) !== guide.stage) seen.push(guide.stage);
@@ -1949,7 +1979,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
   const expected = {
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
-    axis: { palette: "W Y G B R P", edit: true, solve: false, flat: false, outer: false, shape: false },
+    axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -3161,6 +3191,21 @@ labTest("algorithms: a known algorithm loads its position and turns, and playing
   );
 });
 
+labTest("algorithms: the Axis Cube lists the layer guide's algorithms, and Sune turns three corners in their own spots", async ({ page, check, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await page.locator('[data-tab="algs"]').click();
+  const sune = page.locator("#known-list li").filter({ has: page.locator(".saved-name").filter({ hasText: /^Sune$/ }) });
+  check(await sune.count() === 1 && /R U R' U R U2 R' U2/.test(await sune.textContent()) && await page.locator("#known-list .saved-name").filter({ hasText: /^Inverse Sune$/ }).count() === 1,
+    "the Axis Cube's list has Sune, ending with U2, and the rest of the layer guide's algorithms");
+  await sune.getByRole("button", { name: "Load" }).click();
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "false", "Sune loads an unsolved Axis Cube practice position");
+  await page.click("#last");
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "playing Sune solves the example");
+});
+
 labTest("algorithms: one can be deleted, and the turn list saved as one and loaded back", async ({ page, check, startFresh, counter, turnList }) => {
   // Saved like saved states; on this device the list starts as the known algorithms.
   await page.click(`[data-tab="algs"]`);
@@ -3441,11 +3486,11 @@ const axisReflectionSeam = {
   zoom: 1.75,
 };
 
-labTest("reflections: fixed settings leave no reflection sliders in Debug", async ({ page, check }) => {
+labTest("tuning: fixed settings leave no lighting, reflection or step guide sliders in Debug", async ({ page, check }) => {
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
-  check(await page.locator('[data-tune^="light."]').count() > 0, "the shared lighting controls remain in Debug");
-  check(await page.locator('[data-tune^="reflection."]').count() === 0, "the chosen reflection values are no longer adjustable");
+  const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
+  check(rows.length > 0 && rows.every((k) => k.startsWith("debug.")), `only the Debug panel's own switches are listed (${rows.join(", ")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
 labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
@@ -4739,6 +4784,23 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
   }
 });
 
+labTest("info: debug info records the last taps, and those from before a reload", async ({ page, check, probe, settle }) => {
+  await page.click("#info-btn");
+  await settle();
+  const taps = JSON.parse(await probe("debugInfo")).taps;
+  const click = taps.findLast((t) => t.e === "click");
+  check(taps.some((t) => t.e === "down" && t.on.endsWith("#info-btn")) && click?.on.endsWith("#info-btn") && click.info === true && click.zoom === 1,
+    `a tap on the 3D view's ⓘ is recorded with what it landed on, the page's zoom, and the panel open after it (${JSON.stringify(taps)})`);
+  await page.click("#info-btn");
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.drawCount().view > 0);
+  const after = JSON.parse(await probe("debugInfo"));
+  const before = after.earlierTaps?.taps ?? [];
+  check(before.filter((t) => t.e === "click" && t.on.endsWith("#info-btn")).map((t) => t.info).join() === "true,false",
+    `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
+});
+
 labTest("info: Paste debug info puts back an edit that isn't valid", async ({ page, check, probe, settle, gesture }) => {
   // An edit whose shape isn't valid has no state code; its debug info is the way back to it.
   await page.click("#edit-start");
@@ -4810,6 +4872,29 @@ labTest("info: Paste debug info without solve answers restores each solve with t
     await page.click("#confirm-yes");
   }
 }, { url: hostedUrl });
+
+labTest("info: a restored solve whose steps the solver no longer plans can go on with Next step", async ({ page, check, probe, settle }) => {
+  // The owner's Axis Cube solve, saved at step 3 of a plan made before the first layer's
+  // center joined its edges: none of its steps comes back, and five of its turns are unplayed.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:DSCK YWPL ZDGE BUMC RHOP FEGY", turns: "U L' U F' L' U R D R'", cursor: 4,
+    solving: true, solveAnswers: {}, solveTop: 21, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "U L'", shown: false }, { index: 2, stage: "cubeTopEdges", start: 2, alg: "U F'", shown: false },
+      { index: 3, stage: "cubeTopEdges", start: 4, alg: "L' U", shown: true }] }));
+  const said = await page.waitForFunction(() => /Solve restored/.test(document.getElementById("message").textContent ?? "") && document.getElementById("message").textContent, null, { timeout: 30000 })
+    .then((h) => h.jsonValue(), () => "");
+  await settle();
+  check(/0 of 3 steps\. The solver plans the others differently now/.test(said), `the message says the steps didn't come back, and why ("${said}")`);
+  const info = JSON.parse(await probe("debugInfo"));
+  check(info.solving && info.steps.length === 0 && info.cursor === 4, `the solve goes on, with no steps (${JSON.stringify({ solving: info.solving, steps: info.steps.length, cursor: info.cursor })})`);
+  check(await page.$eval("#next-step", (b) => !b.disabled), "Next step isn't held back by the turns no step holds");
+  await guideHelpers(page, settle).next();
+  const g = await probe("guide");
+  const after = JSON.parse(await probe("debugInfo"));
+  check(g?.stage === "cubeTopEdges" && after.steps.length === 1 && after.cursor === 4 && after.turns.split(" ").length === 4 + g.alg.split(" ").length,
+    `Next step loads a step from the position shown, in place of the leftover turns (${g?.alg}; ${after.turns})`);
+});
 
 labTest("info: Paste debug info puts a solve's steps back, so Next step and Lost? go on from there", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, ten steps in (corners, then edges), with the last step shown.
@@ -5303,6 +5388,237 @@ labTest("color editing: colors that turns can't reach", async ({ page, check, pr
 
 // ---- The step guide.
 
+labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the other pieces", async ({ page, check, probe, settle, play, sweep3d, hold }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await play("R U F L D B M E");
+  const top = /Hold: (.+?) up/.exec(await hold())?.[1];
+  await page.click('[data-tab="solve"]');
+  check(await page.locator("#next-step").isVisible() && await page.locator("#guide-questions button").count() === 0,
+    "the Solve tab starts from the center already on top without a question");
+  const first = await page.evaluate(async () => {
+    const begin = performance.now(), message = document.getElementById("message");
+    const next = document.getElementById("next-step");
+    let noticeAt = null, frames = 0, pendingMs = 0;
+    const notice = new MutationObserver(() => {
+      if (!message.hidden && message.textContent.includes("Working out the next step")) noticeAt ??= performance.now() - begin;
+    });
+    notice.observe(message, { attributes: true, childList: true, subtree: true });
+    next.click();
+    const where = window.xcubeProbe.planWhere();
+    while (!window.xcubeProbe.guide() && performance.now() - begin < 15000) {
+      pendingMs = performance.now() - begin;
+      await new Promise(requestAnimationFrame);
+      frames++;
+    }
+    notice.disconnect();
+    return { where, elapsed: Math.round(performance.now() - begin), noticeAt, frames, pendingMs, shown: window.xcubeProbe.guide()?.stage };
+  });
+  check(first.where === "worker" && first.shown, `Next step loads from a worker (${JSON.stringify(first)})`);
+  if (first.pendingMs > 350) check(first.noticeAt !== null, "the notice appears while the first step is still being planned");
+  if (first.noticeAt !== null) check(first.frames > 0 && !(await page.locator("#message").textContent()).includes("Working out the next step"),
+    "frames continue while planning and the notice goes when the step arrives");
+  await settle();
+  // Past regrips, and a turn of the top layer alone, which only turns its center (no path).
+  for (let i = 0; i < 6 && ((await probe("guide")).stage === "regrip" || !(await probe("guideEndpoints")).length); i++) {
+    const step = await probe("guide");
+    if (step.stage === "regrip") check(/the \w+ and \w+ center/.test(await page.locator("#guide-line").textContent()), `the regrip names both center colors (${step.alg})`);
+    await page.click("#guide-start");
+    await settle();
+    await page.click("#next-step");
+    await settle();
+  }
+  const gray = await probe("guide");
+  const pathEnds = await probe("guideEndpoints");
+  check(top && (await page.locator("#guide-line").textContent()).includes(`Edges around the ${top} center`),
+    "the layer is named by the two colors of the center that was up at the start");
+  check(gray.stage === "cubeTopEdges" && gray.gray > 0 && pathEnds.length > 0 && !(await page.locator("#lost").isVisible()),
+    `the first layer step shows paths and grays, with Lost? hidden (${gray.stage}, ${gray.gray} grays, ${pathEnds.length} paths)`);
+  check(pathEnds.every(({ from, to }) => [from, to].every(({ point, tip, normal, cosine }) =>
+    Math.hypot(...tip.map((v, i) => v - point[i] - normal[i] * 0.02)) < 1e-6 && cosine >= Math.SQRT1_2 - 1e-3)),
+    `each path meets its sticker, or its piece's outward point, within 45 degrees (${JSON.stringify(pathEnds)})`);
+  const visibleStarts = () => page.evaluate(() => {
+    const probe = window.xcubeProbe;
+    return probe.guideEndpoints().filter(({ piece, face, from }) => {
+      const hit = probe.at3d(from.onPiece.x, from.onPiece.y);
+      // A path that follows the whole piece (face -1) starts on the piece, not on one sticker.
+      return hit?.piece === piece && (face < 0 || hit?.sticker === face) && hit?.slot === from.slot;
+    }).length;
+  });
+  await page.evaluate(() => document.querySelector('[data-view="bottom"]').click());
+  await settle();
+  const before = await visibleStarts();
+  await page.click("#guide-show");
+  await settle();
+  const after = await visibleStarts();
+  check(after > before, `Show step rotates to the followed stickers (${before} visible from below, ${after} after Show)`);
+  await page.click("#guide-colors");
+  await settle();
+  const full = await probe("guide");
+  check(full.gray + full.darkGray === 0 && full.arrows === gray.arrows && (await sweep3d()).wrong.length === 0,
+    "Full color restores sticker colors and keeps the paths");
+});
+
+labTest("guide: an Axis Cube center step shows each center rotating in place on a disc", async ({ page, check, probe, settle }) => {
+  // The practice position for M E M' U M E' M' U': two centers a quarter rotation out.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:LILN FLKI BUUJ DRRG JRWZ SNIJ", turns: "", cursor: 0, view: [0, 0, 0, 1] }));
+  await settle();
+  await page.locator("#next-step").click();
+  let g = null;
+  for (let i = 0; i < 150 && !(g = await probe("guide")); i++) await page.waitForTimeout(100);
+  check(g?.stage === "cubeFinalCenters" && g.paths.length === 2 && g.paths.every((t) => / twist$/.test(t)),
+    `each center gets a twist, not a path (${g?.alg}: ${g?.paths.join("; ")})`);
+  check(g.twists.length === 2 && g.twists.every(({ angle }) => Math.abs(angle) === 90),
+    `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
+}, { motion: true });
+
+labTest("guide: a center turned half around in place turns the way the step's turn goes", async ({ page, check, probe, settle }) => {
+  // As in the owner's iPhone session: U2 carries the top center half around, as U twice.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:WAAB MNGS HASD XGAV VWFD FEMU", turns: "U2", cursor: 0,
+    view: [-0.35291, -0.62847, -0.3846, -0.57669], solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "U2", shown: true }], lost: null, edit: null }));
+  let g = null;
+  for (let i = 0; i < 150 && !((g = await probe("guide"))?.twists?.length); i++) await page.waitForTimeout(100);
+  // Seen from above, U turns clockwise: about the axis out through the top center, negative.
+  const top = g?.twists.find(({ slot }) => slot === "U");
+  check(g?.alg === "U2" && top?.angle === -180 && top.half === -90,
+    `the top center's disc and flying copy turn as U does (${g?.alg}: ${JSON.stringify(g?.twists.map(({ slot, angle, half }) => [slot, angle, half]))})`);
+}, { motion: true });
+
+labTest("guide: each piece's full-size copy flies into the spot it lands in while the pieces it leaves and lands on fade", async ({ page, check, probe, settle }) => {
+  // An Axis Cube top-edge step, F' R, where pieces move by one turn or by both.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:HZCX VVYQ DATX ESSL JROT FXSF", turns: "F' R", cursor: 0, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "F' R", shown: true }] }));
+  let g = null;
+  for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  const from = g.paths.map((t) => t.split(" ")[1].split("/")[0]);
+  const to = g.paths.map((t) => t.split(" ")[3].split("/")[0]);
+  const at = (ms) => probe("guideAt", ms);
+  check((await at(0)).pathsAfterCopies, "the paths are drawn after the flying copies, so a path is faint where a copy is in front of it");
+  const mid = await at(700), landed = await at(2400), back = await at(3500);
+  const departs = mid.fades.filter((f) => f.departs).map((f) => f.slot).sort();
+  const lands = mid.fades.filter((f) => !f.departs).map((f) => f.slot).sort();
+  check(JSON.stringify(departs) === JSON.stringify([...new Set(from)].sort()) && JSON.stringify(lands) === JSON.stringify(to.filter((s) => !from.includes(s)).sort()),
+    `the pieces that fade are those the copies leave, and those in spots they land in that nothing leaves (${JSON.stringify(mid.fades)}; ${g.paths.join("; ")})`);
+  check(mid.fades.every((f) => f.shown === (f.departs ? 0 : 1)),
+    `halfway through their flight, the pieces left are gone and the ones landed on still show (${JSON.stringify(mid)})`);
+  const fading = await at(1200);
+  check(fading.fades.filter((f) => !f.departs).every((f) => f.shown > 0 && f.shown < 1), `the pieces the copies land on fade while the copies are still in flight (${JSON.stringify(fading)})`);
+  check(landed.fades.every((f) => f.shown === 0) && landed.copies.every((c) => c.scale === 1 && c.off < 0.02 && c.shown),
+    `landed, every copy is in its spot and every piece under one is gone (${JSON.stringify(landed)})`);
+  check(back.fades.every((f) => f.shown === 1) && back.copies.every((c) => !c.shown),
+    `the puzzle fades back to where the step starts before the loop begins again (${JSON.stringify(back)})`);
+  // The pieces a copy moves are taken away at once, its full-size copy in their place,
+  // and it flies full size into the spot it lands in.
+  const start = await at(1), flying = await at(1000);
+  check(start.copies.every((c) => c.scale === 1 && c.fromStart < 0.02) && start.fades.filter((f) => f.departs).every((f) => f.shown === 0),
+    `each copy starts in its piece's spot, which it takes over at once (${JSON.stringify(start)})`);
+  check(flying.copies.every((c) => c.scale === 1), `...and stays full size (${JSON.stringify(flying)})`);
+  // A piece one turn moves turns with its layer as one rigid piece: only about the turn's
+  // axis, its middle going around a plain circle (lifted off along its sticker's facing).
+  const spun = [];
+  for (const ms of [200, 600, 1000, 1400, 1800]) spun.push(...(await at(ms)).copies.filter((c) => "aboutAxis" in c));
+  check(spun.length > 0 && spun.every((c) => c.aboutAxis && Math.abs(c.along) <= 0.02),
+    `a piece one turn moves turns only about that turn's axis all the way, in its layer: never toward the next one, as a tipped sticker's own facing took it (${JSON.stringify(spun)})`);
+}, { motion: true });
+
+labTest("guide: a piece one turn moves follows a plain circle, higher with a higher lift", async ({ page, check, probe, settle }) => {
+  // An Axis Cube top-edge step, R2, where each piece moves by one turn.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AZEB IGBP XHJU CNGJ GXVC IYRO", turns: "R2", cursor: 0,
+    view: [0.08313, -0.70019, -0.08265, 0.70426], solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2", shown: true }] }));
+  let g = null;
+  for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  const length = (g) => g.pathPoints.reduce((n, pts) => n + pts.slice(1).reduce((m, p, k) => m + Math.hypot(...p.map((v, i) => v - pts[k][i])), 0), 0);
+  const at = async (settings) => {
+    for (const [key, value] of Object.entries(settings)) await probe("setGuideSetting", key, value);
+    await settle();
+    return length(await probe("guide"));
+  };
+  // Each piece takes a plain circle about its turn's axis, whatever is around it.
+  const circle = length(g);
+  check(g.arcs.length > 0 && g.arcs.every(Boolean), `every path is an arc about its turn's axis (${JSON.stringify(g.arcs)})`);
+  check(g.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(g.turnsWith)})`);
+  const wider = await at({ circleLift: 0.7 });
+  check(wider > circle * 1.05, `a higher circle lift draws longer paths (${wider.toFixed(2)} against ${circle.toFixed(2)})`);
+  const circled = await probe("guide");
+  check(circled.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(circled.turnsWith)})`);
+}, { motion: true });
+
+labTest("guide: a piece a step only moves aside follows a neutral path from the piece itself, not one of its stickers", async ({ page, check, probe, settle }) => {
+  // The owner's Axis Cube step 13: a middle-layer insertion that takes a wrong edge out.
+  // No piece lands solved, so no sticker matters: each path follows the piece.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({"lab": "x-cube debug 1", "base": "A2:GIGA XTQJ FFUJ GJUQ SPFJ SAKB", "turns": "y2 R2 D' L' F y' R' D R y R' D R R' D R y R D' R' x2 U' L' U L U F U' F'", "cursor": 21, "solving": true, "solveAnswers": {}, "solveTop": 15, "order": "kinds", "steps": [{"index": 1, "stage": "regrip", "start": 0, "alg": "y2", "shown": false}, {"index": 2, "stage": "cubeTopEdges", "start": 1, "alg": "R2", "shown": false}, {"index": 3, "stage": "cubeTopEdges", "start": 2, "alg": "D' L'", "shown": false}, {"index": 4, "stage": "cubeTopEdges", "start": 4, "alg": "F", "shown": false}, {"index": 5, "stage": "regrip", "start": 5, "alg": "y'", "shown": false}, {"index": 6, "stage": "cubeTopCorners", "start": 6, "alg": "R' D R", "shown": false}, {"index": 7, "stage": "regrip", "start": 9, "alg": "y", "shown": false}, {"index": 8, "stage": "cubeTopCorners", "start": 10, "alg": "R' D R", "shown": false}, {"index": 9, "stage": "cubeTopCorners", "start": 13, "alg": "R' D R", "shown": false}, {"index": 10, "stage": "regrip", "start": 16, "alg": "y", "shown": false}, {"index": 11, "stage": "cubeTopCorners", "start": 17, "alg": "R D' R'", "shown": false}, {"index": 12, "stage": "regrip", "start": 20, "alg": "x2", "shown": false}, {"index": 13, "stage": "cubeSideEdges", "start": 21, "alg": "U' L' U L U F U' F'", "shown": true}]}));
+  let g = null;
+  for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  const expected = "piece FL > UB dashed; piece UL > UR dashed; piece UF > FL dashed";
+  check(g.paths.join("; ") === expected, `each piece moved aside has a piece path (${g.paths.join("; ")})`);
+  const line = await page.locator("#guide-line").textContent();
+  check(/middle-layer insertion to take the [\w-]+ edge out of the middle layer/.test(line), `the step says which edge it takes out (${line})`);
+  // Its color was the sticker's, which one changed with the circle's lift; now nothing does.
+  for (const lift of [0.2, 0.5, 0.8]) {
+    await probe("setGuideSetting", "circleLift", lift);
+    await settle();
+    const now = await probe("guide");
+    check(now.paths.join("; ") === expected, `with a circle lift of ${lift}, the same piece paths (${now.paths.join("; ")})`);
+  }
+});
+
+labTest("guide: a flying piece passes along its path, which runs inside it by its arrow depth", async ({ page, check, probe, settle, play }) => {
+  const { next } = guideHelpers(page, settle);
+  // An X-Cube corner cycle, whose pieces are cubes with their stickers half a piece from
+  // their middles; then a U turn, which every top piece follows as a plain circle.
+  const near = async (depth, alg) => {
+    await probe("setGuideSetting", "arrowDepth", depth);
+    await settle();
+    const rows = [];
+    for (const ms of [0, 1000, 1990]) rows.push((await probe("guideAt", ms)).copies.map((c) => c.toPath));
+    return rows;
+  };
+  await play("(F' L' F) r (F' L F) r'");
+  await next();
+  const flat = await near(0), deep = await near(0.2);
+  const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.02);
+  check(flat.every((row) => row.every((v) => Math.abs(v - 0.52) < 0.02)), `at depth 0 each path runs on its piece's outer face, where its sticker is (${JSON.stringify(flat)})`);
+  check(deep[1].every((v, i) => Math.abs(flat[1][i] - 0.2 - v) < 0.03) && same(deep[0], flat[0]) && same(deep[2], flat[2]),
+    `at 0.2, halfway it runs 0.2 inside the piece, and it starts and ends on the sticker as before (${JSON.stringify(deep)})`);
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AZEB IGBP XHJU CNGJ GXVC IYRO", turns: "R2", cursor: 0, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2", shown: true }] }));
+  for (let i = 0; i < 150 && !(await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  const g = await probe("guide");
+  check(g.arcs.length > 0 && g.arcs.every(Boolean), `each piece goes around a plain circle (${JSON.stringify(g.arcs)})`);
+  const cflat = await near(0), cdeep = await near(0.2);
+  check(cdeep[1].every((v, i) => v < cflat[1][i] - 0.03) && same(cdeep[0], cflat[0]) && same(cdeep[2], cflat[2]),
+    `on a circle too, halfway the path runs nearer the piece's middle, its ends unchanged (${JSON.stringify({ cflat, cdeep })})`);
+  // The depth lifts the piece, not the path: the path is the same circle at any depth.
+  const circle = async () => JSON.stringify((await probe("guide")).pathPoints);
+  const at02 = await circle();
+  await probe("setGuideSetting", "arrowDepth", 0);
+  await settle();
+  check(await circle() === at02, "the path itself doesn't change with the depth");
+}, { motion: true });
+
+labTest("guide: the step's grays are dark enough not to pass for white", async ({ page, check, probe, settle, play }) => {
+  const { next } = guideHelpers(page, settle);
+  // An edge cycle: three edges keep their colors, the rest are gray.
+  await play("(F' M' F) r (F' M F) r'");
+  await next();
+  const g = await probe("guide");
+  check(g.gray > 0 && JSON.stringify(g.grayValues[0]) === "[0.3]", `pieces left alone are gray at 0.3, the same for every color (${JSON.stringify(g.grayValues)})`);
+});
+
 labTest("guide: Next step loads one step, grays what it leaves alone, and shows where pieces go", async ({ page, check, probe, settle, play, status, counter, sweep3d, startFresh, turnList }) => {
   const { line, next } = guideHelpers(page, settle);
   // One corner 3-cycle away from solved: the step is that cycle undone, written as a commutator.
@@ -5653,10 +5969,9 @@ labTest("guide: dashed paths, the order switch, a layered core step, and a turn 
 
 labTest("guide: a path goes the short way around the puzzle, at an even speed", async ({ page, check, probe, settle }) => {
   // Out of shape, the first top-to-bottom step from here is R2, which takes a white core
-  // edge from the bottom of the right side to its top. The spot above where its white
-  // sticker will be is filled until the turn takes that piece away. Its sticker faces down
-  // between two pieces, so its path rises straight out before it swings around the right
-  // layer by the front, the way R2 turns.
+  // edge from the bottom of the right side to its top. Its path is a plain circle about the
+  // x axis, in the right layer, by the front, the way R2 turns: off its sticker, around at
+  // one distance from the axis, and back onto its new face.
   await page.locator("summary", { hasText: "State code" }).click();
   await page.fill("#code", "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL");
   await page.click("#import");
@@ -5668,7 +5983,10 @@ labTest("guide: a path goes the short way around the puzzle, at an even speed", 
   const g = await probe("guide");
   const k = g.paths.findIndex((t) => /DR\/D > UR\/U/.test(t));
   const pts = g.pathPoints[k] ?? [];
-  check(g.alg === "R2" && k >= 0 && pts.length === 25 && pts.every(([x]) => Math.abs(x - 1) < 0.05) && pts[12][2] > 2.5 && Math.abs(pts[2][2]) < 0.05 && g.pathsThrough === 0, `the path from the bottom of the right side to its top rises straight out and goes around the right layer by the front, through nothing but the piece the turn takes away (${g.alg}; ${g.paths.join("; ")}; ${JSON.stringify(pts)})`);
+  const fromAxis = pts.map(([, y, z]) => Math.hypot(y, z));
+  const around = fromAxis.slice(4, 21);
+  check(g.alg === "R2" && k >= 0 && pts.length === 25 && pts.every(([x]) => Math.abs(x - 1) < 0.05) && pts[12][2] > 1.8 && Math.max(...around) - Math.min(...around) < 0.05 && fromAxis[12] > fromAxis[0] + 0.3,
+    `the path from the bottom of the right side to its top is a plain circle about the x axis, in the right layer, by the front (${g.alg}; ${g.paths.join("; ")}; ${JSON.stringify(pts)})`);
   // The flying copies' places at equal times are equally far apart (a chord across a
   // bend is a little shorter than the path), on every path; and no path leaves the view.
   const gaps = g.pathPoints.map((path) => path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1], q[2] - path[i][2])));

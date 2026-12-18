@@ -1,10 +1,10 @@
 // Every algorithm the Lab lists (src/core/algorithms.ts) does what it says from its position.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS } from "../src/core/algorithms.ts";
+import { CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isHomeX, isSolved } from "../src/core/analyze.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { PIECES, applyTurns } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, PIECES, State, applyTurns } from "../src/core/puzzle.ts";
 
 const WHITE_TOP = [".WWW.", "WWWWW", "WWWWW", "WWWWW", ".WWW."];
 
@@ -46,5 +46,25 @@ for (const a of Object.values(CUBE3_ALGORITHMS)) {
     assert.ok(!isSolved(st));
     assert.ok(applyTurns(st, parseAlg(a.alg, st.puzzle)).ok);
     assert.ok(isSolved(st));
+  });
+}
+
+// These face turns specify the exact center rotations from solved.
+const centerTurns = ["U' L", "U2 L2", "U L'", "U' R", "U2"];
+for (const [i, a] of CENTER_ALGORITHMS.entries()) {
+  test(`algorithms: Axis Cube ${a.alg} turns just the named centers`, () => {
+    const solved = State.solved(AXIS_CUBE);
+    const spun = solved.clone();
+    const target = solved.clone();
+    const faceTurns = solved.clone();
+    assert.ok(applyTurns(faceTurns, parseAlg(centerTurns[i], AXIS_CUBE)).ok);
+    for (const { home, kind } of AXIS_CUBE.pieces) if (kind === "center") target.ori[home] = faceTurns.ori[home];
+    assert.ok(applyTurns(spun, parseAlg(a.alg, AXIS_CUBE)).ok);
+    assert.ok(spun.equals(target));
+    assert.ok(!isSolved(spun));
+    const practice = a.start();
+    assert.ok(!isSolved(practice));
+    assert.ok(applyTurns(practice, parseAlg(a.alg, AXIS_CUBE)).ok);
+    assert.ok(practice.equals(solved), "every center is upright after the practice algorithm");
   });
 }

@@ -2,10 +2,10 @@
 // Worker where the page can start one, so the page stays responsive while the solver works
 // (a step can take seconds). Where no worker starts, the steps are found on the page, one
 // per task, so the page can draw between them.
-import type { Color, State } from "../core/puzzle.ts";
+import type { State } from "../core/puzzle.ts";
 import { applyTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
-import { planLessons, type Mode, type SolveAnswers, type SolveContext, type SolveStep } from "../core/solve.ts";
+import { planLessons, type Mode, type SolveAnchor, type SolveAnswers, type SolveContext, type SolveStep } from "../core/solve.ts";
 
 /** The worker's script, put in by scripts/build-web.ts. */
 declare const PLAN_WORKER_JS: string;
@@ -34,7 +34,7 @@ export interface Plan {
 export type PlanMessage = { id: number } & ({ step: SolveStep; at: string } | { done: true } | { error: string });
 
 /** The plan from the position with this state code, one message per step found. */
-export function* planMessages(id: number, code: string, mode: Mode, top?: Color): Generator<PlanMessage, void, void> {
+export function* planMessages(id: number, code: string, mode: Mode, top?: SolveAnchor): Generator<PlanMessage, void, void> {
   try {
     const st = decodeState(code);
     for (const step of planLessons(st, mode, top)) {
