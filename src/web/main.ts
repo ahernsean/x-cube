@@ -4214,17 +4214,22 @@ function setupTabs() {
       show(selected && !selected.hidden ? selected : visibleTabs()[0], false);
       return;
     }
-    // The panel looked at: of those that stay, the one nearest the middle of the screen.
+    // The panel looked at: of those that stay, the one nearest the middle of the screen, or
+    // the last one when the page is scrolled to the bottom (a short last panel scrolled to
+    // stops there, below the middle, and panels shown again above it would push it off).
     const middle = innerHeight / 2;
+    const atBottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
     const away = (r: DOMRect) => (r.top > middle ? r.top - middle : r.bottom < middle ? middle - r.bottom : 0);
     const before = [...stack.querySelectorAll<HTMLElement>(".panel")].filter((p) => !p.hidden).map((p) => ({ p, r: p.getBoundingClientRect() }));
+    if (atBottom) before.reverse();
     keeping = true;
     try {
       change();
     } finally {
       keeping = false;
     }
-    const anchor = before.filter(({ p }) => !p.hidden).sort((a, b) => away(a.r) - away(b.r))[0];
+    const stay = before.filter(({ p }) => !p.hidden);
+    const anchor = atBottom ? stay[0] : stay.sort((a, b) => away(a.r) - away(b.r))[0];
     // To a place on the page, not by a difference: scrolled to the bottom, WebKit gives the
     // panel's place before it clamps the scroll to the shorter page, and then clamps it.
     if (anchor) window.scrollTo(0, anchor.p.getBoundingClientRect().top + scrollY - anchor.r.top);
