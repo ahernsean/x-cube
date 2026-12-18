@@ -27,7 +27,7 @@ import { GUIDE_PATHS, guidePaths, turnAngle as turnAngleOf, type GuideFace, type
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, questionFace, questionSide, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -4550,6 +4550,7 @@ function infoHelp(): string[] {
     gestures,
     labels,
     "<strong>During a solve step</strong>, only the pieces the step applies to keep their colors; gray ones end the step just as they started, and dark gray ones may end up anywhere. Each colored piece has a path from one of its stickers, in that sticker's color, to where that sticker will be, and a small copy of the piece flies along it. A solid path that ends in a ring: the piece ends up solved. A dashed path: it is passing through and moves again later. A solid path with no ring: a shape or core step moves it, and it is solved later.",
+    'If your puzzle goes another way, tap <span class="ui-name">Lost?</span>. Name the centers on top and facing you, then check the stickers marked by the ring. <span class="ui-name">Yes</span> loads the turns to get back on track when the puzzles match.',
   ];
 }
 let infoKey = "";
@@ -5927,14 +5928,18 @@ function drawPlacements(draft: PlacementEdit) {
       const local = centroid(vertices);
       const middle = matVec(rotation, local);
       const center: Vec3 = [p[0] + middle[0], p[1] + middle[1], p[2] + middle[2]];
-      const radius = Math.min(...vertices.map((a, i) => {
-        const b = vertices[(i + 1) % vertices.length];
-        const edge = new THREE.Vector3(...subtract(b, a));
-        return edge.clone().cross(new THREE.Vector3(...subtract(local, a))).length() / edge.length();
-      }));
-      return { center, normal: n, offset: dot(n, center), radius: radius * 0.67, sticker };
+      return { center, normal: n, offset: dot(n, center), radius: faceRingRadius(vertices, local), sticker };
     });
   });
+}
+
+/** A ring around the middle of a polygon, inside its edges. */
+function faceRingRadius(vertices: readonly Vec3[], middle = centroid(vertices)): number {
+  return 0.67 * Math.min(...vertices.map((a, i) => {
+    const b = vertices[(i + 1) % vertices.length];
+    const edge = new THREE.Vector3(...subtract(b, a));
+    return edge.clone().cross(new THREE.Vector3(...subtract(middle, a))).length() / edge.length();
+  }));
 }
 
 function drawPlacementGlow(draft: PlacementEdit) {
@@ -6890,10 +6895,10 @@ interface Lost {
   /** The steps those turns are: every step back to back before the one Lost? was asked from, and that one. */
   steps: Guide[];
   phase: "last" | "up" | "front" | "ask" | "confirm" | "giveup";
-  up: Color | null;
-  front: Color | null;
+  up: string | null;
+  front: string | null;
   /** What the person told about their puzzle, as held: each answered sticker's color. */
-  known: { slot: number; dir: number; color: Color }[];
+  known: { question: Extract<Question, { kind: "color" }>; color: Color }[];
   /** The turns followed with no slip, held as the person holds the puzzle (once known): the puzzle shown while asking. */
   expected: Candidate;
   /** Why it gave up, in words (phase "giveup"). */
@@ -6914,7 +6919,7 @@ let lostMarker: any = null;
 
 /** The step Lost? asks about: the one shown, or else the newest of the solve. */
 function lostStep(): Guide | null {
-  if (!P.gridFaces || !solving || edit || lost) return null;
+  if (!solving || edit || lost) return null;
   const g = guide ?? trail[trail.length - 1] ?? null;
   return g && guideHolds(g) && g.step.turns.length ? g : null;
 }
@@ -7005,10 +7010,10 @@ function answerLost(a: string) {
     showCandidate(l.expected);
     l.phase = "up";
   } else if (l.phase === "up") {
-    l.up = a as Color;
+    l.up = a;
     l.phase = "front";
   } else if (l.phase === "front") {
-    l.front = a as Color;
+    l.front = a;
     l.cands = holdAs(l.cands, l.up!, l.front);
     // The puzzle shown is the step's, held as the person holds theirs, so the spots asked about are where theirs are.
     const held = holdAs([l.expected], l.up!, l.front)[0];
@@ -7019,7 +7024,7 @@ function answerLost(a: string) {
     nextLostQuestion();
   } else if (l.phase === "ask" && l.question) {
     const q = l.question;
-    if (q.kind === "color" && a in COLORS) l.known.push({ slot: q.slot, dir: q.dir, color: a as Color });
+    if (q.kind === "color" && a in COLORS) l.known.push({ question: q, color: a as Color });
     l.cands = narrow(l.cands, q, a as Answer);
     l.asked++;
     nextLostQuestion();
@@ -7036,7 +7041,13 @@ function nextLostQuestion() {
   l.question = bestQuestion(l.cands);
   if (l.question) {
     l.phase = "ask";
-    lookAtSpot(l.question);
+    const q = l.question;
+    if (q.kind === "color" && dot(q.normal, DIRS[questionSide(P, q)]) < 1 - 1e-8 && questionFace(app.current, q) === undefined) {
+      // The reference piece has a sticker at a different angle. Show the candidate
+      // with this face so the ring and the view can point to its actual sticker.
+      showCandidate(l.cands[0]);
+    }
+    lookAtSpot(q);
   } else if (!l.cands.length) {
     return giveUpLost("None of the ways I looked at fits your answers.");
   } else {
@@ -7069,13 +7080,14 @@ const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on th
  * the right side, the one with a red center, what color is the sticker shown in the
  * ring?"). The centers' colors are the same in every candidate held that way.
  */
-function lostQuestionWords(l: Lost, q: Question): string {
-  const p = P.slotPos[q.slot];
-  const d = q.kind === "color" ? q.dir : DIRS.findIndex((v) => v.every((c, i) => c === (Math.abs(p[i]) === 2 ? Math.sign(p[i]) : 0)));
-  const c = d >= 0 ? centerColor(l.expected.state, d) : null;
+function lostQuestionWords(q: Question): string {
+  const d = questionSide(P, q);
+  const colors = centerColors(app.current, d);
+  const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
-  if (d < 0 || !c) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
-  return `Look at your puzzle, not the screen. ${LOST_SIDES[d]}, the one with a ${COLOR_NAME[c].toLowerCase()} center, ${ask}`;
+  if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
+  const article = colors.length > 1 ? "the" : "a";
+  return `Look at your puzzle, not the screen. ${LOST_SIDES[d]}, the one with ${article} ${name} center, ${ask}`;
 }
 
 /** What a candidate's slip was, in words. */
@@ -7297,8 +7309,7 @@ function lostEditCancel(l: Lost) {
 
 /** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right. */
 function lookAtSpot(q: Question) {
-  const p = P.slotPos[q.slot];
-  const out: readonly number[] = q.kind === "color" ? DIRS[q.dir] : p.map((c) => (Math.abs(c) === 2 ? Math.sign(c) : 0));
+  const out = q.kind === "color" ? q.normal : DIRS[questionSide(P, q)];
   const v = new THREE.Vector3(...out).multiplyScalar(2).add(new THREE.Vector3(0.35, 0.45, 0.35));
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
   const q4 = lookFrom(v);
@@ -7326,13 +7337,19 @@ function placeLostMarker() {
   const mat = (color: number) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true });
   const p = new THREE.Vector3(...P.slotPos[q.slot]);
   if (q.kind === "color") {
-    const n = new THREE.Vector3(...DIRS[q.dir]);
-    for (const [r, w, c] of [[0.42, 0.075, 0x111111], [0.42, 0.045, 0xffffff]] as const) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, w, 10, 48), mat(c));
+    const n = new THREE.Vector3(...q.normal);
+    const index = questionFace(app.current, q);
+    const face = index === undefined ? undefined : P.pieces[app.current.occ[q.slot]].faces[index];
+    const tilted = dot(q.normal, DIRS[questionSide(P, q)]) < 1 - 1e-8;
+    const shape = tilted && face ? guideFace(q.slot, app.current.ori[q.slot], face) : null;
+    const radius = shape && face ? faceRingRadius(face.vertices) : 0.42;
+    for (const [w, c] of [[0.075, 0x111111], [0.045, 0xffffff]] as const) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, w * radius / 0.42, 10, 48), mat(c));
       ring.renderOrder = 10 + (c === 0xffffff ? 1 : 0);
       group.add(ring);
     }
-    group.position.copy(p.add(n.clone().multiplyScalar(0.53)));
+    if (shape) group.position.set(...shape.point).addScaledVector(n, 0.012);
+    else group.position.copy(p.addScaledVector(n, 0.53));
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
   } else if (app.current.occ[q.slot] < 0) {
     // An empty spot: the Shape tool's glass box, larger, which the halo then outlines (`lostOutlined`).
@@ -7358,8 +7375,7 @@ function renderLost() {
   lostKey = key;
   let text = "";
   let answers: string[] = [];
-  const colors = P.colors;
-  const opposite = P.opposites;
+  const paired = P.centerLabels === "two-color";
   if (l.phase === "last") {
     const g = l.steps[l.steps.length - 1];
     text = `Let's find where your puzzle went another way. Which turn of step ${g.index} did you make last? If you made them all, it's the last one.`;
@@ -7367,14 +7383,14 @@ function renderLost() {
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
-    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center color is on top?`;
-    answers = [...colors];
+    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center${paired ? "" : " color"} is on top?`;
+    answers = centerChoices(P);
   } else if (l.phase === "front") {
-    text = "Which center color faces you?";
-    answers = colors.filter((c) => c !== l.up && c !== opposite[l.up!]);
+    text = `Which center${paired ? "" : " color"} faces you?`;
+    answers = centerChoices(P, l.up);
   } else if (l.phase === "ask") {
     const q = l.question!;
-    text = lostQuestionWords(l, q);
+    text = lostQuestionWords(q);
     answers = [...answersTo(l.cands, q), ...(q.kind === "color" ? [...(canBeEmpty(P, q.slot) ? ["empty"] : []), "none"] : [])];
   } else if (l.phase === "giveup") {
     text = `I can't find how your puzzle got this way. ${l.why} Edit the puzzle on this screen to match yours, then tap Continue search, and I'll look again from there.`;
@@ -7395,6 +7411,11 @@ function renderLost() {
       if (a === "empty") return `<button class="btn small lost-text" data-lost="empty">No piece here</button>`;
       if (a === "none") return `<button class="btn small lost-text" data-lost="none">None of these</button>`;
       if (a === "color") return `<button class="btn small lost-text primary" data-lost="color">Edit puzzle</button>`;
+      if (paired && (l.phase === "up" || l.phase === "front")) {
+        const colors = [...a] as Color[];
+        const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
+        return `<button class="lost-swatch" data-lost="${a}">${colors.map((c) => `<i style="background:${colorCss(c)}"></i>`).join("")}${name[0].toUpperCase()}${name.slice(1)}</button>`;
+      }
       if (a in COLORS) return `<button class="lost-swatch" data-lost="${a}" aria-label="${LOST_ANSWER_NAME[a as Answer]}"><i style="background:${colorCss(a as Color)}"></i>${LOST_ANSWER_NAME[a as Answer]}</button>`;
       if (a === "black") return `<button class="lost-swatch" data-lost="black" aria-label="No sticker"><i class="bare"></i>No sticker</button>`;
       const label = l.phase === "confirm" ? (a === "yes" ? "Yes" : "No") : LOST_ANSWER_NAME[a as Answer];
@@ -7776,7 +7797,6 @@ function refreshGuide() {
   // The paths show only before the step's first turn, so Show step applies only there.
   updateShowTarget();
   ($("guide-show") as HTMLButtonElement).disabled = !guide || plainStep(guide.step) || app.cursor !== guide.start;
-  $("lost").hidden = !P.gridFaces;
   ($("lost") as HTMLButtonElement).disabled = !lostStep() || playing || shuffling;
   renderLost();
   updateShowButton();
@@ -7826,27 +7846,25 @@ function lostKnown() {
   const l = lost;
   if (!l) return out;
   const st = app.current;
-  const put = (slot: number, dir: number, color: Color) => {
-    const id = st.occ[slot];
-    if (id < 0) return;
-    const local = ROT_DIR[ROT_INV[st.ori[slot]] * 6 + dir];
-    if (!st.colorAt(slot, dir)) return;
-    let faces = out.get(id);
-    if (!faces) out.set(id, faces = new Map());
-    faces.set(local, color);
+  const put = (piece: number, face: number, color: Color) => {
+    let faces = out.get(piece);
+    if (!faces) out.set(piece, faces = new Map());
+    faces.set(face, color);
   };
-  for (const [dir, color] of [[2, l.up], [4, l.front]] as const) {
-    if (!color) continue;
-    const v = DIRS[dir];
-    for (const k of [2, 1]) {
-      const s = P.slotAt([v[0] * k, v[1] * k, v[2] * k]);
-      if (s >= 0 && st.occ[s] >= 0 && isExposed(st, s, dir)) {
-        put(s, dir, color);
-        break;
-      }
-    }
+  for (const [dir, label] of [[2, l.up], [4, l.front]] as const) {
+    if (!label) continue;
+    const center = centerOnAxis(st, dir);
+    if (!center) continue;
+    const order = [...label] as Color[];
+    center.piece.faces.forEach(({ sticker }, face) => {
+      if (sticker) put(center.piece.id, face, order[center.colors.indexOf(sticker.color)]);
+    });
   }
-  for (const k of l.known) put(k.slot, k.dir, k.color);
+  for (const { question, color } of l.known) {
+    const face = questionFace(st, question);
+    const id = st.occ[question.slot];
+    if (face !== undefined && P.pieces[id].faces[face].sticker) put(id, face, color);
+  }
   return out;
 }
 
@@ -7876,11 +7894,11 @@ function drawGuide() {
     for (const c of P.pieces) {
       if (within && (guideFullColor || g!.focus.has(c.id))) continue;
       const level = within && g!.free.has(c.id) ? 2 : 1;
-      c.faces.forEach(({ sticker }) => {
+      c.faces.forEach(({ sticker }, face) => {
         if (!sticker) return;
         const { color, index: d } = sticker;
         // What the person told about their puzzle shows in its color.
-        const told = known?.get(c.id)?.get(d);
+        const told = known?.get(c.id)?.get(face);
         if (told && paintMaterial) {
           const look = { sticker: paintMaterial.sticker(told), tile: paintMaterial.tile(told) };
           for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], look.sticker], [tileMesh[c.id]?.[d], look.tile]]) {
@@ -10351,14 +10369,28 @@ function installProbe() {
       lost && {
         phase: lost.phase,
         cands: lost.cands.length,
-        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[lost.question.dir]}` : `${P.slotName(lost.question.slot)}?`),
+        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[questionSide(P, lost.question)]}` : `${P.slotName(lost.question.slot)}?`),
         answers: [...document.querySelectorAll<HTMLElement>("#lost-opts [data-lost]")].map((b) => b.dataset.lost),
         marked: !!lostMarker,
         outlined: !!lostOutlined(),
         known: [...lostKnown().values()].reduce((total, faces) => total + faces.size, 0),
         text: $("lost-q").textContent,
-        gray: guideDimmed.filter((m) => stickerMesh3d.some((faces) => faces.includes(m))).length,
+        gray: P.pieces.reduce((total, piece) => total + piece.faces.filter(({ sticker }) =>
+          sticker && stickerMesh3d[piece.id]?.[sticker.index]?.material === grayMaterial?.(sticker.color, 1).sticker,
+        ).length, 0),
       },
+    /** The Lost? ring's center on screen and the sticker it marks. */
+    lostRing: () => {
+      const q = lost?.question;
+      if (!lostMarker || q?.kind !== "color") return null;
+      const face = questionFace(app.current, q);
+      if (face === undefined) return null;
+      const slot = P.slotName(q.slot);
+      const sticker = P.pieces[app.current.occ[q.slot]].faces[face].sticker;
+      if (!sticker) return null;
+      const point = pivot.localToWorld(lostMarker.position.clone());
+      return { ...probeScreen(point, canvas().getBoundingClientRect()), slot, face: sticker.index, normal: q.normal };
+    },
     /** Picks candidate i of those left as the person's puzzle (by the turns made), for lostAnswer to answer as. */
     lostPick: (i: number) => {
       lostTruth = lost?.phase === "up" || lost?.phase === "last" ? (lost.cands[i] ?? null) : null;

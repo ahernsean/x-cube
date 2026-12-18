@@ -412,7 +412,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
   codes can switch it.
   Each definition supplies its colors, opposite colors, center-label wording, flat
-  view availability, and whether its shape can be edited. `COLORS` holds the
+  view availability, and whether its shape can be edited. The X-Cube also supplies its
+  extension spots and their away-facing directions for Lost? (`extensionFaces`).
+  `COLORS` holds the
   shared names and screen values. The editor and solve method registries determine
   whether their controls are offered.
 - `src/core/piece-faces.ts`: faces in each piece's solved frame, unit-cube grid faces,
@@ -454,7 +456,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   `test/guide-paths.test.ts` checks the routes in Node; `main.ts` draws them.
 - `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
   in a Web Worker.
-- `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.
+- `src/core/lost.ts`: the turns that could have led to a different position, the hold
+  that matches the person's centers, and the piece face questions that tell the positions
+  apart on every puzzle.
 - `src/cli/xc.ts`: command-line driver (see `README.md`, "Commands").
 - `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
   stickers with rounded corners.
@@ -752,7 +756,7 @@ hold Next step back, which replaces them), so Next step and
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
   guide), **Flat** (the flat view). The Lab opens on Start. The Axis Cube has the Solve
-  panel and tab. The Flat panel and tab are hidden for it.
+  panel and tab, including **Lost?** during a solve. The Flat panel and tab are hidden for it.
 - **Playback:** the buttons form one strip (one rounded outline, faint lines between the
   buttons), and the counter ("7/9") sits right after it. **Every button is grayed out
   (disabled) when it can't do anything** right now: the backward buttons at the start, the
@@ -973,7 +977,8 @@ hold Next step back, which replaces them), so Next step and
     The editor then checks the center arrangement, corner twist, edge flip, swap
     parity, and center rotation. Done takes the exact A2 position. Debug info and the
     restart dump keep every confirmed choice, using A1 for a complete set of pieces
-    that turns cannot reach.
+    that turns cannot reach. Edit puzzle from **Lost?** starts placements from the nearest
+    candidate. **Continue search** uses the completed placements and their orientations.
   - **Shape tool:** a tap changes only what it taps (`draftTap`), as the owner thinks of
     a stack of pieces rather than of the rules behind it: an extension piece goes away,
     and an empty spot gets a piece. Every empty spot next to the core is marked while
@@ -1379,9 +1384,8 @@ hold Next step back, which replaces them), so Next step and
   takes the step's turns out of the turn list (a turn by hand, Clear, Edit) drops the step,
   its grays and its line; so does Edit puzzle. Going to another panel keeps the step. With
   no step, the line says what Next step does (drawn by CSS, so it isn't in the line's text).
-- **Lost?** (`#lost`, the fourth button of the Solve panel's row during a solve) is
-  available on puzzles with grid faces. On those puzzles it is for
-  someone following a step on their own puzzle whose puzzle no longer matches the screen
+- **Lost?** (`#lost`, the fourth button of the Solve panel's row during a solve) helps
+  someone following a step on any puzzle whose puzzle no longer matches the screen
   (a play-tester read a turn's ' wrong and couldn't get back). It asks about their puzzle
   instead of having them repaint it (`src/core/lost.ts`). It first asks which turn of the
   step shown (or the newest step) they made last, one button a turn, the last one
@@ -1394,16 +1398,18 @@ hold Next step back, which replaces them), so Next step and
   anywhere in the step and in every step back to back before it, as far back as the solve
   goes: a turn made by another amount, left out, made twice,
   as the other layer's turn (r for R, and the reverse), or as another face's inner turn by
-  the same amount (L for R); a turn the puzzle won't make is left out, as the person
-  couldn't make it either; no slip at all is a candidate too, and candidates that look
-  alike are one. Sampled with slips 1 to 5 turns before the last, over 6 to 12 steps, the
+  the same amount (L for R). The moves in the definition determine which slips are possible.
+  On the Axis Cube this includes a turn on another face and has no outer-layer replacement.
+  A refused turn is left out, as the person couldn't make it either. No slip at all is a
+  candidate too, and candidates that look alike are one. Sampled with slips 1 to 5 turns before the last, over 6 to 12 steps, the
   right one is found every time in 5.2 questions on average and 6 at most (12 cases),
   besides the centers; 941 candidates for 20 steps take under 0.1 s. With the last turn
   really up to two either side of the one named, 5.3 on average and 9 at most (12 cases);
-  a slip's words then also say which turn was made last. It then asks which center color is on top and which faces the
-  person, and turns every candidate whole to be held that way, and the puzzle shown with
-  them (the turns' result with no slip); then, one at a time, the
-  question whose answers split the candidates left most evenly (then the spot easiest to
+  a slip's words then also say which turn was made last. It asks which center is on top
+  and which faces the person, using the names from the Hold line, and rotates every
+  candidate and the puzzle shown so those centers are there. The Axis Cube names both
+  colors of each center and keeps the center's orientation as part of each position.
+  Then it asks, one at a time, the question whose answers split the candidates left most evenly (then the spot easiest to
   look at: top, front and right before bottom and back), each saying where to look on the
   puzzle as the person holds it, by the side and its center, with no colon (`lostQuestionWords`:
   "Look at your puzzle, not the screen. Over on the right side, the one with a red center,
@@ -1413,19 +1419,30 @@ hold Next step back, which replaces them), so Next step and
   `LOST_VIEW_MS_PER_QUARTER`, 1600 ms a quarter turn): the color in a ring on one face
   (answers: the colors some candidate shows there, "No sticker", **No piece here** where
   the spot can be empty, which is an extension spot and never a core one (`canBeEmpty`),
-  and **None of these**), or whether there is a piece at an extension spot ("Is there a piece here?", as Edit
-  puzzle's hints say "here"), marked as Edit puzzle marks a piece: the halo's outline around
-  the piece there, or around a glass box in the spot when it is empty (the Shape tool's,
+  and **None of these**). The question names a spot and the piece's face in that spot.
+  Its held normal matches the corresponding face across candidate positions. For a tilted
+  sticker, the nearest mechanism axis supplies the side in the words and the ease cost.
+  Equal components use direction order (right, left, up, down, front, back). The view
+  rotates toward the sticker's normal and the ring fits its polygon. When the reference
+  position lacks that face, the Lab shows a candidate that has it so the ring can point
+  to the sticker. Every Axis Cube spot holds a piece, so **No piece here** and questions
+  about empty spots are only offered where the definition supplies extension spots.
+  "Is there a piece here?" marks an extension spot with the halo's outline around the
+  piece there or around a glass box in the spot when it is empty (the Shape tool's,
   1.4 times as large, `LOST_GHOST_SCALE`), hidden where the puzzle is in front of it (a box
   drawn over everything confused a play-tester where it marked a piece already there). Meanwhile
-  the puzzle shown is where the step should leave it, all gray (matte, as the step guide's
+  the puzzle shown starts where the step should leave it, all gray (matte, as the step guide's
   grays are: the stickers' film made a gray seen face-on look white; so it can't be read for
   theirs) except what the person has told: the two centers in the colors named, and each
-  sticker answered in its color, kept as the view turns (`lostKnown`); the view
-  turns to each spot, the turn list and the tabs are set aside, and swipes on the cube
+  sticker answered in its color, keyed by piece and face so it keeps its color as the view
+  turns (`lostKnown`). The turn list and the tabs are set aside, and swipes on the puzzle
   tumble the view instead of turning. Sampled over 476 steps (two steps' slips), the
   right position is found every time, after 3.3 questions about spots on average and 6
-  at most, besides the two about centers. Found, it shows that position in full color,
+  at most, besides the two about centers. In the shared unit samples, the Axis Cube found
+  every position. Spot questions averaged 3.7 and reached 6 in 36 two-step interviews.
+  They averaged 5.2 and reached 8 in 12 interviews over 6 to 12 steps, and averaged 5.8
+  and reached 8 in 12 interviews with the last turn misremembered. Found, it shows that
+  position in full color,
   says what the slip was ("Turn 4 of step 5, R', was made as R.") and asks whether their
   puzzle looks like this. **Yes**: the turn list takes the turns they made (and the
   regrip to how they hold it), then a **Back on track** step (stage `recover`, numbered
@@ -1460,8 +1477,10 @@ hold Next step back, which replaces them), so Next step and
   anywhere in the step asked from, stopping after any of its turns, once one slip finds
   nothing: it stops at the first that looks like the puzzle edited, held any way
   (`twoSlips`, `findAsHeld`, which compares the colors facing away on the extension spots
-  before the whole look; a 29-turn step that finds nothing takes about 1 s). Elsewhere the interview takes one mistake, which keeps it short; more than that
-  ends in Edit puzzle.
+  before the whole look when the definition supplies extension spots; otherwise it
+  compares the whole look). In the sampled Axis Cube Back on track steps, 12 interviews
+  found every position after 6.9 spot questions on average and 9 at most. Elsewhere
+  the interview takes one mistake, which keeps it short.
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
   center colors up, toward you and on your right as they are now (slice turns move the side
   centers). Tell the owner how to hold the cube from it, never from the solved colors.

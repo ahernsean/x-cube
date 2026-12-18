@@ -15,7 +15,9 @@
 // piece, or whether a spot of an extension holds a piece at all. The question asked is
 // the one whose answers split the candidates left most evenly.
 
-import { DIRS } from "./geometry.ts";
+import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { centerOnAxis } from "./center-faces.ts";
+import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
 import { State, applyTurn, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
@@ -40,8 +42,8 @@ export interface Candidate {
   last: number;
 }
 
-/** The interview points to an axis-aligned grid face or asks whether its slot holds a piece. */
-export type Question = { kind: "color"; slot: number; dir: number } | { kind: "filled"; slot: number };
+/** The face is indexed on the reference piece. Its held normal identifies the face to compare on other pieces. */
+export type Question = { kind: "color"; slot: number; face: number; normal: Vec3 } | { kind: "filled"; slot: number };
 
 /** What a candidate shows at a question's spot: a color, "black" for a face without a sticker, or "yes"/"no". */
 export type Answer = Color | "black" | "yes" | "no";
@@ -152,12 +154,17 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
   const up = centerColor(target, UP), front = centerColor(target, FRONT);
   if (!up || !front) return undefined;
-  const held = holds(target.puzzle).map((h) => run(target, h));
+  const held = holds(target.puzzle).map(({ turns }) => run(target, turns));
   // A cheap first look (the colors facing away on the extension spots) before the full one.
-  const prints = new Set(held.map(outerPrint));
+  const prints = target.puzzle.extensionFaces && new Set(held.map(outerPrint));
   const keys = new Set(held.map((st) => st.appearanceKey()));
   const want = target.appearanceKey();
-  for (const c of cands) if (prints.has(outerPrint(c.state)) && keys.has(c.state.appearanceKey())) return holdAs([c], up, front).find((h) => h.state.appearanceKey() === want);
+  for (const c of cands) {
+    if (prints && !prints.has(outerPrint(c.state))) continue;
+    if (!keys.has(c.state.appearanceKey())) continue;
+    const found = holdAs([c], up, front).find((h) => h.state.appearanceKey() === want);
+    if (found) return found;
+  }
   return undefined;
 }
 
@@ -170,22 +177,12 @@ function perPuzzle<T>(make: (P: PuzzleDef) => T): (P: PuzzleDef) => T {
   };
 }
 
-/** Whether the puzzle's spots can be empty (it changes shape, as the X-Cube does). */
-const changesShape = (P: PuzzleDef) => P.homeShapes[0].includes("0");
-
-/** Each spot that can be empty and the direction its face away from the core points: on the X-Cube, the extension spots. */
-const outerFaces = perPuzzle((P): [number, number][] =>
-  !P.gridFaces || !changesShape(P)
-    ? []
-    : P.slotPos.flatMap((p, s) => {
-        const axis = p.findIndex((c) => Math.abs(c) === P.range);
-        return axis < 0 ? [] : [[s, axis * 2 + (p[axis] < 0 ? 1 : 0)] as [number, number]];
-      }),
-);
 /** What the extension spots show facing away from the core: equal for positions that look alike. */
 function outerPrint(st: State): string {
   let k = "";
-  for (const [s, d] of outerFaces(st.puzzle)) k += st.occ[s] < 0 ? "_" : (st.colorAt(s, d) ?? "-");
+  for (const [slot, dir] of st.puzzle.extensionFaces ?? []) {
+    k += st.occ[slot] < 0 ? "_" : (axisColors(st.puzzle)[st.occ[slot] * NUM_ROT + st.ori[slot]][dir] ?? "-");
+  }
   return k;
 }
 
@@ -207,79 +204,136 @@ export function endCandidates(start: State, turns: readonly Turn[], ends: readon
   return out;
 }
 
-/** Grid-only: the interview identifies a side by the single color that faces out at its center. */
-export function centerColor(st: State, d: number): Color | null {
-  if (!st.puzzle.gridFaces) return null;
-  const v = DIRS[d];
-  for (let k = st.puzzle.range; k >= 1; k -= st.puzzle.step) {
-    const s = st.puzzle.slotAt([v[0] * k, v[1] * k, v[2] * k]);
-    if (s >= 0 && st.occ[s] >= 0 && isExposed(st, s, d)) return st.colorAt(s, d);
-  }
-  return null;
+/** The center's name as a key, with its colors in Hold line order. */
+export const centerColor = (st: State, d: number): string | null => centerOnAxis(st, d)?.colors.join("") ?? null;
+
+/** Names to offer for the hold, excluding the up center and its opposite once known. */
+export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
+  if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color]);
+  const names = homeCenterNames(P);
+  const axis = names.indexOf(up ?? null);
+  return names.filter((c, d): c is string => c !== null && (axis < 0 || (d >> 1) !== (axis >> 1)));
 }
+
+const homeCenterNames = perPuzzle((P) => {
+  const st = State.solved(P);
+  return DIRS.map((_, d) => centerColor(st, d));
+});
 
 const UP = 2, FRONT = 4;
 /** The 24 ways to hold the puzzle, as whole-puzzle turns from the way it is held now. */
-const holds = perPuzzle((P): Turn[][] => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => parseAlg(`${a} ${b}`, P))));
+const holds = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
+  const turns = parseAlg(`${a} ${b}`, P);
+  let upFrom = UP, frontFrom = FRONT;
+  for (const { def, amount } of [...turns].reverse()) {
+    const inv = ROT_INV[P.turnTables[def * 3 + amount - 1].rot];
+    upFrom = ROT_DIR[inv * 6 + upFrom];
+    frontFrom = ROT_DIR[inv * 6 + frontFrom];
+  }
+  return { turns, upFrom, frontFrom };
+})));
 
-/** Turns each candidate whole so the given center colors are up and in front, as the person holds it. */
-export function holdAs(cands: Candidate[], up: Color, front: Color): Candidate[] {
+/** Turns each candidate whole so the given centers are up and in front, as the person holds it. */
+export function holdAs(cands: Candidate[], up: string, front: string): Candidate[] {
   const out: Candidate[] = [];
   const seen = new Set<string>();
   for (const c of cands) {
     const from = c.grip.length ? run(c.state, invert(c.grip)) : c.state;
-    for (const h of holds(c.state.puzzle)) {
-      const st = run(from, h);
-      if (centerColor(st, UP) === up && centerColor(st, FRONT) === front) {
-        // Held alike, two candidates that differ only in how the puzzle was turned whole look the same.
-        const key = st.appearanceKey();
-        if (!seen.has(key)) out.push({ ...c, state: st, grip: h });
-        seen.add(key);
-        break;
-      }
-    }
+    const centers = DIRS.map((_, d) => centerColor(from, d));
+    const hold = holds(from.puzzle).find(({ upFrom, frontFrom }) => centers[upFrom] === up && centers[frontFrom] === front);
+    if (!hold) continue;
+    const st = run(from, hold.turns);
+    // Held alike, candidates that differ only by a whole rotation look the same.
+    const key = st.appearanceKey();
+    if (!seen.has(key)) out.push({ ...c, state: st, grip: hold.turns });
+    seen.add(key);
   }
   return out;
 }
 
 const invert = (turns: readonly Turn[]): Turn[] => [...turns].reverse().map((t) => ({ def: t.def, amount: (4 - t.amount) as 1 | 2 | 3 }));
 
-/** What a candidate shows at a question's spot, or null where the person couldn't see it (the face is covered, or nothing is there). */
-export function answerOf(st: State, q: Question): Answer | null {
-  if (q.kind === "filled") return st.occ[q.slot] >= 0 ? "yes" : "no";
-  if (!st.puzzle.gridFaces || st.occ[q.slot] < 0 || !isExposed(st, q.slot, q.dir)) return null;
-  return st.colorAt(q.slot, q.dir) ?? "black";
+/** Pick the first axis in direction order when the normal points equally along two. */
+export function nearestSide(normal: Vec3): number {
+  let side = 0;
+  for (let d = 1; d < DIRS.length; d++) if (dot(normal, DIRS[d]) > dot(normal, DIRS[side]) + 1e-8) side = d;
+  return side;
 }
 
-/** Whether a spot can be empty in some shape: on the X-Cube an extension spot can, a core spot never; on a puzzle that keeps its shape, none can. */
-export const canBeEmpty = (P: PuzzleDef, s: number) => changesShape(P) && P.slotPos[s].some((c) => Math.abs(c) === P.range);
+interface HeldFace {
+  face: number;
+  normal: Vec3;
+  side: number;
+  aligned: boolean;
+  color: Color | null;
+}
 
-/**
- * How easy a spot is to look at, held as the person holds it: the top, the front and the
- * right are easiest, the bottom and the back hardest. Smaller is easier.
- */
+const heldFaces = perPuzzle((P) => P.pieces.flatMap((piece) => ROTATIONS.map((rotation) =>
+  piece.faces.map(({ normal, sticker }, face): HeldFace => {
+    const held = matVec(rotation, normal);
+    const side = nearestSide(held);
+    return { face, normal: held, side, aligned: dot(held, DIRS[side]) > 1 - 1e-8, color: sticker?.color ?? null };
+  }),
+)));
+
+const axisColors = perPuzzle((P) => heldFaces(P).map((faces) =>
+  DIRS.map((_, d) => faces.find((f) => f.aligned && f.side === d)?.color),
+));
+
+function facesAt(st: State, slot: number): readonly HeldFace[] {
+  return heldFaces(st.puzzle)[st.occ[slot] * NUM_ROT + st.ori[slot]] ?? [];
+}
+
+function faceToward(st: State, q: Extract<Question, { kind: "color" }>): HeldFace | undefined {
+  const faces = facesAt(st, q.slot);
+  const matches = (f: HeldFace) => dot(f.normal, q.normal) > 1 - 1e-8;
+  const face = faces[q.face];
+  return face && matches(face) ? face : faces.find(matches);
+}
+
+export function questionSide(P: PuzzleDef, q: Question): number {
+  return q.kind === "color" ? nearestSide(q.normal) : P.extensionFaces!.get(q.slot)!;
+}
+
+/** The face on the shown piece that the question points to, if present. */
+export function questionFace(st: State, q: Extract<Question, { kind: "color" }>): number | undefined {
+  return faceToward(st, q)?.face;
+}
+
+/** What a candidate shows at the marked spot. A covered face or empty spot can't be read. */
+export function answerOf(st: State, q: Question): Answer | null {
+  if (q.kind === "filled") return st.occ[q.slot] >= 0 ? "yes" : "no";
+  if (st.occ[q.slot] < 0) return null;
+  const f = faceToward(st, q);
+  if (f?.aligned && !isExposed(st, q.slot, f.side)) return null;
+  return f?.color ?? "black";
+}
+
+/** Whether a spot can be empty in some shape. */
+export const canBeEmpty = (P: PuzzleDef, s: number) => P.extensionFaces?.has(s) ?? false;
+
+/** Top, front and right are easiest to look at. Bottom and back are hardest. */
 function spotCost(P: PuzzleDef, q: Question): number {
   const p = P.slotPos[q.slot];
-  // The way the spot is looked at: the face's direction, or straight in at an extension spot.
-  const v = q.kind === "color" ? DIRS[q.dir] : p.map((c) => (Math.abs(c) === P.range ? Math.sign(c) : 0));
+  const v = DIRS[questionSide(P, q)];
   let cost = 0;
-  if (v[1] < 0 || p[1] < 0) cost += 2; // the bottom
-  if (v[2] < 0 || p[2] < 0) cost += 1; // the back
-  if (v[0] < 0) cost += 0.5; // the left
-  if (q.kind === "filled") cost += 3; // colors first: they are what the person reads easily
+  if (v[1] < 0 || p[1] < 0) cost += 2;
+  if (v[2] < 0 || p[2] < 0) cost += 1;
+  if (v[0] < 0) cost += 0.5;
+  if (q.kind === "filled") cost += 3;
   return cost;
 }
 
-/** Every question worth asking: color spots every candidate shows, and extension spots some fill and some don't. */
-function questions(cands: Candidate[]): Question[] {
-  const out: Question[] = [];
-  const P = cands[0].state.puzzle;
-  if (!P.gridFaces) return out;
-  for (let s = 0; s < P.numSlots; s++) {
-    for (let d = 0; d < 6; d++) out.push({ kind: "color", slot: s, dir: d });
-    if (canBeEmpty(P, s)) out.push({ kind: "filled", slot: s });
+/** Questions about the visible faces of the reference, in held side order. */
+function* questions(reference: State): Generator<Question> {
+  const P = reference.puzzle;
+  for (let slot = 0; slot < P.numSlots; slot++) {
+    const faces = [...facesAt(reference, slot)].sort((a, b) => a.side - b.side);
+    for (const { face, normal, aligned, side, color } of faces) {
+      if (aligned ? isExposed(reference, slot, side) : color !== null) yield { kind: "color", slot, face, normal };
+    }
+    if (canBeEmpty(P, slot)) yield { kind: "filled", slot };
   }
-  return out.filter((q) => cands.every((c) => answerOf(c.state, q) !== null));
 }
 
 /**
@@ -289,10 +343,14 @@ function questions(cands: Candidate[]): Question[] {
 export function bestQuestion(cands: Candidate[]): Question | null {
   if (cands.length < 2) return null;
   let best: Question | null = null, bestWorst = Infinity, bestCost = Infinity;
-  for (const q of questions(cands)) {
+  for (const q of questions(cands[0].state)) {
     const groups = new Map<Answer, number>();
     for (const c of cands) {
-      const a = answerOf(c.state, q)!;
+      const a = answerOf(c.state, q);
+      if (a === null) {
+        groups.clear();
+        break;
+      }
       groups.set(a, (groups.get(a) ?? 0) + 1);
     }
     if (groups.size < 2) continue;
@@ -305,7 +363,7 @@ export function bestQuestion(cands: Candidate[]): Question | null {
 
 /** The answers the candidates give to q, each once, in a fixed order. */
 export function answersTo(cands: Candidate[], q: Question): Answer[] {
-  const order: Answer[] = ["W", "Y", "G", "B", "R", "O", "black", "yes", "no"];
+  const order: Answer[] = [...(cands[0]?.state.puzzle.colors ?? []), "black", "yes", "no"];
   const set = new Set(cands.map((c) => answerOf(c.state, q)));
   return order.filter((a) => set.has(a));
 }
