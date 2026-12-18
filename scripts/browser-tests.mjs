@@ -6408,6 +6408,25 @@ labTest("lost: the Axis Cube names two-color centers and rings the asked sticker
   check((await probe("guide")).stage === "recover", "Yes loads Back on track");
 });
 
+labTest("lost: the Axis Cube turns to a sticker that would be hidden in the first view", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click('[data-tab="solve"]');
+  const alg = "U' R' F F' U R";
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:ELHY EKZG HECZ PJQN BXNQ UCUP", turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }],
+    lost: { turns: alg, cursor: 0, shown: 0, answers: [] } }));
+  await settle();
+  for (const a of ["t:5", "PW", "GW", "black", "black", "black", "black", "R"]) {
+    await page.click(`#lost-opts [data-lost="${a}"]`);
+    await settle();
+  }
+  const ring = await probe("lostRing");
+  assert.equal(ring?.slot, "U");
+  const hit = await probe("at3d", ring.x, ring.y);
+  assert.equal(hit?.slot, ring.slot, "the up center is visible in front of the ring");
+  assert.equal(hit?.face, ring.face, "the ring points to the center's asked sticker");
+});
+
 labTest("lost: the Axis Cube opens placements from the closest position and searches again after editing", async (lab) => {
   const { page, probe, check, settle } = lab;
   await lostOnAxis(lab);

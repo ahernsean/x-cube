@@ -5940,9 +5940,13 @@ function drawPlacements(draft: PlacementEdit) {
     volumeOcclusion.clearPieces();
     volumePiecesReady = false;
   }
-  placedFaces = P.slotPos.map((p, s) => {
-    const rotation = ROTATIONS[draft.position.ori[s]];
-    return P.pieces[draft.position.occ[s]].faces.map(({ normal, vertices, sticker }) => {
+  placedFaces = placedFacesIn(draft.position);
+}
+
+function placedFacesIn(st: State): PlacedFace[][] {
+  return st.puzzle.slotPos.map((p, s) => {
+    const rotation = ROTATIONS[st.ori[s]];
+    return (st.puzzle.pieces[st.occ[s]]?.faces ?? []).map(({ normal, vertices, sticker }) => {
       const n = matVec(rotation, normal);
       const local = centroid(vertices);
       const middle = matVec(rotation, local);
@@ -5973,11 +5977,11 @@ function drawPlacementGlow(draft: PlacementEdit) {
 }
 
 /** Tests whether the segment to the face center enters another piece's solid. */
-function placedFaceView(slot: number, face: PlacedFace, eye: Vec3, minCos: number): number {
+function placedFaceView(slot: number, face: PlacedFace, eye: Vec3, minCos: number, solids = placedFaces): number {
   const ray = subtract(face.center, eye);
   const cosine = -dot(ray, face.normal) / Math.hypot(...ray);
   if (cosine < minCos) return -1;
-  for (const [s, solid] of placedFaces.entries()) {
+  for (const [s, solid] of solids.entries()) {
     if (s === slot) continue;
     let low = 0, high = 1 - 1e-5;
     for (const { normal, offset } of solid) {
@@ -6058,8 +6062,8 @@ function nextPlacementSpot() {
   if (duration > 0.1) goToView([view.x, view.y, view.z, view.w], NEXT_SPOT_MS_PER_QUARTER);
 }
 
-function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = []): any {
-  const faces = slots.flatMap((s) => placedFaces[s].filter((f, i) => f.sticker &&
+function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = [], solids = placedFaces): any {
+  const faces = slots.flatMap((s) => solids[s].filter((f, i) => f.sticker &&
     (!marks.length || marks.some((m) => m.slot === s && m.face === i))).map((f) => [s, f] as const));
   const views = [pivot.quaternion.clone(), ...Object.values(VIEWS).map((q) => new THREE.Quaternion(...q))];
   for (const s of slots) views.push(lookFrom(new THREE.Vector3(...P.slotPos[s])));
@@ -6068,7 +6072,7 @@ function bestPlacementView(slots: number[], marks: readonly { slot: number; face
   for (const q of views) {
     const eye = eyeFrom(q);
     const score = faces.reduce((sum, [s, face]) => {
-      const cos = placedFaceView(s, face, eye, 0.2);
+      const cos = placedFaceView(s, face, eye, 0.2, solids);
       return cos > 0 ? sum + 10 + cos : sum;
     }, 0);
     if (score > highest) (best = q), (highest = score);
@@ -7336,7 +7340,16 @@ function lookAtSpot(q: Question) {
   const out = q.kind === "color" ? q.normal : DIRS[questionSide(P, q)];
   const v = new THREE.Vector3(...out).multiplyScalar(2).add(new THREE.Vector3(0.35, 0.45, 0.35));
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
-  const q4 = lookFrom(v);
+  let q4 = lookFrom(v);
+  if (q.kind === "color" && dot(q.normal, DIRS[questionSide(P, q)]) < 1 - 1e-8) {
+    const index = questionFace(app.current, q);
+    if (index !== undefined) {
+      const solids = placedFacesIn(app.current);
+      if (placedFaceView(q.slot, solids[q.slot][index], eyeFrom(q4), 0.2, solids) < 0) {
+        q4 = bestPlacementView([q.slot], [{ slot: q.slot, face: index }], solids);
+      }
+    }
+  }
   // As slowly as the slowest turn, so the person can follow which way the puzzle goes.
   resetViewZoom();
   goToView([q4.x, q4.y, q4.z, q4.w], LOST_VIEW_MS_PER_QUARTER);
@@ -7358,7 +7371,6 @@ function placeLostMarker() {
   const q = lost?.phase === "ask" ? lost.question : null;
   if (!q) return;
   const group = new THREE.Group();
-  const mat = (color: number) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true });
   const p = new THREE.Vector3(...P.slotPos[q.slot]);
   if (q.kind === "color") {
     const n = new THREE.Vector3(...q.normal);
@@ -7368,7 +7380,8 @@ function placeLostMarker() {
     const shape = tilted && face ? guideFace(q.slot, app.current.ori[q.slot], face) : null;
     const radius = shape && face ? faceRingRadius(face.vertices) : 0.42;
     for (const [w, c] of [[0.075, 0x111111], [0.045, 0xffffff]] as const) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, w * radius / 0.42, 10, 48), mat(c));
+      const material = new THREE.MeshBasicMaterial({ color: c, depthTest: tilted, depthWrite: false, transparent: true });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, w * radius / 0.42, 10, 48), material);
       ring.renderOrder = 10 + (c === 0xffffff ? 1 : 0);
       group.add(ring);
     }
