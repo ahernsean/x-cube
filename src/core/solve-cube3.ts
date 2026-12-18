@@ -158,8 +158,10 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       // The layer's center joins its pieces unless the whole layer is solved already. Until
       // then turning it into place costs a few turns at most (the layer's edges taken down,
       // the top turned, and the edges brought back); once the layer is solved, that would
-      // undo it and everything after, so the center is left to a center algorithm.
-      const center = options.centerAlgorithms && (stage.align ? !layerIn(hold) : stage.withCenter && !frames.some(layerIn));
+      // undo it and everything after, so the center is left to a center algorithm. Lining the
+      // layer up turns the center with it, so it never changes how the center sits against the
+      // layer and leaves the center out.
+      const center = options.centerAlgorithms && !stage.align && stage.withCenter && !frames.some(layerIn);
       const ids = center ? [...pieces, ...inLayer("center")] : pieces;
       const start = ids.map(pose);
       const accepts = (frame: number) => (id: number, p: number) => {

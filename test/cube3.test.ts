@@ -476,6 +476,14 @@ test("cube3 solver: the first layer is built around its own center, then turned 
     for (const step of steps) applyTurns(st, step.turns);
     assert.ok(isSolved(st), P.name);
   }
+  // The Axis Cube's first layer solved but turned away from the side centers, its center turned
+  // on its own: lining the layer up turns the center with it, so a center algorithm turns it.
+  const st = State.solved(AXIS_CUBE);
+  applyTurns(st, parseAlg("M E M' U M E' M' U' U", AXIS_CUBE));
+  const steps = solveSteps(st);
+  assert.deepEqual(steps.map((s) => s.stage), ["cubeTopAlign", "cubeFinalCenters"]);
+  for (const step of steps) applyTurns(st, step.turns);
+  assert.ok(isSolved(st));
 });
 
 test("cube3 solver: regrips in a row are one regrip, in the fewest turns", () => {
