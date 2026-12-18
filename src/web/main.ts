@@ -4971,7 +4971,13 @@ function restoreDebug(json: string) {
       if (typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
       if (typeof d.solveTop === "number" && P.pieces[d.solveTop]?.kind === "center") options.top = d.solveTop;
     }
-    restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
+    restoreSolve(options, d.steps, L ? () => {
+      const step = lostStep();
+      const cursor = app.cursor;
+      runLostSearch(() => {
+        if (app.base === base && app.cursor === cursor && lostStep() === step) restoreLost(d);
+      });
+    } : undefined);
     if (typeof d.solveStartedAt === "number") solveStartedAt = d.solveStartedAt;
     // A finished solve's time ends at its last turn, not when it is put back.
     if (typeof d.solveEndedAt === "number") solveEndedAt = d.solveEndedAt;

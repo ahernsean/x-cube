@@ -6510,6 +6510,21 @@ labTest("lost: a long Axis Cube recovery search gives the delayed busy notice a 
     check((await probe("lost")).phase === next && await page.locator("#busy").isHidden(),
       "the search advances the interview and clears the notice");
   }
+  const saved = await probe("debugInfo");
+  await page.evaluate((json) => {
+    const pill = document.getElementById("busy");
+    const observer = new MutationObserver(() => {
+      if (pill.hidden || pill.textContent !== "Looking for your puzzle…") return;
+      window.__lostReplayNotice = { delay: getComputedStyle(pill).transitionDelay, replayed: !!window.xcubeProbe.lost() };
+      observer.disconnect();
+    });
+    observer.observe(pill, { attributes: true });
+    window.xcubeProbe.restoreDebug(json);
+  }, saved);
+  await settle();
+  assert.deepEqual(await page.evaluate(() => window.__lostReplayNotice), { delay: "0.25s", replayed: false });
+  assert.equal((await probe("lost")).phase, "up");
+  assert.ok(await page.locator("#busy").isHidden());
 });
 
 labTest("lost: the 3x3x3 offers its colors and excludes the opposite center", async ({ page, check, probe, settle, play }) => {
