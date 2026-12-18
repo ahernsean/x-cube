@@ -1179,7 +1179,8 @@ hold Next step back, which replaces them), so Next step and
   the step's line and Stop solving. Anything that
   sets a new start (Shuffle, Reset, Edit puzzle, a code, a saved position, an algorithm,
   clearing the turn list) asks "End the solve in progress?" first, and ends it; so does
-  Stop solving itself (a play-tester tapped it by mistake and was thrown out of the solve). In the
+  Stop solving itself (a play-tester tapped it by mistake and was thrown out of the solve),
+  unless the solve is finished (below), when it ends without asking. In the
   playback strip, once a solve's turns have all played, ▶ gives way to a **Next step**
   button (two dots with an arrow from one to the other), which
   loads the next step; ▶ comes back with it. **Next
@@ -1334,12 +1335,25 @@ hold Next step back, which replaces them), so Next step and
   now ("now blue is up"). A regrip step may flip the puzzle over (`x2`); the Hold line then
   says yellow is up. Stages are named by color, not place ("Yellow core edges", "White
   corners"), since the puzzle may be held either way up.
+  **A finished solve** (`solveFinished`: its turns have all played and left the puzzle solved
+  and held as the solver wants it) says so: a green card in the Solve panel, in the place of
+  the step's line and Stop solving, reads "Solved! 14 steps, 108 turns, 6 min 20 s" (the time
+  from the first Next step to the last turn, kept in debug info as `solveStartedAt`; left out
+  for a solve restored from before it was kept) with one button, **Done**, which ends the
+  solve as Stop solving does. The solve stays until then, so its steps can be gone back
+  through: a turn back takes the card away and the turn made again brings it back, with the
+  same numbers. The big button reads **✓ Solved**, in green, and a tap on it shows the Solve
+  panel. Once a solve, as its last turn lands, the whole puzzle makes one slow turn about the
+  screen's vertical axis (3.2 s, `celebrate`) under a burst of confetti in the puzzle's own
+  colors, on a canvas of its own over the page that takes no taps; neither plays where the
+  device asks for reduced motion (the owner: something should happen when a solve is done,
+  rather than a grayed Next step and an "End the solve?" question for whatever came next).
   **Big buttons:** during a solve a row of them sits under the playback strip
   (`updateSolveBar`), for following a step a turn at a time on a puzzle in hand: ◀₁ backs
   up one turn, and the wide one makes the next turn, written large on it ("▶₁ R'"), and
   waits, so a puzzle that jams never falls behind (play-testers fell behind a step playing
   on its own, not having found ▶₁). While turns play it reads Pause (as a tap on the 3D view
-  does) and while paused Go on; once the turns have all played it loads the next step.
+  does) and while paused Go on; once the turns have all played it loads the next step, or reads Solved once there is none.
   Hidden outside a solve, during Lost? and while editing. On a wide screen (an iPad) they
   sit straight under the 3D view, as wide as it, and larger (`placeSolveBar`): as near the
   puzzle as they can be without covering it (over the view they would hide the step's paths).

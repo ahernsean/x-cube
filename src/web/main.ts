@@ -131,7 +131,8 @@ export const VIEWS: Record<string, Quat> = {
   top: axisQuat(1, 0, 0, HALF),
   bottom: axisQuat(1, 0, 0, -HALF),
 };
-let tween: { from: any; to: any; start: number; ms: number } | null = null;
+/** The view turning: to `to`, or, with `spin`, that many radians about the screen's vertical axis and back where it began. */
+let tween: { from: any; to: any; start: number; ms: number; spin?: number } | null = null;
 
 // Zoom changes the projection only; the fit distance stays fixed.
 const MIN_VIEW_ZOOM = 0.5;
@@ -2209,6 +2210,7 @@ async function copyAudit() {
   status.textContent = copied ? "Results copied." : "The browser won't copy them: they are selected below, to copy by hand.";
 }
 
+const SPIN_AXIS = new THREE.Vector3(0, 1, 0);
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
   // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
@@ -2224,7 +2226,9 @@ function frame(now?: number) {
   if (tween) {
     const t = tween.ms ? Math.min(1, (performance.now() - tween.start) / tween.ms) : 1;
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    pivot.quaternion.copy(tween.from).slerp(tween.to, e);
+    if (tween.spin === undefined) pivot.quaternion.copy(tween.from).slerp(tween.to, e);
+    else if (t >= 1) pivot.quaternion.copy(tween.from);
+    else pivot.quaternion.setFromAxisAngle(SPIN_AXIS, tween.spin * e).multiply(tween.from);
     if (t >= 1) tween = null;
   }
   if (zoomTween) {
@@ -3149,7 +3153,7 @@ function tickAnimation() {
       playing = false;
       if (shuffling) finishShuffle();
       render();
-    }
+    } else if (!queue.length && solving) render(); // a single turn may have finished the solve
   }
 }
 
@@ -4593,6 +4597,8 @@ function debugInfo(): string {
       // The Debug panel's timing audit, when it has run since the page opened.
       timingAudit: lastAudit ?? undefined,
       solving,
+      // When the solve began, so its time survives a restore.
+      solveStartedAt: solving ? solveStartedAt ?? undefined : undefined,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
       order: answers.order ?? "kinds",
@@ -4952,6 +4958,7 @@ function restoreDebug(json: string) {
       if (typeof d.solveTop === "number" && P.pieces[d.solveTop]?.kind === "center") options.top = d.solveTop;
     }
     restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
+    if (typeof d.solveStartedAt === "number") solveStartedAt = d.solveStartedAt;
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
 }
@@ -5037,6 +5044,9 @@ let restoring: { steps: SavedStep[]; total: number; got: number; shown: Guide | 
 function restoreSolve(options: PlanOptions, steps: SavedStep[], then?: () => void) {
   activeSolve = options;
   solving = true;
+  solveStartedAt = solveEndedAt = null;
+  // A solve restored already finished isn't celebrated again.
+  celebrated = nothingToSolve();
   const fit = steps.filter((s) => Number.isInteger(s.start) && s.start >= 0 && s.start <= app.history.length && typeof s.alg === "string");
   restoring = { steps: fit, total: steps.length, got: 0, shown: null, planned: new Set(), then };
   restoreNext();
@@ -5329,6 +5339,7 @@ function bindUI() {
   WIDE.addEventListener("change", placeSolveBar);
   // Asked first: one tap on Stop solving, near the step list, threw a play-tester out of the solve.
   $("guide-stop").addEventListener("click", () => endingSolve(() => {}));
+  $("solve-done-btn").addEventListener("click", () => stopGuide());
   $("guide-colors").addEventListener("click", () => setGuideFullColor(!guideFullColor));
   $("guide-start").addEventListener("click", () => {
     if (guide && app.cursor === guide.start) playToEnd(guide.start + guide.step.turns.length);
@@ -6585,6 +6596,11 @@ function nudgeDialog() {
 }
 function endingSolve(action: () => void) {
   if (!solving) return action();
+  // A finished solve has nothing left to lose: it ends without asking.
+  if (solveFinished()) {
+    stopGuide();
+    return action();
+  }
   confirmAction = () => {
     stopGuide();
     action();
@@ -6623,6 +6639,106 @@ function nothingToSolve(): boolean {
 
 /** A solve is under way: from Start solving until Stop. Answers are set between solves. */
 let solving = false;
+/** When the solve's first step was asked for (null for a solve restored from before this was kept). */
+let solveStartedAt: number | null = null;
+/** The solve's celebration has played: once a solve, when its last turn leaves the puzzle solved. */
+let celebrated = false;
+/**
+ * The solve is finished: its turns have all played and left the puzzle solved and held as the
+ * solver wants it. The solve stays (its steps can still be gone back through) until Done, or
+ * until something sets a new start, which then doesn't ask.
+ */
+/** "14 steps, 108 turns, 6 min 20 s": the finished solve's steps, their turns, and the time from its first step. */
+function solveStats(): string {
+  const last = trail[trail.length - 1];
+  const steps = last?.index ?? trail.length;
+  const turns = trail.reduce((n, g) => n + g.step.turns.length, 0);
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const parts = [plural(steps, "step"), plural(turns, "turn")];
+  if (solveStartedAt !== null) {
+    solveEndedAt ??= Date.now();
+    parts.push(solveTime(solveEndedAt - solveStartedAt));
+  }
+  return parts.join(", ");
+}
+/**
+ * A finished solve's celebration: the whole puzzle makes one slow turn, showing off its solved
+ * faces, under a burst of confetti in the puzzle's own colors. Neither plays where the device
+ * asks for reduced motion.
+ */
+const CELEBRATE_SPIN_MS = 3200;
+let confettiBursts = 0;
+function celebrate() {
+  if (reduceMotionView()) return;
+  resetViewZoom();
+  tween = { from: pivot.quaternion.clone(), to: pivot.quaternion.clone(), start: performance.now(), ms: CELEBRATE_SPIN_MS, spin: 2 * Math.PI };
+  requestDraw();
+  confetti(P.colors.map((c) => "#" + COLORS[c].screen.toString(16).padStart(6, "0")));
+}
+/** A burst of confetti from the middle of the 3D view, falling over the page, drawn on a canvas of its own that goes when the last piece has. */
+function confetti(colors: string[]) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const canvas = document.createElement("canvas");
+  canvas.className = "confetti";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.append(canvas);
+  confettiBursts++;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  const ctx = canvas.getContext("2d")!;
+  ctx.scale(dpr, dpr);
+  const ox = rect.left + rect.width / 2, oy = rect.top + rect.height * 0.45;
+  const scale = Math.min(innerWidth, innerHeight) / 400;
+  const bits = Array.from({ length: 140 }, (_, i) => {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.3;
+    const v = (4 + Math.random() * 7) * scale;
+    return { x: ox, y: oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, w: (5 + Math.random() * 5) * scale, h: (3 + Math.random() * 3) * scale,
+      spin: Math.random() * Math.PI, dspin: (Math.random() - 0.5) * 0.3, flip: Math.random() * Math.PI, color: colors[i % colors.length] };
+  });
+  const start = performance.now();
+  let last = start;
+  const LIFE = 3200;
+  const step = (now: number) => {
+    const dt = Math.min(3, (now - last) / 16.7);
+    last = now;
+    const age = now - start;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    ctx.globalAlpha = Math.max(0, Math.min(1, (LIFE - age) / 600));
+    for (const b of bits) {
+      b.vx *= Math.pow(0.985, dt);
+      b.vy = b.vy * Math.pow(0.985, dt) + 0.22 * scale * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.spin += b.dspin * dt;
+      b.flip += 0.12 * dt;
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.spin);
+      ctx.scale(1, Math.cos(b.flip)); // turning over as it falls
+      ctx.fillStyle = b.color;
+      ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+      ctx.restore();
+    }
+    if (age < LIFE) requestAnimationFrame(step);
+    else canvas.remove();
+  };
+  requestAnimationFrame(step);
+}
+/** A solve's time, as a person says it: "45 s", "6 min 20 s", "1 h 5 min". */
+function solveTime(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
+  const m = Math.floor(s / 60);
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+/** When the finished solve's last turn was made, so stepping back through it doesn't change its time. */
+let solveEndedAt: number | null = null;
+function solveFinished(): boolean {
+  return solving && !working && !lost && !edit && trail.length > 0 && !playing && !anim && !queue.length &&
+    app.cursor >= app.history.length && nothingToSolve();
+}
 let activeSolve: PlanOptions | null = null;
 const SOLVED_LINE = "Solved. Nothing left to do.";
 /**
@@ -6658,6 +6774,11 @@ function nextStep() {
   if (edit || working) return;
   flushAnimations();
   const options = activeSolve ??= solveOptions(app.current);
+  if (!solving) {
+    solveStartedAt = Date.now();
+    solveEndedAt = null;
+    celebrated = false;
+  }
   solving = true;
   working = app.current.clone();
   if (takeStep()) return;
@@ -7318,6 +7439,7 @@ function stopGuide() {
   restoring = null;
   solving = false;
   activeSolve = null;
+  solveStartedAt = solveEndedAt = null;
   clearGuide();
   guideLine = "";
   render();
@@ -7494,12 +7616,13 @@ function updateSolveBar(showNext: boolean, solvedNow: boolean) {
   else if (app.cursor < app.history.length) {
     nextTurn = turnName(app.history[app.cursor], app.base.puzzle);
     [kind, label] = ["turn", `<span class="big-icon">▶<sub>1</sub></span><span class="big-turn">${nextTurn}</span>`];
-  } else [kind, label] = ["step", `<span class="big-word">${working ? "Working…" : "Next step"}</span>`];
+  } else if (solveFinished()) [kind, label] = ["solved", `<span class="big-icon">✓</span><span class="big-word">Solved</span>`];
+  else [kind, label] = ["step", `<span class="big-word">${working ? "Working…" : "Next step"}</span>`];
   if (next.dataset.kind !== kind || next.innerHTML !== label) {
     next.dataset.kind = kind;
     next.innerHTML = label;
   }
-  next.setAttribute("aria-label", kind === "turn" ? `Next turn, ${nextTurn}` : kind === "step" ? "Next step" : kind === "pause" ? "Pause" : "Go on");
+  next.setAttribute("aria-label", kind === "turn" ? `Next turn, ${nextTurn}` : kind === "step" ? "Next step" : kind === "solved" ? "Solved: show the solve's summary" : kind === "pause" ? "Pause" : "Go on");
   next.disabled = shuffling || (kind === "step" && (!!working || !showNext || solvedNow));
 }
 
@@ -7523,6 +7646,7 @@ function bigNext() {
   else if (kind === "pause") pausePlayback();
   else if (kind === "turn") step(1);
   else if (kind === "step") nextStep();
+  else if (kind === "solved") showTab("solve");
 }
 
 /** Drops the guide when its turns are gone from the list, redraws its grays and arrows, and writes its line. */
@@ -7578,7 +7702,21 @@ function refreshGuide() {
   line.textContent = "";
   const instructions = $("guide-instructions");
   instructions.hidden = true;
-  if (guide) {
+  // Finished: a card says so, with the solve's numbers, in the place of the step's line.
+  const finished = solveFinished();
+  $("solve-done").hidden = !finished;
+  $("guide-stop").hidden = finished; // Done does what it does
+  line.hidden = finished;
+  if (finished) {
+    setText($("solve-stats"), solveStats());
+    if (!celebrated) {
+      celebrated = true;
+      celebrate();
+    }
+  }
+  if (finished) {
+    /* the card says it all */
+  } else if (guide) {
     const { step, index } = guide;
     const rest = guideRest(guide);
     const of = rest ? ` of ${index + rest.after}` : planningText(guide) ? " of …" : "";
@@ -10121,6 +10259,8 @@ function installProbe() {
     viewTurn: () => tween && { ms: tween.ms, quarters: tween.from.angleTo(tween.to) / (Math.PI / 2) },
     idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running && !reflectionRestPending,
     viewZoom: () => camera.zoom,
+    /** A finished solve's celebration: confetti bursts so far, and whether the view is making its slow turn. */
+    celebration: () => ({ bursts: confettiBursts, spinning: tween?.spin !== undefined }),
     /** Project the guide paths to count samples clipped by the 3D viewport. */
     guidePathViewport: () => {
       let inside = 0, outside = 0;
