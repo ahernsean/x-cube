@@ -6308,9 +6308,12 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
 });
 
 labTest("lost: grid interviews keep their questions, answers and wording", async ({ page, probe, settle, play }) => {
-  const expected = { xcube: "28957cff285bf4036bce390fa8bd8d763ca376be77734b41f58f0281bcd0e557", cube3: "4cfe3c6863087106ad69b7d4846068780b2cd1a97169225c5dfd3fcff8f9de66" };
+  const expected = { xcube: "28957cff285bf4036bce390fa8bd8d763ca376be77734b41f58f0281bcd0e557", cube3: "b93f7866e38d5e868f9cb3c25fd29e255b3d5a81e374ff6855dbc23787afeafb" };
   for (const puzzle of Object.keys(expected)) {
     await page.selectOption("#puzzle-picker", puzzle);
+    if (await page.locator("#confirm").isVisible()) await page.click("#confirm-yes");
+    assert.equal(await page.locator("#puzzle-picker").inputValue(), puzzle);
+    await settle();
     await play("R U R' F");
     await page.click('[data-tab="solve"]');
     await page.click("#next-step");
