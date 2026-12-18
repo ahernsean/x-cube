@@ -1223,7 +1223,8 @@ hold Next step back, which replaces them), so Next step and
   runs straight out of its outermost corner or edge along the axis it turns about (always
   clear: nothing is beyond it), and on the stem's end a white disc, outlined dark, has the
   share of a whole turn it turns filled in the page's highlight blue, with a blue arrow
-  just outside the rim from one end of that share to the other, the way it turns. Its
+  just outside the rim from one end of that share to the other, the way it turns (a half
+  turn the way the step's turn makes it, `U2` as `U` twice, as the arcs do). Its
   flying piece (with its unit) rises along the stem to just past the disc, turns there
   the same way the disc shows, and drops back in, each of the three eased at both ends.
   A path goes
