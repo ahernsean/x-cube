@@ -6363,6 +6363,31 @@ async function lostOnAxis({ page, play, probe, settle }) {
   assert.equal(await probe("lostPick", 1), "amount");
 }
 
+labTest("lost: wide-screen disclosure headings work while their turn controls stay locked", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AAUA ZZCR MPGR VRJQ OYJL FYIX", turns: "R D R", cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg: "R D R", shown: true }] }));
+  await settle();
+  await page.click("#lost");
+  await settle();
+  const question = await probe("lost");
+  const heading = page.getByRole("button", { name: "Turn the puzzle", exact: true });
+  const guide = page.locator("#guide");
+  const before = await guide.evaluate((el) => el.getBoundingClientRect().top + scrollY);
+  await heading.click();
+  assert.equal(await heading.getAttribute("aria-expanded"), "false");
+  assert.ok(await page.locator("#load").isHidden());
+  assert.ok(await guide.evaluate((el) => el.getBoundingClientRect().top + scrollY) < before);
+  await heading.press("Enter");
+  assert.equal(await heading.getAttribute("aria-expanded"), "true");
+  for (const control of ["#load", "#sticky-mod", "#turn-info-btn"]) {
+    assert.ok(await page.locator(control).evaluate((el) => !!el.closest("[inert]")));
+  }
+  assert.deepEqual(await probe("lost"), question);
+  await page.click(".lost-cancel");
+  assert.equal(await page.locator("#load").evaluate((el) => el.closest("[inert]") !== null), false);
+}, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
+
 labTest("lost: the Axis Cube names two-color centers and finds a slip from the marked pieces", async (lab) => {
   const { page, check, probe, settle } = lab;
   await page.selectOption("#puzzle-picker", "axis");
@@ -6675,7 +6700,7 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
     const p = window.xcubeProbe, withoutGlow = p.drawnLight(false);
     return p.effects().glow3d && p.drawnLight(true).every((pixel, i) => pixel === withoutGlow[i]);
   }), "the gray puzzle in Lost? has no glow even with Glow on");
-  const inert = await page.evaluate(() => ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo"].every((id) => document.getElementById(id).inert));
+  const inert = await page.evaluate(() => ["dock", "tabs", "shuffle", "load", "alg-save", "undo"].every((id) => document.getElementById(id).closest("[inert]")));
   check(inert, "the turn list, the tabs, the other panels and Undo are set aside");
   const turnedBefore = await probe("debugInfo");
   // Inert stops a tap; a handler reached another way (a key, a script) must do nothing too.

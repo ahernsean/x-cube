@@ -7025,7 +7025,11 @@ function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters
 
 /** While Lost? asks, the turn list, the tabs, the other panels' controls and Undo are set aside (the view still tumbles). */
 function setLostLock(on: boolean) {
-  for (const id of ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = on;
+  for (const id of ["dock", "tabs", "undo", "puzzle-picker"]) $(id).inert = on;
+  // The disclosure headings still let the person arrange the panels on a wide screen.
+  for (const id of ["panel-start", "panel-turn", "panel-algs"]) {
+    for (const child of $(id).querySelectorAll<HTMLElement>(":scope > :not(.sec-head), :scope > .sec-head > :not(h2)")) child.inert = on;
+  }
   $("guide").classList.toggle("lost-on", on);
 }
 
