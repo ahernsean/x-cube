@@ -5095,7 +5095,8 @@ function restoreNext() {
   guide = r.shown && guideHolds(r.shown) ? r.shown : null;
   scrollToStep = !!guide;
   drawGuide();
-  setMessage(r.got === r.total ? `Solve restored: ${r.got} ${r.got === 1 ? "step" : "steps"}` : `Solve restored: ${r.got} of ${r.total} steps`, "ok");
+  setMessage(r.got === r.total ? `Solve restored: ${r.got} ${r.got === 1 ? "step" : "steps"}`
+    : `Solve restored: ${r.got} of ${r.total} steps. The solver plans the others differently now, so Next step goes on from here`, "ok");
   render();
   r.then?.();
 }
@@ -7518,9 +7519,12 @@ function refreshGuide() {
   const atEnd = app.cursor >= app.history.length;
   const solvedNow = nothingToSolve();
   const showNext = solving && atEnd && !playing && !shuffling && guideLine !== SOLVED_LINE && !solvedNow;
-  // Next step loads the step after the one played; with turns still to play, play them first.
+  // Next step loads the step after the one played; with a step's turns still to play, play
+  // them first. Turns after the cursor that no loaded step holds (a restored solve whose
+  // steps the solver no longer plans) don't count: Next step replaces them.
   // Not during a shuffle either: a step loaded partway through one would cut it short.
-  ($("next-step") as HTMLButtonElement).disabled = !!working || shuffling || solvedNow || (solving && !atEnd);
+  const stepTurnsLeft = trail.some((g) => guideHolds(g) && g.start + g.step.turns.length > app.cursor);
+  ($("next-step") as HTMLButtonElement).disabled = !!working || shuffling || solvedNow || (solving && !atEnd && stepTurnsLeft);
   ($("strip-next") as HTMLButtonElement).disabled = !!working;
   $("strip-next").hidden = !showNext;
   $("last").hidden = showNext;

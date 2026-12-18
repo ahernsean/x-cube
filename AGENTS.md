@@ -549,7 +549,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   step comes again from a plan made from where it starts, in the order it was solved in;
   a Back on track step, which no plan has, comes back from its own turns, going back to
   the plan step its turns end at (planned from there if need be); the
-  message says "Solve restored: 10 steps", or how many of them came back), so Next step and
+  message says "Solve restored: 10 steps", or how many of them came back, and that the solver
+plans the others differently now; turns after the cursor that no restored step holds don't
+hold Next step back, which replaces them), so Next step and
   Lost? go on from there. Debug info is a restart dump: saved during Lost?, it also holds
   the solve's own turn list, cursor and shown step (the list shown then is a guess at the
   person's) and every answer given, in order (`Lost.log`, the last turn named included),

@@ -4863,6 +4863,29 @@ labTest("info: Paste debug info without solve answers restores each solve with t
   }
 }, { url: hostedUrl });
 
+labTest("info: a restored solve whose steps the solver no longer plans can go on with Next step", async ({ page, check, probe, settle }) => {
+  // The owner's Axis Cube solve, saved at step 3 of a plan made before the first layer's
+  // center joined its edges: none of its steps comes back, and five of its turns are unplayed.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:DSCK YWPL ZDGE BUMC RHOP FEGY", turns: "U L' U F' L' U R D R'", cursor: 4,
+    solving: true, solveAnswers: {}, solveTop: 21, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "U L'", shown: false }, { index: 2, stage: "cubeTopEdges", start: 2, alg: "U F'", shown: false },
+      { index: 3, stage: "cubeTopEdges", start: 4, alg: "L' U", shown: true }] }));
+  const said = await page.waitForFunction(() => /Solve restored/.test(document.getElementById("message").textContent ?? "") && document.getElementById("message").textContent, null, { timeout: 30000 })
+    .then((h) => h.jsonValue(), () => "");
+  await settle();
+  check(/0 of 3 steps\. The solver plans the others differently now/.test(said), `the message says the steps didn't come back, and why ("${said}")`);
+  const info = JSON.parse(await probe("debugInfo"));
+  check(info.solving && info.steps.length === 0 && info.cursor === 4, `the solve goes on, with no steps (${JSON.stringify({ solving: info.solving, steps: info.steps.length, cursor: info.cursor })})`);
+  check(await page.$eval("#next-step", (b) => !b.disabled), "Next step isn't held back by the turns no step holds");
+  await guideHelpers(page, settle).next();
+  const g = await probe("guide");
+  const after = JSON.parse(await probe("debugInfo"));
+  check(g?.stage === "cubeTopEdges" && after.steps.length === 1 && after.cursor === 4 && after.turns.split(" ").length === 4 + g.alg.split(" ").length,
+    `Next step loads a step from the position shown, in place of the leftover turns (${g?.alg}; ${after.turns})`);
+});
+
 labTest("info: Paste debug info puts a solve's steps back, so Next step and Lost? go on from there", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, ten steps in (corners, then edges), with the last step shown.
   const debug = {"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null};
