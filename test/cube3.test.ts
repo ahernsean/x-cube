@@ -10,7 +10,7 @@ import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
-import { planLessons, readSolveAnswers, solveContext, solveSteps, type SolveStep } from "../src/core/solve.ts";
+import { METHODS, planSteps, planLessons, readSolveAnswers, solveContext, solveSteps, type SolveStep } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
 
 const after = (alg: string) => {
@@ -520,4 +520,19 @@ test("cube3 solver: a route that costs a little more to avoid a clash is kept", 
   assert.ok(meetings.length <= 1, meetings.join("\n"));
   for (const step of steps) applyTurns(st, step.turns);
   assert.ok(isSolved(st));
+});
+
+test("cube3 solver: no first-layer edge is solved twice, on either puzzle", () => {
+  // On the Axis Cube a step could solve its edge in another frame than the one before,
+  // taking that one apart: "Solve the purple-yellow edge" came twice in a solve.
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (const P of [CUBE3, AXIS_CUBE]) {
+    for (let i = 0; i < 10; i++) {
+      const st = State.solved(P);
+      applyTurns(st, parseAlg(Array.from({ length: 25 }, () => "UDRLFB"[rnd(6)] + ["", "'", "2"][rnd(3)]).join(" "), P));
+      const goals = [...planSteps(st, "kinds", METHODS.get(P)?.initialTop?.(st))].filter((s) => s.stage === "cubeTopEdges").map((s) => s.goal);
+      assert.ok(goals.length <= 4 && new Set(goals).size === goals.length, `${P.name}: ${goals.join("; ")}`);
+    }
+  }
 });

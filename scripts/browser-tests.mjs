@@ -1886,20 +1886,32 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
       `step ${i + 1} names its target color in the heading and turn list (${label})`);
       if (["cubeTopEdges", "cubeSideEdges", "cubeBottomEdgePositions"].includes(guide.stage)) {
         const centers = ["U", "D", "R", "L", "F", "B"];
-        const expected = guide.stage === "cubeSideEdges" ? 4 : 5;
         const focused = centers.filter((center) => guide.focus.includes(center));
-        check(focused.length === expected, `the ${guide.stage} step keeps its reference centers colored`);
+        // The cross is built an edge at a step: the top center and the side centers of the
+        // edges it keeps or solves.
+        check(guide.stage === "cubeTopEdges" ? focused.includes("U") && focused.length >= 2 && focused.length <= 5
+          : focused.length === (guide.stage === "cubeSideEdges" ? 4 : 5), `the ${guide.stage} step keeps its reference centers colored (${focused})`);
         if (guide.stage === "cubeTopEdges" && seen.length === 0) {
-          // The center in front, by the hold line (a regrip may come first).
-          const front = (await page.$eval("#hold-sides", (e) => e.textContent)).match(/(\w+) front/)[1];
-          const color = { green: "G", blue: "B", red: "R", orange: "O" }[front];
-          const at = await probe("sticker", "F", "F");
-          check((await probe("at3d", at.x, at.y))?.color === color, `the front center is drawn in its color during the first step (${front})`);
-          await page.click("#guide-start");
+          // A side center the step places its edge against, its color by the hold line (a
+          // regrip may come first).
+          const hold = await page.$eval("#hold-sides", (e) => e.textContent);
+          const letter = { green: "G", blue: "B", red: "R", orange: "O" };
+          const opposite = { G: "B", B: "G", R: "O", O: "R" };
+          const front = letter[hold.match(/(\w+) front/)[1]], right = letter[hold.match(/(\w+) right/)[1]];
+          const colors = { F: front, R: right, B: opposite[front], L: opposite[right] };
+          const side = ["F", "R", "B", "L"].find((face) => focused.includes(face));
+          const view = { F: "front", R: "right", B: "back", L: "left" }[side];
+          await page.evaluate((v) => document.querySelector(`[data-view="${v}"]`).click(), view);
+          await settle();
+          const at = await probe("sticker", side, side);
+          check((await probe("at3d", at.x, at.y))?.color === colors[side], `the ${side} center is drawn in its color during the first step (${colors[side]})`);
+          await page.evaluate(() => document.querySelector('[data-view="home"]').click());
           await settle();
           await page.click("#guide-start");
           await settle();
-          check((await probe("guide")).focus.includes("F"), "going back to the step keeps the center colored");
+          await page.click("#guide-start");
+          await settle();
+          check((await probe("guide")).focus.includes(side), "going back to the step keeps the center colored");
         }
       }
       if (seen.at(-1) !== guide.stage) seen.push(guide.stage);
@@ -5407,9 +5419,10 @@ labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the 
   if (first.noticeAt !== null) check(first.frames > 0 && !(await page.locator("#message").textContent()).includes("Working out the next step"),
     "frames continue while planning and the notice goes when the step arrives");
   await settle();
-  for (let i = 0; i < 6 && (await probe("guide")).stage === "regrip"; i++) {
+  // Past regrips, and a turn of the top layer alone, which only turns its center (no path).
+  for (let i = 0; i < 6 && ((await probe("guide")).stage === "regrip" || !(await probe("guideEndpoints")).length); i++) {
     const step = await probe("guide");
-    check(/the \w+ and \w+ center/.test(await page.locator("#guide-line").textContent()), `the regrip names both center colors (${step.alg})`);
+    if (step.stage === "regrip") check(/the \w+ and \w+ center/.test(await page.locator("#guide-line").textContent()), `the regrip names both center colors (${step.alg})`);
     await page.click("#guide-start");
     await settle();
     await page.click("#next-step");
@@ -5462,13 +5475,12 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
 }, { motion: true });
 
 labTest("guide: a center turned half around in place turns the way the step's turn goes", async ({ page, check, probe, settle }) => {
-  // The owner's iPhone session: U2 carries the top center half around, as U twice.
+  // As in the owner's iPhone session: U2 carries the top center half around, as U twice.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:WEKM GGQU SWCW OHTN XIHT TQHZ", turns: "y R' D U2", cursor: 3,
-    view: [-0.35291, -0.62847, -0.3846, -0.57669], solving: true, solveAnswers: {}, solveTop: 13, order: "kinds",
-    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "R' D", shown: false },
-      { index: 3, stage: "cubeTopEdges", start: 3, alg: "U2", shown: true }], lost: null, edit: null }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:WAAB MNGS HASD XGAV VWFD FEMU", turns: "U2", cursor: 0,
+    view: [-0.35291, -0.62847, -0.3846, -0.57669], solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "U2", shown: true }], lost: null, edit: null }));
   let g = null;
   for (let i = 0; i < 150 && !((g = await probe("guide"))?.twists?.length); i++) await page.waitForTimeout(100);
   // Seen from above, U turns clockwise: about the axis out through the top center, negative.
@@ -5478,11 +5490,11 @@ labTest("guide: a center turned half around in place turns the way the step's tu
 }, { motion: true });
 
 labTest("guide: each piece's full-size copy flies into the spot it lands in while the pieces it leaves and lands on fade", async ({ page, check, probe, settle }) => {
-  // An Axis Cube top-edge step, L' U, where pieces move by one turn or by both.
+  // An Axis Cube top-edge step, F' R, where pieces move by one turn or by both.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:ETNW DQQM SMYM SPVP MFXL UTMP", turns: "F U' L' U", cursor: 2, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
-    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "F U'", shown: false }, { index: 2, stage: "cubeTopEdges", start: 2, alg: "L' U", shown: true }] }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:HZCX VVYQ DATX ESSL JROT FXSF", turns: "F' R", cursor: 0, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "F' R", shown: true }] }));
   let g = null;
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const from = g.paths.map((t) => t.split(" ")[1].split("/")[0]);
@@ -5517,12 +5529,12 @@ labTest("guide: each piece's full-size copy flies into the spot it lands in whil
 }, { motion: true });
 
 labTest("guide: a piece one turn moves follows a plain circle, higher with a higher lift", async ({ page, check, probe, settle }) => {
-  // An Axis Cube top-edge step, R2 L2, where each piece moves by one turn.
+  // An Axis Cube top-edge step, R2, where each piece moves by one turn.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:NZAL NJSQ HLMI GEEF EGCO QJOJ", turns: "R2 L2", cursor: 0,
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AZEB IGBP XHJU CNGJ GXVC IYRO", turns: "R2", cursor: 0,
     view: [0.08313, -0.70019, -0.08265, 0.70426], solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
-    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2 L2", shown: true }] }));
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2", shown: true }] }));
   let g = null;
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const length = (g) => g.pathPoints.reduce((n, pts) => n + pts.slice(1).reduce((m, p, k) => m + Math.hypot(...p.map((v, i) => v - pts[k][i])), 0), 0);
@@ -5582,13 +5594,13 @@ labTest("guide: a flying piece passes along its path, which runs inside it by it
     `at 0.2, halfway it runs 0.2 inside the piece, and it starts and ends on the sticker as before (${JSON.stringify(deep)})`);
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:NZAL NJSQ HLMI GEEF EGCO QJOJ", turns: "R2 L2", cursor: 0, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
-    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2 L2", shown: true }] }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AZEB IGBP XHJU CNGJ GXVC IYRO", turns: "R2", cursor: 0, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2", shown: true }] }));
   for (let i = 0; i < 150 && !(await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const g = await probe("guide");
   check(g.arcs.length > 0 && g.arcs.every(Boolean), `each piece goes around a plain circle (${JSON.stringify(g.arcs)})`);
   const cflat = await near(0), cdeep = await near(0.2);
-  check(cdeep[1].every((v, i) => v < cflat[1][i] - 0.04) && same(cdeep[0], cflat[0]) && same(cdeep[2], cflat[2]),
+  check(cdeep[1].every((v, i) => v < cflat[1][i] - 0.03) && same(cdeep[0], cflat[0]) && same(cdeep[2], cflat[2]),
     `on a circle too, halfway the path runs nearer the piece's middle, its ends unchanged (${JSON.stringify({ cflat, cdeep })})`);
   // The depth lifts the piece, not the path: the path is the same circle at any depth.
   const circle = async () => JSON.stringify((await probe("guide")).pathPoints);

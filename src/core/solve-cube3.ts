@@ -198,17 +198,17 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           const pieces = whole.ids.filter((id) => puzzle.pieces[id].kind === stage.kind);
           const centerIds = whole.ids.filter((id) => puzzle.pieces[id].kind !== stage.kind);
           const keptIn = (frame: number) => pieces.filter((id) => acceptsIn(frame)(id, startOf(id)));
-          // How many are solved now: in a frame with the center (if it joins them) turned there
-          // too. A step solves one more than that, in any frame, so each step makes progress
-          // (not the same pieces again in another frame).
-          const solvedNow = Math.max(...whole.choices.map((frame) =>
-            centerIds.every((id) => acceptsIn(frame)(id, startOf(id))) ? keptIn(frame).length : 0));
-          // With every piece solved together and only the center out (the Axis Cube), the step
-          // turns it into place with them, rather than taking them apart to start again.
+          // The frames the step may finish in: where pieces are already solved with the center
+          // (if it joins them), that one, so a step keeps them rather than solving them again
+          // elsewhere; with every piece solved together and only the center out (the Axis
+          // Cube), that one, to turn the center into place with them; else any.
+          const centered = (frame: number) => centerIds.every((id) => acceptsIn(frame)(id, startOf(id)));
           const allIn = whole.choices.filter((frame) => keptIn(frame).length === pieces.length);
-          for (const frame of allIn.length ? allIn : whole.choices) {
+          const most = Math.max(0, ...whole.choices.filter(centered).map((frame) => keptIn(frame).length));
+          const started = whole.choices.filter((frame) => centered(frame) && keptIn(frame).length === most);
+          const frames = allIn.length ? allIn : most > 0 ? started : whole.choices;
+          for (const frame of frames) {
             const kept = keptIn(frame);
-            if (kept.length + 1 <= solvedNow && kept.length < pieces.length) continue;
             const left = pieces.filter((id) => !kept.includes(id));
             const aims = left.length ? left.map((piece) => ({ piece, ids: [...kept, piece, ...centerIds] })) : [{ piece: undefined, ids: [...kept, ...centerIds] }];
             for (const { piece, ids } of aims) targets.push({ ids, start: ids.map(startOf), choices: [frame], piece });
