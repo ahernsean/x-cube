@@ -7063,7 +7063,7 @@ labTest(
 );
 
 for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
-  labTest(`dialog: a question is drawn over everything, with the rest dimmed, and a tap on the rest is a No (${viewport.width} px)`, async ({ page, check, settle, play }) => {
+  labTest(`dialog: a question is drawn over everything, with the rest dimmed, and a tap on the rest answers nothing (${viewport.width} px)`, async ({ page, check, settle, play }) => {
     // On a wide screen the panels' column drew over it: the 3D view's column, sticky, held it.
     await play("R U");
     await page.evaluate(() => document.getElementById("next-step").click());
@@ -7087,7 +7087,13 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
       `the rest of the Lab is dimmed under a backdrop that takes its taps (${JSON.stringify(seen)})`);
     await page.mouse.click(5, viewport.height - 5);
     await settle();
-    const after = await page.evaluate(() => ({ dialog: document.getElementById("confirm").hidden, backdrop: document.getElementById("modal-backdrop").hidden, solving: JSON.parse(window.xcubeProbe.debugInfo()).solving }));
-    check(after.dialog && after.backdrop && after.solving, `a tap on the dimmed rest closes it as Keep solving (${JSON.stringify(after)})`);
+    const state = () => page.evaluate(() => ({ dialog: document.getElementById("confirm").hidden, nudged: document.getElementById("confirm").classList.contains("nudge"),
+      backdrop: document.getElementById("modal-backdrop").hidden, solving: JSON.parse(window.xcubeProbe.debugInfo()).solving }));
+    const tapped = await state();
+    check(!tapped.dialog && tapped.nudged && !tapped.backdrop && tapped.solving, `a tap on the dimmed rest leaves the question open and nudges it (${JSON.stringify(tapped)})`);
+    await page.click("#confirm-no");
+    await settle();
+    const after = await state();
+    check(after.dialog && after.backdrop && after.solving, `only its buttons answer it: Keep solving closes it (${JSON.stringify(after)})`);
   }, { context: { viewport } });
 }

@@ -242,6 +242,17 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 /* Over everything but a dialog: dims the rest of the Lab, so the eye goes to the dialog. */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.32); -webkit-tap-highlight-color: transparent; }
 .modal-backdrop[hidden] { display: none; }
+/* A tap beside a dialog: a small shake toward its buttons (a flash of its outline with reduced motion). */
+.confirm.nudge { animation: dialog-nudge 0.36s ease-in-out; }
+@keyframes dialog-nudge {
+  0%, 100% { transform: translateX(-50%); }
+  20%, 60% { transform: translateX(calc(-50% - 8px)); }
+  40%, 80% { transform: translateX(calc(-50% + 8px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confirm.nudge { animation: dialog-flash 0.6s ease-out; }
+  @keyframes dialog-flash { 0% { box-shadow: 0 0 0 3px var(--accent), 0 8px 28px rgba(0, 0, 0, 0.28); } 100% { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); } }
+}
 /* Over the top of the 3D view, where messages float, so it covers none of the controls. */
 .confirm.resume { top: calc(env(safe-area-inset-top, 0px) + 56px); }
 .resume-what { font-size: 13px; color: var(--muted); margin-top: -6px; }
