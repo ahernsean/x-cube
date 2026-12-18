@@ -237,8 +237,22 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .list-clear { flex: none; min-width: 26px; height: 24px; padding: 0 6px; border: 0; border-radius: 999px; background: var(--off-bg); color: var(--muted); font: 600 12px var(--f-body); cursor: pointer; }
 .list-clear[hidden] { display: none; }
 .list-clear.armed { background: var(--bad-bg); color: var(--bad); }
-.confirm { position: fixed; z-index: 40; left: 50%; top: 30%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 12px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); display: grid; gap: 10px; }
+.confirm { position: fixed; z-index: 101; left: 50%; top: 30%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 12px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); display: grid; gap: 10px; }
 .confirm[hidden] { display: none; }
+/* Over everything but a dialog: dims the rest of the Lab, so the eye goes to the dialog. */
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.32); -webkit-tap-highlight-color: transparent; }
+.modal-backdrop[hidden] { display: none; }
+/* A tap beside a dialog: a small shake toward its buttons (a flash of its outline with reduced motion). */
+.confirm.nudge { animation: dialog-nudge 0.36s ease-in-out; }
+@keyframes dialog-nudge {
+  0%, 100% { transform: translateX(-50%); }
+  20%, 60% { transform: translateX(calc(-50% - 8px)); }
+  40%, 80% { transform: translateX(calc(-50% + 8px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confirm.nudge { animation: dialog-flash 0.6s ease-out; }
+  @keyframes dialog-flash { 0% { box-shadow: 0 0 0 3px var(--accent), 0 8px 28px rgba(0, 0, 0, 0.28); } 100% { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); } }
+}
 /* Over the top of the 3D view, where messages float, so it covers none of the controls. */
 .confirm.resume { top: calc(env(safe-area-inset-top, 0px) + 56px); }
 .resume-what { font-size: 13px; color: var(--muted); margin-top: -6px; }
@@ -692,8 +706,6 @@ details[open] summary { margin-bottom: 8px; }
     </div>
     <p class="message" id="message" hidden></p>
     <div class="press-tip" id="press-tip" hidden aria-hidden="true"></div>
-    <div class="confirm resume" id="resume" role="dialog" aria-labelledby="resume-text" hidden><p id="resume-text">Pick up where you left off?</p><span class="resume-what" id="resume-what"></span><div class="row"><button class="btn small primary" id="resume-yes">Pick up</button><button class="btn small" id="resume-no">Start fresh</button></div></div>
-    <div class="confirm" id="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden><p id="confirm-text">End the solve in progress?</p><div class="row"><button class="btn small primary" id="confirm-yes">End solve</button><button class="btn small" id="confirm-no">Keep solving</button></div></div>
   </div>
 
   <div class="tabs" id="tabs" role="tablist" aria-label="Panels">
@@ -806,6 +818,11 @@ details[open] summary { margin-bottom: 8px; }
 
   </div>
 </div>
+<!-- Dialogs: outside every column, so nothing in the interface draws over them; the
+     backdrop dims the rest and takes its taps while one is open. -->
+<div class="modal-backdrop" id="modal-backdrop" hidden></div>
+<div class="confirm resume" id="resume" role="dialog" aria-labelledby="resume-text" hidden><p id="resume-text">Pick up where you left off?</p><span class="resume-what" id="resume-what"></span><div class="row"><button class="btn small primary" id="resume-yes">Pick up</button><button class="btn small" id="resume-no">Start fresh</button></div></div>
+<div class="confirm" id="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden><p id="confirm-text">End the solve in progress?</p><div class="row"><button class="btn small primary" id="confirm-yes">End solve</button><button class="btn small" id="confirm-no">Keep solving</button></div></div>
 
 <!-- three.js r186 as ES modules. The shim exposes it as the global THREE the app uses,
      with color management off so colors and lighting match the earlier r128 look. -->

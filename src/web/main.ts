@@ -5496,6 +5496,11 @@ function bindUI() {
   });
   $("confirm-yes").addEventListener("click", () => answerConfirm(true));
   $("confirm-no").addEventListener("click", () => answerConfirm(false));
+  // A tap on the dimmed rest of the Lab is a No: nothing changes (the restart dump's offer
+  // closes on its own pointerdown, as Start fresh).
+  // A tap beside a dialog answers nothing (only its buttons do, as Apple's guidelines have it
+  // for an alert): the dialog gives a small shake, to show where the answer goes.
+  $("modal-backdrop").addEventListener("click", nudgeDialog);
   $("alg").addEventListener("input", () => render());
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]"))
     b.addEventListener("click", () => {
@@ -6565,6 +6570,19 @@ let guideArrows: any = null;
  * an algorithm, clearing the turn list). During a solve it asks first, and ends the solve.
  */
 let confirmAction: (() => void) | null = null;
+/** The gray backdrop shows while a dialog is open (a question waiting, or the restart dump's offer). */
+function syncBackdrop() {
+  $("modal-backdrop").hidden = $("confirm").hidden && $("resume").hidden;
+}
+
+/** Shakes the open dialog (or, where the device asks for reduced motion, flashes its outline). */
+function nudgeDialog() {
+  const box = [$("confirm"), $("resume")].find((d) => !d.hidden);
+  if (!box) return;
+  box.classList.remove("nudge");
+  void box.offsetWidth; // restarts the animation on a second tap
+  box.classList.add("nudge");
+}
 function endingSolve(action: () => void) {
   if (!solving) return action();
   confirmAction = () => {
@@ -6572,10 +6590,12 @@ function endingSolve(action: () => void) {
     action();
   };
   $("confirm").hidden = false;
+  syncBackdrop();
   ($("confirm-yes") as HTMLButtonElement).focus();
 }
 function answerConfirm(yes: boolean) {
   $("confirm").hidden = true;
+  syncBackdrop();
   const act = confirmAction;
   confirmAction = null;
   if (yes && act) act();
@@ -10976,20 +10996,17 @@ function offerSession() {
   sessionOffered = true;
   $("resume-what").textContent = `${what} · ${keptTime(saved.savedAt)}`;
   $("resume").hidden = false;
+  syncBackdrop();
   const close = (pick: boolean) => {
     if (!sessionOffered) return;
     sessionOffered = false;
     $("resume").hidden = true;
-    document.removeEventListener("pointerdown", outside, true);
+    syncBackdrop();
     if (pick) restoreDebug(saved!.json);
     else saveSession(true);
   };
-  const outside = (e: Event) => {
-    if (!(e.target as HTMLElement).closest("#resume")) close(false);
-  };
   $("resume-yes").onclick = () => close(true);
   $("resume-no").onclick = () => close(false);
-  document.addEventListener("pointerdown", outside, true);
 }
 
 function hotBoot() {
