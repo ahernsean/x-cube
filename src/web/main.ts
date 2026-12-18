@@ -8587,15 +8587,18 @@ function layerArrow(st: State, turn: Turn): StickerPath[] {
  * outermost corner or edge (a spot with two coordinates of +/-2 is not a slot), so the stem
  * is always clear. It follows the piece's own sticker, or none (a core double edge).
  */
-function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: number; ori: number; offset: Vec3 }[], dashed: boolean, lands: boolean): StickerPath {
+function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: number; ori: number; offset: Vec3 }[], dashed: boolean, lands: boolean, spin?: Spin): StickerPath {
   const pos = P.slotPos[s];
   const axis = new THREE.Vector3(...pos).normalize();
   // The turn, as the piece sees it from outside: about the axis out through it. It never
-  // moves its spot, so it is about that axis; a half turn is shown counterclockwise.
+  // moves its spot, so it is about that axis. A half turn goes the way the step's turn that
+  // makes it goes (U2 as U twice, `singleTurnSpins`), or else counterclockwise.
   const q = oriQuaternion(ori).multiply(oriQuaternion(st.ori[s]).invert());
   let angle = 2 * Math.atan2(new THREE.Vector3(q.x, q.y, q.z).dot(axis), q.w);
   if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
   if (angle < -Math.PI + 1e-6) angle += 2 * Math.PI;
+  const along = spin ? axis.dot(new THREE.Vector3(...spin.axis)) : 0;
+  if (Math.abs(Math.abs(angle) - Math.PI) < 1e-3 && Math.abs(along) > 0.999) angle = spin!.angle * Math.sign(along);
   const c = P.pieces[st.occ[s]];
   const surface = stickerFace(c.id, d);
   const fallback = { slot: s, point: pos, normal: DIRS.find((v) => dot(pos, v) > 0)! };
@@ -8645,7 +8648,7 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     const unit = attached(st, from);
     const offsets = (around: number, xs: number[]) => xs.map((x) => ({ piece: st.occ[x], ori: st.ori[x], offset: [P.slotPos[x][0] - P.slotPos[around][0], P.slotPos[x][1] - P.slotPos[around][1], P.slotPos[x][2] - P.slotPos[around][2]] as Vec3 }));
     if (to === from) {
-      out.push(twistPath(st, from, after.ori[to], stickers[0]?.face ?? -1, offsets(from, unit), dashed, lands));
+      out.push(twistPath(st, from, after.ori[to], stickers[0]?.face ?? -1, offsets(from, unit), dashed, lands, spins.get(c.id)));
       continue;
     }
     let best: StickerPath | null = null, bestScore = Infinity;

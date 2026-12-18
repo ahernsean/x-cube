@@ -5467,6 +5467,22 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
     `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
 }, { motion: true });
 
+labTest("guide: a center turned half around in place turns the way the step's turn goes", async ({ page, check, probe, settle }) => {
+  // The owner's iPhone session: U2 carries the top center half around, as U twice.
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:WEKM GGQU SWCW OHTN XIHT TQHZ", turns: "y R' D U2", cursor: 3,
+    view: [-0.35291, -0.62847, -0.3846, -0.57669], solving: true, solveAnswers: {}, solveTop: 13, order: "kinds",
+    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "R' D", shown: false },
+      { index: 3, stage: "cubeTopEdges", start: 3, alg: "U2", shown: true }], lost: null, edit: null }));
+  let g = null;
+  for (let i = 0; i < 150 && !((g = await probe("guide"))?.twists?.length); i++) await page.waitForTimeout(100);
+  // Seen from above, U turns clockwise: about the axis out through the top center, negative.
+  const top = g?.twists.find(({ slot }) => slot === "U");
+  check(g?.alg === "U2" && top?.angle === -180 && top.half === -90,
+    `the top center's disc and flying copy turn as U does (${g?.alg}: ${JSON.stringify(g?.twists.map(({ slot, angle, half }) => [slot, angle, half]))})`);
+}, { motion: true });
+
 labTest("guide: each piece's full-size copy flies into the spot it lands in while the pieces it leaves and lands on fade", async ({ page, check, probe, settle }) => {
   // An Axis Cube top-edge step, L' U, where pieces move by one turn or by both.
   await page.selectOption("#puzzle-picker", "axis");
