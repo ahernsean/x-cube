@@ -150,10 +150,10 @@ test("solve: the grid guides keep their operation order, lesson counts and turn 
       ],
     },
     {
-      state: cube3, mode: "kinds", lessons: 32, turns: 102,
+      state: cube3, mode: "kinds", lessons: 31, turns: 108,
       operations: [
-        "regrip:1 cubeTopEdges:5 cubeTopCorners:20 cubeTopAlign:1 regrip:1 cubeSideEdges:37",
-        "cubeBottomCornerPositions:17 cubeBottomCornerOrientation:9 cubeBottomEdgePositions:12",
+        "cubeTopEdges:6 cubeTopCorners:23 regrip:1 cubeSideEdges:34 cubeBottomEdgeOrientation:7",
+        "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:17 cubeBottomEdgePositions:11",
       ],
     },
   ] as const;
@@ -472,10 +472,7 @@ test("solve: every method solves sampled positions and lessons change only the n
 test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
   let seed = 9382;
   const rand = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
-  // Both operation and lesson plans, since the first layer was built around its own center
-  // and then lined up with the side centers, regrips in a row became one, and a named
-  // algorithm meeting a turn of its own layer began to cost more (which changed the plans
-  // from the guide before it was shared).
+  // Both operation and lesson plans of sampled solves, so any change to them is seen.
   const plans = createHash("sha256");
   for (let i = 0; i < 12; i++) {
     const st = State.solved(CUBE3);
@@ -489,7 +486,7 @@ test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
       v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
     plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
-  assert.equal(plans.digest("hex"), "28749d094a7c310267d5714eba633e362739908cc51ae6d5df315bf14ff15470");
+  assert.equal(plans.digest("hex"), "9d5ef5c79ee7ea735e6236bfcb3455cfa42d3b30c799819158cddd10a9228eef");
 });
 
 test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {

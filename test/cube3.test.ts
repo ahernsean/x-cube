@@ -358,9 +358,9 @@ test("cube3 solver: stop a lesson as soon as its named edge is placed", () => {
   const st = decodeState("C1:ThJvZjWmPsUpAtSkXhBrNoHmEjVrDjMjLlIpFoRsOuKsYvGrQvCw-1251b961");
   const lessons = [...planLessons(st, "kinds", "B")];
   const edges = lessons.filter((l) => l.stage === "cubeTopEdges");
-  assert.deepEqual(edges.map((l) => l.alg), ["D R", "U", "L", "R"]);
-  assert.match(edges[2].goal, /^Solve the white-blue edge$/);
-  assert.match(edges[3].goal, /^Solve the yellow-blue edge$/);
+  assert.deepEqual(edges.map((l) => l.alg), ["D2 R2", "F", "D' L2"]);
+  assert.match(edges[1].goal, /red-blue edge/);
+  assert.match(edges[2].goal, /white-blue edge/);
   for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
   assert.ok(isSolved(st));
 });
@@ -383,13 +383,11 @@ test("cube3 solver: a checkpoint marks every piece it leaves solved as landing, 
   // The owner's debug session: the cross's last turn, U, puts all four edges in place, one
   // of which was solved before the cross began and was moved out and back.
   const lessons = [...planLessons(decodeState("C1:ThDlZjQsMcWkXcSnGbYwVxOqPuKuHwEsUjIpBhRsFhNwLwAjJjCk-a2488f87"), "kinds", "O")];
-  // The cross is built around the top center alone, so edges in order around it are solved
-  // whichever way the layer is turned: F' L' solves two, and U2 carries the three solved
-  // edges along (they land, still solved) to bring the last one's spot to F.
-  assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2", "F"]);
-  assert.equal(lessons[1].goal, "Solve the orange-yellow and orange-green edges");
-  assert.equal(lessons[2].lands.length, 3);
-  assert.equal(lessons[2].goal, "Turn the top layer to set up the next turns");
+  // The 3x3x3's top center looks the same however it is turned, so the cross is solved
+  // against the side centers: the last U turns all four edges into place together.
+  assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2 F", "U"]);
+  assert.equal(lessons[3].moved.length, 4);
+  assert.deepEqual([...lessons[3].lands].sort(), lessons[3].moved.map(([from]) => from).sort());
   // In every stage that solves its pieces, its last checkpoint lands every piece it moves.
   const finishing = new Set(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"]);
   for (const scramble of ["R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'", "B R2 D' L F2 U' R B'"]) {
@@ -459,31 +457,39 @@ test("cube3 solver: a checkpoint marks a piece as landing only when it is solved
   }
 });
 
-test("cube3 solver: the first layer is built around its own center, then turned to line up with the side centers", () => {
-  // A solved puzzle with its top layer turned: the first layer is already done, only lined up wrong.
-  for (const P of [CUBE3, AXIS_CUBE]) {
-    const turned = State.solved(P);
-    applyTurns(turned, parseAlg("U", P));
-    const lessons = [...planLessons(turned)];
-    assert.deepEqual(lessons.map((l) => [l.stage, l.alg]), [["cubeTopAlign", "U'"]], P.name);
-    assert.match(lessons[0].goal, /line it up with the side centers/);
-    // The cross is made with the layer a turn away from the side centers, which a last U fixes.
-    const st = State.solved(P);
-    applyTurns(st, parseAlg("U' R U R'", P));
-    const steps = [...planLessons(st)];
-    assert.deepEqual(steps.map((l) => l.stage), ["cubeTopEdges", "cubeTopEdges", "cubeTopAlign"], P.name);
-    assert.equal(steps.at(-1)!.alg, "U");
-    for (const step of steps) applyTurns(st, step.turns);
-    assert.ok(isSolved(st), P.name);
+test("cube3 solver: the first layer is built around a center that shows its turn, else against the side centers", () => {
+  // A solved puzzle with its top layer turned. The Axis Cube's top center shows which way it
+  // is turned, so its first layer is done, only lined up wrong.
+  const turned = State.solved(AXIS_CUBE);
+  applyTurns(turned, parseAlg("U", AXIS_CUBE));
+  const lessons = [...planLessons(turned)];
+  assert.deepEqual(lessons.map((l) => [l.stage, l.alg]), [["cubeTopAlign", "U'"]]);
+  assert.match(lessons[0].goal, /line it up with the side centers/);
+  // The cross is made with the layer a turn away from the side centers, which a last U fixes.
+  const st = State.solved(AXIS_CUBE);
+  applyTurns(st, parseAlg("U' R U R'", AXIS_CUBE));
+  const steps = [...planLessons(st)];
+  assert.deepEqual(steps.map((l) => l.stage), ["cubeTopEdges", "cubeTopEdges", "cubeTopAlign"]);
+  assert.equal(steps.at(-1)!.alg, "U");
+  for (const step of steps) applyTurns(st, step.turns);
+  assert.ok(isSolved(st));
+  // The 3x3x3's top center looks the same however it is turned, so an edge is solved only
+  // against its side center: the turned layer's edges are unsolved, and nothing is lined up
+  // after the cross.
+  const cube = State.solved(CUBE3);
+  applyTurns(cube, parseAlg("U", CUBE3));
+  assert.deepEqual([...planLessons(cube)].map((l) => [l.stage, l.alg]), [["cubeTopEdges", "U'"]]);
+  for (const scramble of ["U' R U R'", "R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'"]) {
+    assert.ok(!solveSteps(after(scramble)).some((step) => step.stage === "cubeTopAlign"), scramble);
   }
   // The Axis Cube's first layer solved but turned away from the side centers, its center turned
   // on its own: lining the layer up turns the center with it, so a center algorithm turns it.
-  const st = State.solved(AXIS_CUBE);
-  applyTurns(st, parseAlg("M E M' U M E' M' U' U", AXIS_CUBE));
-  const steps = solveSteps(st);
-  assert.deepEqual(steps.map((s) => s.stage), ["cubeTopAlign", "cubeFinalCenters"]);
-  for (const step of steps) applyTurns(st, step.turns);
-  assert.ok(isSolved(st));
+  const own = State.solved(AXIS_CUBE);
+  applyTurns(own, parseAlg("M E M' U M E' M' U' U", AXIS_CUBE));
+  const ownSteps = solveSteps(own);
+  assert.deepEqual(ownSteps.map((s) => s.stage), ["cubeTopAlign", "cubeFinalCenters"]);
+  for (const step of ownSteps) applyTurns(own, step.turns);
+  assert.ok(isSolved(own));
 });
 
 test("cube3 solver: regrips in a row are one regrip, in the fewest turns", () => {

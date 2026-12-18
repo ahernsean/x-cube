@@ -34,7 +34,7 @@ interface LayerMethodOptions extends Pick<SolveMethod, "questions" | "setup"> {
 export const colorLayerWords: LayerWords = {
   label: (name, center) => `${center[0].toUpperCase()}${center.slice(1)} ${name}`,
   goals: {
-    edges: (color) => `Make the ${color} cross, its edges in order around the center`,
+    edges: (color) => `Make the ${color} cross with every edge solved`,
     corners: (color) => `Place and orient the ${color} corners`,
     align: (color) => `Turn the ${color} layer to line it up with the side centers`,
     "edge orientation": (color) => `Make the ${color} cross`,
@@ -69,9 +69,12 @@ interface LayerStage {
   /** Where a center's turn shows, the layer's center is turned into place with its pieces:
    * a person starts from the center and brings the pieces into line with it. */
   withCenter?: boolean;
-  /** The first layer is built around its center alone, whatever the side centers: its
-   * pieces may be solved with the whole layer turned any way about its axis, and are lined
-   * up with the side centers once the layer is done (`cubeTopAlign`). */
+  /** Where the layer's center shows which way it is turned, the first layer is built around
+   * that center alone, whatever the side centers: its pieces may be solved with the whole
+   * layer turned any way about its axis, and are lined up with the side centers once the
+   * layer is done (`cubeTopAlign`). A center that looks the same however it is turned can't
+   * tell where a piece goes (one edge on top would always count as solved), so there the
+   * side centers are what the pieces are solved against, and the layer is never turned away. */
   turnable?: boolean;
   /** The whole layer, every piece, turned to line up with the side centers. */
   align?: boolean;
@@ -83,6 +86,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
   const { grips: GRIPS, poseSlots: POSE_SLOT } = motion;
   const algorithms = taughtAlgorithms(motion);
   const { anchor, centerName, words } = options;
+  // A center with algorithms of its own shows which way it is turned.
+  const aroundCenter = options.centerAlgorithms !== undefined;
   let centers: ReturnType<typeof centerStages> | undefined;
   const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, puzzle) }));
   const cornerPositions = [
@@ -94,9 +99,9 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
   // inverted variants express them in the starting layer order before the search
   // prices each route in the hold a person would actually use.
   const STAGES: LayerStage[] = [
-    { stage: "cubeTopEdges", name: "edges", goal: words.goals["edges"], kind: "edge", level: 1, criterion: "solved", withCenter: true, turnable: true,
+    { stage: "cubeTopEdges", name: "edges", goal: words.goals["edges"], kind: "edge", level: 1, criterion: "solved", withCenter: true, turnable: aroundCenter,
       moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, puzzle) }))) },
-    { stage: "cubeTopCorners", name: "corners", goal: words.goals["corners"], kind: "corner", level: 1, criterion: "solved", turnable: true,
+    { stage: "cubeTopCorners", name: "corners", goal: words.goals["corners"], kind: "corner", level: 1, criterion: "solved", turnable: aroundCenter,
       moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.cornerTrigger.alg, "corner trigger"), ...algorithms.variants(CUBE3_ALGORITHMS.cornerTriggerFront.alg, "corner trigger")] },
     { stage: "cubeTopAlign", name: "layer", goal: words.goals["align"], kind: "edge", level: 1, criterion: "solved", align: true,
       moves: QUARTERS.map((suffix) => ({ turns: parseAlg("U" + suffix, puzzle) })) },

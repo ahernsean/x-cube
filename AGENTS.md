@@ -316,11 +316,16 @@ mechanism and the method's wording and questions. It solves the starting layer's
 edges and corners, then the side edges. On the last layer it orients the edges,
 places and orients the corners, then places the edges. It works with each piece's
 identity and orientation. The Axis Cube starts with whichever two-color center
-is on top and names layers and holds by both colors. On both puzzles the first layer
-is built around its own center alone (`turnable`): its edges in order around that center,
+is on top and names layers and holds by both colors. Where the top center shows which way
+it is turned (the Axis Cube, whose centers have algorithms of their own), the first layer
+is built around that center alone (`turnable`): its edges in order around that center,
 then its corners, with the whole layer at any of the four turns about its axis, since the
 side centers don't matter until the layer is done (the owner's words). Then one step
-(`cubeTopAlign`, `align`) turns the layer to line it up with the side centers. On the Axis
+(`cubeTopAlign`, `align`) turns the layer to line it up with the side centers. The 3x3x3's
+top center looks the same however it is turned, so it can't say where an edge goes (one
+edge on top would always count as solved, which the owner didn't accept): there each piece
+is solved against the side centers, as the usual cross is, and the layer is never turned
+away from them. On the Axis
 Cube the top center is turned into place with the edges (`withCenter`), as a person starts
 from the center and brings the edges into line with it: the edges left a quarter turn out
 from the center they ring looked not solved at all to the owner. With the edges done and

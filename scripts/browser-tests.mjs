@@ -1863,12 +1863,12 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click('[data-tab="turn"]');
   // A shuffle whose solve needs every stage and flips the puzzle over.
-  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F U");
+  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
   await page.click('[data-tab="solve"]');
   await page.getByRole("button", { name: "The color on top now" }).click();
-  const stages = ["cubeTopEdges", "cubeTopCorners", "cubeTopAlign", "cubeSideEdges", "cubeBottomEdgeOrientation",
+  const stages = ["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
     "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"];
-  const labels = ["White edges", "White corners", "White layer", "Side edges", "Yellow edge orientation",
+  const labels = ["White edges", "White corners", "Side edges", "Yellow edge orientation",
     "Yellow corner positions", "Yellow corner orientations", "Yellow edge positions"];
   const seen = [];
   let flips = 0, resumed = false, namedAlgorithms = 0, setups = 0;
