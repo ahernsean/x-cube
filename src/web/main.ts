@@ -5082,7 +5082,9 @@ function restoreNext() {
     if (plan && i >= 0 && i < plan.steps.length) {
       const step = plan.steps[i];
       const turns = formatAlg(app.history.slice(s.start, s.start + step.turns.length), from.puzzle);
-      if (step.alg === s.alg && turns === formatAlg(step.turns, from.puzzle)) {
+      // The step as saved, however its turns were written (a named algorithm grouped or not).
+      const written = (() => { try { return formatAlg(parseAlg(s.alg, from.puzzle), from.puzzle); } catch { return null; } })();
+      if ((step.alg === s.alg || written === turns) && turns === formatAlg(step.turns, from.puzzle)) {
         const g: Guide = { step, plan, at: i, index: s.index, start: s.start, from: from.clone(), ...stepColors(from, step), arrows: stickerPaths(from, step) };
         trail.push(g);
         r.got++;

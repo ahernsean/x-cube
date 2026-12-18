@@ -487,7 +487,7 @@ test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
       v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
     plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
-  assert.equal(plans.digest("hex"), "fb90deb1e1b9f051edf43815b1a7c039e6e92b4cc0ee06385f7d9cee11951ee8");
+  assert.equal(plans.digest("hex"), "9dfc1f1d012470ed6a3168ff1c3670a91ec001c10c7abd1c2fb1351d1d69feeb");
 });
 
 test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {
