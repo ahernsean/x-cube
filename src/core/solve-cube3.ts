@@ -78,6 +78,9 @@ interface LayerStage {
   turnable?: boolean;
   /** The whole layer, every piece, turned to line up with the side centers. */
   align?: boolean;
+  /** Each step solves one more piece and keeps those already solved, as a person builds the
+   * cross an edge at a time: of the pieces left, the one its fewest and easiest turns reach. */
+  oneAtATime?: boolean;
 }
 
 export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): SolveMethod {
@@ -99,7 +102,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
   // inverted variants express them in the starting layer order before the search
   // prices each route in the hold a person would actually use.
   const STAGES: LayerStage[] = [
-    { stage: "cubeTopEdges", name: "edges", goal: words.goals["edges"], kind: "edge", level: 1, criterion: "solved", withCenter: true, turnable: aroundCenter,
+    { stage: "cubeTopEdges", name: "edges", goal: words.goals["edges"], kind: "edge", level: 1, criterion: "solved", withCenter: true, turnable: aroundCenter, oneAtATime: true,
       moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, puzzle) }))) },
     { stage: "cubeTopCorners", name: "corners", goal: words.goals["corners"], kind: "corner", level: 1, criterion: "solved", turnable: aroundCenter,
       moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.cornerTrigger.alg, "corner trigger"), ...algorithms.variants(CUBE3_ALGORITHMS.cornerTriggerFront.alg, "corner trigger")] },
@@ -183,8 +186,34 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       // the final step puts every center upright instead.
       if (stage.stage === "cubeBottomEdgeOrientation" && !goal(stage).done) yield () => orientCenters(flipped ? UP : DOWN);
       yield () => {
-        const { ids, accepts: acceptsIn, choices, start, done } = goal(stage);
+        const whole = goal(stage);
+        const { accepts: acceptsIn, done } = whole;
         if (done) return null;
+        // What a step may aim for: the whole stage, or, one piece at a time, each piece left
+        // with those already solved in a frame (and the center turned into place with them).
+        const targets: { ids: number[]; start: number[]; choices: number[]; piece?: number }[] = [];
+        if (!stage.oneAtATime) targets.push(whole);
+        else {
+          const startOf = (id: number) => whole.start[whole.ids.indexOf(id)];
+          const pieces = whole.ids.filter((id) => puzzle.pieces[id].kind === stage.kind);
+          const centerIds = whole.ids.filter((id) => puzzle.pieces[id].kind !== stage.kind);
+          const keptIn = (frame: number) => pieces.filter((id) => acceptsIn(frame)(id, startOf(id)));
+          // How many are solved now: in a frame with the center (if it joins them) turned there
+          // too. A step solves one more than that, in any frame, so each step makes progress
+          // (not the same pieces again in another frame).
+          const solvedNow = Math.max(...whole.choices.map((frame) =>
+            centerIds.every((id) => acceptsIn(frame)(id, startOf(id))) ? keptIn(frame).length : 0));
+          // With every piece solved together and only the center out (the Axis Cube), the step
+          // turns it into place with them, rather than taking them apart to start again.
+          const allIn = whole.choices.filter((frame) => keptIn(frame).length === pieces.length);
+          for (const frame of allIn.length ? allIn : whole.choices) {
+            const kept = keptIn(frame);
+            if (kept.length + 1 <= solvedNow && kept.length < pieces.length) continue;
+            const left = pieces.filter((id) => !kept.includes(id));
+            const aims = left.length ? left.map((piece) => ({ piece, ids: [...kept, piece, ...centerIds] })) : [{ piece: undefined, ids: [...kept, ...centerIds] }];
+            for (const { piece, ids } of aims) targets.push({ ids, start: ids.map(startOf), choices: [frame], piece });
+          }
+        }
         // A named algorithm meeting another action on the same layer can't be merged with it.
         const isNamed = stage.moves.map((action) => action.name !== undefined);
         const clash = (a: number, b: number) => (isNamed[a] || isNamed[b]) &&
@@ -194,20 +223,26 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           const direction = stage.level > 0 ? UP : DOWN;
           const below = stage.level !== 0 && ROT_DIR[held * 6 + direction] === DOWN;
           const actions = stage.moves.map((action) => algorithms.price(action, held, workingLayerCost(below, 1)));
-          // Of the frames the layer may finish in, the fewest turns, then the easiest.
-          let route: { moves: number[]; cost: number; frame: number } | null = null;
-          for (const frame of choices) {
-            const found = shortestPoseRoute(motion, ids, start, acceptsIn(frame), actions, held, clash);
-            if (found && (!route || found.moves.length < route.moves.length || (found.moves.length === route.moves.length && found.cost < route.cost))) route = { ...found, frame };
+          // Of the frames the layer may finish in (and the pieces it may solve next), the fewest
+          // turns, then the easiest.
+          let route: { moves: number[]; cost: number; frame: number; target: number } | null = null;
+          for (const [target, { ids, start, choices }] of targets.entries()) {
+            for (const frame of choices) {
+              const found = shortestPoseRoute(motion, ids, start, acceptsIn(frame), actions, held, clash);
+              if (found && (!route || found.moves.length < route.moves.length || (found.moves.length === route.moves.length && found.cost < route.cost))) route = { ...found, frame, target };
+            }
           }
           if (!route) throw new Error(`Could not finish the ${stage.name.toLowerCase()} step`);
           return route;
         })!;
-        const frame = best.regrip ? hold : best.candidate.frame;
-        const accepts = acceptsIn(frame);
         if (best.regrip) return { grip: GRIPS[best.regrip].turns };
+        const frame = best.candidate.frame;
+        const accepts = acceptsIn(frame);
+        const { ids, piece: aim } = targets[best.candidate.target];
         const route = best.candidate.moves.map((i) => stage.moves[i]);
-        const setupLimit = stage.stage === "cubeTopEdges" ? 2 : 3;
+        // A step for one piece is short and ends with it solved, so it is cut only where a piece
+        // is solved; otherwise turns that solve nothing are cut every few.
+        const setupLimit = stage.oneAtATime ? Infinity : 3;
         const progress = actual.clone();
         const isComplete = (st: State, id: number) =>
           accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + st.ori[st.occ.indexOf(id)]]);
@@ -231,7 +266,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
         const place = facing === "up" ? "top" : "bottom";
         const layerWords = stage.level === 0 ? "the middle layer" : `the ${place} layer`;
-        const goalText = stage.goal(color, facing);
+        const pieceName = (id: number) => pieceStickerColors(puzzle.pieces[id]).map((c) => COLOR_NAME[c]).join("-");
+        const goalText = aim !== undefined ? `Solve the ${pieceName(aim)} ${stage.kind}` : stage.goal(color, facing);
         const stageDone = ids.every((id) => isComplete(progress, id));
         const lessonState = actual.clone();
         const complete = (id: number) => accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]]);

@@ -333,7 +333,13 @@ the center out, that takes a few turns (the owner's way: `L2 R2 F2 B2` takes the
 down, `U` turns the center, and the half turns bring the edges back). Only with the whole
 first layer done already is the center left to the center steps, since turning it would
 undo the layer and everything after (two centers a quarter turn out is one 8-turn
-algorithm). No later step turns that center. The edges' search (`shortestPoseRoute`) counts each piece only in the poses
+algorithm). No later step turns that center. On both puzzles the first layer's edges are
+solved one a step (`oneAtATime`), as a person builds the cross: each step solves one more
+edge and keeps those solved, the one its fewest and easiest turns reach, and is named for it
+("Solve the white-blue edge"); on the Axis Cube the center turns into place with the first
+of them, and with every edge solved and only the center out, one step turns it in with them.
+Over 40 shuffles: 108.6 turns a 3x3x3 solve against 108.3, 145.1 an Axis Cube solve against
+144.1 (the edges' steps 7.9 turns against 5.5, and 8.3 against 6.0). The edges' search (`shortestPoseRoute`) counts each piece only in the poses
 it can reach (a center, 4) and passes over states that a pair of the pieces alone
 couldn't finish within the fewest moves, which finds the same routes in a fraction of
 the time. It orients the centers after
