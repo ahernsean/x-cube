@@ -6445,18 +6445,45 @@ labTest("lost: the Axis Cube offers pictures when a slip leaves a center turned"
   assert.equal((await probe("guide")).stage, "recover");
 });
 
+labTest("lost: Different shape offers the one-color corner in a saved Axis Cube interview", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click('[data-tab="solve"]');
+  const alg = "R D R";
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AAUA ZZCR MPGR VRJQ OYJL FYIX", turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }],
+    lost: { turns: alg, cursor: 0, shown: 0, answers: ["t:2", "PW", "GW", "B", "R", "P", "W"] } }));
+  await settle();
+
+  const corner = AXIS_CUBE.slotPos.findIndex((p) => p.every((v) => v === 1));
+  const stickers = (id) => AXIS_CUBE.pieces[id].faces.filter((face) => face.sticker).length;
+  const shown = decodeState(await probe("state"));
+  assert.equal((await probe("lostRing"))?.slot, "UFR");
+  assert.equal(stickers(shown.occ[corner]), 3, "the old interview points to a three-color corner");
+  assert.equal(await page.locator('#lost-opts [data-lost="black"]').count(), 0);
+
+  await page.getByRole("button", { name: "Different shape", exact: true }).click();
+  await settle();
+  assert.equal(await probe("lostRing"), null);
+  assert.ok((await probe("lost")).outlined, "the halo now marks the whole corner");
+  const choices = page.locator("#lost-opts .lost-shape");
+  const ids = await choices.evaluateAll((cards) => cards.map((card) => Number(card.dataset.piece)));
+  assert.deepEqual(ids.map(stickers), [3, 1]);
+  assert.equal(await page.locator('#lost-opts [data-lost="none"]').textContent(), "Neither one");
+  await page.locator(`#lost-opts .lost-shape[data-piece="${ids[1]}"]`).click();
+  await settle();
+  assert.equal(stickers(decodeState(await probe("state")).occ[corner]), 1, "the sketch selects the one-color corner");
+});
+
 labTest("lost: the Axis Cube turns to a sticker that would be hidden in the first view", async ({ page, probe, settle }) => {
   await page.selectOption("#puzzle-picker", "axis");
   await page.click('[data-tab="solve"]');
   const alg = "U' R' F F' U R";
   await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:ELHY EKZG HECZ PJQN BXNQ UCUP", turns: alg, cursor: 0,
     solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }],
-    lost: { turns: alg, cursor: 0, shown: 0, answers: [] } }));
+    lost: { turns: alg, cursor: 0, shown: 0, answers: ["t:5", "PW", "GW", "black", "black", "black", "black"] } }));
   await settle();
-  for (const a of ["t:5", "PW", "GW", "black", "black", "black", "black", "R"]) {
-    await page.click(`#lost-opts [data-lost="${a}"]`);
-    await settle();
-  }
+  await page.locator('#lost-opts [data-lost="R"]').click();
+  await settle();
   const ring = await probe("lostRing");
   assert.equal(ring?.slot, "U");
   const hit = await probe("at3d", ring.x, ring.y);

@@ -307,10 +307,18 @@ export function questionFace(st: State, q: Extract<Question, { kind: "color" }>)
   return faceToward(st, q)?.face;
 }
 
+export function isTiltedQuestion(q: Question | null): boolean {
+  return q?.kind === "color" && dot(q.normal, DIRS[nearestSide(q.normal)]) < 1 - 1e-8;
+}
+
 const orientedShapes = perPuzzle((P) => buildAppearances(P.pieces, false));
 
 function shapeAt(st: State, slot: number): ShapeAnswer {
   return `shape:${orientedShapes(st.puzzle)[st.occ[slot] * NUM_ROT + st.ori[slot]]}`;
+}
+
+export function samePieceShape(a: State, b: State, slot: number): boolean {
+  return a.occ[slot] < 0 || b.occ[slot] < 0 ? a.occ[slot] === b.occ[slot] : shapeAt(a, slot) === shapeAt(b, slot);
 }
 
 /** One example of each shape, as held, in candidate order. */
@@ -361,17 +369,20 @@ function* questions(reference: State): Generator<Question> {
   }
 }
 
+export type ShapeQuestions = "color-only" | "missing-face" | "whole-piece";
+
 /**
  * The question that splits the candidates best: the fewest left after the worst answer,
  * then the easiest spot to look at. Null when no question tells them apart (or one is left).
  */
-export function bestQuestion(cands: Candidate[], shapes = true): Question | null {
+export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole-piece"): Question | null {
   if (cands.length < 2) return null;
   let best: Question | null = null, bestWorst = Infinity, bestCost = Infinity;
   const shapeSplits = new Map<number, number>();
-  for (const q of questions(cands[0].state)) {
+  const reference = cands[0].state;
+  for (const q of questions(reference)) {
     const groups = new Map<Answer, number>();
-    const compareShape = shapes && q.kind === "color" && dot(q.normal, DIRS[nearestSide(q.normal)]) < 1 - 1e-8;
+    const tilted = q.kind === "color" && isTiltedQuestion(q);
     let missingFace = false;
     for (const c of cands) {
       const a = answerOf(c.state, q);
@@ -379,17 +390,16 @@ export function bestQuestion(cands: Candidate[], shapes = true): Question | null
         groups.clear();
         break;
       }
-      if (compareShape && a === "black" && !missingFace && !faceToward(c.state, q)) missingFace = true;
+      if (shapes === "missing-face" && tilted && a === "black" && !missingFace && !faceToward(c.state, q)) missingFace = true;
       groups.set(a, (groups.get(a) ?? 0) + 1);
     }
-    if (groups.size < 2) continue;
-    const cost = spotCost(cands[0].state.puzzle, q);
+    if (!groups.size) continue;
+    const cost = spotCost(reference.puzzle, q);
     let question: Question = q;
     let worst = Math.max(...groups.values());
-    if (missingFace) {
-      // If the circled face is absent from some candidates, compare their shapes.
-      // The shape split can differ from the color split, so score the choices shown.
-      question = { kind: "shape", slot: q.slot, side: questionSide(cands[0].state.puzzle, q) };
+    if (tilted && (shapes === "whole-piece" || missingFace)) {
+      // A matching face can belong to a differently shaped piece. Score the whole-piece
+      // choices when candidates have different shapes here, even if their colors agree.
       if (!shapeSplits.has(q.slot)) {
         const counts = new Map<ShapeAnswer, number>();
         for (const { state } of cands) {
@@ -398,7 +408,11 @@ export function bestQuestion(cands: Candidate[], shapes = true): Question | null
         }
         shapeSplits.set(q.slot, Math.max(...counts.values()));
       }
-      worst = shapeSplits.get(q.slot)!;
+      const shapeWorst = shapeSplits.get(q.slot)!;
+      if (shapeWorst < cands.length) {
+        question = { kind: "shape", slot: q.slot, side: questionSide(reference.puzzle, q) };
+        worst = shapeWorst;
+      }
     }
     if (worst === cands.length) continue;
     if (worst < bestWorst || (worst === bestWorst && cost < bestCost)) (best = question), (bestWorst = worst), (bestCost = cost);

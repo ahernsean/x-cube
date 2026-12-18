@@ -1425,12 +1425,15 @@ hold Next step back, which replaces them), so Next step and
   Equal components use direction order (right, left, up, down, front, back). The ring
   fits the sticker's polygon. If another piece hides the sticker in the first view,
   Lost? uses the placement editor's visibility check to find a clearer angle.
-  When candidates differ in shape at a marked spot, a sticker might have no matching
-  face in some positions. The interview can compare the held shapes instead. The halo
+  If candidates show different shapes at a tilted sticker's spot, Lost? compares the
+  whole piece there, even when a face points the same way in those shapes. The halo
   marks the piece, and gray pictures follow the view, like the placement editor's
   thumbnails. The question names a center by its two colors when it is the marked piece.
   **Neither one** is offered with two choices on tilted faces or in shape questions.
-  Older saved interviews replay their original color questions. Every Axis Cube spot
+  A tilted sticker's color question also offers **Different shape**. It shows the
+  candidate shapes for that spot, or offers **Edit puzzle** if every candidate shows
+  the same shape. Older saved answers replay with the question rules that recorded them
+  and use the new answer option for the question still waiting. Every Axis Cube spot
   holds a piece, so **No piece here** and questions about empty spots are only offered
   where the definition supplies extension spots.
   "Is there a piece here?" marks an extension spot with the halo's outline around the

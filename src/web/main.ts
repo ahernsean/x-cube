@@ -27,7 +27,7 @@ import { GUIDE_PATHS, guidePaths, turnAngle as turnAngleOf, type GuideFace, type
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, questionFace, questionSide, shapeChoices, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, questionFace, questionSide, samePieceShape, shapeChoices, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -4994,7 +4994,8 @@ function restoreDebug(json: string) {
 function restoreLost(d: any) {
   const L = d.lost;
   guide = trail.find((g) => g.start === L.shown) ?? null;
-  startLost(L.shapeQuestions === true);
+  const shapes = L.shapeQuestions;
+  startLost(shapes === "whole-piece" ? shapes : shapes === true || shapes === "missing-face" ? "missing-face" : "color-only");
   if (!lost) return setMessage("The solve is back, but Lost? couldn't be started again from it", "error");
   for (const a of L.answers) {
     if (!lost) break;
@@ -6929,8 +6930,8 @@ interface Lost {
   front: string | null;
   /** What the person told about their puzzle, as held: each answered sticker's color. */
   known: { question: Extract<Question, { kind: "color" }>; color: Color }[];
-  /** Older recordings replay their original color questions. */
-  shapeQuestions: boolean;
+  /** The question policy that was used to record the answers. */
+  shapeQuestions: ShapeQuestions;
   /** The turns followed with no slip, held as the person holds the puzzle (once known): the puzzle shown while asking. */
   expected: Candidate;
   /** Why it gave up, in words (phase "giveup"). */
@@ -6961,7 +6962,7 @@ function runLostSearch(work: () => void) {
   if (!busyWork) showBusy("Looking for your puzzle…", work);
 }
 
-function startLost(shapeQuestions = true) {
+function startLost(shapeQuestions: ShapeQuestions = "whole-piece") {
   const g = lostStep();
   if (!g) return;
   resetViewZoom();
@@ -7039,6 +7040,12 @@ function answerLost(a: string) {
   if (a === "cancel") return cancelLost();
   l.log.push(a);
   if (a === "color") return lostToEdit(l.cands[0] ?? null);
+  if (a === "different-shape" && l.phase === "ask" && l.question?.kind === "color") {
+    const q = l.question;
+    if (shapeChoices(l.cands, q.slot).size < 2) return giveUpLost("The piece on your puzzle has a different shape there.");
+    showLostQuestion(l, { kind: "shape", slot: q.slot, side: questionSide(P, q) });
+    return render();
+  }
   if (a === "empty") return giveUpLost("Your puzzle has no piece there, and every way I looked at has one.");
   if (a === "none") return giveUpLost(l.question?.kind === "shape"
     ? "None of the ways I looked at gives your puzzle that shape there."
@@ -7080,18 +7087,10 @@ function answerLost(a: string) {
 /** Asks the next question, or, with one candidate left (or none to tell the rest apart), shows it. */
 function nextLostQuestion() {
   const l = lost!;
-  l.question = bestQuestion(l.cands, l.shapeQuestions);
-  if (l.question) {
-    l.phase = "ask";
-    const q = l.question;
-    if (q.kind === "shape" && !app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
-    if (q.kind === "color" && dot(q.normal, DIRS[questionSide(P, q)]) < 1 - 1e-8 && questionFace(app.current, q) === undefined) {
-      // The reference piece has a sticker at a different angle. Show the candidate
-      // with this face so the ring and the view can point to its actual sticker.
-      showCandidate(l.cands[0]);
-    }
-    lookAtSpot(q);
-  } else if (!l.cands.length) {
+  const q = bestQuestion(l.cands, l.shapeQuestions);
+  if (q) return showLostQuestion(l, q);
+  l.question = null;
+  if (!l.cands.length) {
     return giveUpLost("None of the ways I looked at fits your answers.");
   } else {
     l.phase = "confirm";
@@ -7099,6 +7098,20 @@ function nextLostQuestion() {
     resetViewZoom();
     goToView(VIEWS.home); // the whole puzzle, to compare with theirs
   }
+  placeLostMarker();
+}
+
+function showLostQuestion(l: Lost, q: Question) {
+  l.phase = "ask";
+  l.question = q;
+  const reference = l.cands[0];
+  if (q.kind === "shape" || isTiltedQuestion(q) && l.shapeQuestions === "whole-piece") {
+    if (!samePieceShape(app.current, reference.state, q.slot)) showCandidate(reference);
+  } else if (q.kind === "color" && isTiltedQuestion(q) && questionFace(app.current, q) === undefined) {
+    // Replays can point to a face that the puzzle shown lacks.
+    showCandidate(reference);
+  }
+  lookAtSpot(q);
   placeLostMarker();
 }
 
@@ -7367,7 +7380,7 @@ function lookAtSpot(q: Question) {
   if (q.kind === "shape") {
     q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current));
   }
-  if (q.kind === "color" && dot(q.normal, DIRS[questionSide(P, q)]) < 1 - 1e-8) {
+  if (q.kind === "color" && isTiltedQuestion(q)) {
     const index = questionFace(app.current, q);
     if (index !== undefined) {
       const solids = placedFacesIn(app.current);
@@ -7402,7 +7415,7 @@ function placeLostMarker() {
     const n = new THREE.Vector3(...q.normal);
     const index = questionFace(app.current, q);
     const face = index === undefined ? undefined : P.pieces[app.current.occ[q.slot]].faces[index];
-    const tilted = dot(q.normal, DIRS[questionSide(P, q)]) < 1 - 1e-8;
+    const tilted = isTiltedQuestion(q);
     const shape = tilted && face ? guideFace(q.slot, app.current.ori[q.slot], face) : null;
     const radius = shape && face ? faceRingRadius(face.vertices) : 0.42;
     for (const [w, c] of [[0.075, 0x111111], [0.045, 0xffffff]] as const) {
@@ -7433,7 +7446,7 @@ function renderLost() {
   box.hidden = !lost;
   if (!lost) return void (lostKey = "");
   const l = lost;
-  const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}`;
+  const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
   if (key === lostKey) return;
   lostKey = key;
   let text = "";
@@ -7454,7 +7467,13 @@ function renderLost() {
   } else if (l.phase === "ask") {
     const q = l.question!;
     text = lostQuestionWords(q);
-    answers = [...answersTo(l.cands, q), ...(q.kind === "filled" ? [] : [...(canBeEmpty(P, q.slot) ? ["empty"] : []), "none"])];
+    const options = answersTo(l.cands, q);
+    const tilted = isTiltedQuestion(q);
+    answers = [
+      ...options.filter((a) => !tilted || a !== "black"),
+      ...(tilted ? ["different-shape"] : []),
+      ...(q.kind === "filled" ? [] : [...(canBeEmpty(P, q.slot) ? ["empty"] : []), "none"]),
+    ];
   } else if (l.phase === "giveup") {
     text = `I can't find how your puzzle got this way. ${l.why} Edit the puzzle on this screen to match yours, then tap Continue search, and I'll look again from there.`;
     answers = ["color"];
@@ -7466,7 +7485,8 @@ function renderLost() {
   setText($("lost-count"), l.phase === "ask" ? `Question ${l.asked + 1}` : l.phase === "giveup" ? "Not found" : "");
   const question = l.question;
   const shapes = question?.kind === "shape" ? shapeChoices(l.cands, question.slot) : null;
-  const tilted = question?.kind === "color" && dot(question.normal, DIRS[questionSide(P, question)]) < 1 - 1e-8;
+  const tilted = isTiltedQuestion(question);
+  const twoChoices = answers.filter((a) => a !== "different-shape").length === 3;
   $("lost-opts").classList.toggle("lost-shapes", !!shapes);
   setHtml($("lost-opts"), answers
     .map((a, i) => {
@@ -7480,7 +7500,8 @@ function renderLost() {
       }
       if (a === "unknown") return `<span class="lost-break"></span><button class="btn small lost-text" data-lost="unknown">I don't know</button>`;
       if (a === "empty") return `<button class="btn small lost-text" data-lost="empty">No piece here</button>`;
-      if (a === "none") return `<button class="btn small lost-text" data-lost="none">${(shapes || tilted) && answers.length === 3 ? "Neither one" : "None of these"}</button>`;
+      if (a === "different-shape") return `<button class="btn small lost-text" data-lost="different-shape">Different shape</button>`;
+      if (a === "none") return `<button class="btn small lost-text" data-lost="none">${(shapes || tilted) && twoChoices ? "Neither one" : "None of these"}</button>`;
       if (a === "color") return `<button class="btn small lost-text primary" data-lost="color">Edit puzzle</button>`;
       if (paired && (l.phase === "up" || l.phase === "front")) {
         const colors = [...a] as Color[];
@@ -10476,7 +10497,11 @@ function installProbe() {
       if (l.phase === "up") return centerColor(lostTruth.state, 2);
       if (l.phase === "front") return centerColor(lostTruth.state, 4);
       const held = holdAs([lostTruth], l.up!, l.front!)[0].state;
-      if (l.phase === "ask") return answerOf(held, l.question!) ?? (held.occ[l.question!.slot] < 0 ? "empty" : "none");
+      if (l.phase === "ask") {
+        const answer = answerOf(held, l.question!);
+        if (answer === "black" && isTiltedQuestion(l.question)) return "different-shape";
+        return answer ?? (held.occ[l.question!.slot] < 0 ? "empty" : "none");
+      }
       return held.appearanceKey() === l.cands[0].state.appearanceKey() ? "yes" : "no";
     },
     painted: (slot: string, face: string) => edit?.colors[slotByName(slot) * 6 + COMPASS_FACES.indexOf(face)] ?? null,
