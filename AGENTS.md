@@ -1408,7 +1408,10 @@ hold Next step back, which replaces them), so Next step and
   a slip's words then also say which turn was made last. It asks which center is on top
   and which faces the person, using the names from the Hold line, and rotates every
   candidate and the puzzle shown so those centers are there. The Axis Cube names both
-  colors of each center and keeps the center's orientation as part of each position.
+  colors of each center. After both names, it asks how the top center sits and then
+  how the front center sits, showing all four legal orientations in color. Each answer
+  narrows the candidates and colors that center on the puzzle in the selected orientation.
+  Earlier saved interviews replay with their original questions.
   Then it asks, one at a time, the question whose answers split the candidates left most evenly (then the spot easiest to
   look at: top, front and right before bottom and back), each saying where to look on the
   puzzle as the person holds it, by the side and its center, with no colon (`lostQuestionWords`:
@@ -1444,7 +1447,9 @@ hold Next step back, which replaces them), so Next step and
   grays are: the stickers' film made a gray seen face-on look white; so it can't be read for
   theirs) except what the person has told: the two centers in the colors named, and each
   sticker answered in its color, keyed by piece and face so it keeps its color as the view
-  turns (`lostKnown`). The turn list and the tabs are set aside, and swipes on the puzzle
+  turns (`lostKnown`). **Undo** goes back one answer in the interview, restoring
+  its question, candidates, colors and view. It also works from an interview restored
+  from debug info. The turn list and the tabs are set aside, and swipes on the puzzle
   tumble the view instead of turning. Sampled over 476 steps (two steps' slips), the
   right position is found every time, after 3.3 questions about spots on average and 6
   at most, besides the two about centers. In the shared unit samples, the Axis Cube found
