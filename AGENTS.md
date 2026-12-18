@@ -630,7 +630,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   that needs something tuned by eye, declare its settings with `tunable` rather than
   building a panel of its own, and take out the ones settled before it merges. The
   lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. How far off the sticker the step guide's plain circles run (`guide.arcCircleLift`, 0.4, group Step guide) is there for now. A change draws every step's paths again. The **FPS** switch (group Drawing,
+  Lighting), as an example of a setting in use. Two step guide settings are there for now (group Step guide): how far a piece rises on its plain circle (`guide.arcCircleLift`, 0.4) and how far inside a flying piece its path runs while it flies (`guide.arrowDepth`, 0.2). A change draws every step's paths again. The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
@@ -1235,7 +1235,15 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   where the followed sticker's path puts it, corrected evenly along the way so it starts
   and ends exactly in its spots; a piece one turn moves instead turns with its layer as one
   rigid piece, lifted off as its path is, so its middle goes around a plain circle
-  (following the sticker, a tipped Axis Cube sticker's lift moved the middle off it). A landed copy is a flying piece, not a piece of
+  (following the sticker, a tipped Axis Cube sticker's lift moved the middle off it).
+  **The path runs inside the flying piece** (`arrowDepth`): run along its outer face, a
+  path read as drawn over the piece whatever the lift, and the owner found the two hard to
+  place in depth. On a circle the piece rises the depth more than its path (each point keeps
+  `lift` for the path and `copyLift` for the piece; a path lowered instead rose too little
+  to round into its circle); on any other path the piece rides the depth farther out than its sticker's path, along that
+  sticker's facing, easing in and out over the first and last fifth of the way, so both
+  start and end exactly on the sticker as before. Where the piece is in front of the path,
+  the path is drawn faintly. A landed copy is a flying piece, not a piece of
   the puzzle: it keeps its colors whatever the step's grays, and has no glow. Only the pieces the step applies to have
   glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second

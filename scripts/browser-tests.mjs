@@ -5523,6 +5523,42 @@ labTest("guide: a piece a step only moves aside follows a neutral path from the 
   }
 });
 
+labTest("guide: a flying piece passes along its path, which runs inside it by the Debug panel's Arrow depth", async ({ page, check, probe, settle, play }) => {
+  const { next } = guideHelpers(page, settle);
+  // An X-Cube corner cycle, whose pieces are cubes with their stickers half a piece from
+  // their middles; then a U turn, which every top piece follows as a plain circle.
+  const near = async (depth, alg) => {
+    await probe("setTunable", "guide.arrowDepth", depth);
+    await settle();
+    const rows = [];
+    for (const ms of [0, 1000, 1990]) rows.push((await probe("guideAt", ms)).copies.map((c) => c.toPath));
+    return rows;
+  };
+  await play("(F' L' F) r (F' L F) r'");
+  await next();
+  const flat = await near(0), deep = await near(0.2);
+  const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.02);
+  check(flat.every((row) => row.every((v) => Math.abs(v - 0.52) < 0.02)), `at depth 0 each path runs on its piece's outer face, where its sticker is (${JSON.stringify(flat)})`);
+  check(deep[1].every((v, i) => Math.abs(flat[1][i] - 0.2 - v) < 0.03) && same(deep[0], flat[0]) && same(deep[2], flat[2]),
+    `at 0.2, halfway it runs 0.2 inside the piece, and it starts and ends on the sticker as before (${JSON.stringify(deep)})`);
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:YYCD AOBP BYLS WWGF HKZN OCFH", turns: "y U' R2", cursor: 1, solving: true, solveAnswers: {}, solveTop: 4, order: "kinds",
+    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U' R2", shown: true }] }));
+  for (let i = 0; i < 150 && !(await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
+  const g = await probe("guide");
+  check(g.arcs.length > 0 && g.arcs.every(Boolean), `each piece goes around a plain circle (${JSON.stringify(g.arcs)})`);
+  const cflat = await near(0), cdeep = await near(0.2);
+  check(cdeep[1].every((v, i) => v < cflat[1][i] - 0.04) && same(cdeep[0], cflat[0]) && same(cdeep[2], cflat[2]),
+    `on a circle too, halfway the path runs nearer the piece's middle, its ends unchanged (${JSON.stringify({ cflat, cdeep })})`);
+  // The depth lifts the piece, not the path: the path is the same circle at any depth.
+  const circle = async () => JSON.stringify((await probe("guide")).pathPoints);
+  const at02 = await circle();
+  await probe("setTunable", "guide.arrowDepth", 0);
+  await settle();
+  check(await circle() === at02, "the path itself doesn't change with the depth");
+}, { motion: true });
+
 labTest("guide: the step's grays are dark enough not to pass for white", async ({ page, check, probe, settle, play }) => {
   const { next } = guideHelpers(page, settle);
   // An edge cycle: three edges keep their colors, the rest are gray.

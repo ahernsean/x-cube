@@ -8109,11 +8109,18 @@ function placeGuideCopies(now: number) {
         const pts = r.curve.points, f = r.curve.getUtoTmapping(u) * (pts.length - 1);
         const i = Math.min(pts.length - 2, Math.floor(f)), w = f - i;
         const share = pts[i].share + (pts[i + 1].share - pts[i].share) * w;
-        const lift = pts[i].lift + (pts[i + 1].lift - pts[i].lift) * w;
+        const lift = pts[i].copyLift + (pts[i + 1].copyLift - pts[i].copyLift) * w;
         const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...r.path.spin.axis), r.path.spin.angle * share);
         r.copy.position.copy(r.startAt).addScaledVector(pts[0].out, lift).applyQuaternion(q);
         r.copy.quaternion.copy(q).multiply(r.turns[0]);
-      } else if (!r.place) r.copy.position.sub(r.sticker.clone().applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
+      } else if (!r.place) {
+        // The piece rides the arrow depth farther out than its sticker's path, along that
+        // sticker's facing, so the path runs inside it as it flies; easing in and out over
+        // the first and last fifth of the way, it starts and ends in its spots exactly.
+        const ride = arrowDepth.value * ease(Math.min(u, 1 - u) / 0.2);
+        const held = r.sticker.clone().addScaledVector(new THREE.Vector3(...r.followed), -ride);
+        r.copy.position.sub(held.applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
+      }
       r.copy.scale.setScalar(1);
     }
     if (!landing) continue;
@@ -8285,7 +8292,9 @@ const redoGuidePaths = () => {
   render();
 };
 const arcCircleLift = tunable("guide.arcCircleLift", { label: "Circle lift", group: "Step guide", default: 0.4, min: 0.02, max: 0.8, step: 0.01, onChange: redoGuidePaths,
-  help: "How far off its sticker, in pieces, the circle a piece one turn moves follows runs." });
+  help: "How far off the puzzle, in pieces, the path of a piece one turn moves rises as it goes around its circle." });
+const arrowDepth = tunable("guide.arrowDepth", { label: "Arrow depth", group: "Step guide", default: 0.2, min: 0, max: 0.5, step: 0.01, onChange: redoGuidePaths,
+  help: "How far inside a flying piece, in pieces, its path runs while it flies, so the piece passes along the path rather than over it. At 0 the path runs on the piece's outer face. On a circle the piece rises this much more than its path." });
 
 function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<typeof guideSolids> | undefined, spin?: Spin) {
   const n0 = new THREE.Vector3(...start.normal), n1 = new THREE.Vector3(...end.normal);
@@ -8437,7 +8446,11 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
   // and the way it lifts (`out`), which a full-size flying piece follows.
   const spinRoute = spin ? (() => {
     const axis = new THREE.Vector3(...spin.axis);
-    const lift = arcCircleLift.value, out = circleLift(n0, axis);
+    // The path rises by the circle lift; the piece by the arrow depth more, so the path
+    // runs inside the piece as it passes. (A path lowered instead rose too little to round
+    // into its circle: it bent over 50 degrees a stride and left its sticker at a slant.)
+    // Each point keeps both: `lift` for the path, `copyLift` for the piece.
+    const lift = arcCircleLift.value, copyLift = lift + arrowDepth.value, out = circleLift(n0, axis);
     const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
     const top = a.clone().addScaledVector(out, lift);
     const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
@@ -8458,7 +8471,7 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
       ][leg];
       const share = wide ? x / wide : 0;
       const q = new THREE.Quaternion().setFromAxisAngle(axis, sign * swing * share);
-      return Object.assign(a.clone().applyQuaternion(q).addScaledVector(out.clone().applyQuaternion(q), y), { share, lift: y, out });
+      return Object.assign(a.clone().applyQuaternion(q).addScaledVector(out.clone().applyQuaternion(q), y), { share, lift: y, copyLift: y * (copyLift / lift), out });
     });
   })() : null;
   // The arcs to start from: the short way around, and for ends on opposite sides of the
@@ -10137,7 +10150,9 @@ function installProbe() {
       placeGuideCopies(ms);
       requestDraw("probe");
       return {
-        copies: guideArrows.userData.runners.map((r: any) => ({ scale: Math.round(r.copy.scale.x * 100) / 100, off: Math.round(r.copy.position.distanceTo(r.landAt) * 100) / 100, fromStart: Math.round(r.copy.position.distanceTo(r.startAt) * 100) / 100, shown: r.copy.visible, ...(r.path.spin ? (() => {
+        copies: guideArrows.userData.runners.map((r: any) => ({ scale: Math.round(r.copy.scale.x * 100) / 100, off: Math.round(r.copy.position.distanceTo(r.landAt) * 100) / 100, fromStart: Math.round(r.copy.position.distanceTo(r.startAt) * 100) / 100, shown: r.copy.visible,
+          // How near its path passes to the copy's middle (half a piece: on its outer face).
+          toPath: r.curve ? Math.round(Math.min(...r.curve.getSpacedPoints(200).map((q: any) => q.distanceTo(r.copy.position))) * 100) / 100 : null, ...(r.path.spin ? (() => {
           // For a piece one turn moves: whether the copy has turned only about that turn's
           // axis, and how far its middle is along the axis from where it started.
           const axis = new THREE.Vector3(...r.path.spin.axis);
