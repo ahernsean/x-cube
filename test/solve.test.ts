@@ -479,14 +479,15 @@ test("solve: sampled 3x3x3 steps, turns and goals match the guide before it was 
     const top = i % 2 ? "W" : undefined;
     // Corner steps have since named the centers around their corners, which they keep in
     // color (tested below); with those left out, the plans are as they were.
-    // The lessons' goals have since said what their turns do rather than repeat the stage
-    // (tested in cube3.test.ts), so they are left out too.
+    // The lessons' goals have since said what their turns do rather than repeat the stage,
+    // and a piece lands only if it stays solved to the end of its step (both tested on their
+    // own), so goals and lands are left out too.
     const before = (key: string, v: any) =>
-      key === "goal" && typeof v === "string" && v !== "" ? "" :
+      key === "goal" && typeof v === "string" && v !== "" ? "" : key === "lands" ? [] :
       v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
     plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
-  assert.equal(plans.digest("hex"), "56e97c7a704c6a6984334aee2903c8346ead8240d292c531391195ac141920f4");
+  assert.equal(plans.digest("hex"), "50e5fb7b48c99705a635462a4925e1be34737d0f785d57dadd6005b24fb49ca3");
 });
 
 test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {
