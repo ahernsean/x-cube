@@ -299,17 +299,19 @@ mechanism and the method's wording and questions. It solves the starting layer's
 edges and corners, then the side edges. On the last layer it orients the edges,
 places and orients the corners, then places the edges. It works with each piece's
 identity and orientation. The Axis Cube starts with whichever two-color center
-is on top and names layers and holds by both colors. Its first layer's edges are solved
-with that center turned into place too (`withCenter`), as a person starts from the
-center and brings the edges into line with it: solved only against the side centers,
-the edges were left a quarter turn out from the center they ring, which the owner saw as
-not solved at all. With the edges solved and the center out, that takes a few turns (the
-owner's way: `L2 R2 F2 B2` takes the edges down, `U` turns the center, and the half
-turns bring the edges back). Only with the whole first layer solved already is the
-center left to the center steps, since turning it would undo the layer and everything
-after (two centers a quarter turn out is one 8-turn algorithm). No later step
-turns that center, and the solve is no longer (143 turns on average over 20 shuffles,
-145 before). The edges' search (`shortestPoseRoute`) counts each piece only in the poses
+is on top and names layers and holds by both colors. On both puzzles the first layer
+is built around its own center alone (`turnable`): its edges in order around that center,
+then its corners, with the whole layer at any of the four turns about its axis, since the
+side centers don't matter until the layer is done (the owner's words). Then one step
+(`cubeTopAlign`, `align`) turns the layer to line it up with the side centers. On the Axis
+Cube the top center is turned into place with the edges (`withCenter`), as a person starts
+from the center and brings the edges into line with it: the edges left a quarter turn out
+from the center they ring looked not solved at all to the owner. With the edges done and
+the center out, that takes a few turns (the owner's way: `L2 R2 F2 B2` takes the edges
+down, `U` turns the center, and the half turns bring the edges back). Only with the whole
+first layer done already is the center left to the center steps, since turning it would
+undo the layer and everything after (two centers a quarter turn out is one 8-turn
+algorithm). No later step turns that center. The edges' search (`shortestPoseRoute`) counts each piece only in the poses
 it can reach (a center, 4) and passes over states that a pair of the pieces alone
 couldn't finish within the fewest moves, which finds the same routes in a fraction of
 the time. It orients the centers after
@@ -325,7 +327,8 @@ plans a solve.
 
 A layer step marks a piece as landing (a ring in the guide) where the step ends with it
 solved as a person sees it: in place and turned, with the center it is placed against
-turned into place too. Only a step's start and end count (the end justifies the means,
+turned into place too (in the first layer, in place around the layer's center, whichever
+way the side centers face). Only a step's start and end count (the end justifies the means,
 the owner's words): a piece moved out on the way and put back lands, and one in its final
 spot beside a center still a quarter turn out doesn't.
 

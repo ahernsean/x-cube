@@ -12,7 +12,7 @@ import { xcubeMethod } from "./solve-xcube.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */
 export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges"
-  | "cubeTopEdges" | "cubeTopCorners" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
+  | "cubeTopEdges" | "cubeTopCorners" | "cubeTopAlign" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
   | "cubeCenters" | "cubeFinalCenters" | "cubeBottomCornerPositions" | "cubeBottomCornerOrientation" | "cubeBottomEdgePositions";
 
 /**

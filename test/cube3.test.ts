@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, NUM_ROT, ROTATIONS } from "../src/core/geometry.ts";
-import { CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
 import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
@@ -271,7 +271,7 @@ test("cube3 editor: turn constraints distinguish a corner twist, an odd swap and
 test("cube3 solver: all seven stages preserve earlier goals across regrips", () => {
   const scramble = "L L2 R2 U L U D2 B' L' B2 R D2 U D' D' F2 R2 B R' D'";
   const stages = [
-    "cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
+    "cubeTopEdges", "cubeTopCorners", "cubeTopAlign", "cubeSideEdges", "cubeBottomEdgeOrientation",
     "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions",
   ];
   for (const grip of ["", "z x"]) {
@@ -282,9 +282,18 @@ test("cube3 solver: all seven stages preserve earlier goals across regrips", () 
     const topEdges = groups("edge", 1), topCorners = groups("corner", 1), sideEdges = groups("edge", 0);
     const bottomEdges = groups("edge", -1), bottomCorners = groups("corner", -1);
     let checkState = st;
-    const correct = (slots: number[]) => slots.every((s) => checkState.occ[s] === target.occ[s] && checkState.ori[s] === target.ori[s]);
+    const correctIn = (state: State, slots: number[]) => slots.every((s) => state.occ[s] === target.occ[s] && state.ori[s] === target.ori[s]);
+    const correct = (slots: number[]) => correctIn(checkState, slots);
+    // The first layer is built around its own center alone, so until it is lined up with the
+    // side centers it may be any number of turns of the top layer away from solved.
+    const lined = () => completed >= stages.indexOf("cubeTopAlign");
+    const upToTurn = (slots: number[]) => lined() ? correct(slots) : ["", "U", "U2", "U'"].some((turn) => {
+      const turned = checkState.clone();
+      applyTurns(turned, parseAlg(turn, CUBE3));
+      return correctIn(turned, slots);
+    });
     const goals = [
-      () => correct(topEdges), () => correct(topCorners), () => correct(sideEdges),
+      () => upToTurn(topEdges), () => upToTurn([...topEdges, ...topCorners]), () => correct([...topEdges, ...topCorners]), () => correct(sideEdges),
       () => bottomEdges.every((s) => checkState.colorAt(s, 3) === target.colorAt(s, 3)),
       () => bottomCorners.every((s) => checkState.occ[s] === target.occ[s]),
       () => correct(bottomCorners), () => correct(bottomEdges),
@@ -342,11 +351,10 @@ test("cube3 solver: the lesson route keeps setups short and named algorithms int
 test("cube3 solver: stop a lesson as soon as its named edge is placed", () => {
   const st = decodeState("C1:ThJvZjWmPsUpAtSkXhBrNoHmEjVrDjMjLlIpFoRsOuKsYvGrQvCw-1251b961");
   const lessons = [...planLessons(st, "kinds", "B")];
-  assert.equal(lessons[0].alg, "D2 R2");
-  assert.equal(lessons[1].alg, "F");
-  assert.match(lessons[1].goal, /red-blue edge/);
-  assert.equal(lessons[2].alg, "D' L2");
-  assert.match(lessons[2].goal, /white-blue edge/);
+  const edges = lessons.filter((l) => l.stage === "cubeTopEdges");
+  assert.deepEqual(edges.map((l) => l.alg), ["D R", "U", "L", "R"]);
+  assert.match(edges[2].goal, /^Solve the white-blue edge$/);
+  assert.match(edges[3].goal, /^Solve the yellow-blue edge$/);
   for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
   assert.ok(isSolved(st));
 });
@@ -369,10 +377,11 @@ test("cube3 solver: a checkpoint marks every piece it leaves solved as landing, 
   // The owner's debug session: the cross's last turn, U, puts all four edges in place, one
   // of which was solved before the cross began and was moved out and back.
   const lessons = [...planLessons(decodeState("C1:ThDlZjQsMcWkXcSnGbYwVxOqPuKuHwEsUjIpBhRsFhNwLwAjJjCk-a2488f87"), "kinds", "O")];
-  assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2 F", "U"]);
-  assert.equal(lessons[3].moved.length, 4);
-  assert.deepEqual([...lessons[3].lands].sort(), lessons[3].moved.map(([from]) => from).sort());
-  assert.equal(lessons[3].goal, "Turn the top layer: the four edges already in order around it turn into place together");
+  // The cross is built around the top center alone, so the edges need not line up with the
+  // side centers: U2 turns three edges already in order around it into place together.
+  assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2", "F"]);
+  assert.equal(lessons[2].lands.length, 3);
+  assert.equal(lessons[2].goal, "Turn the top layer: the three edges already in order around it turn into place together");
   // In every stage that solves its pieces, its last checkpoint lands every piece it moves.
   const finishing = new Set(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"]);
   for (const scramble of ["R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'", "B R2 D' L F2 U' R B'"]) {
@@ -430,11 +439,33 @@ test("cube3 solver: a checkpoint marks a piece as landing only when it is solved
       const home = CUBE3.pieces[id].home;
       const centers = (s: State) => [0, 1, 2, 3, 4, 5].map((d) => s.colorAt(CUBE3.slotAt([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][d] as [number, number, number]), d));
       const c = centers(next);
+      // The first layer is built around its own center alone: only its face toward that center counts.
+      const firstLayer = step.stage === "cubeTopEdges" || step.stage === "cubeTopCorners";
       for (let d = 0; d < 6; d++) {
+        if (firstLayer && d !== 2) continue;
         const color = next.colorAt(to, d);
         if (color) assert.equal(color, c[d], `${step.alg}: a piece marked as landing shows the center's color on every face (piece ${id}, home ${home})`);
       }
     }
     applyTurns(st, step.turns);
+  }
+});
+
+test("cube3 solver: the first layer is built around its own center, then turned to line up with the side centers", () => {
+  // A solved puzzle with its top layer turned: the first layer is already done, only lined up wrong.
+  for (const P of [CUBE3, AXIS_CUBE]) {
+    const turned = State.solved(P);
+    applyTurns(turned, parseAlg("U", P));
+    const lessons = [...planLessons(turned)];
+    assert.deepEqual(lessons.map((l) => [l.stage, l.alg]), [["cubeTopAlign", "U'"]], P.name);
+    assert.match(lessons[0].goal, /line it up with the side centers/);
+    // The cross is made with the layer a turn away from the side centers, which a last U fixes.
+    const st = State.solved(P);
+    applyTurns(st, parseAlg("U' R U R'", P));
+    const steps = [...planLessons(st)];
+    assert.deepEqual(steps.map((l) => l.stage), ["cubeTopEdges", "cubeTopEdges", "cubeTopAlign"], P.name);
+    assert.equal(steps.at(-1)!.alg, "U");
+    for (const step of steps) applyTurns(st, step.turns);
+    assert.ok(isSolved(st), P.name);
   }
 });

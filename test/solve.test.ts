@@ -150,10 +150,10 @@ test("solve: the grid guides keep their operation order, lesson counts and turn 
       ],
     },
     {
-      state: cube3, mode: "kinds", lessons: 31, turns: 108,
+      state: cube3, mode: "kinds", lessons: 34, turns: 110,
       operations: [
-        "cubeTopEdges:6 cubeTopCorners:23 regrip:1 cubeSideEdges:34 cubeBottomEdgeOrientation:7",
-        "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:17 cubeBottomEdgePositions:11",
+        "regrip:1 cubeTopEdges:5 regrip:1 cubeTopCorners:19 cubeTopAlign:1 regrip:2 cubeSideEdges:44 cubeBottomEdgeOrientation:7",
+        "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:9 cubeBottomEdgePositions:12",
       ],
     },
   ] as const;
@@ -467,27 +467,26 @@ test("solve: every method solves sampled positions and lessons change only the n
   assert.ok(sawEarlyCenters && sawFinalCenters);
 });
 
-test("solve: sampled 3x3x3 steps, turns and goals match the guide before it was shared", () => {
+test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
   let seed = 9382;
   const rand = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
-  // Both operation and lesson plans from the pre-Axis guide revision.
+  // Both operation and lesson plans, since the first layer was built around its own center
+  // and then lined up with the side centers (which changed the plans from the guide before it
+  // was shared).
   const plans = createHash("sha256");
   for (let i = 0; i < 12; i++) {
     const st = State.solved(CUBE3);
     const alg = Array.from({ length: 25 }, () => "RLUDFBMESxyz"[rand(12)] + ["", "2", "'"][rand(3)]).join(" ");
     applyTurns(st, parseAlg(alg, CUBE3));
     const top = i % 2 ? "W" : undefined;
-    // Corner steps have since named the centers around their corners, which they keep in
-    // color (tested below); with those left out, the plans are as they were.
-    // The lessons' goals have since said what their turns do rather than repeat the stage,
-    // and a piece lands only if it stays solved to the end of its step (both tested on their
-    // own), so goals and lands are left out too.
+    // The corner steps' reference centers, goals and lands are tested on their own, so they
+    // are left out.
     const before = (key: string, v: any) =>
       key === "goal" && typeof v === "string" && v !== "" ? "" : key === "lands" ? [] :
       v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
     plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
-  assert.equal(plans.digest("hex"), "50e5fb7b48c99705a635462a4925e1be34737d0f785d57dadd6005b24fb49ca3");
+  assert.equal(plans.digest("hex"), "e5655737a571fe5e39886d1cd03525e0c6ac6db83001a0ace075520da1e98d07");
 });
 
 test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {
@@ -520,16 +519,17 @@ test("solve: the Axis Cube's first layer edges line up with the center on top, w
   const steps = [...planSteps(st, "kinds", top)];
   const up = AXIS_CUBE.slotAtXYZ(0, 1, 0);
   const center = st.occ[up];
-  const edges = steps.filter((step) => step.stage === "cubeTopEdges");
-  assert.ok(edges.length > 0 && steps.slice(0, edges.length).every((step) => step.stage === "cubeTopEdges"));
-  for (const step of edges) applyTurns(st, step.turns);
+  // The edges' steps, with any regrip before or among them.
+  const end = steps.map((step) => step.stage).lastIndexOf("cubeTopEdges") + 1;
+  assert.ok(end > 0 && steps.slice(0, end).every((step) => ["cubeTopEdges", "regrip"].includes(step.stage)));
+  for (const step of steps.slice(0, end)) applyTurns(st, step.turns);
   assert.equal(st.occ[up], center);
   for (const [x, z] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
     assert.equal(st.ori[AXIS_CUBE.slotAtXYZ(x, 1, z)], st.ori[up], `the edge at ${x},${z} is turned as the center is`);
   }
   // Each later step keeps those edges solved, so the center still turns as they do.
   const ring = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, z]) => st.occ[AXIS_CUBE.slotAtXYZ(x, 1, z)]);
-  for (const step of steps.slice(edges.length)) {
+  for (const step of steps.slice(end)) {
     applyTurns(st, step.turns);
     const turned = st.ori[st.occ.indexOf(center)];
     if (step.stage.startsWith("cubeTop") || step.stage === "cubeSideEdges" || step.stage === "regrip") {
