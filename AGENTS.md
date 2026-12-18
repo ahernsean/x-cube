@@ -544,6 +544,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   the new version the same JSON, put back as Paste debug info does, so a solve goes on from
   the same step without asking; where that fails, or a page from before handed over only the
   position (which lost a solve in progress), the copy kept on the device is offered.
+- **Dialogs** (the "End the solve in progress?" question and the restart dump's "Pick up where
+  you left off?"): drawn over everything in the Lab, at the page's top level, outside every
+  column (inside the 3D view's column, sticky on a wide screen, the panels drew over one), with a
+  gray backdrop (`modal-backdrop`) over the rest, which pulls the eye to the dialog and takes
+  every tap meanwhile: a tap on it is a No (Keep solving, or Start fresh).
 - **Busy notice:** a dark pill in the middle of the 3D view saying what the Lab is doing
   ("Loading the Axis Cube…"), for work that may block the page ("Never look frozen" above).
   `showBusy` puts it up and asks for the view to be drawn; it fades in only after

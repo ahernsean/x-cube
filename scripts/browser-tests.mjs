@@ -1827,6 +1827,7 @@ labTest("guide: start-of-solve answers apply to the chosen puzzle and survive de
   await page.selectOption("#puzzle-picker", "cube3");
   await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle());
+  if (await page.locator("#resume").isVisible()) await page.click("#resume-no");
   await showSolve();
   check(await top.getAttribute("aria-pressed") === "true", "the last answer is remembered after a reload without resuming the solve");
 
@@ -6076,14 +6077,15 @@ labTest("lost: after Edit puzzle, Continue search finds the slip from the puzzle
 
 labTest("lost: Lost? asked while End the solve? waits takes that question away", async ({ page, check, probe, settle, play }) => {
   // A question left open ("End the solve in progress?", here from Reset), then Lost?: the
-  // question goes, or answering it later would start something under the interview.
+  // question goes, or answering it later would start something under the interview. The
+  // question's backdrop keeps a finger off Lost?, so the button is clicked from script.
   await play("R U");
   await page.click(`[data-tab="solve"]`);
   await page.click("#next-step");
   await settle();
   await page.evaluate(() => document.getElementById("reset").click());
   const asked = !(await page.$eval("#confirm", (e) => e.hidden));
-  await page.click("#lost");
+  await page.evaluate(() => document.getElementById("lost").click());
   await settle();
   const state = { confirm: !(await page.$eval("#confirm", (e) => e.hidden)), lost: !!(await probe("lost")) };
   check(asked && !state.confirm && state.lost, `the old question goes away when Lost? starts (${JSON.stringify({ asked, ...state })})`);
@@ -6741,3 +6743,33 @@ labTest(
     },
   },
 );
+
+for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+  labTest(`dialog: a question is drawn over everything, with the rest dimmed, and a tap on the rest is a No (${viewport.width} px)`, async ({ page, check, settle, play }) => {
+    // On a wide screen the panels' column drew over it: the 3D view's column, sticky, held it.
+    await play("R U");
+    await page.evaluate(() => document.getElementById("next-step").click());
+    await settle();
+    await page.evaluate(() => document.getElementById("shuffle").click());
+    const seen = await page.evaluate(() => {
+      const dialog = document.getElementById("confirm"), r = dialog.getBoundingClientRect();
+      const points = [];
+      for (const fx of [0.05, 0.5, 0.95]) for (const fy of [0.1, 0.5, 0.9]) points.push([r.left + fx * r.width, r.top + fy * r.height]);
+      const onDialog = points.every(([x, y]) => dialog.contains(document.elementFromPoint(x, y)));
+      // Every control outside it is under the backdrop.
+      const outside = ["#save-name", "#scene", "#shuffle", "#next-step"].map((sel) => document.querySelector(sel)).filter((e) => e.getClientRects().length)
+        .map((e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })
+        .filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight)
+        .map(([x, y]) => document.elementFromPoint(x, y)?.id);
+      const dim = document.getElementById("modal-backdrop") ? getComputedStyle(document.getElementById("modal-backdrop")).backgroundColor : "";
+      return { shown: !dialog.hidden, onDialog, outside, dim };
+    });
+    check(seen.shown && seen.onDialog, `the question shows, and nothing is drawn over it (${JSON.stringify(seen)})`);
+    check(seen.outside.length > 0 && seen.outside.every((id) => id === "modal-backdrop") && /rgba\(0, 0, 0, 0\.\d+\)/.test(seen.dim),
+      `the rest of the Lab is dimmed under a backdrop that takes its taps (${JSON.stringify(seen)})`);
+    await page.mouse.click(5, viewport.height - 5);
+    await settle();
+    const after = await page.evaluate(() => ({ dialog: document.getElementById("confirm").hidden, backdrop: document.getElementById("modal-backdrop").hidden, solving: JSON.parse(window.xcubeProbe.debugInfo()).solving }));
+    check(after.dialog && after.backdrop && after.solving, `a tap on the dimmed rest closes it as Keep solving (${JSON.stringify(after)})`);
+  }, { context: { viewport } });
+}

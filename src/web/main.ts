@@ -5403,6 +5403,9 @@ function bindUI() {
   });
   $("confirm-yes").addEventListener("click", () => answerConfirm(true));
   $("confirm-no").addEventListener("click", () => answerConfirm(false));
+  // A tap on the dimmed rest of the Lab is a No: nothing changes (the restart dump's offer
+  // closes on its own pointerdown, as Start fresh).
+  $("modal-backdrop").addEventListener("click", () => { if (!$("confirm").hidden) answerConfirm(false); });
   $("alg").addEventListener("input", () => render());
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]"))
     b.addEventListener("click", () => {
@@ -6472,6 +6475,10 @@ let guideArrows: any = null;
  * an algorithm, clearing the turn list). During a solve it asks first, and ends the solve.
  */
 let confirmAction: (() => void) | null = null;
+/** The gray backdrop shows while a dialog is open (a question waiting, or the restart dump's offer). */
+function syncBackdrop() {
+  $("modal-backdrop").hidden = $("confirm").hidden && $("resume").hidden;
+}
 function endingSolve(action: () => void) {
   if (!solving) return action();
   confirmAction = () => {
@@ -6479,10 +6486,12 @@ function endingSolve(action: () => void) {
     action();
   };
   $("confirm").hidden = false;
+  syncBackdrop();
   ($("confirm-yes") as HTMLButtonElement).focus();
 }
 function answerConfirm(yes: boolean) {
   $("confirm").hidden = true;
+  syncBackdrop();
   const act = confirmAction;
   confirmAction = null;
   if (yes && act) act();
@@ -10449,10 +10458,12 @@ function offerSession() {
   sessionOffered = true;
   $("resume-what").textContent = `${what} · ${keptTime(saved.savedAt)}`;
   $("resume").hidden = false;
+  syncBackdrop();
   const close = (pick: boolean) => {
     if (!sessionOffered) return;
     sessionOffered = false;
     $("resume").hidden = true;
+    syncBackdrop();
     document.removeEventListener("pointerdown", outside, true);
     if (pick) restoreDebug(saved!.json);
     else saveSession(true);
