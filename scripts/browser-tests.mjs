@@ -6460,6 +6460,7 @@ labTest("lost: Different shape offers the one-color corner in a saved Axis Cube 
   assert.equal((await probe("lostRing"))?.slot, "UFR");
   assert.equal(stickers(shown.occ[corner]), 3, "the old interview points to a three-color corner");
   assert.equal(await page.locator('#lost-opts [data-lost="black"]').count(), 0);
+  const before = await probe("lost");
 
   await page.getByRole("button", { name: "Different shape", exact: true }).click();
   await settle();
@@ -6469,6 +6470,11 @@ labTest("lost: Different shape offers the one-color corner in a saved Axis Cube 
   const ids = await choices.evaluateAll((cards) => cards.map((card) => Number(card.dataset.piece)));
   assert.deepEqual(ids.map(stickers), [3, 1]);
   assert.equal(await page.locator('#lost-opts [data-lost="none"]').textContent(), "Neither one");
+  await page.click("#lost-undo");
+  await settle();
+  assert.deepEqual(await probe("lost"), before, "Undo backs out of the shape chooser");
+  await page.getByRole("button", { name: "Different shape", exact: true }).click();
+  await settle();
   await page.locator(`#lost-opts .lost-shape[data-piece="${ids[1]}"]`).click();
   await settle();
   assert.equal(stickers(decodeState(await probe("state")).occ[corner]), 1, "the sketch selects the one-color corner");

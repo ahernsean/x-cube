@@ -4557,7 +4557,7 @@ function infoHelp(): string[] {
     gestures,
     labels,
     "<strong>During a solve step</strong>, only the pieces the step applies to keep their colors; gray ones end the step just as they started, and dark gray ones may end up anywhere. Each colored piece has a path from one of its stickers, in that sticker's color, to where that sticker will be, and a small copy of the piece flies along it. A solid path that ends in a ring: the piece ends up solved. A dashed path: it is passing through and moves again later. A solid path with no ring: a shape or core step moves it, and it is solved later.",
-    'If your puzzle goes another way, tap <span class="ui-name">Lost?</span>. Name the centers on top and facing you, then check the stickers marked by the ring. If pictures appear, choose the one that matches the piece marked by the halo. <span class="ui-name">Yes</span> loads the turns to get back on track when the puzzles match.',
+    'If your puzzle goes another way, tap <span class="ui-name">Lost?</span>. Name the centers on top and facing you, then check the stickers marked by the ring. If pictures appear, choose the one that matches the piece marked by the halo. <span class="ui-name">Undo</span> goes back one answer. <span class="ui-name">Yes</span> loads the turns to get back on track when the puzzles match.',
   ];
 }
 let infoKey = "";
@@ -5361,7 +5361,7 @@ function bindUI() {
     if (!b) return;
     const interview = lost;
     const answer = b.dataset.lost!;
-    if (answer !== "cancel" && (interview?.phase === "last" || interview?.phase === "front")) {
+    if (answer !== "cancel" && answer !== "undo" && (interview?.phase === "last" || interview?.phase === "front")) {
       runLostSearch(() => { if (lost === interview) answerLost(answer); });
     } else answerLost(answer);
   });
@@ -6928,6 +6928,7 @@ interface Lost {
   phase: "last" | "up" | "front" | "ask" | "confirm" | "giveup";
   up: string | null;
   front: string | null;
+  undo: LostAnswerSnapshot[];
   /** What the person told about their puzzle, as held: each answered sticker's color. */
   known: { question: Extract<Question, { kind: "color" }>; color: Color }[];
   /** The question policy that was used to record the answers. */
@@ -6945,6 +6946,13 @@ interface Lost {
   /** The turn list, the cursor, the steps so far and the step shown, as they were: Cancel and No go back to them. */
   saved: { history: Turn[]; cursor: number; trail: Guide[]; guide: Guide | null; guideLine: string };
 }
+interface LostAnswerSnapshot {
+  interview: Omit<Lost, "undo">;
+  history: Turn[];
+  cursor: number;
+  view: Quat;
+}
+
 let lost: Lost | null = null;
 /** The probe's pick of the person's puzzle, by the turns made. */
 let lostTruth: Candidate | null = null;
@@ -6987,6 +6995,7 @@ function startLost(shapeQuestions: ShapeQuestions = "whole-piece") {
     phase: g.step.turns.length > 1 ? "last" : "up",
     up: null,
     front: null,
+    undo: [],
     known: [],
     shapeQuestions,
     log: [],
@@ -7034,11 +7043,27 @@ function showCandidate(c: Candidate) {
 
 const LOST_ANSWER_NAME: Record<string, string> = { ...Object.fromEntries(Object.entries(COLORS).map(([c, v]) => [c, v.name[0].toUpperCase() + v.name.slice(1)])), black: "No sticker", yes: "Yes", no: "No, it's empty" };
 
+function undoLost(l: Lost) {
+  const previous = l.undo.pop();
+  if (!previous) return;
+  lost = { ...previous.interview, undo: l.undo };
+  app.history = previous.history;
+  jump(previous.cursor);
+  goToView(previous.view, LOST_VIEW_MS_PER_QUARTER);
+  placeLostMarker();
+  lostKey = "";
+  render();
+}
+
 function answerLost(a: string) {
   const l = lost;
   if (!l) return;
   if (a === "cancel") return cancelLost();
-  l.log.push(a);
+  if (a === "undo") return undoLost(l);
+  const { undo, ...interview } = l;
+  const view = tween?.to ?? pivot.quaternion;
+  undo.push({ interview, history: app.history, cursor: app.cursor, view: [view.x, view.y, view.z, view.w] });
+  l.log = [...l.log, a];
   if (a === "color") return lostToEdit(l.cands[0] ?? null);
   if (a === "different-shape" && l.phase === "ask" && l.question?.kind === "color") {
     const q = l.question;
@@ -7072,7 +7097,7 @@ function answerLost(a: string) {
   } else if (l.phase === "ask" && l.question) {
     const q = l.question;
     if (q.kind === "shape" && !app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
-    if (q.kind === "color" && a in COLORS) l.known.push({ question: q, color: a as Color });
+    if (q.kind === "color" && a in COLORS) l.known = [...l.known, { question: q, color: a as Color }];
     l.cands = narrow(l.cands, q, a as Answer);
     if (q.kind === "shape" && l.cands.length && !app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
     l.asked++;
@@ -7446,6 +7471,7 @@ function renderLost() {
   box.hidden = !lost;
   if (!lost) return void (lostKey = "");
   const l = lost;
+  ($("lost-undo") as HTMLButtonElement).disabled = !l.undo.length;
   const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
   if (key === lostKey) return;
   lostKey = key;
