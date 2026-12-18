@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { isHomeX, isSolved } from "../src/core/analyze.ts";
 import { fitColors, visibleColors } from "../src/core/edit.ts";
 import { DIRS } from "../src/core/geometry.ts";
-import { parseAlg } from "../src/core/notation.ts";
+import { formatAlg, parseAlg } from "../src/core/notation.ts";
 import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
 import { METHODS, nextStep, planLessons, planSteps, readSolveAnswers, solveContext, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
@@ -141,7 +141,7 @@ test("solve: the grid guides keep their operation order, lesson counts and turn 
       ],
     },
     {
-      state: xcube, mode: "layers", lessons: 34, turns: 201,
+      state: xcube, mode: "layers", lessons: 34, turns: 200,
       operations: [
         "hold:1 coreTop:1 regrip:1 coreTop:1 coreTop:3 coreTop:3 coreTopC:3 regrip:1 coreTopC:3 coreTopC:7",
         "regrip:1 coreMiddle:5 coreMiddle:6 coreMiddle:7 coreBottom:8 coreBottomC:7 regrip:1 coreBottomC:9",
@@ -150,7 +150,7 @@ test("solve: the grid guides keep their operation order, lesson counts and turn 
       ],
     },
     {
-      state: cube3, mode: "kinds", lessons: 34, turns: 110,
+      state: cube3, mode: "kinds", lessons: 33, turns: 109,
       operations: [
         "regrip:1 cubeTopEdges:5 regrip:1 cubeTopCorners:19 cubeTopAlign:1 regrip:2 cubeSideEdges:44 cubeBottomEdgeOrientation:7",
         "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:9 cubeBottomEdgePositions:12",
@@ -164,7 +164,9 @@ test("solve: the grid guides keep their operation order, lesson counts and turn 
     const checkpoints = [...planLessons(state, mode)];
     assert.equal(checkpoints.length, lessons, name);
     assert.equal(checkpoints.reduce((sum, step) => sum + step.turns.length, 0), turns, name);
-    assert.deepEqual(checkpoints.flatMap((s) => s.turns), steps.flatMap((s) => s.turns), name);
+    // The same turns, except that regrips in a row are made as one.
+    const notGrip = (list: SolveStep[]) => formatAlg(list.filter((s) => s.stage !== "regrip").flatMap((s) => s.turns), state.puzzle).replace(/[xyz]['2]? ?/g, "");
+    assert.equal(notGrip(checkpoints), notGrip(steps), name);
   }
 });
 
@@ -471,8 +473,8 @@ test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
   let seed = 9382;
   const rand = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
   // Both operation and lesson plans, since the first layer was built around its own center
-  // and then lined up with the side centers (which changed the plans from the guide before it
-  // was shared).
+  // and then lined up with the side centers, and regrips in a row became one (which changed
+  // the plans from the guide before it was shared).
   const plans = createHash("sha256");
   for (let i = 0; i < 12; i++) {
     const st = State.solved(CUBE3);
@@ -486,7 +488,7 @@ test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
       v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
     plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
-  assert.equal(plans.digest("hex"), "e5655737a571fe5e39886d1cd03525e0c6ac6db83001a0ace075520da1e98d07");
+  assert.equal(plans.digest("hex"), "b66b0cfd386663d2c65e3c95a5e9115433e288e5759f018ae9d9d58279664b3a");
 });
 
 test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {

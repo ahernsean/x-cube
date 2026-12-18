@@ -1,7 +1,7 @@
 // Shared solve guide. Puzzle methods supply their stages and how to hold the puzzle.
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
-import { formatAlg, parseAlg } from "./notation.ts";
+import { formatAlg, parseAlg, simplify } from "./notation.ts";
 import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
@@ -227,8 +227,54 @@ export function* planSteps(start: State, mode: Mode = "kinds", top = METHODS.get
   if (!isSolved(st)) throw new Error("the method finished without solving the puzzle");
 }
 
-/** Present one algorithm or short positioning sequence at a time. */
+/**
+ * Present one algorithm or short positioning sequence at a time. Regrips in a row are one
+ * regrip, in the fewest turns that hold the puzzle the same way (y' y' is y2, x' x2 is x),
+ * and one that comes to nothing is left out.
+ */
 export function* planLessons(start: State, mode: Mode = "kinds", top?: SolveAnchor): Generator<SolveStep, void, void> {
+  const st = start.clone();
+  let grip: Turn[] = [];
+  for (const lesson of lessonsApart(start, mode, top)) {
+    if (lesson.stage === "regrip") {
+      grip.push(...lesson.turns);
+      continue;
+    }
+    grip = shortestGrip(st, grip);
+    if (grip.length) {
+      yield regripStep(st, METHODS.get(st.puzzle)!, grip);
+      applyTurns(st, grip);
+      grip = [];
+    }
+    applyTurns(st, lesson.turns);
+    yield lesson;
+  }
+  grip = shortestGrip(st, grip);
+  if (grip.length) yield regripStep(st, METHODS.get(st.puzzle)!, grip);
+}
+
+/** Tilts, then spins: every way of holding a puzzle is one of each at most. */
+const GRIP_TILTS = ["", "x2", "x", "x'", "z", "z'", "z2"], GRIP_SPINS = ["", "y", "y'", "y2"];
+
+/**
+ * The fewest turns of the whole puzzle with the same effect as grip, x before z and a
+ * tilt before a spin on a tie (the owner flips with x2 more often than z2).
+ */
+function shortestGrip(st: State, grip: readonly Turn[]): Turn[] {
+  const target = st.clone();
+  applyTurns(target, grip);
+  const same = (s: State) => s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
+  const ways = GRIP_TILTS.flatMap((tilt) => GRIP_SPINS.map((spin) => parseAlg(`${tilt} ${spin}`, st.puzzle)))
+    .sort((a, b) => a.length - b.length);
+  for (const way of ways) {
+    const held = st.clone();
+    applyTurns(held, way);
+    if (same(held)) return way;
+  }
+  return simplify(grip);
+}
+
+function* lessonsApart(start: State, mode: Mode, top?: SolveAnchor): Generator<SolveStep, void, void> {
   const st = start.clone();
   for (const operation of planSteps(start, mode, top)) {
     const { lessons, lessonFocus, lessonSolved, ...step } = operation;

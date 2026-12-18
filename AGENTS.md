@@ -254,7 +254,10 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   `nextStep` gives it as a **regrip step** of its own first (stage `regrip`, its goal
   naming the center that ends up up or in front: "Flip the puzzle over, so yellow is up";
   "Rotate the puzzle, so blue is in front"), and the step after it is found again
-  from the regripped position. So every other step's goal, turns and paths are for one
+  from the regripped position. Regrips in a row (a regrip step, then a step's own turn of
+  the whole puzzle) are given as one, in the fewest turns that hold the puzzle the same way,
+  a tilt then a `y` at most (`y' y'` is `y2`, `x' x2` is `x`, `x2 y2` is `z2`; `planLessons`,
+  on every puzzle). So every other step's goal, turns and paths are for one
   way of holding the puzzle, and its `regrip` is "" (should that fresh step want a regrip
   of its own, the step keeps its regrip instead; no sampled solve has needed it). About
   11 regrip steps a solve top to bottom, 7 corners then edges, in 25 sampled shuffles;

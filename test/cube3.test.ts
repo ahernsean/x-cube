@@ -10,7 +10,7 @@ import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
-import { planLessons, readSolveAnswers, solveContext, solveSteps } from "../src/core/solve.ts";
+import { planLessons, readSolveAnswers, solveContext, solveSteps, type SolveStep } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
 
 const after = (alg: string) => {
@@ -339,7 +339,13 @@ test("cube3 solver: the lesson route keeps setups short and named algorithms int
   const operations = solveSteps(st);
   const lessons = [...planLessons(st)];
   assert.ok(lessons.length > operations.length);
-  assert.deepEqual(lessons.flatMap((step) => step.turns), operations.flatMap((step) => step.turns));
+  // The same turns, except that regrips in a row are made as one.
+  const byLessons = st.clone(), byOperations = st.clone();
+  applyTurns(byLessons, lessons.flatMap((step) => step.turns));
+  applyTurns(byOperations, operations.flatMap((step) => step.turns));
+  assert.equal(byLessons.appearanceKey(), byOperations.appearanceKey());
+  const notGrip = (steps: SolveStep[]) => steps.filter((step) => step.stage !== "regrip").flatMap((step) => step.turns);
+  assert.deepEqual(formatAlg(notGrip(lessons), CUBE3).replace(/[xyz]['2]? ?/g, ""), formatAlg(notGrip(operations), CUBE3).replace(/[xyz]['2]? ?/g, ""));
   assert.ok(lessons.some((step) => step.parts[0].name === "setup" && /position|line up|set up/i.test(step.goal)));
   assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /insertion/.test(step.goal)));
   assert.ok(lessons.some((step) => step.parts[0].name === "algorithm" && /Sune/.test(step.goal)));
@@ -466,6 +472,26 @@ test("cube3 solver: the first layer is built around its own center, then turned 
     assert.deepEqual(steps.map((l) => l.stage), ["cubeTopEdges", "cubeTopEdges", "cubeTopAlign"], P.name);
     assert.equal(steps.at(-1)!.alg, "U");
     for (const step of steps) applyTurns(st, step.turns);
+    assert.ok(isSolved(st), P.name);
+  }
+});
+
+test("cube3 solver: regrips in a row are one regrip, in the fewest turns", () => {
+  // These shuffles each had regrips in a row (y then y2, x2 y then y2, x' then x2, z' then x2).
+  for (const [P, scramble] of [
+    [CUBE3, "D B2 D2 L F F' R2 L' B D2 D' R' D' F2 U' F2 B L2 R2 R2 F B D U R"],
+    [AXIS_CUBE, "U F2 R R U2 U R U' R2 L' D2 F' B' B F2 L2 F2 L2 F D2 L' D' U F2 R"],
+    [AXIS_CUBE, "U U2 L' F R D L U2 F' D2 R' L R' R B2 D2 R' R L B2 F' L U' D L"],
+  ] as const) {
+    const st = State.solved(P);
+    applyTurns(st, parseAlg(scramble, P));
+    const lessons = [...planLessons(st)];
+    lessons.forEach((step, i) => {
+      if (step.stage !== "regrip") return;
+      assert.notEqual(lessons[i + 1]?.stage, "regrip", `${P.name}: ${step.alg} is followed by another regrip`);
+      assert.ok(step.turns.length <= 2, `${P.name}: ${step.alg} is one tilt and one spin at most`);
+    });
+    for (const step of lessons) applyTurns(st, step.turns);
     assert.ok(isSolved(st), P.name);
   }
 });
