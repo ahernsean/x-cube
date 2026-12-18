@@ -6459,6 +6459,37 @@ labTest("lost: the Axis Cube opens placements from the closest position and sear
     "Continue search finds the slip from the edited position and loads Back on track");
 });
 
+labTest("lost: a long Axis Cube recovery search gives the delayed busy notice a frame and clears it", async ({ page, probe, settle, check }) => {
+  const puzzle = AXIS_CUBE;
+  const alg = "R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2 F' L2 D B M E S U D'";
+  const base = State.solved(puzzle);
+  const turns = parseAlg(alg, puzzle);
+  const recovered = base.clone();
+  const undo = [...turns].reverse().map((t) => ({ ...t, amount: 4 - t.amount }));
+  assert.ok(applyTurns(recovered, undo).ok);
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: encodeState(recovered), turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }] }));
+  await page.click('[data-tab="solve"]');
+  await settle();
+  const clickAndRead = (selector) => page.evaluate((sel) => {
+    const pill = document.getElementById("busy");
+    const start = performance.now();
+    document.querySelector(sel).click();
+    const synchronousMs = performance.now() - start;
+    const style = getComputedStyle(pill);
+    return { on: !pill.hidden && pill.classList.contains("on"), text: pill.textContent, delay: style.transitionDelay,
+      opacity: style.opacity, synchronousMs, phase: window.xcubeProbe.lost()?.phase };
+  }, selector);
+  for (const [selector, phase, next] of [["#lost", undefined, "last"], ['#lost-opts [data-lost="unknown"]', "last", "up"]]) {
+    const notice = await clickAndRead(selector);
+    check(notice.on && notice.text === "Looking for your puzzle…" && notice.opacity === "0" && notice.delay === "0.25s" && notice.phase === phase,
+      `29 turns: the delayed notice is set before building candidates (${JSON.stringify(notice)})`);
+    await settle();
+    check((await probe("lost")).phase === next && await page.locator("#busy").isHidden(),
+      "the search advances the interview and clears the notice");
+  }
+});
+
 labTest("lost: the 3x3x3 offers its colors and excludes the opposite center", async ({ page, check, probe, settle, play }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await play("R U R' F");

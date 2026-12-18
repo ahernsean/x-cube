@@ -1479,8 +1479,11 @@ hold Next step back, which replaces them), so Next step and
   (`twoSlips`, `findAsHeld`, which compares the colors facing away on the extension spots
   before the whole look when the definition supplies extension spots; otherwise it
   compares the whole look). In the sampled Axis Cube Back on track steps, 12 interviews
-  found every position after 6.9 spot questions on average and 9 at most. Elsewhere
-  the interview takes one mistake, which keeps it short.
+  found every position after 6.9 spot questions on average and 9 at most. Starting a
+  search, changing the last turn, matching the hold, and continuing from the editor
+  let a frame paint before the search. **Looking for your puzzle…** appears after
+  250 ms if the search is still running. Elsewhere the interview takes one mistake,
+  which keeps it short.
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
   center colors up, toward you and on your right as they are now (slice turns move the side
   centers). Tell the owner how to hold the cube from it, never from the solved colors.

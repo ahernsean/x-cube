@@ -2226,6 +2226,11 @@ function frame(now?: number) {
     requestAnimationFrame(frame);
     return;
   }
+  if (now !== undefined && busyWork) {
+    const work = busyWork;
+    busyWork = null;
+    work();
+  }
   view3dSection ??= document.querySelector<HTMLElement>("[data-sec=view3d]");
   const wasMoving = fasterMotionOn && puzzleIsMoving();
   if (tween) {
@@ -3379,9 +3384,11 @@ const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" 
  */
 const BUSY_DELAY_MS = 250;
 let busy: "" | "hold" | "draw" = "";
+let busyWork: (() => void) | null = null;
 /** The first notices and 3D view drawings in order ("show", "skip", "draw"), for the tests. */
 const busyLog: string[] = [];
-function showBusy(text: string) {
+function showBusy(text: string, work?: () => void) {
+  if (work) busyWork = work;
   if (busyLog.length < 20) busyLog.push("show");
   const pill = $("busy");
   pill.textContent = text;
@@ -5338,10 +5345,18 @@ function bindUI() {
     const field = $("debug-text") as HTMLTextAreaElement;
     if (!field.readOnly && field.value.trim()) putBackDebug(field.value);
   });
-  $("lost").addEventListener("click", () => startLost());
+  $("lost").addEventListener("click", () => {
+    const step = lostStep();
+    if (step) runLostSearch(() => { if (lostStep() === step) startLost(); });
+  });
   $("lost-box").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-lost]");
-    if (b) answerLost(b.dataset.lost!);
+    if (!b) return;
+    const interview = lost;
+    const answer = b.dataset.lost!;
+    if (answer !== "cancel" && (interview?.phase === "last" || interview?.phase === "front")) {
+      runLostSearch(() => { if (lost === interview) answerLost(answer); });
+    } else answerLost(answer);
   });
   $("strip-next").addEventListener("click", () => nextStep());
   bindBigNext();
@@ -5364,7 +5379,11 @@ function bindUI() {
   bindViewTools();
   recordTaps();
   $("edit-start").addEventListener("click", () => endingSolve(() => startEdit()));
-  $("edit-done").addEventListener("click", () => endEdit(true));
+  $("edit-done").addEventListener("click", () => {
+    const interview = lostEdit;
+    if (interview) runLostSearch(() => { if (lostEdit === interview) endEdit(true); });
+    else endEdit(true);
+  });
   $("edit-cancel").addEventListener("click", () => endEdit(false));
   $("placement-close").addEventListener("click", () => selectPlacementSlot(null));
   $("placement-used").addEventListener("click", () => {
@@ -6922,6 +6941,11 @@ function lostStep(): Guide | null {
   if (!solving || edit || lost) return null;
   const g = guide ?? trail[trail.length - 1] ?? null;
   return g && guideHolds(g) && g.step.turns.length ? g : null;
+}
+
+/** Give the delayed notice a frame before a search that may block the page. */
+function runLostSearch(work: () => void) {
+  if (!busyWork) showBusy("Looking for your puzzle…", work);
 }
 
 function startLost() {
@@ -9794,7 +9818,7 @@ function installProbe() {
   (window as any).xcubeProbe = {
     /** The view's turn in progress: its length, and how far it turns, in quarter turns. */
     viewTurn: () => tween && { ms: tween.ms, quarters: tween.from.angleTo(tween.to) / (Math.PI / 2) },
-    idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running && !reflectionRestPending,
+    idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running && !reflectionRestPending && !busyWork,
     viewZoom: () => camera.zoom,
     /** A finished solve's celebration: confetti bursts so far, and whether the view is making its slow turn. */
     celebration: () => ({ bursts: confettiBursts, spinning: tween?.spin !== undefined }),
