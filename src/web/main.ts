@@ -352,20 +352,12 @@ function initScene(canvas: HTMLCanvasElement) {
   // Neutral) is designed to keep material colors faithful.
   if (THREE.NeutralToneMapping !== undefined) {
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = tunable("light.exposure", { label: "Exposure", group: "Lighting", default: LIGHT.exposure, min: 0.5, max: 2, step: 0.01,
-      help: "How bright the whole 3D view is: it scales all the light before tone mapping softens the brightest parts.", onChange: (v) => {
-      renderer.toneMappingExposure = v;
-      requestDraw();
-    } }).value;
+    renderer.toneMappingExposure = LIGHT.exposure;
   }
   // Lighting: a soft studio room environment (prefiltered for rough reflections) gives
   // most of the light and the reflections in the glossy plastic; one key light gives
   // the corner glints and the (soft) shadows.
-  const key = new THREE.DirectionalLight(0xffffff, tunable("light.key", { label: "Key light", group: "Lighting", default: LIGHT.key, min: 0, max: 1.5, step: 0.01,
-    help: "The one light from above and in front, which gives the corner glints and the shadows.", onChange: (v) => {
-    key.intensity = v * L;
-    requestDraw();
-  } }).value * L);
+  const key = new THREE.DirectionalLight(0xffffff, LIGHT.key * L);
   key.position.set(4, 9, 7);
   // Shadows: the key light's shadow map covers the whole lattice. The lights stay fixed
   // while the puzzle turns, so shadows move correctly as you tumble the view.
@@ -427,11 +419,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
-      scene.environmentIntensity = tunable("light.env", { label: "Room light", group: "Lighting", default: LIGHT.env, min: 0, max: 1.5, step: 0.01,
-        help: "The soft light of the room around the puzzle, which gives most of the light and the reflections in the plastic.", onChange: (v) => {
-        scene.environmentIntensity = v;
-        requestDraw();
-      } }).value;
+      scene.environmentIntensity = LIGHT.env;
       gridBodyMat.envMap = polygonBodyMat.envMap = env;
       pmrem.dispose();
       prepareEnvironment = undefined;
@@ -8121,7 +8109,7 @@ function placeGuideCopies(now: number) {
         // The piece rides the arrow depth farther out than its sticker's path, along that
         // sticker's facing, so the path runs inside it as it flies; easing in and out over
         // the first and last fifth of the way, it starts and ends in its spots exactly.
-        const ride = arrowDepth.value * ease(Math.min(u, 1 - u) / 0.2);
+        const ride = GUIDE_PATHS.arrowDepth * ease(Math.min(u, 1 - u) / 0.2);
         const held = r.sticker.clone().addScaledVector(new THREE.Vector3(...r.followed), -ride);
         r.copy.position.sub(held.applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
       }
@@ -8288,17 +8276,18 @@ function solidClearance(planes: ReturnType<typeof guideSolids>[number]["planes"]
  * points that are inside the puzzle, away from the route's ends; `effort` is the route's
  * place in the list; `length` its length; `turning` how much it turns in all.
  */
-// Settings for the arc a piece takes along one turn of its layer (`route`), tuned by eye.
-// A change draws every step's paths again.
+/** Draws every step's paths again, after a change to GUIDE_PATHS. */
 const redoGuidePaths = () => {
   for (const g of trail) if (g.arrows.length) g.arrows = stickerPaths(g.from, g.step);
   drawGuide.key = "\0"; // matches no key, so the paths are drawn again
   render();
 };
-const arcCircleLift = tunable("guide.arcCircleLift", { label: "Circle lift", group: "Step guide", default: 0.4, min: 0.02, max: 0.8, step: 0.01, onChange: redoGuidePaths,
-  help: "How far off the puzzle, in pieces, the path of a piece one turn moves rises as it goes around its circle." });
-const arrowDepth = tunable("guide.arrowDepth", { label: "Arrow depth", group: "Step guide", default: 0.2, min: 0, max: 0.5, step: 0.01, onChange: redoGuidePaths,
-  help: "How far inside a flying piece, in pieces, its path runs while it flies, so the piece passes along the path rather than over it. At 0 the path runs on the piece's outer face. On a circle the piece rises this much more than its path." });
+/** The step guide's path settings, fixed but changed by the probe's `setGuideSetting` for tests.
+ * circleLift: how far off the puzzle, in pieces, the path of a piece one turn moves rises as it
+ * goes around its circle. arrowDepth: how far inside a flying piece, in pieces, its path runs
+ * while it flies, so the piece passes along the path rather than over it (at 0 the path runs on
+ * the piece's outer face); on a circle the piece rises this much more than its path. */
+const GUIDE_PATHS = { circleLift: 0.4, arrowDepth: 0.2 };
 
 function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<typeof guideSolids> | undefined, spin?: Spin) {
   const n0 = new THREE.Vector3(...start.normal), n1 = new THREE.Vector3(...end.normal);
@@ -8454,7 +8443,7 @@ function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<t
     // runs inside the piece as it passes. (A path lowered instead rose too little to round
     // into its circle: it bent over 50 degrees a stride and left its sticker at a slant.)
     // Each point keeps both: `lift` for the path, `copyLift` for the piece.
-    const lift = arcCircleLift.value, copyLift = lift + arrowDepth.value, out = circleLift(n0, axis);
+    const lift = GUIDE_PATHS.circleLift, copyLift = lift + GUIDE_PATHS.arrowDepth, out = circleLift(n0, axis);
     const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
     const top = a.clone().addScaledVector(out, lift);
     const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
@@ -10206,7 +10195,6 @@ function installProbe() {
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
     /** The 3D view's exposure and its two lights' strengths, as the Debug panel's Lighting settings set them. */
-    lighting: () => ({ exposure: renderer.toneMappingExposure, key: keyLight ? keyLight.intensity / ("useLegacyLights" in renderer ? 1 : Math.PI) : null, env: scene.environmentIntensity }),
     axisDrawnFrame: probeDrawnLight,
     /** Draws the flat view afresh at the next frame, whether or not what it shows has changed. */
     redrawFlat: () => {
@@ -10254,6 +10242,11 @@ function installProbe() {
         puzzleReflections.setMode(previous);
         requestDraw();
       }
+    },
+    /** Sets one of the step guide's path settings (GUIDE_PATHS) until the page reloads, and draws the paths again. */
+    setGuideSetting(name: keyof typeof GUIDE_PATHS, value: number) {
+      GUIDE_PATHS[name] = value;
+      redoGuidePaths();
     },
     /** Sets one of the light's settings (SHAFT_TUNING_DEFAULTS names them) until the page reloads. */
     setShaftSetting(name: keyof ShaftTuning, value: number) {

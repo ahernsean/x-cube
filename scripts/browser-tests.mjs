@@ -895,7 +895,9 @@ labTest("drawing: the views are drawn only when something in them changes", asyn
   check(differ === 0, `the last frame drawn after the turn is the same as a fresh one (${differ} pixels differ)`);
 });
 
-labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, sets the lighting live and keeps no value", async ({ page, check, probe }) => {
+labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, sets a slider live and keeps no value", async ({ page, check, probe }) => {
+  await probe("declareTunable", "test.a", { label: "Slider A", group: "Sliders", help: "A test setting.", default: 1.33, min: 0.5, max: 2, step: 0.01 });
+  await probe("declareTunable", "test.b", { label: "Slider B", group: "Sliders", help: "A test setting.", default: 0.78, min: 0, max: 1.5, step: 0.01 });
   const shown = () => page.evaluate(() => ({ tab: !document.querySelector('[data-tab="debug"]').hidden, panel: !document.getElementById("panel-debug").hidden }));
   const s0 = await shown();
   check(!s0.tab && !s0.panel, `hidden until asked for (${JSON.stringify(s0)})`);
@@ -904,46 +906,45 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   const s1 = await shown();
   check(s1.tab && s1.panel, `the switch shows its tab and panel (${JSON.stringify(s1)})`);
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
-  check(["light.exposure", "light.key", "light.env"].every((k) => rows.includes(k)), `it lists the lighting settings (${rows.join(", ")})`);
+  check(["test.a", "test.b", "debug.fps"].every((k) => rows.includes(k)), `it lists the settings declared (${rows.join(", ")})`);
   const slide = (key, v) => page.$eval(`[data-tune="${key}"] input`, (el, v) => { el.value = String(v); el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
   const readout = (key) => page.$eval(`[data-tune="${key}"] .tune-value`, (el) => ({ text: el.textContent, changed: el.classList.contains("changed") }));
   const near = (a, b) => Math.abs(a - b) < 1e-6;
-  await slide("light.exposure", 1.5);
-  await slide("light.key", 0.8);
-  let light = await probe("lighting");
-  check(near(light.exposure, 1.5) && near(light.key, 0.8), `its sliders set the 3D view's exposure and key light (${JSON.stringify(light)})`);
-  const r = await readout("light.exposure");
+  const tuning = async () => JSON.parse(await page.evaluate(() => window.xcubeProbe.debugInfo())).tuning ?? {};
+  await slide("test.a", 1.5);
+  await slide("test.b", 0.8);
+  let t = await tuning();
+  check(near(t["test.a"], 1.5) && near(t["test.b"], 0.8), `its sliders set the values, and debug info names the settings changed (${JSON.stringify(t)})`);
+  const r = await readout("test.a");
   check(r.text === "1.50" && r.changed, `a changed value shows in the highlight (${JSON.stringify(r)})`);
-  const fonts = await page.$eval('[data-tune="light.exposure"]', (row) => [row, row.querySelector(".tune-value")].map((e) => {
+  const fonts = await page.$eval('[data-tune="test.a"]', (row) => [row, row.querySelector(".tune-value")].map((e) => {
     const { fontFamily, fontVariantNumeric } = getComputedStyle(e);
     return { fontFamily, fontVariantNumeric };
   }));
   check(fonts[1].fontFamily === fonts[0].fontFamily && fonts[1].fontVariantNumeric === "tabular-nums",
     `its values are in the panel's own font, with digits of one width (${fonts[1].fontFamily}; ${fonts[1].fontVariantNumeric})`);
-  const info = JSON.parse(await page.evaluate(() => window.xcubeProbe.debugInfo()));
-  check(near(info.tuning?.["light.exposure"], 1.5) && near(info.tuning?.["light.key"], 0.8) && !("light.env" in (info.tuning ?? {})), `debug info names the settings changed (${JSON.stringify(info.tuning)})`);
-  const focusedReset = await page.$eval('[data-tune="light.exposure"]', (row) => {
+  const focusedReset = await page.$eval('[data-tune="test.a"]', (row) => {
     const input = row.querySelector("input");
     input.focus();
     row.querySelector(".tune-value").click();
     return { focused: document.activeElement === input, value: input.valueAsNumber };
   });
-  light = await probe("lighting");
-  check(focusedReset.focused && near(focusedReset.value, 1.33) && near(light.exposure, 1.33) && near(light.key, 0.8),
-    `reset moves the slider thumb and restores the light while the slider has focus (${JSON.stringify(focusedReset)})`);
+  t = await tuning();
+  check(focusedReset.focused && near(focusedReset.value, 1.33) && !("test.a" in t) && near(t["test.b"], 0.8),
+    `reset moves the slider thumb and restores the value while the slider has focus (${JSON.stringify(focusedReset)}; ${JSON.stringify(t)})`);
   await page.$eval("#tune-reset", (el) => el.click());
-  light = await probe("lighting");
-  check(near(light.key, 0.78) && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(light)})`);
-  await slide("light.exposure", 1.6);
+  t = await tuning();
+  check(Object.keys(t).length === 0 && await page.$eval("#tune-reset", (el) => el.disabled), `Reset all puts every one back (${JSON.stringify(t)})`);
   await page.click('[data-tab="debug"]');
+  await page.$eval("#tune-debug-fps", (el) => el.click());
+  check("debug.fps" in await tuning(), "a real setting changed");
   await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
   const s2 = await shown();
-  light = await probe("lighting");
   check(s2.tab && s2.panel && await page.$eval("#debug-panel-on", (e) => e.checked), "the switch is kept on the device");
   const sel = await page.$eval('#tabs [aria-selected="true"]', (t) => t.dataset.tab);
   check(sel === "debug", `its tab, selected, is the one shown after a reload, as any panel's is (${sel})`);
-  check(near(light.exposure, 1.33), `a value is not: the Lab opens at the defaults (${JSON.stringify(light)})`);
+  check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "a value is not kept: the Lab opens at the defaults");
   check(!(await page.evaluate(() => "tuning" in JSON.parse(window.xcubeProbe.debugInfo()))), "with nothing changed, debug info has no tuning");
 });
 
@@ -1078,28 +1079,30 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
 }, { context: { viewport: { width: 390, height: 844 } } });
 
-labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check }) => {
+labTest("tuning: each setting's ⓘ unfolds what it does under its row, one at a time", async ({ page, check, probe }) => {
+  await probe("declareTunable", "test.a", { label: "Slider A", group: "Sliders", help: "A test setting with a longer explanation.", default: 1, min: 0, max: 2 });
+  await probe("declareTunable", "test.b", { label: "A slider with a much longer name", group: "Sliders", help: "A test setting with a longer explanation.", default: 1, min: 0, max: 2 });
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
   await page.keyboard.press("Escape");
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((r) => ({ key: r.dataset.tune, info: !!r.querySelector(".tune-info"), help: r.querySelector(".tune-help")?.textContent ?? "", hidden: r.querySelector(".tune-help")?.hidden })));
-  check(rows.length >= 4 && rows.every((r) => r.info && r.help.length > 20 && r.hidden), `every setting has an ⓘ and an explanation, folded (${JSON.stringify(rows.map((r) => [r.key, r.help.length]))})`);
+  check(rows.length >= 3 && rows.every((r) => r.info && r.help.length > 20 && r.hidden), `every setting has an ⓘ and an explanation, folded (${JSON.stringify(rows.map((r) => [r.key, r.help.length]))})`);
   const state = () => page.$$eval("#tune-list .tune-row", (els) => Object.fromEntries(els.map((r) => [r.dataset.tune, { open: !r.querySelector(".tune-help").hidden, expanded: r.querySelector(".tune-info").getAttribute("aria-expanded") }])));
-  await page.click('[data-tune="light.exposure"] .tune-info');
+  await page.click('[data-tune="test.a"] .tune-info');
   let s = await state();
-  check(s["light.exposure"].open && s["light.exposure"].expanded === "true" && Object.values(s).filter((x) => x.open).length === 1, `a tap on Exposure's ⓘ unfolds its explanation alone (${JSON.stringify(s)})`);
-  const box = await page.$eval('[data-tune="light.exposure"] .tune-help', (e) => { const h = e.getBoundingClientRect(), r = e.closest(".tune-row").querySelector("input").getBoundingClientRect(); return { below: h.top >= r.bottom - 1, width: h.width }; });
+  check(s["test.a"].open && s["test.a"].expanded === "true" && Object.values(s).filter((x) => x.open).length === 1, `a tap on a slider's ⓘ unfolds its explanation alone (${JSON.stringify(s)})`);
+  const box = await page.$eval('[data-tune="test.a"] .tune-help', (e) => { const h = e.getBoundingClientRect(), r = e.closest(".tune-row").querySelector("input").getBoundingClientRect(); return { below: h.top >= r.bottom - 1, width: h.width }; });
   check(box.below && box.width > 200, `it unfolds under the row, across it (${JSON.stringify(box)})`);
   await page.click('[data-tune="debug.fps"] .tune-info');
   s = await state();
-  check(s["debug.fps"].open && !s["light.exposure"].open && s["light.exposure"].expanded === "false", `opening another folds the first (${JSON.stringify(s)})`);
+  check(s["debug.fps"].open && !s["test.a"].open && s["test.a"].expanded === "false", `opening another folds the first (${JSON.stringify(s)})`);
   check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "the ⓘ beside a switch doesn't flip it");
   await page.click('[data-tune="debug.fps"] .tune-info');
   s = await state();
   check(Object.values(s).every((x) => !x.open), "a second tap folds it");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the panel fits the phone's width");
-  const starts = await page.$$eval('#tune-list [data-tune^="light."] input[type="range"]', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
-  check(starts.length === 3 && new Set(starts).size === 1, `within a group the sliders line up, whatever the length of each name (${starts.join(", ")})`);
+  const starts = await page.$$eval('#tune-list [data-tune^="test."] input[type="range"]', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+  check(starts.length === 2 && new Set(starts).size === 1, `within a group the sliders line up, whatever the length of each name (${starts.join(", ")})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
 labTest("tuning: the Debug panel always has an FPS switch, which shows the 3D view's frame rate over it", async ({ page, check, probe, settle }) => {
@@ -1207,29 +1210,6 @@ labTest("drawing: the flat view on screen is what a fresh drawing shows, after e
   await same("Glow off");
   await flip("shade", false);
   await same("Shading off");
-}, { context: { viewport: { width: 1366, height: 1800 } } });
-
-labTest("drawing: the flat view is drawn again when the lighting changes", async ({ page, check, probe, settle }) => {
-  await page.click("#info-btn");
-  await page.click("#debug-panel-on");
-  await page.keyboard.press("Escape");
-  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
-  await settle();
-  const net = page.locator("#net-canvas");
-  for (const [key, value] of [["light.env", 0.1], ["light.key", 0.1]]) {
-    const before = await net.screenshot();
-    const flats = (await probe("drawCount")).flat;
-    await page.$eval(`[data-tune="${key}"] input[type="range"]`, (input, v) => { input.value = String(v); input.dispatchEvent(new Event("input", { bubbles: true })); }, value);
-    await settle();
-    const shown = await net.screenshot();
-    const drawnBefore = (await probe("drawCount")).flat;
-    await probe("redrawFlat");
-    await page.waitForFunction((n) => window.xcubeProbe.drawCount().flat > n, drawnBefore);
-    await settle();
-    const fresh = await net.screenshot();
-    const drawn = (await probe("drawCount")).flat > flats;
-    check(fresh.equals(before) || (shown.equals(fresh) && !shown.equals(before)), `${key}: the flat view on screen is what a fresh drawing shows (${fresh.equals(before) ? "the flat view doesn't show it" : shown.equals(fresh) ? "drawn again" : "left as it was"}; drawn ${drawn})`);
-  }
 }, { context: { viewport: { width: 1366, height: 1800 } } });
 
 labTest("drawing: the flat view is drawn only while it is on screen", async ({ page, check, probe, settle }) => {
@@ -3480,11 +3460,11 @@ const axisReflectionSeam = {
   zoom: 1.75,
 };
 
-labTest("reflections: fixed settings leave no reflection sliders in Debug", async ({ page, check }) => {
+labTest("tuning: fixed settings leave no lighting, reflection or step guide sliders in Debug", async ({ page, check }) => {
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
-  check(await page.locator('[data-tune^="light."]').count() > 0, "the shared lighting controls remain in Debug");
-  check(await page.locator('[data-tune^="reflection."]').count() === 0, "the chosen reflection values are no longer adjustable");
+  const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
+  check(rows.length > 0 && rows.every((k) => k.startsWith("debug.")), `only the Debug panel's own switches are listed (${rows.join(", ")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
 labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
@@ -5522,7 +5502,7 @@ labTest("guide: each piece's full-size copy flies into the spot it lands in whil
     `a piece one turn moves turns only about that turn's axis all the way, in its layer: never toward the next one, as a tipped sticker's own facing took it (${JSON.stringify(spun)})`);
 }, { motion: true });
 
-labTest("guide: a piece one turn moves follows a plain circle, and the Debug panel's Circle lift redraws it", async ({ page, check, probe, settle }) => {
+labTest("guide: a piece one turn moves follows a plain circle, higher with a higher lift", async ({ page, check, probe, settle }) => {
   // An Axis Cube top-edge step, R2 L2, where each piece moves by one turn.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
@@ -5533,7 +5513,7 @@ labTest("guide: a piece one turn moves follows a plain circle, and the Debug pan
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const length = (g) => g.pathPoints.reduce((n, pts) => n + pts.slice(1).reduce((m, p, k) => m + Math.hypot(...p.map((v, i) => v - pts[k][i])), 0), 0);
   const at = async (settings) => {
-    for (const [key, value] of Object.entries(settings)) check(await probe("setTunable", key, value), `${key} is a setting`);
+    for (const [key, value] of Object.entries(settings)) await probe("setGuideSetting", key, value);
     await settle();
     return length(await probe("guide"));
   };
@@ -5541,7 +5521,7 @@ labTest("guide: a piece one turn moves follows a plain circle, and the Debug pan
   const circle = length(g);
   check(g.arcs.length > 0 && g.arcs.every(Boolean), `every path is an arc about its turn's axis (${JSON.stringify(g.arcs)})`);
   check(g.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(g.turnsWith)})`);
-  const wider = await at({ "guide.arcCircleLift": 0.7 });
+  const wider = await at({ circleLift: 0.7 });
   check(wider > circle * 1.05, `a higher circle lift draws longer paths (${wider.toFixed(2)} against ${circle.toFixed(2)})`);
   const circled = await probe("guide");
   check(circled.turnsWith.every((t) => t.withTurn), `...and every flying piece turns only the way its layer turns (${JSON.stringify(circled.turnsWith)})`);
@@ -5561,19 +5541,19 @@ labTest("guide: a piece a step only moves aside follows a neutral path from the 
   check(/middle-layer insertion to take the [\w-]+ edge out of the middle layer/.test(line), `the step says which edge it takes out (${line})`);
   // Its color was the sticker's, which one changed with the circle's lift; now nothing does.
   for (const lift of [0.2, 0.5, 0.8]) {
-    await probe("setTunable", "guide.arcCircleLift", lift);
+    await probe("setGuideSetting", "circleLift", lift);
     await settle();
     const now = await probe("guide");
     check(now.paths.join("; ") === expected, `with a circle lift of ${lift}, the same piece paths (${now.paths.join("; ")})`);
   }
 });
 
-labTest("guide: a flying piece passes along its path, which runs inside it by the Debug panel's Arrow depth", async ({ page, check, probe, settle, play }) => {
+labTest("guide: a flying piece passes along its path, which runs inside it by its arrow depth", async ({ page, check, probe, settle, play }) => {
   const { next } = guideHelpers(page, settle);
   // An X-Cube corner cycle, whose pieces are cubes with their stickers half a piece from
   // their middles; then a U turn, which every top piece follows as a plain circle.
   const near = async (depth, alg) => {
-    await probe("setTunable", "guide.arrowDepth", depth);
+    await probe("setGuideSetting", "arrowDepth", depth);
     await settle();
     const rows = [];
     for (const ms of [0, 1000, 1990]) rows.push((await probe("guideAt", ms)).copies.map((c) => c.toPath));
@@ -5599,7 +5579,7 @@ labTest("guide: a flying piece passes along its path, which runs inside it by th
   // The depth lifts the piece, not the path: the path is the same circle at any depth.
   const circle = async () => JSON.stringify((await probe("guide")).pathPoints);
   const at02 = await circle();
-  await probe("setTunable", "guide.arrowDepth", 0);
+  await probe("setGuideSetting", "arrowDepth", 0);
   await settle();
   check(await circle() === at02, "the path itself doesn't change with the depth");
 }, { motion: true });

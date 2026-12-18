@@ -681,9 +681,9 @@ hold Next step back, which replaces them), so Next step and
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
   the changed ones (`tuning`) but Paste debug info doesn't set them. For a pull request
   that needs something tuned by eye, declare its settings with `tunable` rather than
-  building a panel of its own, and take out the ones settled before it merges. The
-  lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. Two step guide settings are there for now (group Step guide): how far a piece rises on its plain circle (`guide.arcCircleLift`, 0.4) and how far inside a flying piece its path runs while it flies (`guide.arrowDepth`, 0.2). A change draws every step's paths again. The **FPS** switch (group Drawing,
+  building a panel of its own, and take out the ones settled before it merges (the lighting
+  and the step guide's paths were tuned there and are fixed now: `LIGHT`, and `GUIDE_PATHS`,
+  which the probe's `setGuideSetting` changes for a test). The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
@@ -1290,7 +1290,7 @@ hold Next step back, which replaces them), so Next step and
   and ends exactly in its spots; a piece one turn moves instead turns with its layer as one
   rigid piece, lifted off as its path is, so its middle goes around a plain circle
   (following the sticker, a tipped Axis Cube sticker's lift moved the middle off it).
-  **The path runs inside the flying piece** (`arrowDepth`): run along its outer face, a
+  **The path runs inside the flying piece** (`GUIDE_PATHS.arrowDepth`, 0.2; a piece rises `circleLift`, 0.4, on its plain circle): run along its outer face, a
   path read as drawn over the piece whatever the lift, and the owner found the two hard to
   place in depth. On a circle the piece rises the depth more than its path (each point keeps
   `lift` for the path and `copyLift` for the piece; a path lowered instead rose too little
