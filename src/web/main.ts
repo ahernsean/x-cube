@@ -4603,6 +4603,7 @@ function debugInfo(): string {
       // When the solve began and, once finished, when it ended, so its time survives a restore.
       solveStartedAt: solving ? solveStartedAt ?? undefined : undefined,
       solveEndedAt: solving ? solveEndedAt ?? undefined : undefined,
+      solveFrom: solving ? solveFrom : undefined,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
       order: answers.order ?? "kinds",
@@ -4965,6 +4966,7 @@ function restoreDebug(json: string) {
     if (typeof d.solveStartedAt === "number") solveStartedAt = d.solveStartedAt;
     // A finished solve's time ends at its last turn, not when it is put back.
     if (typeof d.solveEndedAt === "number") solveEndedAt = d.solveEndedAt;
+    if (Number.isInteger(d.solveFrom)) solveFrom = d.solveFrom;
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
 }
@@ -5051,6 +5053,7 @@ function restoreSolve(options: PlanOptions, steps: SavedStep[], then?: () => voi
   activeSolve = options;
   solving = true;
   solveStartedAt = solveEndedAt = null;
+  solveFrom = 0;
   // A solve restored already finished isn't celebrated again.
   celebrated = nothingToSolve();
   const fit = steps.filter((s) => Number.isInteger(s.start) && s.start >= 0 && s.start <= app.history.length && typeof s.alg === "string");
@@ -6647,6 +6650,11 @@ function nothingToSolve(): boolean {
 let solving = false;
 /** When the solve's first step was asked for (null for a solve restored from before this was kept). */
 let solveStartedAt: number | null = null;
+/**
+ * Where in the turn list the solve's first step starts. Steps of an earlier solve stay in the
+ * list (Done keeps them), so the finished solve's numbers count only the steps from here on.
+ */
+let solveFrom = 0;
 /** The solve's celebration has played: once a solve, when its last turn leaves the puzzle solved. */
 let celebrated = false;
 /**
@@ -6656,9 +6664,10 @@ let celebrated = false;
  */
 /** "14 steps, 108 turns, 6 min 20 s": the finished solve's steps, their turns, and the time from its first step. */
 function solveStats(): string {
-  const last = trail[trail.length - 1];
-  const steps = last?.index ?? trail.length;
-  const turns = trail.reduce((n, g) => n + g.step.turns.length, 0);
+  const mine = trail.filter((g) => g.start >= solveFrom);
+  const last = mine[mine.length - 1];
+  const steps = last?.index ?? mine.length;
+  const turns = mine.reduce((n, g) => n + g.step.turns.length, 0);
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const parts = [plural(steps, "step"), plural(turns, "turn")];
   if (solveStartedAt !== null) {
@@ -6783,6 +6792,7 @@ function nextStep() {
   if (!solving) {
     solveStartedAt = Date.now();
     solveEndedAt = null;
+    solveFrom = app.cursor;
     celebrated = false;
   }
   solving = true;

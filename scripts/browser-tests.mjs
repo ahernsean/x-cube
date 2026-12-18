@@ -1861,6 +1861,36 @@ labTest("guide: Done ends a finished X-Cube solve without asking, and the answer
     `Done ends the solve without asking, shows the questions again and keeps the turn list (${JSON.stringify({ solving: after.solving, cursor: after.cursor })})`);
 });
 
+labTest("guide: a second solve's numbers count only its own steps, though the first solve's stay in the turn list", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("R U' R U R U R U' R' U' R2 x2");
+  await page.click('[data-tab="solve"]');
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step");
+  await settle();
+  await finishSolve(page, settle, 100);
+  await page.click("#solve-done-btn");
+  await settle();
+  // A turn by hand, then a second solve from there: the first solve's 12 turns aren't counted.
+  await page.click('[data-tab="turn"]');
+  await play("U");
+  await page.click('[data-tab="solve"]');
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step");
+  await settle();
+  await finishSolve(page, settle, 30);
+  const text = await page.locator("#solve-stats").innerText();
+  const d = JSON.parse(await probe("debugInfo"));
+  const m = /(\d+) steps?, (\d+) turns?/.exec(text);
+  check(d.steps.length >= 3 && m && Number(m[2]) >= 1 && Number(m[2]) <= 3, `the first solve's steps stay in the list, and the second counts its own turns only, about undoing the U (${JSON.stringify({ text, steps: d.steps.length })})`);
+  // Put back from debug info, it still counts only its own.
+  await probe("restoreDebug", JSON.stringify(d));
+  await settle();
+  const again = await page.locator("#solve-stats").innerText();
+  check(again.replace(/, \d+ (s|min).*$/, "") === text.replace(/, \d+ (s|min).*$/, ""), `restored, the numbers are the same (${again} vs ${text})`);
+});
+
 labTest("guide: on a wide screen, Solved opens the Solve panel when it was collapsed", async ({ page, check, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await play("R U' R U R U R U' R' U' R2 x2");

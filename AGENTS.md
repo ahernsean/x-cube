@@ -1339,7 +1339,7 @@ hold Next step back, which replaces them), so Next step and
   and held as the solver wants it) says so: a green card in the Solve panel, in the place of
   the step's line and Stop solving, reads "Solved! 14 steps, 108 turns, 6 min 20 s" (the time
   from the first Next step to the last turn, kept in debug info as `solveStartedAt`; left out
-  for a solve restored from before it was kept) with one button, **Done**, which ends the
+  for a solve restored from before it was kept; the steps and turns are the solve's own, from where its first step starts, `solveFrom`, since Done leaves an earlier solve's steps in the turn list) with one button, **Done**, which ends the
   solve as Stop solving does. The solve stays until then, so its steps can be gone back
   through: a turn back takes the card away and the turn made again brings it back, with the
   same numbers. The big button reads **✓ Solved**, in green, and a tap on it shows the Solve
