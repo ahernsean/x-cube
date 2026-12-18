@@ -187,8 +187,18 @@ export function shortestPoseRoute(
   });
   const powers: number[] = [];
   reach.forEach((_, i) => powers.push(i ? powers[i - 1] * reach[i - 1].length : 1));
-  const poseAt = (state: number, i: number) => Math.floor(state / powers[i]) % reach[i].length;
-  const startKey = 0;
+  // The pieces' poses alone don't say what the next action costs: a clash depends on the action
+  // before it too. So a visit's key also holds the group of its last action, actions grouped by
+  // their clash with every next one (one group when nothing clashes), and one more for the start.
+  const groupOf = new Map<string, number>();
+  const group = actions.map((_, before) => {
+    const row = actions.map((__, after) => clash(before, after)).join();
+    if (!groupOf.has(row)) groupOf.set(row, groupOf.size);
+    return groupOf.get(row)!;
+  });
+  const groups = groupOf.size + 1;
+  const poseAt = (key: number, i: number) => Math.floor(Math.floor(key / groups) / powers[i]) % reach[i].length;
+  const startKey = groups - 1;
   const targets = ids.map((id, i) => reach[i].map((pose) => accepts(id, pose)));
   const goal = (key: number) => targets.every((poses, i) => poses[poseAt(key, i)]);
   if (goal(startKey)) return { moves: [], cost: 0 };
@@ -197,7 +207,7 @@ export function shortestPoseRoute(
     cost,
     pieces: ids.map((_, i) => reach[i].map((pose) => {
       const step = moved[move][i][pose];
-      return { index: indexOf[i][step.pose], key: indexOf[i][step.pose] * powers[i], cost: step.cost };
+      return { index: indexOf[i][step.pose], key: indexOf[i][step.pose] * powers[i] * groups, cost: step.cost };
     })),
   }));
   // Each pair of pieces' fewest moves to accepted poses, alone. The most of these is
@@ -246,7 +256,7 @@ export function shortestPoseRoute(
       for (let i = 0; i < poses.length; i++) poses[i] = poseAt(key, i);
       for (const move of live) {
         const { pieces, cost } = transitions[move];
-        let next = 0, total = at.cost + cost + (at.move >= 0 ? clash(at.move, move) : 0);
+        let next = group[move], total = at.cost + cost + (at.move >= 0 ? clash(at.move, move) : 0);
         for (let i = 0; i < poses.length; i++) {
           const step = pieces[i][poses[i]];
           next += step.key;

@@ -505,3 +505,16 @@ test("cube3 solver: regrips in a row are one regrip, in the fewest turns", () =>
     assert.ok(isSolved(st), P.name);
   }
 });
+
+test("cube3 solver: a route that costs a little more to avoid a clash is kept", () => {
+  // The middle-layer edges here have two routes to the same poses: the cheaper one so far
+  // ended where the next insertion met its layer (F' U F then F U F'), and kept by poses
+  // alone, the search dropped the other and the solve had two such meetings. Now one is left,
+  // where turning the layer between two insertions can't be avoided as cheaply.
+  const st = decodeState("A2:DJMJ NOPR NAIQ OBCM PCPK JFWC");
+  const steps = solveSteps(st);
+  const meetings = steps.flatMap((step) => step.turns.filter((turn, i) => i > 0 && turn.def === step.turns[i - 1].def).map(() => step.alg));
+  assert.ok(meetings.length <= 1, meetings.join("\n"));
+  for (const step of steps) applyTurns(st, step.turns);
+  assert.ok(isSolved(st));
+});
