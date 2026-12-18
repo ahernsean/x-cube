@@ -1867,12 +1867,13 @@ labTest("guide: a finished solve says so with its numbers, stays to be gone back
 
 labTest("guide: Done ends a finished X-Cube solve without asking, and the answers come back", async ({ page, check, probe, play, settle }) => {
   await page.click('[data-tab="turn"]');
-  await play("U");
+  await play("z"); // tipped over: one Regrip step solves it
   await page.click('[data-tab="solve"]');
   await page.click("#next-step");
   await settle();
-  await finishSolve(page, settle, 400);
-  check(await page.locator("#solve-done").isVisible() && /\d+ steps?, \d+ turns?/.test(await page.locator("#solve-stats").innerText()), "the X-Cube's finished solve shows the card");
+  await finishSolve(page, settle, 10);
+  const stats = await page.locator("#solve-stats").innerText();
+  check(await page.locator("#solve-done").isVisible() && /^1 step, 1 turn\b/.test(stats), `the X-Cube's finished solve shows the card (${stats})`);
   await page.click("#solve-done-btn");
   await settle();
   const after = JSON.parse(await probe("debugInfo"));
