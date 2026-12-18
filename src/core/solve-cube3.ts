@@ -196,6 +196,10 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const lessonState = actual.clone();
         const complete = (id: number) => accepts(id, ROT_MUL[normalize.rotation * NUM_ROT + lessonState.ori[lessonState.occ.indexOf(id)]]);
         const lessonSolved = ids.filter((id) => solved(after, after.occ.indexOf(id)));
+        // The position after each checkpoint, to tell a piece that stays solved from one
+        // solved for a moment on the way (as against a center not yet turned into place).
+        const ends: State[] = [];
+        actions.reduce((st, action) => { const next = st.clone(); applyTurns(next, action.effect); ends.push(next); return next; }, actual);
         const lessons: SolveLesson[] = actions.map((action, index) => {
           if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
           const unfinished = ids.filter((id) => !complete(id));
@@ -203,8 +207,9 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           const inLayer = ids.filter((id) => puzzle.pieces[id].kind === stage.kind && layerOf(lessonState, id) === stage.level);
           applyTurns(lessonState, action.effect);
           // Landing means solved, in place and turned, not only meeting the stage's goal (an
-          // edge oriented, a corner in position), and staying so through the operation.
-          const lands = lessonSolved.filter((id) => solved(lessonState, lessonState.occ.indexOf(id)));
+          // edge oriented, a corner in position), and staying so through every later checkpoint
+          // of the operation.
+          const lands = lessonSolved.filter((id) => ends.slice(index).every((st) => solved(st, st.occ.indexOf(id))));
           // A piece is named only when it is the one edge or corner this checkpoint finishes
           // (a center turned into place with them isn't named).
           const finished = stage.criterion === "solved" ? unfinished.filter((id) => complete(id) && puzzle.pieces[id].kind === stage.kind) : [];
@@ -221,7 +226,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           // Pieces put in order around the layer first and then all turned into place at once
           // by the layer's own last turn (as a cross is closed and then turned to the centers).
           const layerFace = place === "top" ? "U" : "D";
-          const ring = last && finished.length > 1 && formatAlg(action.turns.slice(-1), puzzle)[0] === layerFace;
+          const ring = finished.length > 1 && formatAlg(action.turns.slice(-1), puzzle)[0] === layerFace;
           const count = ["", "", "two", "three", "four"][finished.length] ?? String(finished.length);
           const next = actions.slice(index + 1).find((a) => a.name)?.name;
           const goal = action.name ? `Use the ${action.name}${result}`

@@ -551,6 +551,27 @@ test("solve: the Axis Cube's first layer edges line up with the center on top, w
   }
 });
 
+test("solve: a layer checkpoint marks a piece as landing only if it stays solved to the end of its step", () => {
+  // The owner's Axis Cube first step, R U R' L' U L R: R U put two edges where they end,
+  // but the center they ring was still a quarter turn out and R' L' took them away again.
+  const st = decodeState("A2:NVOA ULVK HGFC RWAV WHZZ RJJG");
+  const lessons = [...planLessons(st, "kinds", 21)].filter((l) => l.stage === "cubeTopEdges");
+  assert.deepEqual(lessons.map((l) => l.alg), ["R U", "R' L'", "U", "L", "R"]);
+  assert.deepEqual(lessons[0].lands, [], "R U lands nothing");
+  assert.match(lessons[2].goal, /^Turn the top layer: the two edges already in order around it turn into place together/);
+  // Every piece marked as landing is in its final spot and turn at every later checkpoint.
+  // (A checkpoint's lands are the spots its pieces start from.)
+  const at = st.clone();
+  const states = [at.clone(), ...lessons.map((l) => { applyTurns(at, l.turns); return at.clone(); })];
+  lessons.forEach((l, i) => {
+    for (const slot of l.lands) {
+      const id = states[i].occ[slot];
+      const spot = states[i + 1].occ.indexOf(id);
+      for (const later of states.slice(i + 1)) assert.equal(later.occ.indexOf(id), spot, `${l.alg}: the piece from ${slot} stays where it lands`);
+    }
+  });
+});
+
 test("solve: a layer step names the centers its pieces are placed against: on the Axis Cube the one its goal names, on the 3x3x3 those around them", () => {
   // The owner's Axis Cube solve at steps 4 and 5, edges and corners around the blue and red
   // center: only that center, on top, keeps its colors, not the side centers.
