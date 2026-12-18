@@ -1801,6 +1801,138 @@ labTest("guide: a solved 3x3x3 needs no step in any hold", async ({ page, check,
   }
 });
 
+// A finished solve: its numbers, Done, and no "End the solve?" question, on two puzzles.
+async function finishSolve(page, settle, limit) {
+  for (let i = 0; i < limit && await page.locator("#big-next").getAttribute("data-kind") !== "solved"; i++) {
+    const kind = await page.locator("#big-next").getAttribute("data-kind");
+    if (kind !== "step" && await page.locator("#guide-start").innerText() === "Play step") await page.click("#guide-start");
+    else await page.click("#big-next");
+    await settle();
+  }
+}
+labTest("guide: a finished solve says so with its numbers, stays to be gone back through, and Done ends it", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("R U' R U R U R U' R' U' R2 x2"); // yellow up, a U-permutation away from solved: a regrip and the U-permutation
+  await page.click('[data-tab="solve"]');
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step");
+  await settle();
+  check(await page.locator("#solve-done").isHidden(), "no card before the solve's turns have played");
+  await finishSolve(page, settle, 100);
+  const card = { shown: await page.locator("#solve-done").isVisible(), text: await page.locator("#solve-done").innerText(),
+    big: await page.locator("#big-next").innerText(), stop: await page.locator("#guide-stop").isVisible(), line: await page.locator("#guide-line").isVisible() };
+  check(card.shown && /Solved!/.test(card.text) && /\b2 steps, 12 turns, \d+ s\b/.test(card.text), `the card says it is solved, in 2 steps and 12 turns (x2, then a U-permutation), with the time (${JSON.stringify(card)})`);
+  check(/Solved/.test(card.big) && !card.stop && !card.line, `the big button reads Solved, and the card takes the step's line and Stop solving's places (${JSON.stringify(card)})`);
+  check((await probe("celebration")).bursts === 0, "no confetti where the device asks for reduced motion");
+  await page.click("#big-back");
+  await settle();
+  check(await page.locator("#solve-done").isHidden() && JSON.parse(await probe("debugInfo")).solving, "going back a turn takes the card away and keeps the solve");
+  await page.click("#big-next");
+  await settle();
+  check(await page.locator("#solve-done").isVisible() && /\b2 steps, 12 turns\b/.test(await page.locator("#solve-stats").innerText()), `the turn made again brings the card back with the same numbers (${await page.locator("#solve-done").isVisible()} ${await page.locator("#solve-stats").innerText()} ${await page.locator("#big-next").innerText()})`);
+  // Put back an hour after it finished, its time still ends at its last turn.
+  const saved = JSON.parse(await probe("debugInfo"));
+  check(typeof saved.solveStartedAt === "number" && typeof saved.solveEndedAt === "number", "debug info keeps when the solve began and ended");
+  const now = Date.now();
+  await probe("restoreDebug", JSON.stringify({ ...saved, solveStartedAt: now - 3_900_000, solveEndedAt: now - 3_600_000 }));
+  await page.waitForFunction(() => !document.getElementById("solve-done").hidden, null, { timeout: 30000 });
+  const restored = await page.locator("#solve-stats").innerText();
+  check(/, 5 min$/.test(restored), `restored an hour later, the finished solve still took 5 minutes (${restored})`);
+  await page.click('[data-tab="start"]');
+  await page.click("#shuffle");
+  check(await page.locator("#confirm").isHidden(), "a finished solve isn't asked about before a shuffle");
+  await settle();
+  check(!JSON.parse(await probe("debugInfo")).solving, "the shuffle ends the finished solve");
+});
+
+labTest("guide: Done ends a finished X-Cube solve without asking, and the answers come back", async ({ page, check, probe, play, settle }) => {
+  await page.click('[data-tab="turn"]');
+  await play("U");
+  await page.click('[data-tab="solve"]');
+  await page.click("#next-step");
+  await settle();
+  await finishSolve(page, settle, 400);
+  check(await page.locator("#solve-done").isVisible() && /\d+ steps?, \d+ turns?/.test(await page.locator("#solve-stats").innerText()), "the X-Cube's finished solve shows the card");
+  await page.click("#solve-done-btn");
+  await settle();
+  const after = JSON.parse(await probe("debugInfo"));
+  check(!after.solving && await page.locator("#confirm").isHidden() && await page.locator("#guide-questions").isVisible() && after.cursor > 0,
+    `Done ends the solve without asking, shows the questions again and keeps the turn list (${JSON.stringify({ solving: after.solving, cursor: after.cursor })})`);
+});
+
+labTest("guide: a second solve's numbers count only its own steps, though the first solve's stay in the turn list", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("R U' R U R U R U' R' U' R2 x2");
+  await page.click('[data-tab="solve"]');
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step");
+  await settle();
+  await finishSolve(page, settle, 100);
+  await page.click("#solve-done-btn");
+  await settle();
+  // A turn by hand, then a second solve from there: the first solve's 12 turns aren't counted.
+  await page.click('[data-tab="turn"]');
+  await play("U");
+  await page.click('[data-tab="solve"]');
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step");
+  await settle();
+  await finishSolve(page, settle, 30);
+  const text = await page.locator("#solve-stats").innerText();
+  const d = JSON.parse(await probe("debugInfo"));
+  const m = /(\d+) steps?, (\d+) turns?/.exec(text);
+  check(d.steps.length >= 3 && m && Number(m[2]) >= 1 && Number(m[2]) <= 3, `the first solve's steps stay in the list, and the second counts its own turns only, about undoing the U (${JSON.stringify({ text, steps: d.steps.length })})`);
+  // Put back from debug info, it still counts only its own.
+  await probe("restoreDebug", JSON.stringify(d));
+  await settle();
+  const again = await page.locator("#solve-stats").innerText();
+  check(again.replace(/, \d+ (s|min).*$/, "") === text.replace(/, \d+ (s|min).*$/, ""), `restored, the numbers are the same (${again} vs ${text})`);
+});
+
+labTest("guide: on a wide screen, Solved opens the Solve panel when it was collapsed", async ({ page, check, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await play("R U' R U R U R U' R' U' R2 x2");
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step");
+  await settle();
+  await finishSolve(page, settle, 30);
+  await page.click('#guide .sec-toggle');
+  check(await page.locator("#solve-done").isHidden(), "collapsed, the panel hides the card");
+  await page.click("#big-next");
+  await settle();
+  check(await page.locator("#solve-done").isVisible(), "a tap on Solved opens the panel, and the card shows");
+}, { context: { viewport: { width: 1024, height: 768 } } });
+
+labTest("guide: a finished solve turns the whole puzzle once under a burst of confetti", async ({ page, check, probe, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await page.click('[data-tab="turn"]');
+  await play("R U' R U R U R U' R' U' R2 x2");
+  await page.click('[data-tab="solve"]');
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step"); // the regrip, x2
+  await settle();
+  await page.click("#guide-start");
+  await settle();
+  await page.click("#big-next"); // the U-permutation, the last step
+  await settle();
+  const view = await probe("debugInfo").then((d) => JSON.parse(d).view);
+  await page.click("#guide-start");
+  await page.waitForFunction(() => window.xcubeProbe.celebration().bursts > 0, null, { timeout: 30000 });
+  const during = await page.evaluate(() => ({ ...window.xcubeProbe.celebration(), canvas: !!document.querySelector("canvas.confetti"),
+    tap: document.querySelector("canvas.confetti") && getComputedStyle(document.querySelector("canvas.confetti")).pointerEvents }));
+  check(during.spinning && during.canvas && during.tap === "none", `the puzzle turns and confetti falls, never in the way of a tap (${JSON.stringify(during)})`);
+  await page.waitForFunction(() => !window.xcubeProbe.celebration().spinning && !document.querySelector("canvas.confetti"), null, { timeout: 10000 });
+  const back = JSON.parse(await probe("debugInfo")).view;
+  const dot = Math.abs(back.reduce((n, v, i) => n + v * view[i], 0));
+  check(dot > 0.9999, `the turn ends where the view began, and the confetti goes (${dot})`);
+  await page.click("#big-back");
+  await page.click("#big-next");
+  await settle();
+  check((await probe("celebration")).bursts === 1, "once a solve: finishing it again after a step back doesn't celebrate again");
+}, { motion: true });
+
 labTest("guide: start-of-solve answers apply to the chosen puzzle and survive debug restore and reload", async ({ page, check, probe, play, settle }) => {
   const showSolve = () => page.click('[data-tab="solve"]');
   const firstLayer = page.getByRole("group", { name: "First layer", exact: true });
@@ -5681,10 +5813,11 @@ labTest("guide: Next step loads one step, grays what it leaves alone, and shows 
   const grayDrawn = (await sweep3d()).wrong.length;
   await page.click("#last");
   await settle();
-  const played = { g: await probe("guide"), status: await status(), line: await line(), wrong: (await sweep3d()).wrong.length };
+  const played = { g: await probe("guide"), status: await status(), card: await page.locator("#solve-done").innerText(), wrong: (await sweep3d()).wrong.length };
+  // The step solved the puzzle, so the finished solve's card takes the step's line.
   check(
-    grayDrawn > 0 && played.wrong === 0 && played.g?.gray === 0 && played.g.arrows === 0 && /Solved/.test(played.status) && /^Step \d+ of \d+ — Corners: /.test(played.line) && !/done/.test(played.line),
-    `playing the step solves the puzzle and returns every sticker's color (${grayDrawn} gray stickers seen before, ${played.wrong} wrong after; ${played.status}; "${played.line}")`,
+    grayDrawn > 0 && played.wrong === 0 && played.g?.gray === 0 && played.g.arrows === 0 && /Solved/.test(played.status) && /Solved! 1 step, \d+ turns/.test(played.card),
+    `playing the step solves the puzzle and returns every sticker's color (${grayDrawn} gray stickers seen before, ${played.wrong} wrong after; ${played.status}; "${played.card}")`,
   );
   // The step is boxed in the turn list behind a tag. Step start, and the tag, go back to
   // where the step begins, with its grays and arrows.

@@ -274,6 +274,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .step-row.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .step-row .n { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stop-solve { width: 100%; margin-top: 4px; }
+.stop-solve[hidden], .guide-line[hidden] { display: none; }
 .sub-head .chip { text-transform: none; letter-spacing: 0; font: 12px var(--f-mono); }
 #panel-start .base-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .sub-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font: 600 13px var(--f-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -478,6 +479,15 @@ details[open] summary { margin-bottom: 8px; }
 .big-next { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 12px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Held: flipped to Play step, darker as a key held down. */
 .big-next.held { filter: brightness(0.82); }
+/* A finished solve: the big button says so, in green (a good state). */
+.big-next[data-kind="solved"] { background: var(--good-bg); color: var(--good); border-color: var(--good); }
+/* A finished solve's card, in the place of the step's line. */
+.solve-done { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--good-bg); color: var(--good); }
+.solve-done[hidden] { display: none; }
+.solve-done p { margin: 0; }
+.solve-done strong { font-size: 17px; margin-right: 4px; }
+/* The celebration's confetti: over the page, under a dialog, and never in the way of a tap. */
+.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 99; pointer-events: none; }
 .big-turn { font: 700 28px var(--f-display); letter-spacing: 0.02em; }
 .big-word { font-size: 18px; font-weight: 700; }
 /* On a wide screen, straight under the 3D view and larger (placeSolveBar). */
@@ -786,6 +796,7 @@ details[open] summary { margin-bottom: 8px; }
       <div class="solve-idle" id="guide-questions"></div>
       <div class="row guide-btns"><button class="btn primary" id="next-step">Start solving</button><button class="btn solve-only" id="guide-start" title="Go back to where this step begins">Step start</button><button class="btn solve-only" id="guide-show" title="Turn the view to where this step's paths begin and end">Show step</button><button class="btn solve-only lost-btn" id="lost" title="Your puzzle doesn't match? Answer a few questions about it to get back on track">Lost?</button></div>
       <div class="lost-box" id="lost-box" hidden><p class="lost-q"><span class="lost-count" id="lost-count"></span><span id="lost-q"></span></p><div class="lost-opts" id="lost-opts"></div><button class="link-btn lost-cancel" data-lost="cancel">Cancel</button></div>
+      <div class="solve-done" id="solve-done" role="status" hidden><p><strong>Solved!</strong> <span id="solve-stats"></span></p><button class="btn primary" id="solve-done-btn" title="End the solve: its steps stay in the turn list">Done</button></div>
       <p class="guide-line" id="guide-line" aria-live="polite"></p>
       <p class="hint" id="guide-instructions" hidden></p>
       <div class="solve-steps solve-only"><div class="steps-top"><p class="steps-head" id="steps-head"></p><button class="pill-toggle" id="guide-colors" aria-pressed="false" title="Show every piece in its colors, instead of graying what the step leaves for later">Full color</button></div><ol class="steps-list" id="steps-list" aria-label="The steps of this solve, newest first"></ol></div>
