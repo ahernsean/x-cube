@@ -259,7 +259,8 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   a tilt then a `y` at most (`y' y'` is `y2`, `x' x2` is `x`, `x2 y2` is `z2`; `planLessons`,
   on every puzzle). So every other step's goal, turns and paths are for one
   way of holding the puzzle, and its `regrip` is "" (should that fresh step want a regrip
-  of its own, the step keeps its regrip instead; no sampled solve has needed it). About
+  of its own, where two ways of holding the puzzle score the same, that regrip joins the
+  first, as `x2 y'`). About
   11 regrip steps a solve top to bottom, 7 corners then edges, in 25 sampled shuffles;
   the turns are the same. With yellow
   up, a layer core step is found with the puzzle turned back white up and then named as
@@ -292,6 +293,19 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   a tie); with two to choose from, setups are shorter (183 turns a solve in `kinds` instead
   of 191). The edge cycle's two `M` turns undo each other, but between them the side centers are moved.
   `ALGORITHMS.md` and the Lab's Algorithms list have all four.
+- **Taught forms are never merged.** A named algorithm or a commutator is played as
+  taught, so a turn of the same layer next to it (a setup ending in `r'` before a cycle
+  starting with `r`; a setup `U2` before an insertion starting with `U`) can't be merged
+  into it, as other turns of one layer are (`U U` is `U2`, the owner's axioms). Within a
+  step, the solver gives such a meeting `CLASH_COST` (8) more, so it prefers a choice
+  where they don't meet: the X-Cube's setup search keeps, for each three spots, the
+  easiest setup whose last turn isn't of a layer the cycle starts or ends with as well as
+  the easiest of all, and the 3x3x3's and Axis Cube's route search adds it between two
+  actions that meet. Over 100 shuffles, meetings within a step fell from 1.7 to 0.6 a
+  solve on the 3x3x3 (1.5 to 0.6 on the Axis Cube) for about one more turn; over 20 on
+  the X-Cube, from 4.9 to 0.7 (corners then edges; 4.6 to 0.6 top to bottom), with about
+  5 fewer turns. Between steps they still meet (about 0.6 a solve on the 3x3x3, 3 top to
+  bottom on the X-Cube), since each step is found from its position alone.
 - Setups reach every one of the 3,360 ordered triples of spots for each kind, which with
   the parity fixes makes the outer stages complete; `test/solve.test.ts` solves scrambled
   positions and positions from the editor, and checks each step changes only what

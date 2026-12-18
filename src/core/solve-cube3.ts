@@ -9,7 +9,7 @@ import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.
 import { formatAlg, parseAlg } from "./notation.ts";
 import { COLOR_NAME, applyTurns, type Color, type PuzzleDef, type State } from "./puzzle.ts";
 import { taughtAlgorithms, type SolveAction } from "./solve-algorithms.ts";
-import { bestSolveGrip, FACE_EASE, solveMotion, workingLayerCost } from "./solve-ease.ts";
+import { bestSolveGrip, CLASH_COST, FACE_EASE, solveMotion, workingLayerCost } from "./solve-ease.ts";
 import { describeChanges } from "./solve-effects.ts";
 import { shortestPoseRoute } from "./solve-search.ts";
 import type { SolveAnchor, SolveContext, SolveLesson, SolveMethod, SolveOperation, SolveStep } from "./solve.ts";
@@ -178,6 +178,10 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       yield () => {
         const { ids, accepts: acceptsIn, choices, start, done } = goal(stage);
         if (done) return null;
+        // A named algorithm meeting another action on the same layer can't be merged with it.
+        const isNamed = stage.moves.map((action) => action.name !== undefined);
+        const clash = (a: number, b: number) => (isNamed[a] || isNamed[b]) &&
+          stage.moves[a].turns.at(-1)!.def === stage.moves[b].turns[0].def ? CLASH_COST : 0;
         const best = bestSolveGrip(GRIPS, ({ rotation }) => {
           const held = ROT_MUL[rotation * NUM_ROT + normalize.rotation];
           const direction = stage.level > 0 ? UP : DOWN;
@@ -186,7 +190,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           // Of the frames the layer may finish in, the fewest turns, then the easiest.
           let route: { moves: number[]; cost: number; frame: number } | null = null;
           for (const frame of choices) {
-            const found = shortestPoseRoute(motion, ids, start, acceptsIn(frame), actions, held);
+            const found = shortestPoseRoute(motion, ids, start, acceptsIn(frame), actions, held, clash);
             if (found && (!route || found.moves.length < route.moves.length || (found.moves.length === route.moves.length && found.cost < route.cost))) route = { ...found, frame };
           }
           if (!route) throw new Error(`Could not finish the ${stage.name.toLowerCase()} step`);

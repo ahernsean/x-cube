@@ -3,7 +3,7 @@
 import { formatAlg } from "./notation.ts";
 import { applyTurns, invertTurns, type State, type Turn } from "./puzzle.ts";
 import { commutatorForms } from "./solve-algorithms.ts";
-import { bestSolveGrip, type SolveMotion } from "./solve-ease.ts";
+import { bestSolveGrip, CLASH_COST, type SolveMotion } from "./solve-ease.ts";
 import { easiestFirst } from "./solve-search.ts";
 import type { SolveStep } from "./solve.ts";
 
@@ -44,6 +44,8 @@ interface Setup {
   turns: Turn[];
   inverse: boolean;
   cost: number;
+  /** Whether its last turn is of a layer the cycle starts or ends with, which can't be merged. */
+  clash: boolean;
 }
 
 function cycleSetups(
@@ -58,19 +60,28 @@ function cycleSetups(
   const second = to(first), third = to(second);
   const perms = moves.map(motion.perm);
   const costs = moves.map(motion.turnCost);
+  // For each three spots, the easiest setup, and the easiest whose last turn doesn't meet
+  // the cycle on one layer (keyed with "!" and without).
   const setups = new Map<string, Setup>();
   const key = (slots: number[]) => slots.join();
   // Search from the algorithm's own three spots. A route away from them, undone,
-  // is the setup that brings the chosen pieces to those spots.
+  // is the setup that brings the chosen pieces to those spots: its first move is the
+  // setup's last turn, undone.
   for (const inverse of [false, true]) {
     const start = inverse ? [first, third, second] : [first, second, third];
-    for (const visit of easiestFirst(start, costs, key, (at, move) => at.map((slot) => perms[move][slot]))) {
-      const at = key(visit.state);
+    const form = forms[+inverse].turns;
+    const clashing = new Set([form[0].def, form[form.length - 1].def]);
+    type Node = { slots: number[]; clash: boolean | null };
+    const next = (at: Node, move: number): Node =>
+      ({ slots: at.slots.map((slot) => perms[move][slot]), clash: at.clash ?? clashing.has(moves[move].def) });
+    for (const visit of easiestFirst<Node, string>({ slots: start, clash: null }, costs, (n) => key(n.slots) + (n.clash ? "!" : ""), next)) {
+      const clash = !!visit.state.clash;
+      const at = key(visit.state.slots) + (clash ? "!" : "");
       const known = setups.get(at);
       if (known && known.cost <= visit.cost) continue;
       const path: Turn[] = [];
       for (let node = visit.via; node; node = node.from.via) path.push(moves[node.move]);
-      setups.set(at, { turns: invertTurns(path.reverse()), cost: visit.cost, inverse });
+      setups.set(at, { turns: invertTurns(path.reverse()), cost: visit.cost, inverse, clash });
     }
   }
   return { setups, forms, perms: forms.map(({ turns }) => turns.map(motion.perm)), cost: motion.cost(forms[0].turns) };
@@ -109,16 +120,17 @@ export function cycleSearch(motion: SolveMotion, reference: State, setupTurns: r
             let route: Route | null = null;
             for (const triple of [[a, b, c], [b, c, a], [c, a, b]]) {
               const at = triple.map((slot) => grip.slots[slot]);
-              const found = variant.setups.get(at.join());
+              for (const found of [variant.setups.get(at.join()), variant.setups.get(at.join() + "!")]) {
               if (!found) continue;
               const { turns: setup, inverse } = found;
               const form = variant.forms[+inverse];
-              let cost = variant.cost + 2 * found.cost + layerCost(index, 2 * setup.length + form.turns.length);
+              let cost = variant.cost + 2 * found.cost + layerCost(index, 2 * setup.length + form.turns.length) + (found.clash ? CLASH_COST : 0);
               if ((incumbent && cost + grip.cost >= incumbent.cost) || (route && cost >= route.cost)) continue;
               cost += motion.visibilityAlong(at, [
                 ...setup.map(motion.perm), ...variant.perms[+inverse], ...invertTurns(setup).map(motion.perm),
               ]);
               if (!route || cost < route.cost) route = { setup, form, moved, lands, cost };
+              }
             }
             return route;
           }, incumbent);

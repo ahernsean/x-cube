@@ -133,27 +133,27 @@ test("solve: the grid guides keep their operation order, lesson counts and turn 
   assert.ok(applyTurns(cube3, parseAlg("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F", CUBE3)).ok);
   const fixtures = [
     {
-      state: xcube, mode: "kinds", lessons: 28, turns: 168,
+      state: xcube, mode: "kinds", lessons: 28, turns: 166,
       operations: [
         "hold:1 shape:10 core:6",
         "corners:12 regrip:1 corners:12 regrip:1 corners:10 regrip:1 corners:12 regrip:1 corners:10 regrip:1 corners:12",
-        "edges:12 regrip:1 edges:14 regrip:1 edges:10 regrip:1 edges:12 regrip:1 edges:14 edges:12",
+        "edges:12 regrip:1 edges:12 regrip:1 edges:10 regrip:1 edges:12 regrip:1 edges:14 edges:12",
       ],
     },
     {
-      state: xcube, mode: "layers", lessons: 34, turns: 200,
+      state: xcube, mode: "layers", lessons: 35, turns: 197,
       operations: [
         "hold:1 coreTop:1 regrip:1 coreTop:1 coreTop:3 coreTop:3 coreTopC:3 regrip:1 coreTopC:3 coreTopC:7",
         "regrip:1 coreMiddle:5 coreMiddle:6 coreMiddle:7 coreBottom:8 coreBottomC:7 regrip:1 coreBottomC:9",
         "parity:1 regrip:2 topEdges:16 topCorners:12 regrip:1 topCorners:12",
-        "sideEdges:14 regrip:1 sideEdges:10 sideEdges:12 sideEdges:12 sideEdges:12 regrip:1 bottomCorners:12 regrip:1 bottomCorners:14",
+        "sideEdges:14 regrip:1 sideEdges:10 sideEdges:10 regrip:1 sideEdges:10 sideEdges:12 regrip:1 bottomCorners:12 regrip:1 bottomCorners:14",
       ],
     },
     {
-      state: cube3, mode: "kinds", lessons: 33, turns: 109,
+      state: cube3, mode: "kinds", lessons: 32, turns: 102,
       operations: [
-        "regrip:1 cubeTopEdges:5 regrip:1 cubeTopCorners:19 cubeTopAlign:1 regrip:2 cubeSideEdges:44 cubeBottomEdgeOrientation:7",
-        "cubeBottomCornerPositions:9 cubeBottomCornerOrientation:9 cubeBottomEdgePositions:12",
+        "regrip:1 cubeTopEdges:5 cubeTopCorners:20 cubeTopAlign:1 regrip:1 cubeSideEdges:37",
+        "cubeBottomCornerPositions:17 cubeBottomCornerOrientation:9 cubeBottomEdgePositions:12",
       ],
     },
   ] as const;
@@ -473,8 +473,9 @@ test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
   let seed = 9382;
   const rand = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
   // Both operation and lesson plans, since the first layer was built around its own center
-  // and then lined up with the side centers, and regrips in a row became one (which changed
-  // the plans from the guide before it was shared).
+  // and then lined up with the side centers, regrips in a row became one, and a named
+  // algorithm meeting a turn of its own layer began to cost more (which changed the plans
+  // from the guide before it was shared).
   const plans = createHash("sha256");
   for (let i = 0; i < 12; i++) {
     const st = State.solved(CUBE3);
@@ -488,7 +489,7 @@ test("solve: sampled 3x3x3 steps and turns stay as planned", () => {
       v && ["cubeTopCorners", "cubeBottomCornerOrientation"].includes(v.stage) && "referenceCenters" in v ? { ...v, referenceCenters: [] } : v;
     plans.update(JSON.stringify({ alg, steps: [...planSteps(st, "kinds", top)], lessons: [...planLessons(st, "kinds", top)] }, before) + "\n");
   }
-  assert.equal(plans.digest("hex"), "b66b0cfd386663d2c65e3c95a5e9115433e288e5759f018ae9d9d58279664b3a");
+  assert.equal(plans.digest("hex"), "ab1b253501a1627fc6f92ccfc0c12add6df79cde50149036f177c7f6c1d645b2");
 });
 
 test("solve: an Axis Cube step depends only on the position, so planning again in the last layer adds no center step", () => {
@@ -594,4 +595,37 @@ test("solve: a layer step names the centers its pieces are placed against: on th
   applyTurns(cube, parseAlg("R U R' U' F2 D L", CUBE3));
   const corners = [...planSteps(cube, "kinds")].find((s) => s.stage === "cubeTopCorners");
   assert.ok(corners?.referenceCenters?.includes("W"), `the white center keeps its colors (${corners?.referenceCenters})`);
+});
+
+test("solve: a named algorithm or commutator seldom meets a turn of its own layer", () => {
+  // Played as taught, it can't be merged with that turn (a setup U2 before an algorithm
+  // starting with U), so the solver prefers a choice where they don't meet.
+  const named = (part: string) => part === "algorithm" || part === "cycle";
+  const meetings = (st: State) => {
+    let n = 0, prev: { def: number; part: string } | null = null;
+    for (const step of planLessons(st)) {
+      let at = 0;
+      for (const part of step.parts) for (let k = 0; k < part.turns; k++) {
+        const turn = { def: step.turns[at++].def, part: part.name };
+        if (prev && prev.def === turn.def && (named(prev.part) || named(turn.part))) n++;
+        prev = turn;
+      }
+    }
+    return n;
+  };
+  const rnd = random(5);
+  const count = (P: State["puzzle"]) => {
+    let n = 0;
+    for (let i = 0; i < 6; i++) {
+      const st = State.solved(P);
+      for (let k = 0; k < 30; k++) applyTurn(st, { def: rnd(P.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      n += meetings(st);
+    }
+    return n;
+  };
+  const xcube = count(State.solved().puzzle), cube3 = count(CUBE3);
+  // With no extra cost for meeting, 34 and 13; with it, 4 and 8. Between solver steps they
+  // still meet: each step is found from its position alone, not from the step before.
+  assert.ok(xcube <= 10, `X-Cube: ${xcube} meetings in 6 solves`);
+  assert.ok(cube3 <= 10, `3x3x3: ${cube3} meetings in 6 solves`);
 });

@@ -7,6 +7,12 @@ export const FACE_EASE = { U: 4, R: 4, L: 5, F: 7, M: 4, D: 8, S: 12, E: 12, B: 
 const UNSEEN_DOWN = 4, UNSEEN_BACK = 2;
 const LAYER_DOWN = 6;
 const FLIP_COST = 16;
+/**
+ * Extra cost where a named algorithm or a commutator meets a turn of the same layer
+ * within a step (a setup U2 before an algorithm starting with U): the algorithm is played
+ * as taught, so the two can't be merged, and a choice that doesn't clash is preferred.
+ */
+export const CLASH_COST = 8;
 
 export const workingLayerCost = (below: boolean, turns: number) => below ? LAYER_DOWN * turns : 0;
 const turnIndex = ({ def, amount }: Turn) => def * 3 + amount - 1;

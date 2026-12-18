@@ -198,12 +198,21 @@ export function nextStep(st: State, mode: Mode = "kinds", top?: SolveAnchor): So
 
   // Operations with a combined setup and cycle can be split when replanning
   // after the rotation gives a step that starts in the new hold.
-  const grip = parseAlg(step.regrip, st.puzzle);
-  const held = st.clone();
-  applyTurns(held, grip);
-  const following = firstOperation(method, held, context);
-  if (following && ("grip" in following || following.regrip)) return step;
-  return regripStep(st, method, grip);
+  // Should the step found again want a regrip of its own (another way of holding the
+  // puzzle scores the same there), that regrip joins this one, so the step after it needs
+  // none.
+  let grip = parseAlg(step.regrip, st.puzzle);
+  for (let tries = 0; tries < 4; tries++) {
+    const held = st.clone();
+    applyTurns(held, grip);
+    const following = firstOperation(method, held, context);
+    const more = !following ? [] : "grip" in following ? following.grip :
+      following.regrip ? parseAlg(following.regrip, st.puzzle) : [];
+    if (!more.length) return regripStep(st, method, grip);
+    grip = shortestGrip(st, [...grip, ...more]);
+    if (!grip.length) break;
+  }
+  return step;
 }
 
 /** Every step from st to solved, in order. Throws if turns can't reach st. */

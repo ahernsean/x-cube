@@ -151,6 +151,8 @@ export interface PoseAction {
 export function shortestPoseRoute(
   motion: SolveMotion, ids: number[], start: readonly number[], accepts: (id: number, pose: number) => boolean,
   actions: readonly PoseAction[], rotation: number,
+  /** Extra cost of one action right after another (CLASH_COST where their turns meet on one layer). */
+  clash: (before: number, after: number) => number = () => 0,
 ): { moves: number[]; cost: number } | null {
   const heldPose = (pose: number) => ROT_MUL[rotation * NUM_ROT + pose];
   const visibility = (id: number, pose: number) => motion.visibilityAt(motion.poseSlots[id][heldPose(pose)]);
@@ -244,7 +246,7 @@ export function shortestPoseRoute(
       for (let i = 0; i < poses.length; i++) poses[i] = poseAt(key, i);
       for (const move of live) {
         const { pieces, cost } = transitions[move];
-        let next = 0, total = at.cost + cost;
+        let next = 0, total = at.cost + cost + (at.move >= 0 ? clash(at.move, move) : 0);
         for (let i = 0; i < poses.length; i++) {
           const step = pieces[i][poses[i]];
           next += step.key;
