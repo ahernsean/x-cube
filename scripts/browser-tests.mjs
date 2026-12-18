@@ -8,7 +8,7 @@
 //   BROWSER=webkit node --test scripts/browser-tests.mjs      # WebKit, the engine of Safari
 //   node --test --test-name-pattern="^playback:" scripts/browser-tests.mjs
 //                                                             # only the playback tests
-//   SHARD=2/3 node --test scripts/browser-tests.mjs           # every third test, from the second
+//   SHARD=2/5 node --test scripts/browser-tests.mjs           # the second of five shares
 //   COVERAGE_DIR=coverage/browser node --test scripts/browser-tests.mjs
 //                                           # Chromium, with a coverage report (build with
 //                                           # --sourcemap; needs monocart-coverage-reports)
@@ -25,6 +25,7 @@
 // (claude.ai adds one when it publishes the artifact), so a mobile layout would be 980 px wide.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -190,15 +191,33 @@ function guideHelpers(page, settle) {
   return { line, next };
 }
 
-// With SHARD=i/n (1 <= i <= n), only every nth test, from the ith, is run, so CI can spread
-// the tests over n runners. Node's own --test-shard splits by file, and this is one file.
+// With SHARD=i/n (1 <= i <= n), only the ith of n shares of the tests is run, so CI can spread
+// them over n runners. Node's own --test-shard splits by file, and this is one file. The
+// shares are about equal in time: each test, in the order the file declares them, goes to
+// the share with the least time so far, by the times in browser-test-times.json (a test not
+// listed there counts as the median). Every shard works this out the same way, so each test
+// runs in exactly one. `node scripts/browser-test-times.mjs` refreshes the times.
 const shard = (() => {
   if (!process.env.SHARD) return null;
   const m = /^(\d+)\/(\d+)$/.exec(process.env.SHARD);
   if (!m || +m[1] < 1 || +m[1] > +m[2]) throw new Error(`SHARD must be i/n with 1 <= i <= n, not "${process.env.SHARD}"`);
-  return { index: +m[1] - 1, count: +m[2] };
+  let times = {};
+  try {
+    times = JSON.parse(readFileSync(new URL("./browser-test-times.json", import.meta.url), "utf8"))[engine] ?? {};
+  } catch {}
+  const known = Object.values(times).sort((a, b) => a - b);
+  const median = known.length ? known[known.length >> 1] : 1;
+  const load = new Array(+m[2]).fill(0);
+  return {
+    index: +m[1] - 1,
+    /** The share a test goes to, given in the order the tests are declared. */
+    take(name) {
+      const i = load.indexOf(Math.min(...load));
+      load[i] += Math.max(times[name] ?? median, 1);
+      return i;
+    },
+  };
 })();
-let labTests = 0;
 
 // A test of the Lab: `body` gets the open page, its helpers and `check`. Every test also
 // checks that the page reported no errors.
@@ -211,7 +230,7 @@ async function reloadFresh(page) {
 }
 
 function labTest(name, body, options = {}) {
-  if (shard && labTests++ % shard.count !== shard.index) return;
+  if (shard && shard.take(name) !== shard.index) return;
   test(name, { timeout: 240000 }, async () => {
     const failures = [];
     const check = (ok, what) => {
