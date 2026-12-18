@@ -383,11 +383,13 @@ test("cube3 solver: a checkpoint marks every piece it leaves solved as landing, 
   // The owner's debug session: the cross's last turn, U, puts all four edges in place, one
   // of which was solved before the cross began and was moved out and back.
   const lessons = [...planLessons(decodeState("C1:ThDlZjQsMcWkXcSnGbYwVxOqPuKuHwEsUjIpBhRsFhNwLwAjJjCk-a2488f87"), "kinds", "O")];
-  // The cross is built around the top center alone, so the edges need not line up with the
-  // side centers: U2 turns three edges already in order around it into place together.
+  // The cross is built around the top center alone, so edges in order around it are solved
+  // whichever way the layer is turned: F' L' solves two, and U2 carries the three solved
+  // edges along (they land, still solved) to bring the last one's spot to F.
   assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2", "F"]);
+  assert.equal(lessons[1].goal, "Solve the orange-yellow and orange-green edges");
   assert.equal(lessons[2].lands.length, 3);
-  assert.equal(lessons[2].goal, "Turn the top layer: the three edges already in order around it turn into place together");
+  assert.equal(lessons[2].goal, "Turn the top layer to set up the next turns");
   // In every stage that solves its pieces, its last checkpoint lands every piece it moves.
   const finishing = new Set(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"]);
   for (const scramble of ["R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'", "B R2 D' L F2 U' R B'"]) {

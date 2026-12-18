@@ -555,14 +555,23 @@ test("solve: the Axis Cube's first layer edges line up with the center on top, w
   }
 });
 
-test("solve: a layer checkpoint marks a piece as landing only where it ends solved, the center it rings turned into place too", () => {
-  // The owner's Axis Cube first step, R U R' L' U L R: R U put two edges where they end,
-  // but the center they ring was still a quarter turn out, so neither looked solved.
+test("solve: a layer checkpoint marks a piece as landing only where it ends solved against the center it rings", () => {
+  // The owner's Axis Cube first step, R U R' L' U L R: R U put two edges where they end
+  // when the step is done, but the center they ring was a quarter turn out from there, so
+  // neither looked solved. Solved means against the center as it is where the checkpoint ends.
   const st = decodeState("A2:NVOA ULVK HGFC RWAV WHZZ RJJG");
   const lessons = [...planLessons(st, "kinds", 21)].filter((l) => l.stage === "cubeTopEdges");
   assert.deepEqual(lessons.map((l) => l.alg), ["R U", "R' L'", "U", "L", "R"]);
-  assert.deepEqual(lessons[0].lands, [], "R U lands nothing");
-  assert.match(lessons[2].goal, /^Turn the top layer: the two edges already in order around it turn into place together/);
+  assert.match(lessons[2].goal, /^Turn the top layer to set up the next turns$/);
+  // The owner's iPad session: R' D leaves the green edge solved against the center, half a
+  // turn from where the step ends, and it lands there.
+  const green = decodeState("A2:WEKM GGQU SWCW OHTN XIHT TQHZ");
+  const [regrip, first] = planLessons(green, "kinds", 13);
+  assert.equal(regrip.alg, "y");
+  applyTurns(green, regrip.turns);
+  assert.equal(first.alg, "R' D");
+  assert.equal(first.goal, "Solve the green edge");
+  assert.deepEqual(first.lands.map((slot) => green.occ[slot]), [22], "the green edge lands");
   // Each piece marked as landing is turned as the center on top is where its checkpoint ends.
   // (A checkpoint's lands are the spots its pieces start from.)
   const up = AXIS_CUBE.slotAtXYZ(0, 1, 0);

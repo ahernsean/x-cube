@@ -232,11 +232,30 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         // A center the step turns into place with its pieces (the Axis Cube's first layer):
         // until it is turned, nothing around it looks solved.
         const centers = ids.filter((id) => puzzle.pieces[id].kind === "center");
+        const solvedIn = (f: number) => (st: State, slot: number) => ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === f;
+        // The first layer is built around its own center, whichever way the layer is turned, so
+        // a checkpoint's pieces are solved as the layer is turned where it ends, not where the
+        // step ends: as the center there is turned (the Axis Cube, whose center shows its turn),
+        // or else as the most of the layer's edges and corners are (the step's own on a tie).
+        const layerPieces = stage.turnable ? STAGES.filter((s) => s.turnable && s.level === stage.level)
+          .flatMap((s) => goal(s).ids.filter((id) => puzzle.pieces[id].kind === s.kind)) : [];
+        const topCenter = options.centerAlgorithms && stage.turnable ? centerOnAxis(state, layer)?.piece.id : undefined;
+        const lessonFrame = () => {
+          if (!stage.turnable) return frame;
+          const count = (f: number) => topCenter !== undefined
+            ? +solvedIn(f)(lessonState, lessonState.occ.indexOf(topCenter))
+            : layerPieces.filter((id) => solvedIn(f)(lessonState, lessonState.occ.indexOf(id))).length;
+          return frames.reduce((best, f) => (count(f) > count(best) ? f : best), frame);
+        };
+        const listWords = (words: string[]) => words.length < 3 ? words.join(" and ") : `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
         const lessons: SolveLesson[] = actions.map((action, index) => {
           if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
           // Done as a person sees it: with the center it rings turned into place too.
-          const seen = (id: number) => complete(id) && centers.every(complete);
-          const unfinished = ids.filter((id) => !seen(id));
+          const seenIn = (f: number) => (id: number) => (stage.turnable
+            ? solvedIn(f)(lessonState, lessonState.occ.indexOf(id)) || (stage.criterion !== "solved" && complete(id))
+            : complete(id)) && centers.every((c) => stage.turnable ? solvedIn(f)(lessonState, lessonState.occ.indexOf(c)) : complete(c));
+          const seenBefore = seenIn(lessonFrame());
+          const unfinished = ids.filter((id) => !seenBefore(id));
           const layerOf = (st: State, id: number) => SLOTS[st.occ.indexOf(id)][1];
           const inLayer = ids.filter((id) => puzzle.pieces[id].kind === stage.kind && layerOf(lessonState, id) === stage.level);
           applyTurns(lessonState, action.effect);
@@ -244,7 +263,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           // turned, not only meeting the stage's goal (an edge oriented, a corner in position),
           // and with the center it is placed against turned into place too. Only the start and
           // the end count: a piece moved out on the way and put back lands.
-          const looksSolved = (id: number) => solved(lessonState, lessonState.occ.indexOf(id));
+          const endFrame = lessonFrame(), seen = seenIn(endFrame);
+          const looksSolved = (id: number) => solvedIn(endFrame)(lessonState, lessonState.occ.indexOf(id));
           const lands = centers.every(looksSolved) ? ids.filter(looksSolved) : [];
           // A piece is named only when it is the one edge or corner this checkpoint finishes
           // (a center turned into place with them isn't named).
@@ -259,18 +279,19 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           const result = piece ? ` to solve the ${piece} ${stage.kind}`
             : out.length === 1 ? ` to take the ${name(out[0])} ${stage.kind} out of ${layerWords}`
             : last ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
-          // Pieces put in order around the layer first and then all turned into place at once
-          // by the layer's own last turn (as a cross is closed and then turned to the centers).
+          // A turn of the layer alone, its solved pieces carried with it (they stay solved around
+          // its center), to bring a spot to the turns that follow.
           const layerFace = place === "top" ? "U" : "D";
-          const ring = finished.length > 1 && formatAlg(action.turns.slice(-1), puzzle)[0] === layerFace;
           const count = ["", "", "two", "three", "four"][finished.length] ?? String(finished.length);
           const next = actions.slice(index + 1).find((a) => a.name)?.name;
           const goal = stage.align ? goalText
             : action.name ? `Use the ${action.name}${result}`
             : piece ? `Solve the ${piece} ${stage.kind}`
-            : ring ? `Turn the ${place} layer: the ${count} ${stage.kind}s already in order around it turn into place together`
             : last && finished.length > 1 ? `Solve the last ${count} ${stage.kind}s together`
+            : finished.length > 1 ? `Solve the ${listWords(finished.map(name))} ${stage.kind}s`
             : last ? goalText
+            : action.turns.length === 1 && formatAlg(action.turns, puzzle)[0] === layerFace && lands.length
+              ? `Turn the ${place} layer to set up the next turns`
             : next ? `Turn the working layer to set up the ${next}`
             : "Position the highlighted edges for the next turns";
           return { turns: action.turns.length, goal, lands, part: action.name ? "algorithm" : index < actions.length - 1 ? "setup" : undefined };

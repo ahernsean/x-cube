@@ -344,16 +344,20 @@ plans a solve.
 
 A layer step marks a piece as landing (a ring in the guide) where the step ends with it
 solved as a person sees it: in place and turned, with the center it is placed against
-turned into place too (in the first layer, in place around the layer's center, whichever
-way the side centers face). Only a step's start and end count (the end justifies the means,
-the owner's words): a piece moved out on the way and put back lands, and one in its final
-spot beside a center still a quarter turn out doesn't.
+turned into place too. In the first layer that is against the layer's own center as the
+layer is turned where the checkpoint ends, not where the whole step ends (`lessonFrame`):
+on the Axis Cube, as its center is turned then; on the 3x3x3, whose center shows no turn,
+as the most of the layer's edges and corners are (the owner saw an edge solved against
+its center left without a ring, half a turn from where the step's later `U2` turned the
+layer). Only a step's start and end count (the end justifies the means, the owner's words):
+a piece moved out on the way and put back lands, and one in its final spot beside a
+center still a quarter turn out doesn't.
 
 A layer step's line says what its turns do, never only the stage again (its heading
-names the stage): the one piece it solves ("Solve the yellow-green edge"); where the
-layer's own last turn finishes several pieces already in order around it, "Turn the top
-layer: the four edges already in order around it turn into place together"; "Solve the
-last two edges together" otherwise; and a named algorithm that solves nothing but takes
+names the stage): the pieces it solves ("Solve the yellow-green edge", "Solve the
+orange-yellow and orange-green edges"); "Solve the last two edges together"; a turn of the
+layer alone that carries its solved pieces along, "Turn the top layer to set up the next
+turns"; and a named algorithm that solves nothing but takes
 a piece out of the layer, to bring it back turned, says which ("Use the middle-layer
 insertion to take the green edge out of the middle layer").
 
