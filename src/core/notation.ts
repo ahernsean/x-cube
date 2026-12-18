@@ -140,6 +140,29 @@ export function formatAlg(turns: readonly Turn[], puzzle: PuzzleDef): string {
   return turns.map((t) => turnName(t, puzzle)).join(" ");
 }
 
+/**
+ * Write turns with a run of the same few turns in a row as one group and its count, as a
+ * person memorizes them: "R U' (R U)2 R U' R' U' R2". The run saving the most turns is
+ * grouped first (the earliest on a tie), then the turns before and after it the same way.
+ */
+export function formatGrouped(turns: readonly Turn[], puzzle: PuzzleDef): string {
+  const names = turns.map((t) => turnName(t, puzzle));
+  const write = (from: number, to: number): string[] => {
+    let best: { at: number; size: number; count: number } | null = null;
+    for (let at = from; at < to; at++) {
+      for (let size = 2; at + 2 * size <= to; size++) {
+        let count = 1;
+        while (at + (count + 1) * size <= to && names.slice(at + count * size, at + (count + 1) * size).every((n, i) => n === names[at + i])) count++;
+        if (count > 1 && (!best || size * (count - 1) > best.size * (best.count - 1))) best = { at, size, count };
+      }
+    }
+    if (!best) return names.slice(from, to);
+    const { at, size, count } = best;
+    return [...write(from, at), `(${names.slice(at, at + size).join(" ")})${count}`, ...write(at + size * count, to)];
+  };
+  return write(0, names.length).join(" ");
+}
+
 /** Merge adjacent turns of the same move and drop the ones that cancel. */
 export function simplify(turns: readonly Turn[]): Turn[] {
   const out: Turn[] = [];

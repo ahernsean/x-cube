@@ -6,7 +6,7 @@ import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, NUM_ROT, ROTATIONS } from "../src/core/geometry.ts";
 import { CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
 import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
-import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
+import { formatAlg, formatGrouped, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
@@ -407,7 +407,8 @@ test("cube3 solver: the puzzle is turned before a named algorithm so it is playe
     lessons.forEach((step, i) => {
       if (step.parts[0].name !== "algorithm") return;
       named++;
-      assert.ok(taught.has(step.alg), `${scramble}: ${step.alg} is played as taught`);
+      assert.ok(taught.has(formatAlg(step.turns, CUBE3)), `${scramble}: ${step.alg} is played as taught`);
+      assert.equal(step.alg, formatGrouped(step.turns, CUBE3), "and written with its repeats grouped");
       if (lessons[i - 1]?.stage === "regrip") turned++;
     });
     for (const step of lessons) assert.ok(applyTurns(st, step.turns).ok);
