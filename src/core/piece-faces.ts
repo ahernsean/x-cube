@@ -52,7 +52,7 @@ function rotatedOutlineKey(rotation: Mat3, vertices: readonly Vec3[]): string {
 }
 
 /** Precompute an appearance code shared by all coincident oriented pieces. */
-export function buildAppearances(pieces: readonly Piece[]): Uint16Array {
+export function buildAppearances(pieces: readonly Piece[], includeColors = true): Uint16Array {
   const orientedAppearance = new Uint16Array(pieces.length * NUM_ROT);
   const orientations = new Map<string, number>();
   const outlines = new Map<readonly Vec3[], string[]>();
@@ -64,7 +64,7 @@ export function buildAppearances(pieces: readonly Piece[]): Uint16Array {
         outline = ROTATIONS.map((m) => rotatedOutlineKey(m, vertices));
         outlines.set(vertices, outline);
       }
-      return ROTATIONS.map((m, r) => `${sticker?.color ?? "-"}:${rotatedVectorKey(m, normal)}:${outline[r]}`);
+      return ROTATIONS.map((m, r) => `${includeColors ? sticker?.color ?? "-" : ""}:${rotatedVectorKey(m, normal)}:${outline[r]}`);
     });
     for (let r = 0; r < NUM_ROT; r++) {
       const signature = faceKeys.map((keys) => keys[r]).sort().join("|");

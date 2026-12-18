@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
-import { answerOf, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, shapeChoices, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
@@ -21,6 +21,25 @@ test("lost: centers and questions follow the puzzle's faces", () => {
     assert.equal(puzzle.slotPos.some((_, s) => canBeEmpty(puzzle, s)), puzzle.moves.some((m) => !!m.needsFull));
   }
   assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
+});
+
+test("lost: a turned center with the same colors is a choice of shapes", () => {
+  const start = State.solved(AXIS_CUBE);
+  const same = slipCandidates(start, [])[0];
+  const turned = start.clone();
+  const slot = AXIS_CUBE.slotAt([1, 0, 0]);
+  const r = parseAlg("R", AXIS_CUBE)[0];
+  const after = start.clone();
+  assert.ok(applyTurn(after, r));
+  turned.ori[slot] = after.ori[slot];
+  assert.equal(centerColor(start, 0), centerColor(turned, 0));
+  const cands = [same, { ...same, state: turned }];
+  const q = bestQuestion(cands);
+  assert.ok(q?.kind === "shape");
+  assert.equal(q.slot, slot);
+  assert.equal(answersTo(cands, q).length, 2);
+  assert.equal(shapeChoices(cands, slot).size, 2);
+  assert.deepEqual(narrow(cands, q, answerOf(turned, q)!), [cands[1]]);
 });
 
 test("lost: the candidates are the right result and every single slip, each look once", () => {

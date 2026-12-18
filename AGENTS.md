@@ -1422,11 +1422,17 @@ hold Next step back, which replaces them), so Next step and
   and **None of these**). The question names a spot and the piece's face in that spot.
   Its held normal matches the corresponding face across candidate positions. For a tilted
   sticker, the nearest mechanism axis supplies the side in the words and the ease cost.
-  Equal components use direction order (right, left, up, down, front, back). The view
-  rotates toward the sticker's normal and the ring fits its polygon. When the reference
-  position lacks that face, the Lab shows a candidate that has it so the ring can point
-  to the sticker. Every Axis Cube spot holds a piece, so **No piece here** and questions
-  about empty spots are only offered where the definition supplies extension spots.
+  Equal components use direction order (right, left, up, down, front, back). The ring
+  fits the sticker's polygon. If another piece hides the sticker in the first view,
+  Lost? uses the placement editor's visibility check to find a clearer angle.
+  When candidates differ in shape at a marked spot, a sticker might have no matching
+  face in some positions. The interview can compare the held shapes instead. The halo
+  marks the piece, and gray pictures follow the view, like the placement editor's
+  thumbnails. The question names a center by its two colors when it is the marked piece.
+  **Neither one** is offered with two choices on tilted faces or in shape questions.
+  Older saved interviews replay their original color questions. Every Axis Cube spot
+  holds a piece, so **No piece here** and questions about empty spots are only offered
+  where the definition supplies extension spots.
   "Is there a piece here?" marks an extension spot with the halo's outline around the
   piece there or around a glass box in the spot when it is empty (the Shape tool's,
   1.4 times as large, `LOST_GHOST_SCALE`), hidden where the puzzle is in front of it (a box
@@ -1439,9 +1445,9 @@ hold Next step back, which replaces them), so Next step and
   tumble the view instead of turning. Sampled over 476 steps (two steps' slips), the
   right position is found every time, after 3.3 questions about spots on average and 6
   at most, besides the two about centers. In the shared unit samples, the Axis Cube found
-  every position. Spot questions averaged 3.7 and reached 6 in 36 two-step interviews.
-  They averaged 5.2 and reached 8 in 12 interviews over 6 to 12 steps, and averaged 5.8
-  and reached 8 in 12 interviews with the last turn misremembered. Found, it shows that
+  every position. Spot questions averaged 3.3 and reached 6 in 36 two-step interviews.
+  They averaged 4.5 and reached 5 in 12 interviews over 6 to 12 steps, and averaged 5.0
+  and reached 7 in 12 interviews with the last turn misremembered. Found, it shows that
   position in full color,
   says what the slip was ("Turn 4 of step 5, R', was made as R.") and asks whether their
   puzzle looks like this. **Yes**: the turn list takes the turns they made (and the
@@ -1479,9 +1485,9 @@ hold Next step back, which replaces them), so Next step and
   (`twoSlips`, `findAsHeld`, which compares the colors facing away on the extension spots
   before the whole look when the definition supplies extension spots; otherwise it
   compares the whole look). In the sampled Axis Cube Back on track steps, 12 interviews
-  found every position after 6.9 spot questions on average and 9 at most. Starting a
-  search, changing the last turn, matching the hold, and continuing from the editor
-  let a frame paint before the search. **Looking for your puzzle…** appears after
+  found every position after 6.3 spot questions on average and 7 at most. Starting a
+  search, changing the last turn, matching the hold, continuing from the editor, and
+  replaying a saved interview let a frame paint before the search. **Looking for your puzzle…** appears after
   250 ms if the search is still running. Elsewhere the interview takes one mistake,
   which keeps it short.
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
