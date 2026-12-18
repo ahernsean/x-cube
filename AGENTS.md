@@ -798,6 +798,11 @@ hold Next step back, which replaces them), so Next step and
   the swatches have no browser tap flash (`-webkit-tap-highlight-color`): they show their
   own state, and Safari's gray, drawn as the finger lifts, read as a second press. Other
   buttons keep it, as the only sign a tap registered.
+- **No double tap to zoom:** every element has `touch-action: manipulation` (set on `*`, since
+  a panel that scrolls starts its own count of what touches its contents allow), so rapid taps on
+  a button never zoom the page (the owner's iPhone zoomed in while ▶₁ was tapped quickly); pinch
+  zoom and scrolling stay. An element's own touch-action wins: the 3D view, the edge labels and
+  the tabs keep `none`, as they handle every touch themselves.
 - **Flat view:** the six faces as seen straight on, drawn from the same scene by
   orthographic cameras, so it animates, centered in its panel. Its ⓘ button explains how to read it.
   It is drawn only while some of it is on screen (`netOnScreen`, an IntersectionObserver):

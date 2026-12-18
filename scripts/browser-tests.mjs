@@ -5892,6 +5892,20 @@ labTest("status chip: shows solved, in shape, tipped and out of shape for the pu
   }
 }, { url: hostedUrl });
 
+labTest("controls: no double tap zooms the page, while the 3D view and the tabs keep their own gestures", async ({ page, check, play }) => {
+  await play("R U");
+  await page.click('[data-tab="solve"]');
+  await page.click("#next-step");
+  const seen = await page.evaluate(() => {
+    const of = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).touchAction : "missing"; };
+    return { html: of("html"), body: of("body"), big: of("#big-next"), next: of("#next-step"), panelButton: of("#guide-start"), shuffle: of("#shuffle"),
+      scene: of("#scene"), tabs: of(".tabs"), turnButton: of(".mv") };
+  });
+  const manip = ["html", "body", "big", "next", "panelButton", "shuffle", "turnButton"];
+  check(manip.every((k) => seen[k] === "manipulation"), `the page and its buttons, in panels that scroll too, allow no double tap zoom (${JSON.stringify(seen)})`);
+  check(seen.scene === "none" && seen.tabs === "none", `the 3D view and the tabs keep handling every touch themselves (${JSON.stringify(seen)})`);
+});
+
 labTest("controls: the color rule: blue for a selected control, green for a good state, else neither", async ({ page, check, play }) => {
   const colors = () =>
     page.evaluate(() => {

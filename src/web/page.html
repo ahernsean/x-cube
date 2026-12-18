@@ -42,6 +42,10 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+/* No double tap to zoom anywhere (rapid taps on a button zoomed the page on an iPhone); pinch
+   zoom and scrolling stay. Set on every element, as a scrolling panel starts its own count of
+   which touches its contents allow; any element's own touch-action wins over this one. */
+* { touch-action: manipulation; }
 body {
   background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.45;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
