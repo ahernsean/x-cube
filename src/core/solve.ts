@@ -1,7 +1,7 @@
 // Shared solve guide. Puzzle methods supply their stages and how to hold the puzzle.
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
-import { formatAlg, parseAlg, simplify } from "./notation.ts";
+import { formatAlg, formatGrouped, parseAlg, simplify } from "./notation.ts";
 import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
@@ -313,7 +313,9 @@ function* lessonsApart(start: State, mode: Mode, top?: SolveAnchor): Generator<S
       const lessonLands = lesson.lands ? new Set(lesson.lands) : null;
       const effects = describeChanges(before, st, before.occ.keys(), (id) => focus.has(id), (id, to) =>
         lessonLands ? lessonLands.has(id) : solvedIds.has(id) && ending.occ[to] === id && ending.ori[to] === st.ori[to]);
-      yield { ...step, ...effects, goal: lesson.goal, alg: lesson.alg ?? formatAlg(turns, st.puzzle), turns,
+      // A named algorithm is written with its repeats grouped, as it is memorized.
+      const alg = lesson.alg ?? (lesson.part === "algorithm" ? formatGrouped(turns, st.puzzle) : formatAlg(turns, st.puzzle));
+      yield { ...step, ...effects, goal: lesson.goal, alg, turns,
         parts: [{ name: lesson.part ?? "turns", turns: turns.length }] };
     }
   }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NUM_ROT, ROT_DIR, ROT_MUL } from "../src/core/geometry.ts";
 import { effect, isExposed, isHomeX, isSolved, isXShape, outerAvailability } from "../src/core/analyze.ts";
-import { formatAlg, parseAlg, turnsLike } from "../src/core/notation.ts";
+import { formatAlg, formatGrouped, parseAlg, turnsLike } from "../src/core/notation.ts";
 import {
   PIECES,
   PUZZLES,
@@ -320,4 +320,17 @@ test("notation: slices and rotations are named with the inner turn they turn lik
   // A turn with no inner turn the same way is left out.
   const noR = { ...CUBE3, turnButtons: CUBE3.turnButtons.filter((n) => n !== "R") };
   assert.deepEqual(turnsLike(noR, "rotation"), [["y", "U"], ["z", "F"]]);
+});
+
+test("notation: a named algorithm is written with its repeats grouped, and reads back as the same turns", () => {
+  for (const [alg, grouped] of [
+    ["R U' R U R U R U' R' U' R2", "R U' (R U)2 R U' R' U' R2"],
+    ["R U R' U' R U R' U' R U R' U'", "(R U R' U')3"],
+    ["R U R' U R U2 R' U2", "R U R' U R U2 R' U2"],
+    ["U U U", "U U U"],
+  ]) {
+    const turns = parseAlg(alg, CUBE3);
+    assert.equal(formatGrouped(turns, CUBE3), grouped);
+    assert.equal(formatAlg(parseAlg(grouped, CUBE3), CUBE3), alg);
+  }
 });

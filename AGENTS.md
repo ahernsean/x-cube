@@ -1186,7 +1186,7 @@ hold Next step back, which replaces them), so Next step and
   nothing, and after 250 ms a message says so too; a turn made meanwhile drops it), and a line under the
   button gives "Step 2 of 9 —" (no "(done)" once played: the step list's ✓ says that; counted from when the guide was started; a step taken
   from anywhere but the end of the one before starts the count again), the stage and the goal,
-  then on its own line "Turns:" with the turns as the solver writes them (`[setup: cycle]`). Until the step has
+  then on its own line "Turns:" with the turns as the solver writes them (`[setup: cycle]`; a named algorithm with its repeats grouped, as it is memorized: `R U' (R U)2 R U' R' U' R2`, `formatGrouped`). Until the step has
   been played through, its colors picture what its turns do (`stepColors`): the pieces it applies to that it moves or
   turns keep their colors (with the extension pieces moving with them as a unit), every other piece it moves or turns is
   darker gray (left for later steps), and every piece it leaves as it was is gray, even one it applies to that is not yet
