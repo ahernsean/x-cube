@@ -6932,6 +6932,8 @@ interface Lost {
   orientCenters: boolean;
   upOrientation: number | null;
   frontOrientation: number | null;
+  /** The last spot answered, used to keep the next questions near it. */
+  near: Question | null;
   undo: LostAnswerSnapshot[];
   /** What the person told about their puzzle, as held: each answered sticker's color. */
   known: { question: Extract<Question, { kind: "color" }>; color: Color }[];
@@ -7002,6 +7004,7 @@ function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters
     orientCenters,
     upOrientation: null,
     frontOrientation: null,
+    near: null,
     undo: [],
     known: [],
     shapeQuestions,
@@ -7138,12 +7141,14 @@ function answerLost(a: string) {
       askLostCenter(l, 4);
     } else {
       l.frontOrientation = placement.ori;
+      l.near = l.question;
       nextLostQuestion();
     }
   } else if (l.phase === "ask" && l.question) {
     const q = l.question;
     if (q.kind === "shape" && !app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
     if (q.kind === "color" && a in COLORS) l.known = [...l.known, { question: q, color: a as Color }];
+    if (l.orientCenters) l.near = q;
     l.cands = narrow(l.cands, q, a as Answer);
     if (q.kind === "shape" && l.cands.length && !app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
     l.asked++;
@@ -7158,7 +7163,7 @@ function answerLost(a: string) {
 /** Asks the next question, or, with one candidate left (or none to tell the rest apart), shows it. */
 function nextLostQuestion() {
   const l = lost!;
-  const q = bestQuestion(l.cands, l.shapeQuestions);
+  const q = bestQuestion(l.cands, l.shapeQuestions, l.near);
   if (q) return showLostQuestion(l, q);
   l.question = null;
   if (!l.cands.length) {

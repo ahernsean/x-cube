@@ -375,10 +375,11 @@ export type ShapeQuestions = "color-only" | "missing-face" | "whole-piece";
  * The question that splits the candidates best: the fewest left after the worst answer,
  * then the easiest spot to look at. Null when no question tells them apart (or one is left).
  */
-export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole-piece"): Question | null {
+export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole-piece", previous: Question | null = null): Question | null {
   if (cands.length < 2) return null;
   let best: Question | null = null, bestWorst = Infinity, bestCost = Infinity;
   const shapeSplits = new Map<number, number>();
+  const nearby: { question: Question; worst: number; cost: number }[] = [];
   const reference = cands[0].state;
   for (const q of questions(reference)) {
     const groups = new Map<Answer, number>();
@@ -415,7 +416,26 @@ export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole
       }
     }
     if (worst === cands.length) continue;
+    if (previous) nearby.push({ question, worst, cost });
     if (worst < bestWorst || (worst === bestWorst && cost < bestCost)) (best = question), (bestWorst = worst), (bestCost = cost);
+  }
+  if (!previous || !best) return best;
+  // Prefer looking near the last spot among questions with a comparable split.
+  const limit = bestWorst + Math.floor(cands.length / 10);
+  const P = reference.puzzle, origin = P.slotPos[previous.slot];
+  const normal = (q: Question) => q.kind === "color" ? q.normal : DIRS[questionSide(P, q)];
+  const from = normal(previous);
+  let closest = Infinity, easiest = Infinity, split = Infinity;
+  for (const { question, worst, cost } of nearby) {
+    if (worst > limit) continue;
+    const p = P.slotPos[question.slot];
+    const distance = Math.hypot(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]) + 2 * (1 - dot(normal(question), from));
+    if (distance < closest || distance === closest && (worst < split || worst === split && cost < easiest)) {
+      best = question;
+      closest = distance;
+      easiest = cost;
+      split = worst;
+    }
   }
   return best;
 }

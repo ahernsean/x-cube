@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, shapeChoices, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
@@ -40,6 +41,26 @@ test("lost: a turned center with the same colors is a choice of shapes", () => {
   assert.equal(answersTo(cands, q).length, 2);
   assert.equal(shapeChoices(cands, slot).size, 2);
   assert.deepEqual(narrow(cands, q, answerOf(turned, q)!), [cands[1]]);
+});
+
+test("lost: a nearby spot wins when its question splits the candidates as well", () => {
+  const start = State.solved(AXIS_CUBE);
+  const candidate = slipCandidates(start, [])[0];
+  const nearby = AXIS_CUBE.slotAt([-1, -1, -1]);
+  const far = AXIS_CUBE.slotAt([1, 1, 1]);
+  const cornerTwist = (slot: number) => ROTATIONS.findIndex((m, i) =>
+    i > 0 && AXIS_CUBE.slotAt(matVec(m, AXIS_CUBE.slotPos[slot])) === slot);
+  const cands = [0, cornerTwist(nearby)].flatMap((n) => [0, cornerTwist(far)].map((f) => {
+    const state = start.clone();
+    state.ori[nearby] = n;
+    state.ori[far] = f;
+    return { ...candidate, state };
+  }));
+  assert.equal(bestQuestion(cands)?.slot, far);
+  const q = bestQuestion(cands, "whole-piece", { kind: "shape", slot: nearby, side: 3 });
+  assert.ok(q);
+  assert.equal(q.slot, nearby);
+  assert.equal(narrow(cands, q, answerOf(start, q)!).length, 2);
 });
 
 test("lost: the candidates are the right result and every single slip, each look once", () => {

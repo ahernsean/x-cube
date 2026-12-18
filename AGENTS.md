@@ -1449,7 +1449,10 @@ hold Next step back, which replaces them), so Next step and
   sticker answered in its color, keyed by piece and face so it keeps its color as the view
   turns (`lostKnown`). **Undo** goes back one answer in the interview, restoring
   its question, candidates, colors and view. It also works from an interview restored
-  from debug info. The turn list and the tabs are set aside, and swipes on the puzzle
+  from debug info. After the front center's orientation is known, nearby questions win
+  when they leave at most a tenth of the candidates more than the best split would.
+  Distance counts both the spot and how far around the puzzle the person must look.
+  The turn list and the tabs are set aside, and swipes on the puzzle
   tumble the view instead of turning. Sampled over 476 steps (two steps' slips), the
   right position is found every time, after 3.3 questions about spots on average and 6
   at most, besides the two about centers. In the shared unit samples, the Axis Cube found
