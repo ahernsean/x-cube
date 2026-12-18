@@ -2304,7 +2304,10 @@ function frame(now?: number) {
     showMarks();
     const view3dOpen = !view3dSection?.classList.contains("collapsed") || !WIDE.matches;
     shaderWarmup?.defer();
-    if (view3dOpen) updateCompass();
+    if (view3dOpen) {
+      updateCompass();
+      updateLostLandmark(viewKey);
+    }
     if (view3dOpen && sceneChanged) {
       prepareEnvironment?.();
       drawPuzzleView(camera);
@@ -7210,22 +7213,63 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
 const LOST_VIEW_MS_PER_QUARTER = 1600;
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
 
-/**
- * A question put by how the person holds their puzzle: the side its spot is on and that
- * side's center color, then the question ("Look at your puzzle, not the screen. Over on
- * the right side, the one with a red center, what color is the sticker shown in the
- * ring?"). The centers' colors are the same in every candidate held that way.
- */
-function lostQuestionWords(q: Question): string {
-  const d = questionSide(P, q);
-  if (q.kind === "shape") {
-    const piece = P.pieces[app.current.occ[q.slot]];
-    if (piece?.kind === "center") {
-      const name = pieceStickerColors(piece).map((c) => COLOR_NAME[c]).sort().join(" and ");
-      return `Which picture shows how the ${name} center sits on your puzzle?`;
+/** The closest visible center to the mark in the view used for this question. */
+function lostCenterLandmark(q: Question, view: any): string {
+  const solids = placedFacesIn(app.current);
+  const eye = eyeFrom(view);
+  const visibleStickers = (slot: number) => solids[slot].filter((face) =>
+    face.sticker && placedFaceView(slot, face, eye, 0.1, solids) > 0);
+  const project = (point: Vec3) => {
+    const screen = new THREE.Vector3(...point).applyQuaternion(view).add(pivot.position).project(camera);
+    return [screen.x * camera.aspect, screen.y];
+  };
+  const face = q.kind === "color" ? questionFace(app.current, q) : undefined;
+  const mark = face === undefined ? undefined : solids[q.slot][face];
+  if (mark && placedFaceView(q.slot, mark, eye, 0.1, solids) <= 0) return "";
+  const visible = mark ? [mark] : visibleStickers(q.slot);
+  if (!visible.length) return "";
+  const spot = project(centroid(visible.map((f) => f.center)));
+
+  let best: { name: string; dx: number; dy: number; distance: number } | null = null;
+  for (let d = 0; d < DIRS.length; d++) {
+    const center = centerOnAxis(app.current, d);
+    if (!center || center.slot === q.slot) continue;
+    const faces = visibleStickers(center.slot);
+    if (!faces.length) continue;
+    const [x, y] = project(centroid(faces.map((f) => f.center)));
+    const dx = spot[0] - x, dy = spot[1] - y;
+    const distance = dx * dx + dy * dy;
+    if (!best || distance < best.distance) {
+      best = { name: center.colors.map((c) => COLOR_NAME[c]).join(" and "), dx, dy, distance };
     }
-    return "Which picture shows how the piece marked by the halo sits on your puzzle?";
   }
+  if (!best) return "";
+  const { dx, dy, name } = best;
+  const horizontal = Math.abs(dx), vertical = Math.abs(dy);
+  const sideways = dx < 0 ? "to the left of" : "to the right of";
+  const height = dy < 0 ? "below" : "above";
+  const where = Math.max(horizontal, vertical) < 0.03 ? "near"
+    : horizontal < 0.65 * vertical ? height
+    : vertical < 0.65 * horizontal ? sideways
+    : `${height} and ${sideways}`;
+  return `${where} the ${name} center`;
+}
+
+function lostQuestionWords(q: Question): string {
+  if (q.kind === "shape" || P.centerLabels === "two-color" && q.kind === "color") {
+    const piece = P.pieces[app.current.occ[q.slot]];
+    const name = piece?.kind === "center" ? pieceStickerColors(piece).map((c) => COLOR_NAME[c]).sort().join(" and ") : "";
+    const landmark = name ? "" : lostCenterLandmark(q, tween?.to ?? pivot.quaternion);
+    if (q.kind === "shape") {
+      if (name) return `Which picture shows how the ${name} center sits on your puzzle?`;
+      const ask = "Which picture shows how the marked piece sits on your puzzle?";
+      return landmark ? `In this view, the halo is ${landmark}. ${ask}` : ask;
+    }
+    if (name) return `On your ${name} center, what color is the sticker shown in the ring?`;
+    const ask = "What color is the sticker at the circled spot on your puzzle?";
+    return landmark ? `In this view, the ring is ${landmark}. ${ask}` : ask;
+  }
+  const d = questionSide(P, q);
   const colors = centerColors(app.current, d);
   const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
@@ -7519,6 +7563,16 @@ function placeLostMarker() {
   pivot.add(group);
 }
 
+let lostLandmarkView = "";
+
+/** Keep the landmark tied to the view once the person has finished moving it. */
+function updateLostLandmark(view: string) {
+  if (P.centerLabels !== "two-color" || lost?.phase !== "ask" || !lost.question ||
+      tween || drawingPointers.size || lostLandmarkView === view) return;
+  lostLandmarkView = view;
+  setText($("lost-q"), lostQuestionWords(lost.question));
+}
+
 /** The interview in the Solve panel: the question and an answer button for each answer some candidate gives. */
 let lostKey = "";
 function renderLost() {
@@ -7530,6 +7584,7 @@ function renderLost() {
   const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
   if (key === lostKey) return;
   lostKey = key;
+  lostLandmarkView = "";
   let text = "";
   let answers: string[] = [];
   const paired = P.centerLabels === "two-color";

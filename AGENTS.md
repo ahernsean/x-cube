@@ -1424,8 +1424,11 @@ hold Next step back, which replaces them), so Next step and
   the spot can be empty, which is an extension spot and never a core one (`canBeEmpty`),
   and **None of these**). The question names a spot and the piece's face in that spot.
   Its held normal matches the corresponding face across candidate positions. For a tilted
-  sticker, the nearest mechanism axis supplies the side in the words and the ease cost.
-  Equal components use direction order (right, left, up, down, front, back). The ring
+  sticker, the nearest mechanism axis supplies the ease cost. Equal components use
+  direction order (right, left, up, down, front, back). The Axis Cube's questions tell
+  where the ring or halo sits relative to the nearest visible center in the view,
+  for example below the blue and yellow center. The words follow the view when it
+  settles after a drag or a view change. The ring
   fits the sticker's polygon. If another piece hides the sticker in the first view,
   Lost? uses the placement editor's visibility check to find a clearer angle.
   If candidates show different shapes at a tilted sticker's spot, Lost? compares the
@@ -1452,7 +1455,8 @@ hold Next step back, which replaces them), so Next step and
   from debug info. After the front center's orientation is known, nearby questions win
   when they leave at most a tenth of the candidates more than the best split would.
   Distance counts both the spot and how far around the puzzle the person must look.
-  The turn list and the tabs are set aside, and swipes on the puzzle
+  The turn list, the tabs, and the other panels' controls are set aside. On wide
+  screens the disclosure headings still collapse those panels. Swipes on the puzzle
   tumble the view instead of turning. Sampled over 476 steps (two steps' slips), the
   right position is found every time, after 3.3 questions about spots on average and 6
   at most, besides the two about centers. In the shared unit samples, the Axis Cube found

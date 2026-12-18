@@ -6388,6 +6388,33 @@ labTest("lost: wide-screen disclosure headings work while their turn controls st
   assert.equal(await page.locator("#load").evaluate((el) => el.closest("[inert]") !== null), false);
 }, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
 
+labTest("lost: the Axis Cube describes the ring relative to the nearby center in the saved view", async ({ page, probe, settle }) => {
+  const steps = [
+    ["cubeTopEdges", 0, "R2"], ["cubeTopEdges", 1, "U R U'"], ["cubeTopEdges", 4, "F'"], ["cubeTopEdges", 5, "L' U' F U"],
+    ["regrip", 9, "y"], ["cubeTopCorners", 10, "R D R'"], ["regrip", 13, "y'"], ["cubeTopCorners", 14, "R D' R'"],
+    ["cubeTopCorners", 17, "R' D R"], ["regrip", 20, "y'"], ["cubeTopCorners", 21, "R' D R"], ["regrip", 24, "y'"],
+    ["cubeTopCorners", 25, "R D R'"], ["regrip", 28, "y'"], ["cubeTopCorners", 29, "R D' R'"], ["cubeTopAlign", 32, "U2"], ["regrip", 33, "z2"],
+  ];
+  const turns = steps.map(([, , alg]) => alg).join(" ");
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1", base: "A2:HWYT UCUR MEZX YJGU UBDY SHNC",
+    turns: `${turns} x2 y2`, cursor: 36, solving: true, solveAnswers: {}, solveTop: 10,
+    view: [-0.01467, 0.67967, 0.0136, -0.73324],
+    steps: steps.map(([stage, start, alg], i) => ({ index: i + 1, stage, start, alg, shown: start === 33 })),
+    lost: { turns, cursor: 33, shown: 33, answers: ["RY", "GW"], editing: false },
+  }));
+  await settle();
+  const q = await probe("lost");
+  assert.equal(q.phase, "ask");
+  assert.equal((await probe("lostRing"))?.slot, "DB");
+  assert.match(q.text, /below the blue and yellow center/);
+  assert.ok(!q.text.includes("blue and red"));
+  await page.click('[data-view="home"]');
+  await settle();
+  assert.notEqual((await probe("lost")).text, q.text, "changing the view refreshes the landmark");
+  assert.equal((await probe("lostRing"))?.slot, "DB", "changing the view keeps the sticker being asked about");
+}, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
+
 labTest("lost: the Axis Cube names two-color centers and finds a slip from the marked pieces", async (lab) => {
   const { page, check, probe, settle } = lab;
   await page.selectOption("#puzzle-picker", "axis");
@@ -6448,7 +6475,7 @@ labTest("lost: the Axis Cube names two-color centers and finds a slip from the m
     if (r) {
       const point = await probe("sticker", r.slot, r.face);
       const hit = await probe("at3d", r.x, r.y);
-      check(/the one with the \w+ and \w+ center/.test(l.text) && r.normal.filter((v) => Math.abs(v) > 0.1).length > 1 &&
+      check(/center|circled spot/.test(l.text) && r.normal.filter((v) => Math.abs(v) > 0.1).length > 1 &&
         Math.hypot(point.x - r.x, point.y - r.y) < 3 && hit?.slot === r.slot && hit?.face === r.face,
         `the ring is centered on the visible tilted sticker ${r.slot}/${r.face}`);
     } else check(l.outlined && l.answers.some((a) => a.startsWith("shape:")), "the halo marks the piece to compare");
