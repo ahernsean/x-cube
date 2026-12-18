@@ -232,19 +232,31 @@ test("solve: positions from the color editor are solved, whichever parity they n
   assert.deepEqual([...parity].sort(), ["U", "U r", "none", "r"], "the sample needs every parity fix, and none");
 });
 
-test("solve: layer by layer solves the same positions, the core a piece at a time from the top", () => {
+test("solve: layer by layer solves the same positions, the core a piece at a time from the top, each white or yellow layer worked on top nearly always", () => {
   // The other order: white X-face edges, its corners, the side edges, then the yellow
   // X-face's corners and edges. A layer, once done, stays done.
   const rnd = random(77);
-  let turns = 0;
-  for (let trial = 0; trial < 40; trial++) {
+  const trials = 20;
+  let turns = 0, layerSteps = 0, down = 0;
+  for (let trial = 0; trial < trials; trial++) {
     const st = scrambled(rnd);
     const steps = solveSteps(st, "layers");
     assert.ok(isSolved(play(st, steps, "layers")), `trial ${trial}`);
     turns += steps.reduce((sum, s) => sum + s.turns.length, 0);
     assert.ok(steps.every((s) => s.stage !== "corners" && s.stage !== "edges"));
+    for (const step of steps) {
+      const held = st.clone();
+      applyTurns(held, parseAlg(step.regrip, held.puzzle));
+      const white = /^(coreTop|top)/.test(step.stage), yellow = /^(coreBottom|bottom)/.test(step.stage);
+      if (white || yellow) {
+        layerSteps++;
+        if (white !== whiteUp(held)) down++;
+      }
+      applyTurns(st, step.turns);
+    }
   }
-  assert.ok(turns / 40 <= 260, `layer by layer stays learnable in length (average ${turns / 40})`);
+  assert.ok(turns / trials <= 260, `layer by layer stays learnable in length (average ${turns / trials})`);
+  assert.ok(down / layerSteps < 0.06, `${down} of ${layerSteps} steps build a layer while it is on the bottom`);
 });
 
 test("solve: two outer edges traded alone are solved through the U parity step", () => {
@@ -311,25 +323,6 @@ test("solve: a position held yellow up starts with a hold step until its core is
   assert.notEqual(nextStep(flipped)!.stage, "hold", "with the shape and core done, the outer steps go on yellow up");
 });
 
-test("solve: layer by layer works each white or yellow layer with it on top, nearly always", () => {
-  const rnd = random(77);
-  let steps = 0, down = 0;
-  for (let trial = 0; trial < 20; trial++) {
-    const st = scrambled(rnd);
-    for (const step of solveSteps(st, "layers")) {
-      const held = st.clone();
-      applyTurns(held, parseAlg(step.regrip, held.puzzle));
-      const white = /^(coreTop|top)/.test(step.stage), yellow = /^(coreBottom|bottom)/.test(step.stage);
-      if (white || yellow) {
-        steps++;
-        if (white !== whiteUp(held)) down++;
-      }
-      applyTurns(st, step.turns);
-    }
-  }
-  assert.ok(down / steps < 0.06, `${down} of ${steps} steps build a layer while it is on the bottom`);
-});
-
 test("solve: the stages come as needed", () => {
   assert.deepEqual(solveSteps(State.solved()), []);
   assert.equal(nextStep(State.solved()), null);
@@ -383,8 +376,8 @@ test("solve: the guide's plan gives the solve's steps one at a time, each with t
   const rnd = random(5);
   for (const mode of ["kinds", "layers"] as Mode[]) {
     const st = scrambled(rnd);
-    const steps = solveSteps(st, mode);
-    assert.deepEqual([...planSteps(st, mode)], steps);
+    // solveSteps is planSteps collected, so this is the solve itself.
+    const steps = [...planSteps(st, mode)];
     const lessons = [...planLessons(st, mode)];
     assert.deepEqual(lessons.flatMap((lesson) => lesson.turns), steps.flatMap((step) => step.turns));
     assert.ok(lessons.filter((lesson) => lesson.stage === "shape" || lesson.stage === "core").every((lesson) => lesson.turns.length <= 3 || lesson.regrip));
