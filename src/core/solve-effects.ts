@@ -24,7 +24,7 @@ export function describeChanges(
   return { moved, free, lands };
 }
 
-/** The rendered grid guide follows stickers by their local cell-face indices. */
+/** The guide follows each sticker by its index on the piece. */
 export function guideMotion(before: State, step: SolveStep) {
   const after = before.clone();
   applyTurns(after, step.turns);

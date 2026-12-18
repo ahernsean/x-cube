@@ -4,7 +4,7 @@
 // that each one, from its position, gives the stated result.
 
 import { parseAlg } from "./notation.ts";
-import { CUBE3, State, applyTurns, invertTurns } from "./puzzle.ts";
+import { AXIS_CUBE, CUBE3, State, applyTurns, invertTurns } from "./puzzle.ts";
 import { decodeState } from "./serialize.ts";
 
 export interface KnownAlgorithm {
@@ -107,16 +107,18 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
 ];
 
 
-function cube3Algorithm(id: string, name: string, situation: string, alg: string): KnownAlgorithm {
+function practiceAlgorithm(puzzle: typeof CUBE3, id: string, name: string, situation: string, alg: string): KnownAlgorithm {
   return {
-    id: `cube3-${id}`, name, situation, alg, result: "solved",
+    id: `${puzzle.id}-${id}`, name, situation, alg, result: "solved",
     start: () => {
-      const st = State.solved(CUBE3);
-      applyTurns(st, invertTurns(parseAlg(alg, CUBE3)));
+      const st = State.solved(puzzle);
+      applyTurns(st, invertTurns(parseAlg(alg, puzzle)));
       return st;
     },
   };
 }
+
+const cube3Algorithm = practiceAlgorithm.bind(null, CUBE3);
 
 /** Standard sequences used by the layer guide, with practice cases in the Lab. */
 export const CUBE3_ALGORITHMS = {
@@ -127,7 +129,23 @@ export const CUBE3_ALGORITHMS = {
   edgeOrientation: cube3Algorithm("edge-orientation", "Edge orientation", "Hold the top cross's line from left to right, then orient the other two top edges.", "F R U R' U' F'"),
   cornerCycle: cube3Algorithm("corner-cycle", "Corner cycle", "Keep the correctly positioned corner at top front right and cycle the other three top corners.", "U R U' L' U R' U' L"),
   cornerSwap: cube3Algorithm("corner-swap", "Corner swap (A-permutation)", "Two neighboring top corners need to trade places: hold them at top front left and top front right, play it, then turn the top layer to line the corners up (U').", "R' F R' B2 R F' R' B2 R2"),
-  sune: cube3Algorithm("sune", "Sune", "Orient top corners while keeping the top cross and the first two layers.", "R U R' U R U2 R'"),
-  inverseSune: cube3Algorithm("inverse-sune", "Inverse Sune", "Orient top corners from the inverse Sune case while keeping the top cross and the first two layers.", "R U2 R' U' R U' R'"),
+  // Each ends with U2, so the three corners it turns end up back in their own spots (without
+  // it, the corners trade places diagonally), which is easier to picture and to learn.
+  sune: cube3Algorithm("sune", "Sune", "Turn three top corners in place while keeping the top cross and the first two layers.", "R U R' U R U2 R' U2"),
+  inverseSune: cube3Algorithm("inverse-sune", "Inverse Sune", "Turn three top corners in place the other way, while keeping the top cross and the first two layers.", "R U2 R' U' R U' R' U2"),
   uPermutation: cube3Algorithm("u-permutation", "U-permutation", "Cycle three top edges while keeping all four corners in place.", "R U' R U R U R U' R' U' R2"),
 };
+
+const axisAlgorithm = practiceAlgorithm.bind(null, AXIS_CUBE);
+
+/** The layer guide's sequences on the Axis Cube, whose solve uses them too, with practice cases in the Lab. */
+export const AXIS_LAYER_ALGORITHMS = Object.values(CUBE3_ALGORITHMS).map((a) => axisAlgorithm(a.id.slice(CUBE3.id.length + 1), a.name, a.situation, a.alg));
+
+/** Center turns from the owner's Axis Cube method. */
+export const CENTER_ALGORITHMS = [
+  axisAlgorithm("centers-left", "Turn two centers", "Turn the top center a quarter rotation counterclockwise and the left center a quarter rotation clockwise.", "M E M' U M E' M' U'"),
+  axisAlgorithm("centers-left-half", "Turn two centers halfway", "Turn the top and left centers a half rotation each.", "M E M' U2 M E' M' U2"),
+  axisAlgorithm("centers-left-inverse", "Turn two centers the other way", "Turn the top center a quarter rotation clockwise and the left center a quarter rotation counterclockwise.", "M E M' U' M E' M' U"),
+  axisAlgorithm("centers-right", "Turn the top and right centers", "Turn the top center a quarter rotation counterclockwise and the right center a quarter rotation clockwise.", "M E' M' U M E M' U'"),
+  axisAlgorithm("center-half", "Turn one center halfway", "Turn the top center a half rotation.", "(U R U R')5"),
+];

@@ -8,10 +8,11 @@ import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../cor
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
-import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
+import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
+import { centerOnAxis } from "../core/center-faces.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
-import { pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
+import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
@@ -351,20 +352,12 @@ function initScene(canvas: HTMLCanvasElement) {
   // Neutral) is designed to keep material colors faithful.
   if (THREE.NeutralToneMapping !== undefined) {
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = tunable("light.exposure", { label: "Exposure", group: "Lighting", default: LIGHT.exposure, min: 0.5, max: 2, step: 0.01,
-      help: "How bright the whole 3D view is: it scales all the light before tone mapping softens the brightest parts.", onChange: (v) => {
-      renderer.toneMappingExposure = v;
-      requestDraw();
-    } }).value;
+    renderer.toneMappingExposure = LIGHT.exposure;
   }
   // Lighting: a soft studio room environment (prefiltered for rough reflections) gives
   // most of the light and the reflections in the glossy plastic; one key light gives
   // the corner glints and the (soft) shadows.
-  const key = new THREE.DirectionalLight(0xffffff, tunable("light.key", { label: "Key light", group: "Lighting", default: LIGHT.key, min: 0, max: 1.5, step: 0.01,
-    help: "The one light from above and in front, which gives the corner glints and the shadows.", onChange: (v) => {
-    key.intensity = v * L;
-    requestDraw();
-  } }).value * L);
+  const key = new THREE.DirectionalLight(0xffffff, LIGHT.key * L);
   key.position.set(4, 9, 7);
   // Shadows: the key light's shadow map covers the whole lattice. The lights stay fixed
   // while the puzzle turns, so shadows move correctly as you tumble the view.
@@ -426,11 +419,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       scene.environment = bodyMat.envMap = env;
-      scene.environmentIntensity = tunable("light.env", { label: "Room light", group: "Lighting", default: LIGHT.env, min: 0, max: 1.5, step: 0.01,
-        help: "The soft light of the room around the puzzle, which gives most of the light and the reflections in the plastic.", onChange: (v) => {
-        scene.environmentIntensity = v;
-        requestDraw();
-      } }).value;
+      scene.environmentIntensity = LIGHT.env;
       gridBodyMat.envMap = polygonBodyMat.envMap = env;
       pmrem.dispose();
       prepareEnvironment = undefined;
@@ -477,7 +466,9 @@ function initScene(canvas: HTMLCanvasElement) {
     const key = `${c}/${level}`;
     if (!grayMats.has(key)) {
       // One gray for every color at each level, so a gray white can't be taken for a white.
-      const v = level === 1 ? 0.55 : 0.24;
+      // Lit by the room and the key light, a gray facing the light comes out much paler than
+      // its value: at 0.55 the owner couldn't tell it from a white sticker in shadow.
+      const v = level === 1 ? 0.3 : 0.12;
       const gray = new THREE.Color(v, v, v);
       // Matte, with no film: a gray catching the light, or the film's glints, read as white.
       const sticker = volume.material(new THREE.MeshPhysicalMaterial({ color: gray, roughness: 1, metalness: 0, specularIntensity: 0 }));
@@ -627,7 +618,7 @@ function initScene(canvas: HTMLCanvasElement) {
           const col = face.sticker?.color;
           const m = copyLook!.flat.tile(col ? netMatFor(col) : netDarkMat);
           registerProbeMesh(m, c.id, face);
-          if (col) tileMesh[c.id * 6 + d] = m;
+          if (col) (tileMesh[c.id] ??= [])[d] = m;
           const [px, py, pz, rx, ry] = faceXform[d];
           m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
           m.rotation.set(rx, ry, 0);
@@ -1343,6 +1334,20 @@ function setSceneHeight(px: number | null) {
 }
 
 /**
+ * While the 3D view is dragged taller, the panels may run off the bottom of the screen, and
+ * a swipe on a panel scrolls only the panel (on an iPad it never went on to scroll the page,
+ * so the bottom of the Debug panel couldn't be reached). So a touch on the panels or the
+ * tabs (once the finger lifts, so the page doesn't move under it), or a tab picked, scrolls the page to show the panels whole, as far as their top
+ * allows.
+ */
+function revealPanels() {
+  if (WIDE.matches || !document.documentElement.classList.contains("scene-sized")) return;
+  const r = $("stack-col").getBoundingClientRect();
+  const by = Math.min(r.bottom - innerHeight, r.top);
+  if (by > 1) window.scrollBy({ top: by, behavior: reduceMotionView() ? "auto" : "smooth" });
+}
+
+/**
  * The grip on the 3D view's bottom edge: dragging it sets the view's height, kept on the
  * device; a double tap puts back the layout's own height.
  */
@@ -1638,14 +1643,7 @@ function updateCompass() {
 
 /** The colors of the center on a turn axis, in the order used to name it. */
 function centerColors(st: State, d: number): Color[] {
-  const { puzzle } = st;
-  if (puzzle.centerLabels === "two-color") {
-    const id = st.occ[puzzle.slotAt(DIRS[d])];
-    const piece = puzzle.pieces[id];
-    return piece ? pieceStickerColors(piece).sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) : [];
-  }
-  const color = centerColor(st, d);
-  return color ? [color] : [];
+  return centerOnAxis(st, d)?.colors ?? [];
 }
 
 function matchedCenter(draft: PlacementDraft, d: number): number | undefined {
@@ -1715,8 +1713,16 @@ function drawPuzzleView(cam: any) {
   if (aoOn["3d"]) prepareVolumePieces().update(pivot, true);
   else volumeOcclusion.update(pivot, false);
   puzzleReflections.update(pivot, renderer);
-  if (glow3dOn() && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
-  renderer.render(scene, cam);
+  // With Land in place, a piece fading as the step's copies leave or land on it is drawn
+  // by its stand-in instead (the flat view still shows it).
+  const faded = guideArrows?.visible && guideArrows.userData.fades ? guideArrows.userData.fades.map((f: any) => meshes[f.piece]).filter((m: any) => m?.userData.guideFaded && m.visible) : [];
+  for (const m of faded) m.visible = false;
+  try {
+    if (glow3dOn() && cam.layers.isEnabled(SHAFT_LAYER)) drawShaftDepth(cam);
+    renderer.render(scene, cam);
+  } finally {
+    for (const m of faded) m.visible = true;
+  }
 }
 
 /**
@@ -2229,23 +2235,7 @@ function frame(now?: number) {
   }
   tickAnimation();
   tickSettle();
-  if (guideArrows?.visible) {
-    // One loop: the copies travel (eased at both ends), rest where they arrive, vanish, and
-    // after a short gap start again.
-    const { TRAVEL, REST, GAP } = GUIDE_LOOP;
-    const at = performance.now() % (TRAVEL + REST + GAP);
-    const t = Math.min(1, at / TRAVEL);
-    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    const shown = at < TRAVEL + REST;
-    for (const r of guideArrows.userData.runners) {
-      r.copy.visible = shown;
-      // A twist in place eases each of its parts itself, so it goes by the loop's plain time.
-      const u = r.raw ? t : e;
-      r.copy.position.copy(r.place ? r.place(u) : runnerPoint(r, u));
-      const at = Math.min(RUNNER_STEPS - 1e-9, u * RUNNER_STEPS), k = Math.floor(at);
-      r.copy.quaternion.copy(r.turns[k]).slerp(r.turns[k + 1], at - k);
-    }
-  }
+  if (guideArrows?.visible) placeGuideCopies(performance.now());
   const puzzleMoving = puzzleIsMoving();
   const moving = puzzleMoving || guideArrows?.visible;
   stepShapeAnim();
@@ -3422,16 +3412,23 @@ function changePuzzle(next: PuzzleDef) {
 }
 
 function pickPuzzle(next: PuzzleDef) {
-  flushAnimations();
-  changePuzzle(next);
-  Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0 });
-  recompute();
-  syncMeshes(app.current);
-  dismissMessage();
-  render();
+  keepPanelInView(() => {
+    flushAnimations();
+    changePuzzle(next);
+    Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0 });
+    recompute();
+    syncMeshes(app.current);
+    dismissMessage();
+    render();
+  });
 }
 
 function setBase(st: State, label: string) {
+  if (st.puzzle !== P) keepPanelInView(() => startFrom(st, label));
+  else startFrom(st, label);
+}
+
+function startFrom(st: State, label: string) {
   flushAnimations();
   changePuzzle(st.puzzle);
   app.base = st.clone();
@@ -3584,7 +3581,7 @@ let pendingAlgDelete: string | null = null;
 const algorithmEntry = (a: KnownAlgorithm, i: number): SavedAlg =>
   ({ id: a.id, name: a.name, alg: a.alg, code: encodeState(a.start()), note: a.situation, savedAt: i + 1, source: "claude" });
 // The layer-guide practice cases are part of the Lab, alongside the saved algorithms.
-const cube3Practice = Object.values(CUBE3_ALGORITHMS).map(algorithmEntry);
+const guidePractice = [...Object.values(CUBE3_ALGORITHMS), ...AXIS_LAYER_ALGORITHMS, ...CENTER_ALGORITHMS].map(algorithmEntry);
 
 function readDeviceAlgs(): SavedAlg[] {
   try {
@@ -3673,7 +3670,7 @@ async function deleteAlgorithm(id: string) {
 }
 
 function loadAlgorithm(id: string) {
-  const a = cube3Practice.find((x) => x.id === id) ?? algs.find((x) => x.id === id);
+  const a = guidePractice.find((x) => x.id === id) ?? algs.find((x) => x.id === id);
   if (!a) return;
   let start: State;
   try {
@@ -3690,13 +3687,13 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  const currentAlgorithms = [...cube3Practice, ...algs].filter((a) => stateCodePuzzle(a.code) === P);
+  const currentAlgorithms = [...guidePractice, ...algs].filter((a) => stateCodePuzzle(a.code) === P);
   setHtml($("known-list"), currentAlgorithms.length
     ? currentAlgorithms
         .map(
           (a) => `<li><div class="saved-main"><span class="saved-name">${escapeHtml(a.name)}</span><span class="known-alg">${escapeHtml(a.alg)}</span>${a.note ? `<span class="hint">${escapeHtml(a.note)}</span>` : ""}</div>
         <div class="saved-actions"><button class="btn small" data-alg-load="${a.id}">Load</button>
-        ${cube3Practice.includes(a) ? "" : pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
+        ${guidePractice.includes(a) ? "" : pendingAlgDelete === a.id ? `<button class="btn small danger" data-alg-del-yes="${a.id}">Delete</button><button class="btn small" data-alg-del-no="1">Keep</button>` : `<button class="btn small ghost" data-alg-del="${a.id}" aria-label="Delete ${escapeHtml(a.name)}">✕</button>`}</div></li>`,
         )
         .join("")
     : `<li class="hint">${storeKind === "loading" ? "Loading algorithms…" : "No algorithms yet. Type turns above, name them, and save them."}</li>`);
@@ -4203,23 +4200,61 @@ function setupTabs() {
   // A puzzle without a flat view or a solver hides those panels. On a phone the row of
   // panels keeps its scroll offset, which then shows another panel (iOS doesn't snap back
   // to the one it showed), so the selected one is shown again. On a wide screen the page
-  // gets shorter or longer above the panel in view, so the page scrolls by as much.
+  // gets shorter or longer above the panel in view, so the page scrolls by as much. A
+  // puzzle change also rebuilds other panels (the turn buttons, the algorithms), so the
+  // whole change goes through here: measured after only some of it, a page scrolled to the
+  // bottom was clamped while shorter, and the panel moved when the rest grew back.
+  let keeping = false;
   keepPanelInView = (change) => {
+    // Inside another call, the outer one measures after every change.
+    if (keeping) return change();
     if (!WIDE.matches) {
       change();
       const selected = tabs.find((t) => t.getAttribute("aria-selected") === "true");
       show(selected && !selected.hidden ? selected : visibleTabs()[0], false);
       return;
     }
-    // The panel looked at: of those that stay, the one nearest the middle of the screen.
+    // The panel looked at: of those that stay, the one nearest the middle of the screen, or
+    // the last one when the page is scrolled to the bottom (a short last panel scrolled to
+    // stops there, below the middle, and panels shown again above it would push it off).
     const middle = innerHeight / 2;
+    const atBottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
     const away = (r: DOMRect) => (r.top > middle ? r.top - middle : r.bottom < middle ? middle - r.bottom : 0);
     const before = [...stack.querySelectorAll<HTMLElement>(".panel")].filter((p) => !p.hidden).map((p) => ({ p, r: p.getBoundingClientRect() }));
-    change();
-    const anchor = before.filter(({ p }) => !p.hidden).sort((a, b) => away(a.r) - away(b.r))[0];
-    if (anchor) window.scrollBy(0, anchor.p.getBoundingClientRect().top - anchor.r.top);
+    if (atBottom) before.reverse();
+    keeping = true;
+    try {
+      change();
+    } finally {
+      keeping = false;
+    }
+    const stay = before.filter(({ p }) => !p.hidden);
+    const anchor = atBottom ? stay[0] : stay.sort((a, b) => away(a.r) - away(b.r))[0];
+    // To a place on the page, not by a difference: scrolled to the bottom, WebKit gives the
+    // panel's place before it clamps the scroll to the shorter page, and then clamps it.
+    if (anchor) window.scrollTo(0, anchor.p.getBoundingClientRect().top + scrollY - anchor.r.top);
   };
-  for (const t of tabs) t.addEventListener("click", () => show(t, true));
+  for (const t of tabs) t.addEventListener("click", () => {
+    show(t, true);
+    revealPanels();
+  });
+  // Only after a tap: after a swipe, which scrolls the panel or the page, the page stays where
+  // the swipe left it (scrolled back down at once, the page could never go back up to the top).
+  let touchStart: { y: number; scrollY: number } | null = null;
+  const startTouch = (e: TouchEvent | PointerEvent) => {
+    const y = "touches" in e ? e.touches[0]?.clientY : e.clientY;
+    if (y != null) touchStart = { y, scrollY };
+  };
+  const endTouch = (e: TouchEvent | PointerEvent) => {
+    const y = "changedTouches" in e ? e.changedTouches[0]?.clientY : e.clientY;
+    const start = touchStart;
+    if (!start || y == null || Math.abs(y - start.y) > 10 || Math.abs(scrollY - start.scrollY) > 2) return;
+    revealPanels();
+  };
+  for (const el of [stack, $("tabs")]) {
+    for (const type of ["touchstart", "pointerdown"] as const) el.addEventListener(type, startTouch, { passive: true });
+    for (const type of ["touchend", "pointerup"] as const) el.addEventListener(type, endTouch, { passive: true });
+  }
   // A swipe across the panels: the tab of the panel nearest in view is marked at once, as
   // the panels move, not when they come to rest.
   const nearest = () => visibleTabs().reduce((a, b) => (Math.abs(offsetIn(panelOf(a), stack) - stack.scrollLeft) <= Math.abs(offsetIn(panelOf(b), stack) - stack.scrollLeft) ? a : b));
@@ -4544,6 +4579,8 @@ function debugInfo(): string {
       lab: "x-cube debug 1",
       at: new Date().toISOString(),
       device: { agent: navigator.userAgent, touch: navigator.maxTouchPoints, width: innerWidth, height: innerHeight, ratio: devicePixelRatio },
+      taps,
+      earlierTaps,
       shaderWarmup: shaderTimings(),
       base: encodeState(app.base),
       turns: formatAlg(app.history, app.base.puzzle),
@@ -4910,7 +4947,10 @@ function restoreDebug(json: string) {
     const first = Number.isInteger(d.steps[0]?.start) ? d.steps[0].start : app.cursor;
     applyTurns(start, app.history.slice(0, first));
     const options = solveOptions(start, answers);
-    if (d.solveAnswers != null && METHODS.get(P)?.initialTop && typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+    if (d.solveAnswers != null && typeof options.top === typeof d.solveTop) {
+      if (typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
+      if (typeof d.solveTop === "number" && P.pieces[d.solveTop]?.kind === "center") options.top = d.solveTop;
+    }
     restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
@@ -5064,7 +5104,8 @@ function restoreNext() {
   guide = r.shown && guideHolds(r.shown) ? r.shown : null;
   scrollToStep = !!guide;
   drawGuide();
-  setMessage(r.got === r.total ? `Solve restored: ${r.got} ${r.got === 1 ? "step" : "steps"}` : `Solve restored: ${r.got} of ${r.total} steps`, "ok");
+  setMessage(r.got === r.total ? `Solve restored: ${r.got} ${r.got === 1 ? "step" : "steps"}`
+    : `Solve restored: ${r.got} of ${r.total} steps. The solver plans the others differently now, so Next step goes on from here`, "ok");
   render();
   r.then?.();
 }
@@ -5077,6 +5118,55 @@ function fillNotationHelp() {
     `<p class="hint">How turns are written in the turn list, the turn field and algorithms.</p>` +
     `<dl>${rows.map((r) => `<dt>${esc(r.notation)}</dt><dd>${esc(r.meaning)}</dd>`).join("")}</dl>` +
     `<p class="hint">${esc(note)}</p>`;
+}
+
+/**
+ * The last taps, for debug info: what each pointer event landed on, where, the page's zoom
+ * and scroll then, and whether the 3D view's ⓘ panel was open after it. Kept on the device
+ * too (`xcube.taps`), so taps made before a reload (a page that stopped answering) come
+ * back in the next page's debug info as `earlierTaps`.
+ */
+const TAPS_KEY = "xcube.taps";
+const TAPS_KEEP = 30;
+type Tap = { e: string; t: number; x: number; y: number; on: string; zoom: number; vx: number; vy: number; sy: number; info: boolean };
+const taps: Tap[] = [];
+let earlierTaps: { savedAt: number; taps: Tap[] } | null = null;
+let tapsTimer: ReturnType<typeof setTimeout> | undefined;
+function describeElement(el: Element | null): string {
+  if (!el) return "";
+  const own = el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}${el.classList.length ? "." + [...el.classList].join(".") : ""}`;
+  const holder = el.id ? null : el.closest("[id]");
+  return holder ? `${own} in #${holder.id}` : own;
+}
+function saveTaps() {
+  tapsTimer = undefined;
+  try {
+    localStorage.setItem(TAPS_KEY, JSON.stringify({ savedAt: Date.now(), taps }));
+  } catch {
+    // No storage on this device: the taps stay in this page's debug info only.
+  }
+}
+function recordTaps() {
+  try {
+    earlierTaps = JSON.parse(localStorage.getItem(TAPS_KEY) ?? "null");
+  } catch {
+    earlierTaps = null;
+  }
+  const r = (v: number) => Math.round(v * 100) / 100;
+  const log = (e: PointerEvent | MouseEvent) => {
+    const vv = window.visualViewport;
+    taps.push({
+      e: e.type.replace("pointer", ""), t: Math.round(performance.now()), x: Math.round(e.clientX), y: Math.round(e.clientY),
+      on: describeElement(e.target as Element), zoom: r(vv?.scale ?? 1), vx: Math.round(vv?.offsetLeft ?? 0), vy: Math.round(vv?.offsetTop ?? 0),
+      sy: Math.round(scrollY), info: !$("info-pop").hidden,
+    });
+    if (taps.length > TAPS_KEEP) taps.shift();
+    if (tapsTimer === undefined) tapsTimer = setTimeout(saveTaps, 1000);
+  };
+  for (const type of ["pointerdown", "pointerup", "pointercancel"]) document.addEventListener(type, log as EventListener, true);
+  // A click is logged after its handlers ran, so `info` says whether it opened the panel.
+  document.addEventListener("click", log);
+  addEventListener("pagehide", saveTaps);
 }
 
 /** The ⓘ and Display buttons beside the 3D and flat views' headings, and the Turn panel's ⓘ, each open a small panel. */
@@ -5248,6 +5338,7 @@ function bindUI() {
   $("zoom-reset").addEventListener("click", () => resetViewZoom());
   $("guide-show").addEventListener("click", () => ($("guide-show").textContent === "Home" ? goToView(VIEWS.home) : showGuide()));
   bindViewTools();
+  recordTaps();
   $("edit-start").addEventListener("click", () => endingSolve(() => startEdit()));
   $("edit-done").addEventListener("click", () => endEdit(true));
   $("edit-cancel").addEventListener("click", () => endEdit(false));
@@ -5584,7 +5675,7 @@ function bindUI() {
 
 /** Stickers by piece and sticker index. Flat tiles use grid directions. */
 const stickerMesh3d: any[][] = [];
-const tileMesh: any[] = [];
+const tileMesh: any[][] = [];
 let paintMaterial: { sticker: (c: Color) => any; tile: (c: Color) => any; darkTile: any; glow: (c: Color) => any } | null = null;
 let grayMaterial: ((c: Color, level: 1 | 2) => { sticker: any; tile: any; glow: any[] }) | null = null;
 
@@ -6295,7 +6386,7 @@ function drawEdit() {
     // bare face): its sticker, tile and glow are hidden.
     if (want === null) {
       if (id < 0 || !stickerMesh3d[id]?.[local]) continue;
-      for (const mesh of [stickerMesh3d[id]?.[local], tileMesh[id * 6 + local]]) {
+      for (const mesh of [stickerMesh3d[id]?.[local], tileMesh[id]?.[local]]) {
         if (!mesh) continue;
         mesh.userData.ownMaterial ??= mesh.material;
         mesh.visible = false;
@@ -6311,7 +6402,7 @@ function drawEdit() {
     }
     if (want === UNPAINTED) over.push([s, dir, want]);
     if (drawn.colorAt(s, dir) === want) continue;
-    for (const [mesh, mat] of [[stickerMesh3d[id]?.[local], look.sticker], [tileMesh[id * 6 + local], look.tile]]) {
+    for (const [mesh, mat] of [[stickerMesh3d[id]?.[local], look.sticker], [tileMesh[id]?.[local], look.tile]]) {
       if (!mesh) continue;
       mesh.userData.ownMaterial ??= mesh.material;
       mesh.material = mat;
@@ -6663,7 +6754,7 @@ let lostMarker: any = null;
 
 /** The step Lost? asks about: the one shown, or else the newest of the solve. */
 function lostStep(): Guide | null {
-  if (!solving || edit || lost) return null;
+  if (!P.gridFaces || !solving || edit || lost) return null;
   const g = guide ?? trail[trail.length - 1] ?? null;
   return g && guideHolds(g) && g.step.turns.length ? g : null;
 }
@@ -7167,16 +7258,10 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   const changed = (s: number) => st.occ[s] >= 0 && (after.occ[s] !== st.occ[s] || after.ori[s] !== st.ori[s]);
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
   // Reference centers need their own colors even when they stay in place.
+  for (const id of step.referenceCenterPieces ?? []) focus.add(id);
   for (let d = 0; d < DIRS.length; d++) {
-    const color = centerColor(st, d);
-    if (!color || !step.referenceCenters?.includes(color)) continue;
-    for (let k = P.range; k >= 1; k -= P.step) {
-      const slot = P.slotAtXYZ(DIRS[d][0] * k, DIRS[d][1] * k, DIRS[d][2] * k);
-      if (slot >= 0 && st.occ[slot] >= 0 && isExposed(st, slot, d) && st.colorAt(slot, d) === color) {
-        focus.add(st.occ[slot]);
-        break;
-      }
-    }
+    const center = centerOnAxis(st, d);
+    if (center?.colors.some((color) => step.referenceCenters?.includes(color))) focus.add(center.piece.id);
   }
   const free = new Set([...Array(P.numSlots).keys()].filter(changed).map((s) => st.occ[s]).filter((id) => !focus.has(id)));
   return { focus, free };
@@ -7217,15 +7302,22 @@ function stopGuide() {
 }
 
 /** Show: turns the 3D view to where the shown step's paths begin and end. */
-function guideFaces(g: Guide): [number, number][] {
-  return g.arrows.length ? g.arrows.flatMap((p) => [[p.from, p.fromDir], [p.to, p.toDir]] as [number, number][]) : [...g.focus].flatMap((id) => [0, 1, 2, 3, 4, 5].map((d) => [app.current.occ.indexOf(id), d] as [number, number]).filter(([s, d]) => isExposed(app.current, s, d) && app.current.colorAt(s, d)));
+function guideFaces(g: Guide): GuideFace[] {
+  if (g.arrows.length) return g.arrows.flatMap((p) => [p.startFace, p.endFace]);
+  return [...g.focus].flatMap((id) => {
+    const slot = app.current.occ.indexOf(id);
+    if (slot < 0) return [];
+    return P.pieces[id].faces.flatMap((face) => face.sticker ? [guideFace(slot, app.current.ori[slot], face)] : []);
+  });
 }
+
 function showGuide() {
   resetViewZoom();
   requestDraw();
   if (!guide) return;
   if (app.cursor !== guide.start) jump(guide.start);
-  showFaces(app.current, guideFaces(guide));
+  const best = guideView(app.current, guideFaces(guide));
+  goToView([best.x, best.y, best.z, best.w]);
 }
 /** The view Show step turns to, for the step shown at its start (null otherwise); Show step is grayed out once the view is there. */
 let showTarget: any = null;
@@ -7235,7 +7327,7 @@ function updateShowTarget() {
   const key = g && app.cursor === g.start && !plainStep(g.step) ? `${g.start}|${encodeState(app.current)}` : "";
   if (key === showTargetKey) return;
   showTargetKey = key;
-  showTarget = key ? bestView(app.current, guideFaces(g!)) : null;
+  showTarget = key ? guideView(app.current, guideFaces(g!)) : null;
 }
 /**
  * Once the view shows the step, Show step becomes Home, so the two views are a tap apart.
@@ -7436,9 +7528,12 @@ function refreshGuide() {
   const atEnd = app.cursor >= app.history.length;
   const solvedNow = nothingToSolve();
   const showNext = solving && atEnd && !playing && !shuffling && guideLine !== SOLVED_LINE && !solvedNow;
-  // Next step loads the step after the one played; with turns still to play, play them first.
+  // Next step loads the step after the one played; with a step's turns still to play, play
+  // them first. Turns after the cursor that no loaded step holds (a restored solve whose
+  // steps the solver no longer plans) don't count: Next step replaces them.
   // Not during a shuffle either: a step loaded partway through one would cut it short.
-  ($("next-step") as HTMLButtonElement).disabled = !!working || shuffling || solvedNow || (solving && !atEnd);
+  const stepTurnsLeft = trail.some((g) => guideHolds(g) && g.start + g.step.turns.length > app.cursor);
+  ($("next-step") as HTMLButtonElement).disabled = !!working || shuffling || solvedNow || (solving && !atEnd && stepTurnsLeft);
   ($("strip-next") as HTMLButtonElement).disabled = !!working;
   $("strip-next").hidden = !showNext;
   $("last").hidden = showNext;
@@ -7452,6 +7547,7 @@ function refreshGuide() {
   // The paths show only before the step's first turn, so Show step applies only there.
   updateShowTarget();
   ($("guide-show") as HTMLButtonElement).disabled = !guide || plainStep(guide.step) || app.cursor !== guide.start;
+  $("lost").hidden = !P.gridFaces;
   ($("lost") as HTMLButtonElement).disabled = !lostStep() || playing || shuffling;
   renderLost();
   updateShowButton();
@@ -7480,11 +7576,10 @@ function refreshGuide() {
 }
 
 /**
- * The stickers of the puzzle shown that Lost? knows the person's colors of (key: piece id × 6
- * + the piece's own face): the centers up and in front, once told, and each sticker answered.
+ * Stickers whose colors Lost? has been told, keyed by piece and its face.
  */
-function lostKnown(): Map<number, Color> {
-  const out = new Map<number, Color>();
+function lostKnown() {
+  const out = new Map<number, Map<number, Color>>();
   const l = lost;
   if (!l) return out;
   const st = app.current;
@@ -7492,7 +7587,10 @@ function lostKnown(): Map<number, Color> {
     const id = st.occ[slot];
     if (id < 0) return;
     const local = ROT_DIR[ROT_INV[st.ori[slot]] * 6 + dir];
-    if (st.colorAt(slot, dir)) out.set(id * 6 + local, color);
+    if (!st.colorAt(slot, dir)) return;
+    let faces = out.get(id);
+    if (!faces) out.set(id, faces = new Map());
+    faces.set(local, color);
   };
   for (const [dir, color] of [[2, l.up], [4, l.front]] as const) {
     if (!color) continue;
@@ -7518,8 +7616,8 @@ function drawGuide() {
   const within = !lost && !!g && !plainStep(g.step) && at >= g.start && at < g.start + g.step.turns.length;
   // While Lost? asks about the person's puzzle, the screen's is gray, so it can't be read for theirs.
   const grayAll = !!lost && lost.phase !== "confirm";
-  const known = grayAll ? lostKnown() : new Map<number, Color>();
-  const key = grayAll ? `lost|${[...known].join()}` : within ? `${g!.start}/${g!.step.alg}/${guideFullColor}` : "";
+  const known = grayAll ? lostKnown() : null;
+  const key = known ? `lost|${JSON.stringify(Array.from(known, ([id, faces]) => [id, [...faces]]))}` : within ? `${g!.start}/${g!.step.alg}/${guideFullColor}` : "";
   if (guideArrows) guideArrows.visible = !lost && !!g && app.cursor === g.start && !anim && !queue.length;
   if (drawGuide.key === key) return;
   drawGuide.key = key;
@@ -7539,10 +7637,10 @@ function drawGuide() {
         if (!sticker) return;
         const { color, index: d } = sticker;
         // What the person told about their puzzle shows in its color.
-        const told = known.get(c.id * 6 + d);
+        const told = known?.get(c.id)?.get(d);
         if (told && paintMaterial) {
           const look = { sticker: paintMaterial.sticker(told), tile: paintMaterial.tile(told) };
-          for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], look.sticker], [tileMesh[c.id * 6 + d], look.tile]]) {
+          for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], look.sticker], [tileMesh[c.id]?.[d], look.tile]]) {
             if (!mesh) continue;
             mesh.userData.ownMaterial ??= mesh.material;
             mesh.material = mat;
@@ -7552,7 +7650,7 @@ function drawGuide() {
           return;
         }
         const gray = grayMaterial!(color, level);
-        for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], gray.sticker], [tileMesh[c.id * 6 + d], gray.tile]]) {
+        for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], gray.sticker], [tileMesh[c.id]?.[d], gray.tile]]) {
           if (!mesh) continue;
           mesh.userData.ownMaterial ??= mesh.material;
           mesh.material = mat;
@@ -7563,7 +7661,7 @@ function drawGuide() {
       });
     }
     if (within) {
-      guideArrows = makeArrows(g!.arrows);
+      guideArrows = makeArrows(g!.arrows, g!.from);
       guideArrows.visible = app.cursor === g!.start && !anim && !queue.length;
       pivot.add(guideArrows);
     }
@@ -7638,18 +7736,34 @@ function spinTurns(curve: any, spin: Spin, from: any): any[] {
   for (let k = 1; k <= RUNNER_STEPS; k++) {
     const p = flat(k / RUNNER_STEPS);
     if (p.lengthSq() > 1e-8 && before.lengthSq() > 1e-8) around += Math.atan2(new THREE.Vector3().crossVectors(before, p).dot(axis), before.dot(p));
-    angles.push(around);
+    // Never back against the turn: a sticker tipped toward the turn's axis (the Axis
+    // Cube's) first moves back around it as it rises straight out.
+    angles.push(Math.sign(spin.angle) * Math.max(Math.sign(spin.angle) * around, Math.sign(spin.angle) * angles[k - 1]));
     before = p;
   }
-  // Exactly the turn by the end, whatever rounding the path's sampling left.
-  const scale = Math.abs(around) > 1e-6 ? spin.angle / around : 0;
+  // Exactly the turn by the end, whatever rounding the path's sampling left. A path that
+  // goes around the axis the other way, or not at all, turns the copy evenly along it
+  // instead: never against the layer's own turn.
+  const last = angles[RUNNER_STEPS];
+  const scale = last * spin.angle > 1e-6 ? spin.angle / last : 0;
   return angles.map((a, k) => new THREE.Quaternion().setFromAxisAngle(axis, scale ? a * scale : (spin.angle * k) / RUNNER_STEPS).multiply(from));
+}
+
+/**
+ * The way a plain circle lifts off its sticker: the sticker's facing, square to the turn's
+ * axis, so the whole circle stays in one plane across the axis, in its layer (a tipped Axis
+ * Cube sticker's own facing took it toward the next layer before it went around). A sticker
+ * facing along the axis lifts along it, and the circle runs in a plane above its layer.
+ */
+function circleLift(normal: any, axis: any): any {
+  const across = normal.clone().projectOnPlane(axis);
+  return across.length() > 0.3 ? across.normalize() : normal.clone();
 }
 
 /** Where a flying copy is when it has gone the share e of its way: by distance along its path, so it neither lingers nor rushes. */
 const runnerPoint = (r: { curve: any }, e: number) => r.curve.getPointAt(e);
 
-function makeArrows(paths: StickerPath[]) {
+function makeArrows(paths: StickerPath[], st?: State) {
   const group = new THREE.Group();
   group.userData.count = paths.length;
   group.userData.runners = [];
@@ -7663,7 +7777,9 @@ function makeArrows(paths: StickerPath[]) {
   // faint ghost where the puzzle is in the way (the same shape, passing only where
   // something nearer has already been drawn). Neither writes depth, so the parts of a
   // path never hide each other, and all of it is marked transparent so that it is drawn
-  // after the puzzle, in the order given.
+  // after the puzzle, in the order given. The paths are drawn after the flying copies
+  // (PATH_ORDER), which write depth, so a path is faint where a copy is in front of it too.
+  const PATH_ORDER = 6;
   const GHOST = 0.22;
   const pair = (color: number, opacity: number, side: number) =>
     [false, true].map((ghost) => new THREE.MeshBasicMaterial({ color, depthWrite: false, transparent: true, opacity: ghost ? opacity * GHOST : opacity, side, depthFunc: ghost ? THREE.GreaterDepth : THREE.LessEqualDepth }));
@@ -7674,12 +7790,11 @@ function makeArrows(paths: StickerPath[]) {
     for (const mat of mats) {
       const m = new THREE.Mesh(geo, mat);
       place?.(m);
-      m.renderOrder = order;
+      m.renderOrder = order + PATH_ORDER;
       m.layers.set(HALO_LAYER);
       to.add(m);
     }
   };
-  const dir = (d: number) => new THREE.Vector3(...DIRS[d]);
   /**
    * A small copy of a path's piece, with the rest of its unit placed and turned as it is
    * beside it: made like the puzzle's own pieces (the same rounded plastic and stickers,
@@ -7697,6 +7812,8 @@ function makeArrows(paths: StickerPath[]) {
       for (const ghost of [true, false]) {
         const m = new THREE.Mesh(geo, mat.clone());
         Object.assign(m.material, { transparent: true, depthWrite: !ghost, opacity: ghost ? GHOST : 1, depthFunc: ghost ? THREE.GreaterDepth : THREE.LessEqualDepth });
+        m.material.userData.full = m.material.opacity;
+        m.material.userData.ghost = ghost;
         if (ghost) m.material.side = THREE.FrontSide;
         else m.castShadow = m.receiveShadow = true;
         place?.(m);
@@ -7706,10 +7823,16 @@ function makeArrows(paths: StickerPath[]) {
       }
     };
     const one = (to: any, piece: number) => {
-      twice(to, look.body.clone(), look.bodyMat);
-      P.pieces[piece].faces.forEach(({ sticker }) => {
-        if (sticker) twice(to, look.plane.clone(), look.sticker(sticker.color), (m) => look.place(m, sticker.index));
-      });
+      const body = meshes[piece].children[0];
+      twice(to, body.geometry.clone(), look.bodyMat);
+      for (const { sticker } of P.pieces[piece].faces) {
+        if (!sticker) continue;
+        const face = stickerMesh3d[piece][sticker.index];
+        twice(to, face.geometry.clone(), look.sticker(sticker.color), (m) => {
+          m.position.copy(face.position);
+          m.quaternion.copy(face.quaternion);
+        });
+      }
     };
     one(copy, p.piece);
     const undo = oriQuaternion(p.fromOri).invert();
@@ -7728,7 +7851,7 @@ function makeArrows(paths: StickerPath[]) {
       twistGlyph(p);
       continue;
     }
-    const n1 = dir(p.toDir);
+    const n1 = new THREE.Vector3(...p.endFace.normal);
     const { curve } = p;
     const a = curve.getPoint(0), b = curve.getPoint(1);
     group.userData.through += p.hits;
@@ -7789,9 +7912,13 @@ function makeArrows(paths: StickerPath[]) {
     // solid although, like the path, it is drawn over everything.
     if (!reduceMotion && !p.layer) {
       const copy = unitCopy(p);
-      const followed = [0, 1, 2, 3, 4, 5].find((d) => ROT_DIR[p.fromOri * 6 + d] === p.fromDir)!;
-      const turns = p.spin ? spinTurns(curve, p.spin, oriQuaternion(p.fromOri)) : runnerTurns(curve, dir(p.fromDir), dir(p.toDir), oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
-      group.userData.runners.push({ copy, curve, followed, turns });
+      const followed = p.outward ?? stickerFace(p.piece, p.face)!.normal;
+      const turns = p.turn ? spinTurns(curve, p.turn, oriQuaternion(p.fromOri)) : runnerTurns(curve, new THREE.Vector3(...p.startFace.normal), n1, oriQuaternion(p.fromOri), oriQuaternion(p.toOri));
+      const startAt = new THREE.Vector3(...P.slotPos[p.from]), landAt = new THREE.Vector3(...P.slotPos[p.to]);
+      // Where the path's start is on the piece, in the piece's own frame.
+      const sticker = curve.getPointAt(0).sub(startAt).applyQuaternion(turns[0].clone().invert());
+      const endError = landAt.clone().sub(curve.getPointAt(1).sub(sticker.clone().applyQuaternion(turns[turns.length - 1])));
+      group.userData.runners.push({ copy, curve, followed, turns, turn: p.turn, path: p, startAt, landAt, sticker, endError });
     }
   }
   /**
@@ -7863,10 +7990,67 @@ function makeArrows(paths: StickerPath[]) {
     const turned = (t: number) => ease((t - OUT - GAP) / (BACK - OUT - 2 * GAP));
     const turns = Array.from({ length: RUNNER_STEPS + 1 }, (_, k) => new THREE.Quaternion().setFromAxisAngle(axis, angle * turned(k / RUNNER_STEPS)).multiply(from));
     const place = (t: number) => home.clone().lerp(above, t < OUT ? ease(t / OUT) : t > BACK ? ease((1 - t) / (1 - BACK)) : 1);
-    const followed = P.pieces[p.piece].faces.find(({ sticker }) => sticker)?.sticker?.index ?? 0;
-    group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home } });
+    const followed = stickerFace(p.piece, p.face)?.normal ?? DIRS[0];
+    group.userData.runners.push({ copy, curve: p.curve, followed, turns, place, raw: true, twist: { axis, angle, home }, path: p, startAt: home.clone(), landAt: home.clone() });
   }
+  if (st && group.userData.runners.length) group.userData.fades = landingFades(st, group);
   return group;
+}
+
+/**
+ * With Land in place, the pieces that fade while the copies fly: each piece a copy leaves
+ * (`departs`, fading as its copy lifts off) and each piece in a spot a copy lands in
+ * (fading as it lands), whatever moves it. Each has a stand-in, a full-size copy of it as it
+ * is drawn, which fades in its place while the piece itself is left out of the 3D view.
+ */
+function landingFades(st: State, group: any) {
+  const nearest = (v: any) => {
+    let best = -1, d = 0.3;
+    P.slotPos.forEach((q, s) => {
+      const dq = v.distanceTo(new THREE.Vector3(...q));
+      if (dq < d) (best = s), (d = dq);
+    });
+    return best;
+  };
+  const departs = new Map<number, boolean>();
+  for (const r of group.userData.runners) {
+    const p: StickerPath = r.path;
+    const undo = oriQuaternion(p.fromOri).invert(), to = oriQuaternion(p.toOri);
+    const parts = [{ from: p.from, to: p.to }, ...(p.unit ?? []).map((o) => {
+      const off = new THREE.Vector3(...o.offset);
+      return { from: nearest(off.clone().add(new THREE.Vector3(...P.slotPos[p.from]))), to: nearest(off.applyQuaternion(undo).applyQuaternion(to).add(new THREE.Vector3(...P.slotPos[p.to]))) };
+    })];
+    for (const { from, to } of parts) {
+      if (from >= 0 && st.occ[from] >= 0) departs.set(st.occ[from], true);
+      if (to >= 0 && st.occ[to] >= 0 && !departs.has(st.occ[to])) departs.set(st.occ[to], false);
+    }
+  }
+  // A piece left by one copy and landed on by another fades as it is left.
+  for (const r of group.userData.runners) if (st.occ[r.path.from] >= 0) departs.set(st.occ[r.path.from], true);
+  return [...departs].map(([piece, leaves]) => {
+    const real = meshes[piece];
+    const stand = new THREE.Group();
+    stand.position.copy(real.position);
+    stand.quaternion.copy(real.quaternion);
+    stand.scale.copy(real.scale);
+    for (const c of real.children) {
+      if (!c.isMesh || c.layers.mask !== 1 || !c.material?.isMeshPhysicalMaterial) continue;
+      const mat = c.material.clone();
+      mat.onBeforeCompile = c.material.onBeforeCompile;
+      mat.customProgramCacheKey = c.material.customProgramCacheKey;
+      Object.assign(mat, { transparent: true, depthWrite: true });
+      const m = new THREE.Mesh(c.geometry.clone(), mat);
+      m.position.copy(c.position);
+      m.quaternion.copy(c.quaternion);
+      m.scale.copy(c.scale);
+      m.renderOrder = 6;
+      m.layers.set(HALO_LAYER);
+      stand.add(m);
+    }
+    stand.visible = false;
+    group.add(stand);
+    return { piece, departs: leaves, stand, shown: 1 };
+  });
 }
 
 /** The share of a whole turn a piece turns in place, on its disc: the page's highlight blue (--accent). */
@@ -7894,13 +8078,87 @@ let noGlow: any = null;
 
 /** The flying copies' loop, in milliseconds. */
 const GUIDE_LOOP = { TRAVEL: 2000, REST: 700, GAP: 300 };
+/**
+ * The loop of a step's flying pieces (landing in place): each piece is taken away at once,
+ * its full-size copy flies to where it lands, the piece in that spot fading out meanwhile
+ * (from LAND_FADE of the way until the last LAND of the travel), the step's result holds
+ * (HOLD), and the puzzle fades back to where the step starts (BACK) before the gap.
+ */
+const LANDED_LOOP = { TRAVEL: 2000, LAND: 450, HOLD: 900, BACK: 450, GAP: 300, LAND_FADE: 0.4 };
+
+/** Where the flying copies are at time `now`, and how far the pieces they leave and land on have faded. */
+function placeGuideCopies(now: number) {
+  const arrows = guideArrows!;
+  const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  const landing = !!arrows.userData.fades;
+  const { TRAVEL, GAP } = GUIDE_LOOP;
+  const L = LANDED_LOOP;
+  const length = landing ? L.TRAVEL + L.HOLD + L.BACK + L.GAP : TRAVEL + GUIDE_LOOP.REST + GAP;
+  const at = now % length;
+  const t = Math.min(1, at / TRAVEL);
+  const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const shown = at < length - (landing ? L.GAP : GAP);
+  // Landing: 0 to 1 as the copies grow into their spots, while they arrive (no pause before
+  // it); back: 0 to 1 as the puzzle fades back.
+  const land = landing ? ease((at - (L.TRAVEL - L.LAND)) / L.LAND) : 0;
+  const back = landing ? ease((at - L.TRAVEL - L.HOLD) / L.BACK) : 0;
+  // The pieces in the spots the copies land in fade from LAND_FADE of the way until the last LAND of it.
+  const fadeFrom = L.LAND_FADE * L.TRAVEL, fadeTo = Math.max(fadeFrom + 150, L.TRAVEL - L.LAND);
+  const landed = landing ? ease((at - fadeFrom) / (fadeTo - fadeFrom)) : 0;
+  for (const r of arrows.userData.runners) {
+    r.copy.visible = shown;
+    // A twist in place eases each of its parts itself, so it goes by the loop's plain time.
+    const u = r.raw ? t : e;
+    r.copy.position.copy(r.place ? r.place(u) : runnerPoint(r, u));
+    const k0 = Math.min(RUNNER_STEPS - 1e-9, u * RUNNER_STEPS), k = Math.floor(k0);
+    r.copy.quaternion.copy(r.turns[k]).slerp(r.turns[k + 1], k0 - k);
+    if (landing) {
+      // Full size, the piece's middle goes where the followed sticker's path puts it,
+      // corrected evenly along the way so that it starts and ends in its spots exactly.
+      const rigid = r.path.spin && r.curve.points[0].out !== undefined;
+      if (rigid) {
+        // A piece one turn moves turns with its layer as one rigid piece, lifted off along
+        // its sticker's facing as its path is: its middle goes around a plain circle.
+        const pts = r.curve.points, f = r.curve.getUtoTmapping(u) * (pts.length - 1);
+        const i = Math.min(pts.length - 2, Math.floor(f)), w = f - i;
+        const share = pts[i].share + (pts[i + 1].share - pts[i].share) * w;
+        const lift = pts[i].copyLift + (pts[i + 1].copyLift - pts[i].copyLift) * w;
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...r.path.spin.axis), r.path.spin.angle * share);
+        r.copy.position.copy(r.startAt).addScaledVector(pts[0].out, lift).applyQuaternion(q);
+        r.copy.quaternion.copy(q).multiply(r.turns[0]);
+      } else if (!r.place) {
+        // The piece rides the arrow depth farther out than its sticker's path, along that
+        // sticker's facing, so the path runs inside it as it flies; easing in and out over
+        // the first and last fifth of the way, it starts and ends in its spots exactly.
+        const ride = GUIDE_PATHS.arrowDepth * ease(Math.min(u, 1 - u) / 0.2);
+        const held = r.sticker.clone().addScaledVector(new THREE.Vector3(...r.followed), -ride);
+        r.copy.position.sub(held.applyQuaternion(r.copy.quaternion)).addScaledVector(r.endError, u);
+      }
+      r.copy.scale.setScalar(1);
+    }
+    if (!landing) continue;
+    // Landed, a copy is a piece of the puzzle: its faint drawing through what is in front goes.
+    r.copy.traverse((o: any) => o.isMesh && (o.material.opacity = o.material.userData.full * (1 - back) * (o.material.userData.ghost ? 1 - land : 1)));
+  }
+  if (!landing) return;
+  for (const f of arrows.userData.fades) {
+    // Full size, a piece is taken away at once: its copy is there in its place.
+    const gone = shown ? (f.departs ? 1 : landed) * (1 - back) : 0;
+    f.shown = 1 - gone;
+    meshes[f.piece].userData.guideFaded = gone > 0;
+    f.stand.visible = gone > 0 && gone < 1;
+    f.stand.traverse((o: any) => o.isMesh && (o.material.opacity = 1 - gone));
+  }
+}
 
 /** One sticker's path through a step: from a slot and the direction it faces there, to a slot and facing. */
 interface StickerPath {
   from: number;
-  fromDir: number;
+  startFace: GuideFace;
   to: number;
-  toDir: number;
+  endFace: GuideFace;
+  /** The sticker on this piece whose path is drawn. */
+  face: number;
   /** The sticker's color, or null for the neutral path of a piece with no sticker. */
   color: Color | null;
   /** Whether this is the arrow of a whole layer's turn, which has no flying copy. */
@@ -7929,8 +8187,12 @@ interface StickerPath {
   turning: number;
   /** The most its heading turns over one piece's width, in radians. */
   bend: number;
-  /** For a path along one turn of its layer, that turn: the flying copy turns with it. */
+  /** For a path along one turn of its layer, that turn. */
   spin?: Spin;
+  /** For a path that follows the whole piece (face -1, no color), the way it faces out, in the piece's own frame. */
+  outward?: Vec3;
+  /** For a piece one turn of its layer moves, that turn, whatever its path: the flying copy turns the way it goes. */
+  turn?: Spin;
 }
 
 /**
@@ -7963,18 +8225,16 @@ function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, 
     let angle = 2 * Math.atan2(sin, q.w) * Math.sign(v.getComponent(k));
     if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
     if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
-    // A half turn goes either way: the way the step's first turn about that axis that
-    // moves this piece goes (in D F U2, the U2 that carries a top piece, not the D).
-    if (Math.abs(Math.abs(angle) - Math.PI) < 1e-3) {
-      const sim = st.clone();
-      const turn = step.turns.find((x) => {
-        const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
-        applyTurn(sim, x);
-        const now = sim.occ.indexOf(id);
-        return P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k && (now !== was || sim.ori[now] !== wasOri);
-      });
-      if (turn) angle = Math.PI * Math.sign(turnAngle(turn));
-    }
+    // The step's first turn about that axis that moves this piece (in D F U2, the U2 that
+    // carries a top piece, not the D). A half turn goes the way it goes.
+    const sim = st.clone();
+    const turn = step.turns.find((x) => {
+      const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
+      applyTurn(sim, x);
+      const now = sim.occ.indexOf(id);
+      return P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k && (now !== was || sim.ori[now] !== wasOri);
+    });
+    if (turn && Math.abs(Math.abs(angle) - Math.PI) < 1e-3) angle = Math.PI * Math.sign(turnAngle(turn));
     spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle });
   });
   return spins;
@@ -7984,6 +8244,47 @@ function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, 
 function oriQuaternion(ori: number) {
   const m = ROTATIONS[ori];
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
+}
+
+interface GuideFace {
+  slot: number;
+  point: Vec3;
+  normal: Vec3;
+}
+
+function stickerFace(piece: number, face: number): ShapeFace | undefined {
+  return P.pieces[piece]?.faces.find(({ sticker }) => sticker?.index === face);
+}
+
+function guideFace(slot: number, orientation: number, face: ShapeFace): GuideFace {
+  const pose = ROTATIONS[orientation];
+  const center = matVec(pose, centroid(face.vertices));
+  const [x, y, z] = P.slotPos[slot];
+  return { slot, normal: matVec(pose, face.normal), point: [x + center[0], y + center[1], z + center[2]] };
+}
+
+/** The planes of each piece in the puzzle frame, for path clearance and view occlusion. */
+function guideSolids(st: State) {
+  return st.puzzle.pieces.map(({ id, faces }) => {
+    const slot = st.occ.indexOf(id), pose = ROTATIONS[st.ori[slot]];
+    const pos = P.slotPos[slot];
+    const planes = faces.map(({ normal, vertices }) => {
+      const n = matVec(pose, normal);
+      return { n, bound: dot(n, pos) + dot(normal, vertices[0]) };
+    });
+    const radius = Math.max(...faces.flatMap(({ vertices }) => vertices.map(([x, y, z]) => Math.hypot(x, y, z))));
+    return { slot, pos, planes, radius };
+  });
+}
+
+/** Signed distance to the most violated plane, a conservative clearance from a convex piece. */
+function solidClearance(planes: ReturnType<typeof guideSolids>[number]["planes"], x: number, y: number, z: number) {
+  let distance = -Infinity, normal = DIRS[0];
+  for (const { n, bound } of planes) {
+    const d = n[0] * x + n[1] * y + n[2] * z - bound;
+    if (d > distance) { distance = d; normal = n; }
+  }
+  return { distance, normal };
 }
 
 /**
@@ -7996,10 +8297,23 @@ function oriQuaternion(ori: number) {
  * points that are inside the puzzle, away from the route's ends; `effort` is the route's
  * place in the list; `length` its length; `turning` how much it turns in all.
  */
-function route(st: State, from: number, fromDir: number, to: number, toDir: number, spin?: Spin) {
-  const n0 = new THREE.Vector3(...DIRS[fromDir]), n1 = new THREE.Vector3(...DIRS[toDir]);
-  const a = new THREE.Vector3(...P.slotPos[from]).addScaledVector(n0, 0.52);
-  const b = new THREE.Vector3(...P.slotPos[to]).addScaledVector(n1, 0.52);
+/** Draws every step's paths again, after a change to GUIDE_PATHS. */
+const redoGuidePaths = () => {
+  for (const g of trail) if (g.arrows.length) g.arrows = stickerPaths(g.from, g.step);
+  drawGuide.key = "\0"; // matches no key, so the paths are drawn again
+  render();
+};
+/** The step guide's path settings, fixed but changed by the probe's `setGuideSetting` for tests.
+ * circleLift: how far off the puzzle, in pieces, the path of a piece one turn moves rises as it
+ * goes around its circle. arrowDepth: how far inside a flying piece, in pieces, its path runs
+ * while it flies, so the piece passes along the path rather than over it (at 0 the path runs on
+ * the piece's outer face); on a circle the piece rises this much more than its path. */
+const GUIDE_PATHS = { circleLift: 0.4, arrowDepth: 0.2 };
+
+function route(st: State, start: GuideFace, end: GuideFace, solids: ReturnType<typeof guideSolids> | undefined, spin?: Spin) {
+  const n0 = new THREE.Vector3(...start.normal), n1 = new THREE.Vector3(...end.normal);
+  const a = new THREE.Vector3(...start.point).addScaledVector(n0, 0.02);
+  const b = new THREE.Vector3(...end.point).addScaledVector(n1, 0.02);
   // At the fitted view this is about how far the tightest viewport reaches from the
   // puzzle's center. Zoom changes the projection, not the path: it stays attached to
   // the stickers and the canvas clips any part that leaves the view.
@@ -8011,23 +8325,34 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
   // be LEAN times as far from them as from the end, as a piece beside the end leaves
   // room for a route within 45 degrees of straight out.
   const MARGIN = 0.32, LEAN = 0.7, POINTS = 40;
-  // What is in the way: every piece and the puzzle's solid center, as boxes. No sticker
-  // is ever covered, so the way out of the sticker is clear. The spot the new face looks
-  // into may be filled now by a piece the step takes away, so that one doesn't count.
-  const p1 = P.slotPos[to];
-  const beyond = P.slotAtXYZ(p1[0] + DIRS[toDir][0], p1[1] + DIRS[toDir][1], p1[2] + DIRS[toDir][2]);
-  // Filled lattice spots, as a 5x5x5 grid from -2 to 2 (the center is filled).
-  const solid = new Uint8Array(125);
-  solid[62] = 1;
-  st.occ.forEach((id, s) => id >= 0 && s !== beyond && (solid[(P.slotPos[s][0] + 2) * 25 + (P.slotPos[s][1] + 2) * 5 + P.slotPos[s][2] + 2] = 1));
-  /**
-   * How far p is from the nearest box (0 inside one), up to FAR; `away` is set to the
-   * direction out of it. Only the 27 spots around p are looked at: a box farther than
-   * that is more than a piece away, beyond any margin a route keeps.
-   */
+  // The future sticker can land where a piece is now. Omit the body covering
+  // that endpoint when routing; the drawing still ghosts the hidden part.
+  const boxGrid = (keep: (slot: number) => boolean = () => true) => {
+    const p1 = P.slotPos[end.slot];
+    const beyond = P.slotAtXYZ(p1[0] + end.normal[0], p1[1] + end.normal[1], p1[2] + end.normal[2]);
+    const solid = new Uint8Array(125);
+    solid[62] = 1; // The core joins the centers.
+    st.occ.forEach((id, s) => id >= 0 && s !== beyond && keep(s) && (solid[(P.slotPos[s][0] + 2) * 25 + (P.slotPos[s][1] + 2) * 5 + P.slotPos[s][2] + 2] = 1));
+    return solid;
+  };
   const FAR = 1;
   const away = new THREE.Vector3();
-  const clearance = (p: any) => {
+  const obstacles = solids?.filter(({ planes }) => solidClearance(planes, b.x, b.y, b.z).distance > 0);
+  const convexClearance = (p: any, among = obstacles!) => {
+    let best = FAR;
+    for (const { pos, planes, radius } of among) {
+      if (Math.abs(p.x - pos[0]) > radius + best || Math.abs(p.y - pos[1]) > radius + best || Math.abs(p.z - pos[2]) > radius + best) continue;
+      const { distance, normal } = solidClearance(planes, p.x, p.y, p.z);
+      if (distance < best) {
+        best = Math.max(0, distance);
+        away.set(...normal);
+      }
+    }
+    return best;
+  };
+  // Unit cells have exact, cheap distance queries against their box-shaped pieces.
+  const solid = obstacles ? undefined : boxGrid();
+  const gridClearance = (p: any, solid: Uint8Array) => {
     let best = FAR * FAR;
     const cx = Math.round(p.x), cy = Math.round(p.y), cz = Math.round(p.z);
     for (let i = cx - 1; i <= cx + 1; i++) {
@@ -8049,6 +8374,7 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
     else away.copy(p).normalize(); // inside a piece: out from the puzzle's center
     return best;
   };
+  const clearance = solid ? (p: any) => gridClearance(p, solid) : (p: any) => convexClearance(p);
   // A route starts as an arc well outside the puzzle and is then pulled tight like an
   // elastic band: each point moves toward the middle of its neighbors, and back out of
   // whatever it is pulled into. So it ends as the shortest way of its kind around the
@@ -8124,49 +8450,43 @@ function route(st: State, from: number, fromDir: number, to: number, toDir: numb
     }
     return pts;
   };
-  // A piece whose move is one turn: the sticker's own way around that turn's axis, staying
-  // in its layer, lifted off the puzzle just enough to clear it and to leave and arrive
-  // within 45 degrees of straight out (see Spin). Where no lift clears the puzzle within
-  // the room the view shows (an X-Cube layer's extension in the way), the short way
-  // around the puzzle is taken instead.
+  // A piece whose move is one turn follows a plain circle about the turn's axis, as the
+  // layer turns it, whatever is around it, even where it passes behind other pieces (drawn
+  // faintly there): it says "the piece only turns about this axis" (the owner's rule, in
+  // AGENTS.md). The sticker's middle is lifted off square to the axis (`circleLift`), and
+  // the path rounds into the circle and out of it along a quarter circle as wide as the
+  // lift. It is laid out flat, with the swing's length measured at the lift's height, then
+  // wrapped around the axis; each point carries how far around it is (`share`), its lift
+  // and the way it lifts (`out`), which a full-size flying piece follows.
   const spinRoute = spin ? (() => {
     const axis = new THREE.Vector3(...spin.axis);
-    // The sticker's middle turned about the axis, lifted along the sticker's own facing as
-    // it turns with the piece: straight out of the sticker at the start and straight onto
-    // the face it lands on at the end, which the turn carries the one to. (Lifting away
-    // from the axis instead leaves a corner's side sticker at a slant.) The lift rises
-    // fast (four times as steep as a sine), runs level, and drops fast onto the new face:
-    // a gentler rise met the 45 degree cone only by going far out of the puzzle. The turn
-    // may wait while it rises (`hold`, a share of the way at each end), so a sticker set in
-    // a notch, with pieces on both sides of the spot it faces, comes straight out of it
-    // before it swings around, and goes straight into the notch it lands in. It goes on
-    // rising, more slowly, until three times the hold, so it bends into the swing over
-    // about a piece's width rather than at a corner (until twice the hold, a path bent
-    // 74 degrees in one stride).
-    const arc = (lift: number, hold: number) => Array.from({ length: POINTS }, (_, i) => {
-      const t = i / (POINTS - 1);
-      const bump = lift * (hold ? 1 - (1 - Math.min(1, Math.min(t, 1 - t) / (3 * hold))) ** 2 : 1 - (1 - Math.sin(Math.PI * t)) ** 4);
-      const u = Math.min(1, Math.max(0, (t - hold) / (1 - 2 * hold))), turned = u * u * (3 - 2 * u);
-      const q = new THREE.Quaternion().setFromAxisAngle(axis, spin.angle * (hold ? turned : t));
-      return a.clone().applyQuaternion(q).addScaledVector(n0.clone().applyQuaternion(q), bump);
+    // The path rises by the circle lift; the piece by the arrow depth more, so the path
+    // runs inside the piece as it passes. (A path lowered instead rose too little to round
+    // into its circle: it bent over 50 degrees a stride and left its sticker at a slant.)
+    // Each point keeps both: `lift` for the path, `copyLift` for the piece.
+    const lift = GUIDE_PATHS.circleLift, copyLift = lift + GUIDE_PATHS.arrowDepth, out = circleLift(n0, axis);
+    const swing = Math.abs(spin.angle), sign = Math.sign(spin.angle);
+    const top = a.clone().addScaledVector(out, lift);
+    const radius = Math.max(0.3, top.clone().sub(axis.clone().multiplyScalar(top.dot(axis))).length());
+    const wide = swing * radius;
+    const r = Math.min(lift, wide / 2);
+    const legs = [lift - r, (Math.PI / 2) * r, wide - 2 * r, (Math.PI / 2) * r, lift - r];
+    const whole = legs.reduce((x, y) => x + y, 0);
+    return Array.from({ length: POINTS }, (_, i) => {
+      let s = (i / (POINTS - 1)) * whole, leg = 0;
+      while (leg < legs.length - 1 && s > legs[leg]) s -= legs[leg++];
+      const f = r > 0 ? s / r : 0;
+      const [x, y] = [
+        [0, s],
+        [r - r * Math.cos(f), lift - r + r * Math.sin(f)],
+        [r + s, lift],
+        [wide - r + r * Math.sin(f), lift - r + r * Math.cos(f)],
+        [wide, lift - r - s],
+      ][leg];
+      const share = wide ? x / wide : 0;
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, sign * swing * share);
+      return Object.assign(a.clone().applyQuaternion(q).addScaledVector(out.clone().applyQuaternion(q), y), { share, lift: y, copyLift: y * (copyLift / lift), out });
     });
-    const clear = (pts: any[]) => pts.every((p) => clearance(p) >= Math.min(MARGIN, LEAN * Math.min(p.distanceTo(a), p.distanceTo(b))) - 1e-3);
-    // Off straight out at most 44 degrees, where the guide's checks sample it: a
-    // twenty-fourth of the way along, at each end.
-    const COS44 = Math.cos((44 * Math.PI) / 180);
-    const steep = (pts: any[]) => {
-      const c = new THREE.CatmullRomCurve3(pts, false, "centripetal");
-      return c.getPointAt(1 / 24).sub(a).normalize().dot(n0) >= COS44 && c.getPointAt(23 / 24).sub(b).normalize().dot(n1) >= COS44;
-    };
-    // Turning at once if any lift clears, the lowest; the turn held back, as little as
-    // clears, only where none does.
-    for (const hold of [0, 0.1, 0.15])
-      for (let lift = 0.3; lift < ROOM; lift += 0.05) {
-        const pts = arc(lift, hold);
-        if (pts.some((p) => p.length() > ROOM + SLACK)) break;
-        if (clear(pts) && steep(pts)) return pts;
-      }
-    return null;
   })() : null;
   // The arcs to start from: the short way around, and for ends on opposite sides of the
   // puzzle, by way of each of the six directions.
@@ -8266,8 +8586,8 @@ function layerArrow(st: State, turn: Turn): StickerPath[] {
   const curve = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, k) => start.clone().applyQuaternion(new THREE.Quaternion().slerp(whole, k / 16)).addScaledVector(axis, level * out)), false, "centripetal");
   // Show turns the view by the path's ends: here the layer's middle, seen from outside.
   const center = filled.find((s) => P.slotPos[s][u] === 0 && P.slotPos[s][v] === 0) ?? filled[0];
-  const d = dirIndex(axis.toArray() as Vec3);
-  return [{ from: center, fromDir: d, to: center, toDir: d, color: null, lands: false, dashed: false, layer: true, piece: -1, fromOri: 0, toOri: 0, curve, hits: 0, out: 0, turning: 0, bend: 0 }];
+  const face = { slot: center, point: P.slotPos[center], normal: axis.toArray() as Vec3 };
+  return [{ from: center, startFace: face, to: center, endFace: face, face: -1, color: null, lands: false, dashed: false, layer: true, piece: -1, fromOri: 0, toOri: 0, curve, hits: 0, out: 0, turning: 0, bend: 0 }];
 }
 
 /**
@@ -8277,31 +8597,60 @@ function layerArrow(st: State, turn: Turn): StickerPath[] {
  * outermost corner or edge (a spot with two coordinates of +/-2 is not a slot), so the stem
  * is always clear. It follows the piece's own sticker, or none (a core double edge).
  */
-function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: number; ori: number; offset: Vec3 }[], dashed: boolean, lands: boolean): StickerPath {
+function twistPath(st: State, s: number, ori: number, d: number, unit: { piece: number; ori: number; offset: Vec3 }[], dashed: boolean, lands: boolean, spin?: Spin): StickerPath {
   const pos = P.slotPos[s];
   const axis = new THREE.Vector3(...pos).normalize();
   // The turn, as the piece sees it from outside: about the axis out through it. It never
-  // moves its spot, so it is about that axis; a half turn is shown counterclockwise.
+  // moves its spot, so it is about that axis. A half turn goes the way the step's turn that
+  // makes it goes (U2 as U twice, `singleTurnSpins`), or else counterclockwise.
   const q = oriQuaternion(ori).multiply(oriQuaternion(st.ori[s]).invert());
   let angle = 2 * Math.atan2(new THREE.Vector3(q.x, q.y, q.z).dot(axis), q.w);
   if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
   if (angle < -Math.PI + 1e-6) angle += 2 * Math.PI;
+  const along = spin ? axis.dot(new THREE.Vector3(...spin.axis)) : 0;
+  if (Math.abs(Math.abs(angle) - Math.PI) < 1e-3 && Math.abs(along) > 0.999) angle = spin!.angle * Math.sign(along);
   const c = P.pieces[st.occ[s]];
-  const fromDir = d >= 0 ? ROT_DIR[st.ori[s] * 6 + d] : dirIndex(pos.map((v, k) => (k === pos.findIndex((x) => x !== 0) ? Math.sign(v) : 0)) as unknown as Vec3);
-  const toDir = d >= 0 ? ROT_DIR[ori * 6 + d] : fromDir;
-  const tip = new THREE.Vector3(...pos.map((v) => v + Math.sign(v) * 0.5));
+  const surface = stickerFace(c.id, d);
+  const fallback = { slot: s, point: pos, normal: DIRS.find((v) => dot(pos, v) > 0)! };
+  const startFace = surface ? guideFace(s, st.ori[s], surface) : fallback;
+  const endFace = surface ? guideFace(s, ori, surface) : fallback;
+  // The piece's farthest point along that axis (a box's outermost corner or edge).
+  const reach = Math.max(...c.faces.flatMap(({ vertices }) => vertices.map((v) => dot(matVec(ROTATIONS[st.ori[s]], v), axis.toArray() as Vec3))));
+  const tip = new THREE.Vector3(...pos).addScaledVector(axis, reach);
   const STEM = 0.9;
   const curve = new THREE.LineCurve3(tip, tip.clone().addScaledVector(axis, STEM));
-  return { from: s, fromDir, to: s, toDir, color: c.faces[d]?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
+  return { from: s, startFace, to: s, endFace, face: d, color: surface?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
 }
 
-// The grid guide routes arrows using the world directions of the cell faces.
+/**
+ * A piece's outward point and direction, in its own frame: the direction is the mean of
+ * its stickers' facings, and the point is where a line from the piece's middle that way
+ * leaves the piece (on a cube's edge piece, the ridge between its two stickers).
+ */
+function pieceOutward(piece: (typeof P.pieces)[number]): [Vec3, Vec3] {
+  const sum = piece.faces.reduce((a, { sticker, normal }) => sticker ? [a[0] + normal[0], a[1] + normal[1], a[2] + normal[2]] : a, [0, 0, 0] as number[]);
+  const length = Math.hypot(...sum) || 1;
+  const dir = sum.map((v) => v / length) as unknown as Vec3;
+  const corners = piece.faces.flatMap(({ vertices }) => vertices);
+  const middle = [0, 1, 2].map((i) => corners.reduce((n, v) => n + v[i], 0) / corners.length) as unknown as Vec3;
+  let t = Infinity;
+  for (const { normal, vertices } of piece.faces) {
+    const along = dot(normal, dir);
+    if (along > 1e-6) t = Math.min(t, dot(normal, subtract(vertices[0], middle)) / along);
+  }
+  if (!Number.isFinite(t)) t = 0;
+  return [[middle[0] + dir[0] * t, middle[1] + dir[1] * t, middle[2] + dir[2] * t], dir];
+}
+
+// One path per piece, following the same face as the piece changes pose.
 function stickerPaths(st: State, step: SolveStep): StickerPath[] {
   // A parity step turns whole layers: paths for every piece in them would only tangle.
   // Each turn has one neutral arrow instead, around the face of the layer it turns.
   if (step.stage === "parity") return step.turns.flatMap((turn) => layerArrow(st, turn));
   const { after, pieces } = guideMotion(st, step);
-  const shown = [2, 4, 0];
+  const shown = [DIRS[2], DIRS[4], DIRS[0]];
+  const solids = P.gridFaces ? undefined : guideSolids(st);
+  const homeWeight = (normal: Vec3) => Math.max(0, ...shown.map((v) => dot(v, normal)));
   const out: StickerPath[] = [];
   const spins = singleTurnSpins(st, step, after);
   for (const { from, to, stickers, lands, dashed } of pieces) {
@@ -8309,11 +8658,33 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     const unit = attached(st, from);
     const offsets = (around: number, xs: number[]) => xs.map((x) => ({ piece: st.occ[x], ori: st.ori[x], offset: [P.slotPos[x][0] - P.slotPos[around][0], P.slotPos[x][1] - P.slotPos[around][1], P.slotPos[x][2] - P.slotPos[around][2]] as Vec3 }));
     if (to === from) {
-      out.push(twistPath(st, from, after.ori[to], stickers[0]?.face ?? -1, offsets(from, unit), dashed, lands));
+      out.push(twistPath(st, from, after.ori[to], stickers[0]?.face ?? -1, offsets(from, unit), dashed, lands, spins.get(c.id)));
       continue;
     }
     let best: StickerPath | null = null, bestScore = Infinity;
     const spin = spins.get(c.id);
+    // A piece the step only moves aside or passes through (dashed), where the step names no
+    // color to follow: none of its stickers matters, only where the piece goes, so its path
+    // follows the piece, in a neutral color, from its outward point (the ridge between an
+    // edge's stickers, a corner's tip). Followed a sticker, the path said that sticker
+    // mattered, and which one it took could change with as little as the circle's lift.
+    if (dashed && !(step.followColor && hasColor(c, step.followColor)) && stickers.length) {
+      const [face, local] = pieceOutward(c);
+      const at = (slot: number, ori: number): GuideFace => {
+        const pose = ROTATIONS[ori], [x, y, z] = P.slotPos[slot], q = matVec(pose, face);
+        return { slot, normal: matVec(pose, local), point: [x + q[0], y + q[1], z + q[2]] };
+      };
+      const startFace = at(from, st.ori[from]), endFace = at(to, after.ori[to]);
+      // On a plain circle it leaves and arrives square to the turn's axis, as the circle
+      // lifts off (from an edge's ridge, the face of its turn rather than the diagonal).
+      if (spin) {
+        const axis = new THREE.Vector3(...spin.axis);
+        for (const f of [startFace, endFace]) f.normal = circleLift(new THREE.Vector3(...f.normal), axis).toArray();
+      }
+      const r = route(st, startFace, endFace, solids, spin);
+      out.push({ from, startFace, to, endFace, face: -1, color: null, lands, dashed, piece: c.id, fromOri: st.ori[from], toOri: after.ori[to], outward: local, unit: unit.length ? offsets(from, unit) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined, turn: spin });
+      continue;
+    }
     // The stickers a path may follow: the piece's own, and those of the extension pieces
     // that move with it as a unit (all a core double edge has, as it has none of its own).
     // Where the step names a color to follow and the unit shows it, only stickers of that
@@ -8326,12 +8697,14 @@ function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     for (const { slot, face: d, color } of followable) {
       if (follow && color !== follow) continue;
       const toSlot = slot === from ? to : after.occ.indexOf(st.occ[slot]);
-      const fromDir = ROT_DIR[st.ori[slot] * 6 + d], toDir = ROT_DIR[after.ori[toSlot] * 6 + d];
-      const r = route(st, slot, fromDir, toSlot, toDir, spin);
-      // A route clear of the puzzle first, then the shortest, then one on faces the Home view shows.
-      const score = r.cost - (shown.includes(fromDir) ? 0.6 : 0) - (shown.includes(toDir) ? 0.3 : 0);
+      const surface = stickerFace(st.occ[slot], d)!;
+      const startFace = guideFace(slot, st.ori[slot], surface);
+      const endFace = guideFace(toSlot, after.ori[toSlot], surface);
+      const r = route(st, startFace, endFace, solids, spin);
+      // Favor paths on the sides that Home shows.
+      const score = r.cost - 0.6 * homeWeight(startFace.normal) - 0.3 * homeWeight(endFace.normal);
       const others = slot === from ? unit : [from, ...unit.filter((x) => x !== slot)];
-      if (score < bestScore) [best, bestScore] = [{ from: slot, fromDir, to: toSlot, toDir, color, lands, dashed, piece: st.occ[slot], fromOri: st.ori[slot], toOri: after.ori[toSlot], unit: others.length ? offsets(slot, others) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined }, score];
+      if (score < bestScore) [best, bestScore] = [{ from: slot, startFace, to: toSlot, endFace, face: d, color, lands, dashed, piece: st.occ[slot], fromOri: st.ori[slot], toOri: after.ori[toSlot], unit: others.length ? offsets(slot, others) : undefined, curve: r.curve, hits: r.hits, out: r.out, turning: r.turning, bend: r.bend, spin: r.spun ? spin : undefined, turn: spin }, score];
     }
     if (best) out.push(best);
   }
@@ -9286,6 +9659,61 @@ function showFaces(st: State, faces: [number, number][], sides = false) {
   const best = bestView(st, faces, sides);
   goToView([best.x, best.y, best.z, best.w]);
 }
+/** Guide targets carry the normal and center of the same sticker in both poses. */
+function guideView(st: State, faces: GuideFace[]) {
+  if (!faces.length) return pivot.quaternion.clone();
+  // For box-shaped pieces, use the same inexpensive ray tests as the editor.
+  if (P.gridFaces) {
+    const boxes = sceneBoxes(st), half = new Map(boxes.map((box) => [box.slot, box.half]));
+    return bestFaceView(faces.map(({ normal }) => normal), () => {
+      const eye = eyeFrom(pivot.quaternion);
+      let seen = 0, total = 0;
+      for (const { slot, normal } of faces) {
+        const h = half.get(slot);
+        if (h === undefined) continue;
+        const [x, y, z] = P.slotPos[slot];
+        const [dx, dy, dz] = normal;
+        const neighbor = P.slotAtXYZ(x + dx, y + dy, z + dz);
+        if ((x + dx === 0 && y + dy === 0 && z + dz === 0) || (neighbor >= 0 && st.occ[neighbor] >= 0)) continue;
+        const out = h - 0.02;
+        const p = [x + dx * out, y + dy * out, z + dz * out];
+        const to = [eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]];
+        const cos = (to[0] * dx + to[1] * dy + to[2] * dz) / Math.hypot(to[0], to[1], to[2]);
+        if (cos >= 0.2 && firstBox(eye, p, boxes) === slot) {
+          seen++;
+          total += cos;
+        }
+      }
+      return seen * 10 + total / faces.length;
+    });
+  }
+  const solids = guideSolids(st);
+  const blocked = (eye: number[], point: Vec3) => solids.some(({ planes }) => {
+    let lo = 0, hi = 1 - 1e-4;
+    for (const { n, bound } of planes) {
+      const at = dot(n, eye as unknown as Vec3);
+      const slope = dot(n, point) - at;
+      if (Math.abs(slope) < 1e-9) {
+        if (at > bound) return false;
+        continue;
+      }
+      const t = (bound - at) / slope;
+      if (slope > 0) hi = Math.min(hi, t);
+      else lo = Math.max(lo, t);
+      if (lo > hi) return false;
+    }
+    return true;
+  });
+  return bestFaceView(faces.map(({ normal }) => normal), () => {
+    const eye = eyeFrom(pivot.quaternion);
+    return faces.reduce((sum, { point, normal }) => {
+      const to = new THREE.Vector3(eye[0] - point[0], eye[1] - point[1], eye[2] - point[2]).normalize();
+      const cos = to.dot(new THREE.Vector3(...normal));
+      return sum + (cos >= 0.2 && !blocked(eye, point) ? 10 + cos / faces.length : 0);
+    }, 0);
+  });
+}
+
 /**
  * The view that shows the given faces best (see showFaces). With `sides`, first the one
  * showing faces on the most sides of the puzzle, so the pieces show in depth (a view
@@ -9307,12 +9735,30 @@ function bestView(st: State, faces: [number, number][], sides = false): any {
     const from = new THREE.Vector3(0, 0, 1).applyQuaternion(pivot.quaternion.clone().invert());
     return new Set(seen.map(([, d]) => d)).size * 1000 + seen.length * 10 + cos + from.dot(now) * 0.01;
   };
-  const dirs = [...new Set(faces.map(([, d]) => d))];
+  return bestFaceView(faces.map(([, d]) => DIRS[d]), score);
+}
+
+function bestFaceView(normals: Vec3[], score: () => number) {
+  const dirs = [...new Map(normals.map((v) => [v.map((n) => Math.round(n * 1e8)).join(), v])).values()];
   const candidates: any[] = Object.values(VIEWS).map((q) => new THREE.Quaternion(q[0], q[1], q[2], q[3]));
-  for (let m = 1; m < 1 << dirs.length; m++) {
-    const v = new THREE.Vector3();
-    dirs.forEach((d, i) => m & (1 << i) && v.add(new THREE.Vector3(...DIRS[d])));
-    if (v.lengthSq() > 1e-6) candidates.push(lookFrom(v));
+  const add = (v: any) => { if (v.lengthSq() > 1e-6) candidates.push(lookFrom(v)); };
+  // Try all combinations for a small set of sides. For more directions try pairs
+  // and the overall direction, so the work stays bounded.
+  if (dirs.length <= 6) {
+    for (let m = 1; m < 1 << dirs.length; m++) {
+      const v = new THREE.Vector3();
+      dirs.forEach((d, i) => { if (m & (1 << i)) v.add(new THREE.Vector3(...d)); });
+      add(v);
+    }
+  } else {
+    const sum = new THREE.Vector3();
+    dirs.forEach((d, i) => {
+      const v = new THREE.Vector3(...d);
+      sum.add(v);
+      add(v);
+      for (const other of dirs.slice(0, i)) add(v.clone().add(new THREE.Vector3(...other)));
+    });
+    add(sum);
   }
   const own = pivot.quaternion.clone();
   let best = own, bestScore = -1;
@@ -9577,7 +10023,7 @@ function outlineImages(w: number, h: number): [Uint8Array, Uint8Array] {
   return [plain, ringed];
 }
 
-type ProbeHit = { slot: string; face: string | number; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
+type ProbeHit = { slot: string; face: string | number; sticker?: number; color: string; piece: number; modelPiece: number } | { plastic: true; slot: string; piece: number } | null;
 
 
 /** What the two passes show at pixel (px, py) from the top left. */
@@ -9594,11 +10040,10 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
   const g = root ?? meshes[piece];
   const slot = P.slotAtXYZ(Math.round(g.position.x), Math.round(g.position.y), Math.round(g.position.z));
   if (!surface) return { plastic: true, slot: slot < 0 ? "?" : P.slotName(slot), piece };
-  let face: string | number = surface.sticker?.index ?? "?";
-  if (P.gridFaces) {
-    const n = new THREE.Vector3(...surface.normal).applyQuaternion(g.quaternion);
-    face = COMPASS_FACES[dirIndex([Math.round(n.x), Math.round(n.y), Math.round(n.z)])];
-  }
+  // A flat view tile for a face without a sticker is drawn dark, with no sticker index.
+  const sticker = surface.sticker?.index;
+  const normal = new THREE.Vector3(...surface.normal).applyQuaternion(g.quaternion).toArray() as Vec3;
+  const face = probeFaceName(normal, sticker);
   let color = "?", best = Infinity;
   const named: [string, number][] = [...(Object.entries(STICKER) as [string, number][]), ["unstickered", probeUnstickered], ["plastic", PROBE_PLASTIC]];
   for (const [name, hex] of named) {
@@ -9606,7 +10051,7 @@ function probeDecode(ids: Uint8Array, colors: Uint8Array, w: number, h: number, 
     if (dist < best) [best, color] = [dist, name];
   }
   if (best > 12) color = "?";
-  return { slot: slot < 0 ? "?" : P.slotName(slot), face, color, piece, modelPiece: slot < 0 ? -1 : (edit?.placement?.position ?? app.current).occ[slot] };
+  return { slot: slot < 0 ? "?" : P.slotName(slot), face, sticker, color, piece, modelPiece: slot < 0 ? -1 : (edit?.placement?.position ?? app.current).occ[slot] };
 }
 
 /** Both passes of the 3D view, with a lookup by client coordinates. */
@@ -9618,14 +10063,20 @@ function probe3d() {
   return { r, at: (x: number, y: number) => probeDecode(ids, colors, size.x, size.y, ((x - r.left) / r.width) * size.x, ((y - r.top) / r.height) * size.y) };
 }
 
+/** Compass labels are kept for faces that line up with a compass direction. */
+function probeFaceName(normal: Vec3, index: number | undefined): string | number {
+  const direction = DIRS.findIndex((v) => dot(v, normal) > 1 - 1e-6);
+  return direction >= 0 ? COMPASS_FACES[direction] : index ?? "?";
+}
+
 /** Faces can be addressed by each piece's sticker index. Grid callers may name a world direction. */
 function probeFaceAt(st: State, s: number, face: string | number): ShapeFace | undefined {
   const piece = st.puzzle.pieces[st.occ[s]];
   if (!piece) return undefined;
   if (typeof face === "number") return piece.faces.find(({ sticker }) => sticker?.index === face);
   const d = COMPASS_FACES.indexOf(face);
-  if (!st.puzzle.gridFaces || d < 0) return undefined;
-  return piece.faces[ROT_DIR[ROT_INV[st.ori[s]] * 6 + d]];
+  if (d < 0) return undefined;
+  return piece.faces.find((surface) => dot(matVec(ROTATIONS[st.ori[s]], surface.normal), DIRS[d]) > 1 - 1e-6);
 }
 
 function probeFacePose(st: State, s: number, face: ShapeFace) {
@@ -9661,6 +10112,21 @@ function installProbe() {
     /** Where the step guide's plan is made ("worker" or "page"), and making it on the page from now on. */
     planWhere: () => planner.where,
     planInPage: () => void (planner.inPage = true),
+    /** Model sticker and measured curve at each end of a path. */
+    guideEndpoints: () => (guide?.arrows ?? []).filter((p) => (p.face >= 0 || p.outward) && !p.twist).map((p) => {
+      const end = (face: GuideFace, t: number) => {
+        const tip = p.curve.getPointAt(t);
+        const leg = p.curve.getPointAt(t === 0 ? 1 / 24 : 23 / 24).sub(tip).normalize();
+        // For a path from the whole piece, a point a little inside it behind its outward
+        // point, where a hit test finds the piece (the ridge itself is the piece's outline).
+        const onPiece = p.outward ? new THREE.Vector3(...face.point).addScaledVector(new THREE.Vector3(...face.normal), -0.12) : tip;
+        return { slot: P.slotName(face.slot), point: face.point, tip: tip.toArray(), normal: face.normal,
+          client: probeScreen(pivot.localToWorld(tip.clone()), canvas().getBoundingClientRect()),
+          onPiece: probeScreen(pivot.localToWorld(onPiece.clone()), canvas().getBoundingClientRect()),
+          cosine: leg.dot(new THREE.Vector3(...face.normal)) };
+      };
+      return { piece: p.piece, face: p.face, from: end(p.startFace, 0), to: end(p.endFace, 1) };
+    }),
     /** The debug info Copy debug info copies, and putting it back (for reproducing what a person saw). */
     debugInfo: () => debugInfo(),
     restoreDebug: (json: string) => restoreDebug(json),
@@ -9689,6 +10155,44 @@ function installProbe() {
     drawLog: () => drawLog.slice(),
     // Declares a setting for the Debug panel (spec as tunable takes it, without onChange), so a test can show each kind.
     declareTunable: (key: string, spec: any) => void tunable(key, spec),
+    /** Sets a Debug panel setting, as its control does. */
+    setTunable: (key: string, value: any) => setTunable(key, value),
+    /**
+     * Places the step guide's flying copies as at `ms` into their loop, and reports each
+     * copy's scale and how far it is from the spot it lands in, and what the probe's guide
+     * reports as `fades`.
+     */
+    guideAt: (ms: number) => {
+      if (!guideArrows?.visible) return null;
+      placeGuideCopies(ms);
+      requestDraw("probe");
+      return {
+        copies: guideArrows.userData.runners.map((r: any) => ({ scale: Math.round(r.copy.scale.x * 100) / 100, off: Math.round(r.copy.position.distanceTo(r.landAt) * 100) / 100, fromStart: Math.round(r.copy.position.distanceTo(r.startAt) * 100) / 100, shown: r.copy.visible,
+          // How near its path passes to the copy's middle (half a piece: on its outer face).
+          toPath: r.curve ? Math.round(Math.min(...r.curve.getSpacedPoints(200).map((q: any) => q.distanceTo(r.copy.position))) * 100) / 100 : null, ...(r.path.spin ? (() => {
+          // For a piece one turn moves: whether the copy has turned only about that turn's
+          // axis, and how far its middle is along the axis from where it started.
+          const axis = new THREE.Vector3(...r.path.spin.axis);
+          const d = r.copy.quaternion.clone().multiply(r.turns[0].clone().invert());
+          const v = new THREE.Vector3(d.x, d.y, d.z);
+          return { aboutAxis: v.length() < 1e-4 || Math.abs(v.normalize().dot(axis)) > 0.999, along: Math.round(r.copy.position.clone().sub(r.startAt).dot(axis) * 100) / 100 };
+        })() : {}) })),
+        /** Whether every part of the paths is drawn after every flying copy (so a copy in front of a path ghosts it). */
+        pathsAfterCopies: (() => {
+          const copies = new Set<any>();
+          for (const r of guideArrows.userData.runners) r.copy.traverse((o: any) => copies.add(o));
+          for (const f of guideArrows.userData.fades ?? []) f.stand.traverse((o: any) => copies.add(o));
+          let copyMax = -Infinity, pathMin = Infinity;
+          guideArrows.traverse((o: any) => {
+            if (!o.isMesh) return;
+            if (copies.has(o)) copyMax = Math.max(copyMax, o.renderOrder);
+            else pathMin = Math.min(pathMin, o.renderOrder);
+          });
+          return pathMin > copyMax;
+        })(),
+        fades: (guideArrows.userData.fades ?? []).map((f: any) => ({ slot: P.slotName(guide!.from.occ.indexOf(f.piece)), departs: f.departs, shown: Math.round(f.shown * 100) / 100 })),
+      };
+    },
     /** Axis Cube pieces whose plastic has normals between its flat faces, plus the stickers attached. */
     axisMeshes: () => {
       // This probe checks the rounded normals of polygonal pieces (#63, item 1).
@@ -9712,7 +10216,6 @@ function installProbe() {
     /** Pixel brightness of the 3D view and the glow mask's premultiplied colors. */
     drawnLight: probeDrawnLight,
     /** The 3D view's exposure and its two lights' strengths, as the Debug panel's Lighting settings set them. */
-    lighting: () => ({ exposure: renderer.toneMappingExposure, key: keyLight ? keyLight.intensity / ("useLegacyLights" in renderer ? 1 : Math.PI) : null, env: scene.environmentIntensity }),
     axisDrawnFrame: probeDrawnLight,
     /** Draws the flat view afresh at the next frame, whether or not what it shows has changed. */
     redrawFlat: () => {
@@ -9760,6 +10263,11 @@ function installProbe() {
         puzzleReflections.setMode(previous);
         requestDraw();
       }
+    },
+    /** Sets one of the step guide's path settings (GUIDE_PATHS) until the page reloads, and draws the paths again. */
+    setGuideSetting(name: keyof typeof GUIDE_PATHS, value: number) {
+      GUIDE_PATHS[name] = value;
+      redoGuidePaths();
     },
     /** Sets one of the light's settings (SHAFT_TUNING_DEFAULTS names them) until the page reloads. */
     setShaftSetting(name: keyof ShaftTuning, value: number) {
@@ -9893,17 +10401,39 @@ function installProbe() {
         focus: [...guide.focus].map((id) => P.slotName(app.current.occ.indexOf(id))).sort(),
         gray: grays[0],
         darkGray: grays[1],
+        /** How light each level's gray is drawn, from the stickers in it: [left alone, left for later]. */
+        grayValues: [1, 2].map((level) => [...new Set(guideDimmed.filter((m) => P.pieces.some((c) => c.faces.some(({ sticker }) => sticker && grayMaterial!(sticker.color, level as 1 | 2).sticker === m.material))).map((m) => +m.material.color.r.toFixed(3)))]),
         arrows: guideArrows?.visible ? guideArrows.userData.count : 0,
         /** Each path: the sticker it follows, from where and facing which way, to where and facing which way. */
-        paths: guide.arrows.map((p) => `${p.color} ${P.slotName(p.from)}/${COMPASS_FACES[p.fromDir]} > ${P.slotName(p.to)}/${COMPASS_FACES[p.toDir]}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
+        paths: guide.arrows.map((p) => p.outward ? `piece ${P.slotName(p.from)} > ${P.slotName(p.to)}${p.dashed ? " dashed" : ""}` : `${p.color} ${P.slotName(p.from)}/${probeFaceName(p.startFace.normal, p.face)} > ${P.slotName(p.to)}/${probeFaceName(p.endFace.normal, p.face)}${p.lands ? " lands" : ""}${p.dashed ? " dashed" : ""}${p.twist ? " twist" : ""}`),
         /** How many pieces fly together on each path (a core piece with the extension pieces against it is three, two or three). */
         units: guide.arrows.filter((p) => !p.layer).map((p) => 1 + (p.unit?.length ?? 0)),
+        /** For each path, whether it is an arc along the one turn that moves its piece. */
+        arcs: guide.arrows.map((p) => !!p.spin),
         /**
          * Each piece that turns in place: its slot, how far the disc says it turns (degrees,
          * right-handed about the axis out through it), how far its flying piece has turned
          * halfway through its flight, and how far out along the axis the flying piece is
          * at 25 even times of its flight.
          */
+        /**
+         * Each flying piece one turn of a layer moves: that turn (degrees, right-handed about
+         * its axis), and whether the piece only ever turns that way along its flight.
+         */
+        /** With Land in place, each piece that fades: its slot, whether its copy leaves it, and how much of it shows now (1 whole, 0 gone). */
+        fades: guideArrows?.userData.fades ? guideArrows.userData.fades.map((f: any) => ({ slot: P.slotName(guide!.from.occ.indexOf(f.piece)), departs: f.departs, shown: Math.round(f.shown * 100) / 100 })) : [],
+        turnsWith: guideArrows?.visible
+          ? guideArrows.userData.runners.filter((r: any) => r.turn).map((r: any) => {
+              const axis = new THREE.Vector3(...r.turn.axis);
+              const about = (q: any) => {
+                const d = q.clone().multiply(r.turns[0].clone().invert());
+                return 2 * Math.atan2(new THREE.Vector3(d.x, d.y, d.z).dot(axis), d.w);
+              };
+              const angles = r.turns.map(about);
+              const way = Math.sign(r.turn.angle);
+              return { angle: Math.round((r.turn.angle * 180) / Math.PI), withTurn: angles.every((x: number, k: number) => !k || way * (x - angles[k - 1]) > -1e-3) };
+            })
+          : [],
         twists: guideArrows?.visible
           ? guideArrows.userData.runners.filter((r: any) => r.twist).map((r: any) => {
               const q = r.turns[RUNNER_STEPS / 2].clone().multiply(r.turns[0].clone().invert());
@@ -9945,7 +10475,7 @@ function installProbe() {
         // Which way each flying copy's followed sticker faces at 13 even places along its flight.
         /** How each flying copy (a twist's included) is turned at 13 places evenly along its path, from how it starts, as quaternions [x, y, z, w]. */
         runnerTurned: guideArrows?.visible ? guideArrows.userData.runners.map((r: any) => Array.from({ length: 13 }, (_, k) => r.turns[(k * RUNNER_STEPS) / 12].clone().multiply(r.turns[0].clone().invert()).toArray().map((v: number) => Math.round(v * 100) / 100))) : [],
-        runnerFacing: guideArrows?.visible ? guideArrows.userData.runners.map((r: any) => Array.from({ length: 13 }, (_, k) => new THREE.Vector3(...DIRS[r.followed]).applyQuaternion(r.turns[(k * RUNNER_STEPS) / 12]).toArray().map((v: number) => Math.round(v * 100) / 100))) : [],
+        runnerFacing: guideArrows?.visible ? guideArrows.userData.runners.map((r: any) => Array.from({ length: 13 }, (_, k) => new THREE.Vector3(...r.followed).applyQuaternion(r.turns[(k * RUNNER_STEPS) / 12]).toArray().map((v: number) => Math.round(v * 100) / 100))) : [],
       };
     },
     view: () => pivot.quaternion.toArray(),
@@ -10144,7 +10674,7 @@ function installProbe() {
         answers: [...document.querySelectorAll<HTMLElement>("#lost-opts [data-lost]")].map((b) => b.dataset.lost),
         marked: !!lostMarker,
         outlined: !!lostOutlined(),
-        known: lostKnown().size,
+        known: [...lostKnown().values()].reduce((total, faces) => total + faces.size, 0),
         text: $("lost-q").textContent,
         gray: guideDimmed.filter((m) => stickerMesh3d.some((faces) => faces.includes(m))).length,
       },
@@ -10329,12 +10859,7 @@ function installProbe() {
         if (id < 0) continue;
         for (const face of P.pieces[id].faces) {
           if (!face.sticker) continue;
-          let address: string | number = face.sticker.index;
-          if (P.gridFaces) {
-            const dir = ROT_DIR[st.ori[s] * 6 + face.sticker.index];
-            if (!isExposed(st, s, dir)) continue;
-            address = COMPASS_FACES[dir];
-          }
+          const address = face.sticker.index;
           const { point, normal } = probeFacePose(st, s, face);
           if (normal.dot(camera.position.clone().sub(point)) <= 0) continue; // faces away
           const p = probeScreen(point, r);
@@ -10343,7 +10868,7 @@ function installProbe() {
           if (!h) out.push(`${name}: nothing drawn`);
           else if (h.slot !== slot) continue; // hidden behind another piece
           else if ("plastic" in h) out.push(`${name}: piece ${h.piece} drawn without it`);
-          else if (h.face !== address || h.piece !== id) out.push(`${name}: ${h.slot}/${h.face} of piece ${h.piece} drawn there`);
+          else if (h.sticker !== address || h.piece !== id) out.push(`${name}: ${h.slot}/${h.face} of piece ${h.piece} drawn there`);
         }
       }
       return out;

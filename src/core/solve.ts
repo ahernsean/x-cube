@@ -1,17 +1,19 @@
 // Shared solve guide. Puzzle methods supply their stages and how to hold the puzzle.
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
-import { formatAlg, parseAlg } from "./notation.ts";
-import { COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
+import { formatAlg, parseAlg, simplify } from "./notation.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
-import { cube3Method } from "./solve-cube3.ts";
+import { centerLayerWords, colorLayerWords, layerMethod } from "./solve-cube3.ts";
+import { CENTER_ALGORITHMS } from "./algorithms.ts";
+import { centerOnAxis } from "./center-faces.ts";
 import { xcubeMethod } from "./solve-xcube.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */
 export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges"
-  | "cubeTopEdges" | "cubeTopCorners" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
-  | "cubeBottomCornerPositions" | "cubeBottomCornerOrientation" | "cubeBottomEdgePositions";
+  | "cubeTopEdges" | "cubeTopCorners" | "cubeTopAlign" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
+  | "cubeCenters" | "cubeFinalCenters" | "cubeBottomCornerPositions" | "cubeBottomCornerOrientation" | "cubeBottomEdgePositions";
 
 /**
  * The order the outer pieces are solved in. Both orders use the same two 3-cycles.
@@ -35,6 +37,8 @@ export type SolveAnswers = Readonly<Partial<Record<string, string>>>;
 
 export interface SolveLesson {
   turns: number;
+  /** Notation for an algorithm written as a group. */
+  alg?: string;
   goal: string;
   /** "regrip": a turn of the whole puzzle, so the next algorithm is held as taught. */
   part?: "setup" | "algorithm" | "regrip";
@@ -48,6 +52,7 @@ export interface SolveStep {
   label?: string;
   /** Center colors a person uses as references in this step. */
   referenceCenters?: Color[];
+  referenceCenterPieces?: number[];
   /** The color of the layer the step builds: a path follows a piece's sticker of this color where it has one. */
   followColor?: Color;
   /** Short checkpoints within one stage operation, in turn order. */
@@ -89,9 +94,12 @@ export interface SolveStep {
   regrip: string;
 }
 
+/** The starting center, identified by a color or a piece ID. */
+export type SolveAnchor = Color | number;
+
 export interface SolveContext {
   mode: Mode;
-  top?: Color;
+  top?: SolveAnchor;
 }
 
 /** A step, a change of hold before a step, or an already satisfied operation. */
@@ -100,14 +108,34 @@ export type SolveOperation = () => SolveStep | { grip: Turn[] } | null;
 export interface SolveMethod {
   questions: readonly SolveQuestion[];
   setup(st: State, answers: SolveAnswers): Partial<SolveContext>;
-  center(st: State, direction: number): Color;
+  centerName(st: State, direction: number): string;
   operations(st: State, ctx: SolveContext): Iterable<SolveOperation>;
-  initialTop?(st: State): Color;
+  initialTop?(st: State): SolveAnchor;
 }
+
+const centerColor = (st: State, direction: number) => centerOnAxis(st, direction)!.colors[0];
 
 export const METHODS = new Map<PuzzleDef, SolveMethod>([
   [XCUBE, xcubeMethod],
-  [CUBE3, cube3Method],
+  [CUBE3, layerMethod(CUBE3, {
+    questions: [{
+      id: "startFrom", label: "First layer", default: "white", storageKey: "xcube.solve.cube3.startFrom",
+      answers: [{ id: "white", label: "White" }, { id: "top", label: "The color on top now" }],
+    }],
+    setup: (_st, answers) => ({ top: answers.startFrom === "white" ? "W" : undefined }),
+    anchor: centerColor,
+    centerName: (st, direction) => COLOR_NAME[centerColor(st, direction)],
+    followColor: centerColor,
+    words: colorLayerWords,
+  })],
+  [AXIS_CUBE, layerMethod(AXIS_CUBE, {
+    questions: [],
+    setup: () => ({}),
+    anchor: (st, direction) => centerOnAxis(st, direction)!.piece.id,
+    centerName: (st, direction) => `the ${centerOnAxis(st, direction)!.colors.map((c) => COLOR_NAME[c]).join(" and ")} center`,
+    words: centerLayerWords,
+    centerAlgorithms: CENTER_ALGORITHMS,
+  })],
 ]);
 
 export function solveQuestions(puzzle: PuzzleDef): readonly SolveQuestion[] {
@@ -141,7 +169,7 @@ function firstOperation(method: SolveMethod, st: State, context: SolveContext) {
 function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
   const after = st.clone();
   applyTurns(after, grip);
-  const up = COLOR_NAME[method.center(after, 2)], front = COLOR_NAME[method.center(after, 4)];
+  const up = method.centerName(after, 2), front = method.centerName(after, 4);
   const tilt = grip.find((t) => st.puzzle.moves[t.def].axis !== 1);
   const spin = grip.find((t) => st.puzzle.moves[t.def].axis === 1);
   const goal = tilt && spin?.amount === 2
@@ -157,7 +185,7 @@ function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
 }
 
 /** The next step toward solved. The plan keeps the starting layer through regrips. */
-export function nextStep(st: State, mode: Mode = "kinds", top?: Color): SolveStep | null {
+export function nextStep(st: State, mode: Mode = "kinds", top?: SolveAnchor): SolveStep | null {
   const method = METHODS.get(st.puzzle);
   if (!method) throw new Error(`No solve guide for ${st.puzzle.name}`);
   const why = unreachableReason(st);
@@ -170,12 +198,21 @@ export function nextStep(st: State, mode: Mode = "kinds", top?: Color): SolveSte
 
   // Operations with a combined setup and cycle can be split when replanning
   // after the rotation gives a step that starts in the new hold.
-  const grip = parseAlg(step.regrip, st.puzzle);
-  const held = st.clone();
-  applyTurns(held, grip);
-  const following = firstOperation(method, held, context);
-  if (following && ("grip" in following || following.regrip)) return step;
-  return regripStep(st, method, grip);
+  // Should the step found again want a regrip of its own (another way of holding the
+  // puzzle scores the same there), that regrip joins this one, so the step after it needs
+  // none.
+  let grip = parseAlg(step.regrip, st.puzzle);
+  for (let tries = 0; tries < 4; tries++) {
+    const held = st.clone();
+    applyTurns(held, grip);
+    const following = firstOperation(method, held, context);
+    const more = !following ? [] : "grip" in following ? following.grip :
+      following.regrip ? parseAlg(following.regrip, st.puzzle) : [];
+    if (!more.length) return regripStep(st, method, grip);
+    grip = shortestGrip(st, [...grip, ...more]);
+    if (!grip.length) break;
+  }
+  return step;
 }
 
 /** Every step from st to solved, in order. Throws if turns can't reach st. */
@@ -199,8 +236,54 @@ export function* planSteps(start: State, mode: Mode = "kinds", top = METHODS.get
   if (!isSolved(st)) throw new Error("the method finished without solving the puzzle");
 }
 
-/** Present one algorithm or short positioning sequence at a time. */
-export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): Generator<SolveStep, void, void> {
+/**
+ * Present one algorithm or short positioning sequence at a time. Regrips in a row are one
+ * regrip, in the fewest turns that hold the puzzle the same way (y' y' is y2, x' x2 is x),
+ * and one that comes to nothing is left out.
+ */
+export function* planLessons(start: State, mode: Mode = "kinds", top?: SolveAnchor): Generator<SolveStep, void, void> {
+  const st = start.clone();
+  let grip: Turn[] = [];
+  for (const lesson of lessonsApart(start, mode, top)) {
+    if (lesson.stage === "regrip") {
+      grip.push(...lesson.turns);
+      continue;
+    }
+    grip = shortestGrip(st, grip);
+    if (grip.length) {
+      yield regripStep(st, METHODS.get(st.puzzle)!, grip);
+      applyTurns(st, grip);
+      grip = [];
+    }
+    applyTurns(st, lesson.turns);
+    yield lesson;
+  }
+  grip = shortestGrip(st, grip);
+  if (grip.length) yield regripStep(st, METHODS.get(st.puzzle)!, grip);
+}
+
+/** Tilts, then spins: every way of holding a puzzle is one of each at most. */
+const GRIP_TILTS = ["", "x2", "x", "x'", "z", "z'", "z2"], GRIP_SPINS = ["", "y", "y'", "y2"];
+
+/**
+ * The fewest turns of the whole puzzle with the same effect as grip, x before z and a
+ * tilt before a spin on a tie (the owner flips with x2 more often than z2).
+ */
+function shortestGrip(st: State, grip: readonly Turn[]): Turn[] {
+  const target = st.clone();
+  applyTurns(target, grip);
+  const same = (s: State) => s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
+  const ways = GRIP_TILTS.flatMap((tilt) => GRIP_SPINS.map((spin) => parseAlg(`${tilt} ${spin}`, st.puzzle)))
+    .sort((a, b) => a.length - b.length);
+  for (const way of ways) {
+    const held = st.clone();
+    applyTurns(held, way);
+    if (same(held)) return way;
+  }
+  return simplify(grip);
+}
+
+function* lessonsApart(start: State, mode: Mode, top?: SolveAnchor): Generator<SolveStep, void, void> {
   const st = start.clone();
   for (const operation of planSteps(start, mode, top)) {
     const { lessons, lessonFocus, lessonSolved, ...step } = operation;
@@ -230,7 +313,7 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: Color): G
       const lessonLands = lesson.lands ? new Set(lesson.lands) : null;
       const effects = describeChanges(before, st, before.occ.keys(), (id) => focus.has(id), (id, to) =>
         lessonLands ? lessonLands.has(id) : solvedIds.has(id) && ending.occ[to] === id && ending.ori[to] === st.ori[to]);
-      yield { ...step, ...effects, goal: lesson.goal, alg: formatAlg(turns, st.puzzle), turns,
+      yield { ...step, ...effects, goal: lesson.goal, alg: lesson.alg ?? formatAlg(turns, st.puzzle), turns,
         parts: [{ name: lesson.part ?? "turns", turns: turns.length }] };
     }
   }
