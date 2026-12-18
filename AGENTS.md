@@ -448,6 +448,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   `solve-cycles.ts` finds commutator setups and parity corrections.
 - `src/core/solve-effects.ts` reports where the guide's pieces go, which land solved, and
   which stickers the paths can follow.
+- `src/web/guide-paths.ts`: the step guide's paths as curves in the puzzle's frame (`stickerPaths`:
+  which sticker each path follows, its route around the puzzle, an arc for one turn, a stem for
+  a piece that turns in place), made with three.js's math but no scene, so
+  `test/guide-paths.test.ts` checks the routes in Node; `main.ts` draws them.
 - `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
   in a Web Worker.
 - `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.
