@@ -644,7 +644,7 @@ hold Next step back, which replaces them), so Next step and
   for a finger to scroll the page, since the view takes every touch, and is fitted again
   when the screen changes size, so a phone turned on its side keeps the grip in reach and
   turned back gets the dragged height again; while it is set (`scene-sized` on the root),
-  the page scrolls to whatever it pushes off the bottom, the owner's choice (a swipe on a panel that has reached its end goes on to scroll the page, which may still hold the rest of the panel below the screen; an iPad doesn't pass it on, so a tab picked or a finger lifted from the panels or the tabs also scrolls the page to show the panels whole, `revealPanels`), and the panels
+  the page scrolls to whatever it pushes off the bottom, the owner's choice (a swipe on a panel that has reached its end goes on to scroll the page, which may still hold the rest of the panel below the screen; an iPad doesn't pass it on, so a tab picked or a tap on the panels or the tabs also scrolls the page to show the panels whole, `revealPanels`; not a swipe, which leaves the page where it put it: scrolled back down after every swipe, the page couldn't get back to the top on an iPhone), and the panels
   keep at least 40% of the screen's height), one row with Home (the other view buttons are left out: a tap on an
   edge label does the same) and the hold line, and the
   **playback strip**: the turn list on one row that scrolls sideways (kept so the current

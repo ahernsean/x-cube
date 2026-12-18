@@ -4238,7 +4238,23 @@ function setupTabs() {
     show(t, true);
     revealPanels();
   });
-  for (const el of [stack, $("tabs")]) for (const type of ["touchend", "pointerup"]) el.addEventListener(type, revealPanels, { passive: true });
+  // Only after a tap: after a swipe, which scrolls the panel or the page, the page stays where
+  // the swipe left it (scrolled back down at once, the page could never go back up to the top).
+  let touchStart: { y: number; scrollY: number } | null = null;
+  const startTouch = (e: TouchEvent | PointerEvent) => {
+    const y = "touches" in e ? e.touches[0]?.clientY : e.clientY;
+    if (y != null) touchStart = { y, scrollY };
+  };
+  const endTouch = (e: TouchEvent | PointerEvent) => {
+    const y = "changedTouches" in e ? e.changedTouches[0]?.clientY : e.clientY;
+    const start = touchStart;
+    if (!start || y == null || Math.abs(y - start.y) > 10 || Math.abs(scrollY - start.scrollY) > 2) return;
+    revealPanels();
+  };
+  for (const el of [stack, $("tabs")]) {
+    for (const type of ["touchstart", "pointerdown"] as const) el.addEventListener(type, startTouch, { passive: true });
+    for (const type of ["touchend", "pointerup"] as const) el.addEventListener(type, endTouch, { passive: true });
+  }
   // A swipe across the panels: the tab of the panel nearest in view is marked at once, as
   // the panels move, not when they come to rest.
   const nearest = () => visibleTabs().reduce((a, b) => (Math.abs(offsetIn(panelOf(a), stack) - stack.scrollLeft) <= Math.abs(offsetIn(panelOf(b), stack) - stack.scrollLeft) ? a : b));

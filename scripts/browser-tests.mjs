@@ -1317,7 +1317,9 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
   // since on an iPad a swipe on a panel never scrolled the page.
   for (const [what, act] of [
     ["a tab picked", () => page.locator('[data-tab="turn"]').dispatchEvent("click")],
-    ["a finger lifted from a panel", () => page.locator("#panel-turn").dispatchEvent("touchend")],
+    ["a tap on a panel", () => page.$eval("#panel-turn", (el) => {
+      for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 100, clientY: 600 }));
+    })],
   ]) {
     await page.evaluate(() => scrollTo(0, 0));
     await act();
@@ -1325,6 +1327,18 @@ labTest("view: a 3D view dragged tall lets the page scroll to the controls under
     const shown = await layout();
     check(shown.stackBottom <= shown.h + 1 && shown.stackTop >= 0, `${what} scrolls the page to show the panels whole (${shown.stackTop} to ${shown.stackBottom} of ${shown.h})`);
   }
+  // A swipe on a panel that scrolls the page back up leaves it there: scrolled back down
+  // once the finger lifted, the page could never get back to the top.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const swipedUp = await page.$eval("#panel-turn", async (el) => {
+    const bottom = scrollY;
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 500 }));
+    scrollTo(0, 0);
+    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 100, clientY: 700 }));
+    await new Promise((done) => setTimeout(done, 600));
+    return { bottom, now: scrollY };
+  });
+  check(swipedUp.bottom > 0 && swipedUp.now === 0, `a swipe that scrolls the page to the top leaves it there (${JSON.stringify(swipedUp)})`);
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   const scrolled = await layout();
   check(scrolled.stackBottom <= scrolled.h + 1 && scrolled.stackTop >= 0, `scrolled down, the panels show whole (${scrolled.stackTop} to ${scrolled.stackBottom} of ${scrolled.h})`);
