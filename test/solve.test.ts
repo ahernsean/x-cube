@@ -536,9 +536,19 @@ test("solve: the Axis Cube's first layer edges line up with the center on top, w
     }
     assert.ok(!(step.stage === "cubeCenters" || step.stage === "cubeFinalCenters") || turned === st.ori[st.occ.indexOf(ring[0])], `${step.stage} doesn't turn it`);
   }
-  // With the edges solved already, the center is left to the center steps rather than
-  // undoing them: two centers a quarter turn out is one center algorithm.
-  assert.deepEqual([...planSteps(decodeState("A2:LILN FLKI BUUJ DRRG JRWZ SNIJ"), "kinds")].map((step) => step.alg), ["M E M' U M E' M' U'"]);
+  // With the whole layer solved already, the center is left to a center algorithm rather
+  // than undoing the layer: two centers a quarter turn out is one 8-turn algorithm.
+  const practice = decodeState("A2:LILN FLKI BUUJ DRRG JRWZ SNIJ");
+  assert.deepEqual([...planSteps(practice, "kinds")].map((step) => step.alg), ["M E M' U M E' M' U'"]);
+  // With only its corners unsolved, the center is turned into place with the edges: the
+  // edges are taken down, the top turned, and the edges brought back.
+  applyTurns(practice, parseAlg("D R D R' D2 F' D' F D L' D L", AXIS_CUBE));
+  const [first] = planSteps(practice, "kinds");
+  applyTurns(practice, first.turns);
+  assert.equal(first.stage, "cubeTopEdges");
+  for (const [x, z] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    assert.equal(practice.ori[AXIS_CUBE.slotAtXYZ(x, 1, z)], practice.ori[up], `${first.alg}: the edge at ${x},${z} is turned as the center is`);
+  }
 });
 
 test("solve: a layer step names the centers its pieces are placed against: on the Axis Cube the one its goal names, on the 3x3x3 those around them", () => {

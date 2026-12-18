@@ -138,10 +138,13 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       };
       const inLayer = (want: string) => puzzle.pieces.filter(({ id, kind }) => kind === want && SLOTS[POSE_SLOT[id][hold]][1] === stage.level).map(({ id }) => id);
       const pieces = inLayer(stage.kind);
-      // The layer's center joins its pieces only while they are still to be solved: with
-      // them solved already, turning it into place would undo them and every later stage
-      // (two centers a quarter turn out, and all else solved, is one center algorithm).
-      const center = stage.withCenter && options.centerAlgorithms && !pieces.every((id) => accepts(id, state.ori[slotOf[id]]));
+      // The layer's center joins its pieces unless the whole layer is solved already. Until
+      // then turning it into place costs a few turns at most (the layer's edges taken down,
+      // the top turned, and the edges brought back); once the layer is solved, that would
+      // undo it and everything after, so the center is left to a center algorithm.
+      const layerSolved = () => puzzle.pieces.every(({ id, kind }) =>
+        kind === "center" || SLOTS[POSE_SLOT[id][hold]][1] !== stage.level || state.ori[slotOf[id]] === hold);
+      const center = stage.withCenter && options.centerAlgorithms && !layerSolved();
       const ids = center ? [...pieces, ...inLayer("center")] : pieces;
       const start = ids.map((id) => state.ori[slotOf[id]]);
       return { ids, accepts, start, done: ids.every((id, i) => accepts(id, start[i])) };
