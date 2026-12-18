@@ -5342,7 +5342,7 @@ function bindUI() {
     if (b) answerLost(b.dataset.lost!);
   });
   $("strip-next").addEventListener("click", () => nextStep());
-  $("big-next").addEventListener("click", () => bigNext());
+  bindBigNext();
   $("big-back").addEventListener("click", () => step(-1));
   placeSolveBar();
   WIDE.addEventListener("change", placeSolveBar);
@@ -7631,14 +7631,17 @@ function updateSolveBar(showNext: boolean, solvedNow: boolean) {
   else if (busy) [kind, label] = ["pause", `<span class="big-icon">❚❚</span><span class="big-word">Pause</span>`];
   else if (app.cursor < app.history.length) {
     nextTurn = turnName(app.history[app.cursor], app.base.puzzle);
-    [kind, label] = ["turn", `<span class="big-icon">▶<sub>1</sub></span><span class="big-turn">${nextTurn}</span>`];
+    [kind, label] = bigHeld
+      ? ["turn", `<span class="big-icon">▶</span><span class="big-word">Play step</span>`]
+      : ["turn", `<span class="big-icon">▶<sub>1</sub></span><span class="big-turn">${nextTurn}</span>`];
   } else if (solveFinished()) [kind, label] = ["solved", `<span class="big-icon">✓</span><span class="big-word">Solved</span>`];
   else [kind, label] = ["step", `<span class="big-word">${working ? "Working…" : "Next step"}</span>`];
   if (next.dataset.kind !== kind || next.innerHTML !== label) {
     next.dataset.kind = kind;
     next.innerHTML = label;
   }
-  next.setAttribute("aria-label", kind === "turn" ? `Next turn, ${nextTurn}` : kind === "step" ? "Next step" : kind === "solved" ? "Solved: show the solve's summary" : kind === "pause" ? "Pause" : "Go on");
+  next.classList.toggle("held", kind === "turn" && bigHeld);
+  next.setAttribute("aria-label", kind === "turn" ? (bigHeld ? "Play the rest of the step" : `Next turn, ${nextTurn}`) : kind === "step" ? "Next step" : kind === "solved" ? "Solved: show the solve's summary" : kind === "pause" ? "Pause" : "Go on");
   next.disabled = shuffling || (kind === "step" && (!!working || !showNext || solvedNow));
 }
 
@@ -7653,6 +7656,69 @@ function placeSolveBar() {
     if (bar.previousElementSibling !== stage) stage.after(bar);
   } else if (bar.parentElement !== $("dock")) $("dock").insertBefore(bar, $("dock").querySelector(".speed"));
   bar.classList.toggle("by-view", WIDE.matches);
+}
+
+/**
+ * Held (as long as a turn button takes to flip, `LONG_PRESS_MS`) while it would make the next
+ * turn, the big button flips to Play step, and a release over it plays the rest of the step's
+ * turns at once, rather than one a tap. Sliding off before releasing does nothing.
+ */
+let bigHeld = false;
+/** The end of the turns of the step the cursor is in: the shown step's, else the one in the turn list holding the cursor. */
+function stepEndAt(cursor: number) {
+  const holding = [guide, ...trail].find((g) => g && g.start <= cursor && cursor < g.start + g.step.turns.length);
+  return holding ? holding.start + holding.step.turns.length : app.history.length;
+}
+function bindBigNext() {
+  const b = $("big-next") as HTMLButtonElement;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active: number | null = null;
+  let downAt = 0;
+  let swallowClick = false;
+  const release = () => {
+    clearTimeout(timer);
+    active = null;
+    if (bigHeld) {
+      bigHeld = false;
+      render();
+    }
+  };
+  b.addEventListener("pointerdown", (e) => {
+    swallowClick = false;
+    if ((e.pointerType === "mouse" && e.button !== 0) || b.dataset.kind !== "turn" || b.disabled) return;
+    // Touch pointers are captured by default; release so sliding off is noticed.
+    if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
+    active = e.pointerId;
+    downAt = e.timeStamp;
+    timer = setTimeout(() => {
+      bigHeld = true;
+      render();
+    }, LONG_PRESS_MS);
+  });
+  b.addEventListener("pointerup", (e) => {
+    if (e.pointerId !== active) return;
+    // Timed by the events, so a press held long enough counts even if the timer ran late.
+    const held = bigHeld || e.timeStamp - downAt >= LONG_PRESS_MS;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest("button") === b;
+    release();
+    if (!held) return;
+    swallowClick = true;
+    if (over && app.cursor < app.history.length) playToEnd(stepEndAt(app.cursor));
+  });
+  // Sliding off cancels the press, even if the finger comes back before it lifts: the click
+  // the browser still sends then makes no turn.
+  const cancel = (e: PointerEvent) => {
+    if (e.pointerId !== active) return;
+    swallowClick = true;
+    release();
+  };
+  b.addEventListener("pointerleave", cancel);
+  b.addEventListener("pointercancel", cancel);
+  b.addEventListener("contextmenu", (e) => e.preventDefault());
+  b.addEventListener("click", () => {
+    if (swallowClick) swallowClick = false;
+    else bigNext();
+  });
 }
 
 /** The big wide button under the strip during a solve (updateSolveBar says what it does now). */
