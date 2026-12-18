@@ -25,6 +25,7 @@
 // (claude.ai adds one when it publishes the artifact), so a mobile layout would be 980 px wide.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
@@ -6304,6 +6305,42 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
   await settle();
   await page.click("#guide-colors");
   check(!(await page.$eval("#guide-colors", (b) => b.classList.contains("sel"))), "a second tap turns it off");
+});
+
+labTest("lost: grid interviews keep their questions, answers and wording", async ({ page, probe, settle, play }) => {
+  const expected = { xcube: "28957cff285bf4036bce390fa8bd8d763ca376be77734b41f58f0281bcd0e557", cube3: "4cfe3c6863087106ad69b7d4846068780b2cd1a97169225c5dfd3fcff8f9de66" };
+  for (const puzzle of Object.keys(expected)) {
+    await page.selectOption("#puzzle-picker", puzzle);
+    await play("R U R' F");
+    await page.click('[data-tab="solve"]');
+    await page.click("#next-step");
+    await settle();
+    await page.waitForFunction(() => !document.getElementById("lost").disabled);
+    const transcript = [];
+    for (const pick of [1, 3, 5]) {
+      await page.click("#lost");
+      await settle();
+      if ((await probe("lost")).phase === "last") {
+        await page.click('#lost-opts [data-lost="unknown"]');
+        await settle();
+      }
+      assert.ok(await probe("lostPick", pick));
+      for (let i = 0; i < 12; i++) {
+        const { phase, question, answers, text } = await probe("lost");
+        const answer = await probe("lostAnswer");
+        transcript.push({ phase, question, answers, text, answer });
+        if (phase === "confirm") break;
+        assert.ok(answers.includes(answer), JSON.stringify({ phase, question, answers, text, answer }));
+        await page.locator(`#lost-opts [data-lost="${answer}"]`).click();
+        await settle();
+      }
+      assert.equal((await probe("lost")).phase, "confirm");
+      await page.click(".lost-cancel");
+      await settle();
+    }
+    const digest = createHash("sha256").update(JSON.stringify(transcript)).digest("hex");
+    assert.equal(digest, expected[puzzle], puzzle);
+  }
 });
 
 labTest("lost: the 3x3x3 offers its colors and excludes the opposite center", async ({ page, check, probe, settle, play }) => {
