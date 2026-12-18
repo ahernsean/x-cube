@@ -220,7 +220,7 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 /* Lost?: the interview takes the panel's place while it asks. */
 #guide.lost-on > :not(.lost-box):not(h2) { display: none !important; }
 .lost-box { display: grid; gap: 8px; }
-.lost-box[hidden] { display: none; }
+.lost-box[hidden], .lost-btn[hidden] { display: none; }
 .lost-q { margin: 0; font-size: 15px; line-height: 1.4; }
 .lost-count { display: block; font-size: 12px; color: var(--muted); }
 .lost-count:empty { display: none; }
@@ -564,6 +564,9 @@ details[open] summary { margin-bottom: 8px; }
   :root.scene-sized { height: auto; min-height: 100dvh; overflow-y: auto; }
   :root.scene-sized body { height: auto; min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow: visible; }
   :root.scene-sized #stack-col { flex: 1 1 0; min-height: 40dvh; }
+  /* A swipe on a panel that has reached its end goes on to scroll the page, which may still
+     hold the rest of the panel below the screen. */
+  :root.scene-sized .stack > .panel { overscroll-behavior-y: auto; }
   .stack > .panel > h2, .stack .turn-head h2, .stack .view-head h2, .stack .row > h2 { display: none; }
   .stack .row:has(> h2) { justify-content: flex-end !important; }
   .guide-btns .btn { min-height: 36px; }

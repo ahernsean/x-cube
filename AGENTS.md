@@ -254,9 +254,13 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   `nextStep` gives it as a **regrip step** of its own first (stage `regrip`, its goal
   naming the center that ends up up or in front: "Flip the puzzle over, so yellow is up";
   "Rotate the puzzle, so blue is in front"), and the step after it is found again
-  from the regripped position. So every other step's goal, turns and paths are for one
+  from the regripped position. Regrips in a row (a regrip step, then a step's own turn of
+  the whole puzzle) are given as one, in the fewest turns that hold the puzzle the same way,
+  a tilt then a `y` at most (`y' y'` is `y2`, `x' x2` is `x`, `x2 y2` is `z2`; `planLessons`,
+  on every puzzle). So every other step's goal, turns and paths are for one
   way of holding the puzzle, and its `regrip` is "" (should that fresh step want a regrip
-  of its own, the step keeps its regrip instead; no sampled solve has needed it). About
+  of its own, where two ways of holding the puzzle score the same, that regrip joins the
+  first, as `x2 y'`). About
   11 regrip steps a solve top to bottom, 7 corners then edges, in 25 sampled shuffles;
   the turns are the same. With yellow
   up, a layer core step is found with the puzzle turned back white up and then named as
@@ -289,10 +293,86 @@ tables sort by them): `U R M r` 4, `L l` 5, `F f` 7, `D d u` 8, a rotation 8, `E
   a tie); with two to choose from, setups are shorter (183 turns a solve in `kinds` instead
   of 191). The edge cycle's two `M` turns undo each other, but between them the side centers are moved.
   `ALGORITHMS.md` and the Lab's Algorithms list have all four.
+- **Taught forms are never merged.** A named algorithm or a commutator is played as
+  taught, so a turn of the same layer next to it (a setup ending in `r'` before a cycle
+  starting with `r`; a setup `U2` before an insertion starting with `U`) can't be merged
+  into it, as other turns of one layer are (`U U` is `U2`, the owner's axioms). Within a
+  step, the solver gives such a meeting `CLASH_COST` (8) more, so it prefers a choice
+  where they don't meet: the X-Cube's setup search keeps, for each three spots, the
+  easiest setup whose last turn isn't of a layer the cycle starts or ends with as well as
+  the easiest of all, and the 3x3x3's and Axis Cube's route search adds it between two
+  actions that meet. Over 100 shuffles, meetings within a step fell from 1.7 to 0.6 a
+  solve on the 3x3x3 (1.5 to 0.6 on the Axis Cube) for about one more turn; over 20 on
+  the X-Cube, from 4.9 to 0.7 (corners then edges; 4.6 to 0.6 top to bottom), with about
+  5 fewer turns. Between steps they still meet (about 0.6 a solve on the 3x3x3, 3 top to
+  bottom on the X-Cube), since each step is found from its position alone.
 - Setups reach every one of the 3,360 ordered triples of spots for each kind, which with
   the parity fixes makes the outer stages complete; `test/solve.test.ts` solves scrambled
   positions and positions from the editor, and checks each step changes only what
   it says.
+
+**3x3x3 and Axis Cube.** The layer method in `solve-cube3.ts` takes the puzzle's
+mechanism and the method's wording and questions. It solves the starting layer's
+edges and corners, then the side edges. On the last layer it orients the edges,
+places and orients the corners, then places the edges. It works with each piece's
+identity and orientation. The Axis Cube starts with whichever two-color center
+is on top and names layers and holds by both colors. Where the top center shows which way
+it is turned (the Axis Cube, whose centers have algorithms of their own), the first layer
+is built around that center alone (`turnable`): its edges in order around that center,
+then its corners, with the whole layer at any of the four turns about its axis, since the
+side centers don't matter until the layer is done (the owner's words). Then one step
+(`cubeTopAlign`, `align`) turns the layer to line it up with the side centers. The 3x3x3's
+top center looks the same however it is turned, so it can't say where an edge goes (one
+edge on top would always count as solved, which the owner didn't accept): there each piece
+is solved against the side centers, as the usual cross is, and the layer is never turned
+away from them. On the Axis
+Cube the top center is turned into place with the edges (`withCenter`), as a person starts
+from the center and brings the edges into line with it: the edges left a quarter turn out
+from the center they ring looked not solved at all to the owner. With the edges done and
+the center out, that takes a few turns (the owner's way: `L2 R2 F2 B2` takes the edges
+down, `U` turns the center, and the half turns bring the edges back). Only with the whole
+first layer done already is the center left to the center steps, since turning it would
+undo the layer and everything after (two centers a quarter turn out is one 8-turn
+algorithm). No later step turns that center. On both puzzles the first layer's edges are
+solved one a step (`oneAtATime`), as a person builds the cross: each step solves one more
+edge and keeps those solved, the one its fewest and easiest turns reach, and is named for it
+("Solve the white-blue edge"). On the Axis Cube the center turns into place with the first
+of them, and from then on every step keeps the layer turned as that center is, so no edge
+is solved twice (a step solving one in another frame took apart the one before it, and the
+same edge was named again); with every edge solved and only the center out, one step turns
+it in with them. Over 40 shuffles: 108.6 turns a 3x3x3 solve against 108.3, 146.9 an Axis
+Cube solve against 144.1 (the edges' steps 7.9 turns against 5.5, and 8.2 against 6.0). The edges' search (`shortestPoseRoute`) counts each piece only in the poses
+it can reach (a center, 4) and passes over states that a pair of the pieces alone
+couldn't finish within the fewest moves, which finds the same routes in a fraction of
+the time. It orients the centers after
+the side edges using the owner's neighboring-center algorithms and top-center
+half rotation (`solve-centers.ts`, `ALGORITHMS.md`), while the last layer's edges are
+not yet oriented. That step leaves the last layer's center as it is (its spin need
+only keep the parity an odd corner permutation requires, an odd sum of center spins).
+Last-layer algorithms rotate the side centers again (the U-permutation turns `R` five
+quarters), so a final stage puts every center upright. Each step depends only on the
+position and the starting center, so planning again partway through gives the rest of
+the same plan. The center route table is built on demand in the worker when the Lab
+plans a solve.
+
+A layer step marks a piece as landing (a ring in the guide) where the step ends with it
+solved as a person sees it: in place and turned, with the center it is placed against
+turned into place too. In the first layer that is against the layer's own center as the
+layer is turned where the checkpoint ends, not where the whole step ends (`lessonFrame`):
+on the Axis Cube, as its center is turned then; on the 3x3x3, whose center shows no turn,
+as the most of the layer's edges and corners are (the owner saw an edge solved against
+its center left without a ring, half a turn from where the step's later `U2` turned the
+layer). Only a step's start and end count (the end justifies the means, the owner's words):
+a piece moved out on the way and put back lands, and one in its final spot beside a
+center still a quarter turn out doesn't.
+
+A layer step's line says what its turns do, never only the stage again (its heading
+names the stage): the pieces it solves ("Solve the yellow-green edge", "Solve the
+orange-yellow and orange-green edges"); "Solve the last two edges together"; a turn of the
+layer alone that carries its solved pieces along, "Turn the top layer to set up the next
+turns"; and a named algorithm that solves nothing but takes
+a piece out of the layer, to bring it back turned, says which ("Use the middle-layer
+insertion to take the green edge out of the middle layer").
 
 ## One system for every puzzle
 
@@ -357,8 +437,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   based on appearance (look-alike twins compare equal).
 - `src/core/solve.ts` selects the next stage operation and builds a plan of regrips and
   checkpoints. The X-Cube method in `solve-xcube.ts` supplies its shape, core and outer
-  stages, turn sets, and commutators. The 3x3x3 method in `solve-cube3.ts` supplies its
-  seven layer goals and their allowed turns and algorithms, anchored on the starting top color.
+  stages, turn sets, and commutators. The layer method in `solve-cube3.ts` supplies
+  shared layer goals and algorithms for the 3x3x3 and Axis Cube, anchored on the
+  starting center.
 - `src/core/solve-search.ts` searches stage coordinates by iterative deepening, builds
   distance tables, and finds routes by breadth-first or easiest-first search. The stage
   chooses the goal and the representation of the pieces it tracks.
@@ -496,7 +577,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   and how to read a step's grays and paths), and Edit puzzle (what a tap does with the
   color or the Shape tool picked; drags only tumble). Under the help, **Copy debug info**
   copies, as JSON, what the Lab is showing and doing (`debugInfo`): the start, the turns
-  and the cursor, the view, the solve's steps, the device (user agent, touch points, size),
+  and the cursor, the view, the solve's steps, the device (user agent, touch points, size), the last 30 pointer events and clicks (`taps`: what each landed on, where, the page's zoom, scroll and visual viewport offset, and whether the ⓘ panel was open after it; kept on the device as `xcube.taps`, so the next page's debug info has those from before a reload as `earlierTaps`, for a control that stopped answering),
   and an edit in progress with
   its shape (a state code, X1 when turns can't reach it), pieces taken off and put in,
   paint and problems; once copied, the ⓘ panel closes so the message shows; where the browser won't let it write the clipboard, the text shows selected under the link, to copy by hand, and the panel stays open. It is for the owner to hand to a developer when something looks
@@ -511,7 +592,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   step comes again from a plan made from where it starts, in the order it was solved in;
   a Back on track step, which no plan has, comes back from its own turns, going back to
   the plan step its turns end at (planned from there if need be); the
-  message says "Solve restored: 10 steps", or how many of them came back), so Next step and
+  message says "Solve restored: 10 steps", or how many of them came back, and that the solver
+plans the others differently now; turns after the cursor that no restored step holds don't
+hold Next step back, which replaces them), so Next step and
   Lost? go on from there. Debug info is a restart dump: saved during Lost?, it also holds
   the solve's own turn list, cursor and shown step (the list shown then is a guess at the
   person's) and every answer given, in order (`Lost.log`, the last turn named included),
@@ -579,7 +662,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   for a finger to scroll the page, since the view takes every touch, and is fitted again
   when the screen changes size, so a phone turned on its side keeps the grip in reach and
   turned back gets the dragged height again; while it is set (`scene-sized` on the root),
-  the page scrolls to whatever it pushes off the bottom, the owner's choice, and the panels
+  the page scrolls to whatever it pushes off the bottom, the owner's choice (a swipe on a panel that has reached its end goes on to scroll the page, which may still hold the rest of the panel below the screen; an iPad doesn't pass it on, so a tab picked or a tap on the panels or the tabs also scrolls the page to show the panels whole, `revealPanels`; not a swipe, which leaves the page where it put it: scrolled back down after every swipe, the page couldn't get back to the top on an iPhone), and the panels
   keep at least 40% of the screen's height), one row with Home (the other view buttons are left out: a tap on an
   edge label does the same) and the hold line, and the
   **playback strip**: the turn list on one row that scrolls sideways (kept so the current
@@ -616,9 +699,9 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
   the changed ones (`tuning`) but Paste debug info doesn't set them. For a pull request
   that needs something tuned by eye, declare its settings with `tunable` rather than
-  building a panel of its own, and take out the ones settled before it merges. The
-  lighting's exposure, key light and room light are declared there for now (group
-  Lighting), as an example of a setting in use. The **FPS** switch (group Drawing,
+  building a panel of its own, and take out the ones settled before it merges (the lighting
+  and the step guide's paths were tuned there and are fixed now: `LIGHT`, and `GUIDE_PATHS`,
+  which the probe's `setGuideSetting` changes for a test). The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
   labels, of the last second's frames drawn back to back (`src/web/frame-rate.ts`): the
   rate while drawing and the longest wait between two ("58 FPS" over "max 24 ms"), or
@@ -662,8 +745,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Panels:** **Start** (everything that sets the start: Shuffle, Reset to solved, Edit
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
-  guide), **Flat** (the flat view). The Lab opens on Start. For the Axis Cube the Lab
-  hides the Solve and Flat panels and tabs.
+  guide), **Flat** (the flat view). The Lab opens on Start. The Axis Cube has the Solve
+  panel and tab. The Flat panel and tab are hidden for it.
 - **Playback:** the buttons form one strip (one rounded outline, faint lines between the
   buttons), and the counter ("7/9") sits right after it. **Every button is grayed out
   (disabled) when it can't do anything** right now: the backward buttons at the start, the
@@ -1074,10 +1157,11 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - **Step guide:** before **Start solving**, the Solve panel shows the questions supplied by
   the puzzle's method. The X-Cube asks for the **Order**. The 3x3x3 asks for the **First
   layer**, with **White** selected by default and **The color on top now** using the center
-  facing up when the solve starts. The Lab keeps each puzzle's answers in the device's
+  facing up when the solve starts. The Axis Cube starts from the center on top and has
+  no solve questions. The Lab keeps each puzzle's answers in the device's
   `localStorage`, using `xcube.guideMode` for the X-Cube and `xcube.solve.cube3.startFrom`
   for the 3x3x3. Debug info and the restart dump carry the answers and the original starting
-  color of a 3x3x3 solve. A copy without `solveAnswers` restores the solve with each
+  center of a layer solve. A copy without `solveAnswers` restores the solve with each
   question's default answer, including **White** for the 3x3x3's first layer.
   During a solve the questions are hidden. Select **Stop solving** to change an answer.
   The panel shows Next step, Step start and Show step, the step's line, and the
@@ -1112,15 +1196,35 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   turns keep their colors (with the extension pieces moving with them as a unit), every other piece it moves or turns is
   darker gray (left for later steps), and every piece it leaves as it was is gray, even one it applies to that is not yet
   where it belongs (stickers and flat-view tiles; one gray for every color at each
-  level, so a gray white can't be taken for a white). **Full color**, a small switch beside
+  level, so a gray white can't be taken for a white). In a layer step that places edges or corners, the centers they are placed against keep their colors too, though they don't move: on the 3x3x3 the centers around their spots, whose colors they match; on the Axis Cube only the center the step's goal names, in the layer being solved (the side centers have nothing to do with the step, and colored, the owner took them for part of it). **Full color**, a small switch beside
   the counts and kept on the device, turns the grays off: every piece keeps its colors
   and its glow, for someone who wants to match the screen to the puzzle in hand
-  rather than see what a step is for; the paths stay. Before the step's first turn, **paths** in the 3D view
+  rather than see what a step is for; the paths stay.
+  **What the paths are for** (the owner's rule): a step's paths and flying pieces give a
+  mental image of what the step does to the puzzle as a whole: "it cycles these three
+  pieces like this", "it flips this piece around", "it makes a simple turn about this
+  face". A clear, simple image is the goal. Keeping a path clear of other pieces helps
+  that image, but it isn't the goal: where clearance and a simple image conflict, the simple
+  image wins. So a piece one turn moves follows a plain circle about the turn's axis even
+  where it passes behind other pieces. Don't add rules that make a path avoid pieces at
+  the cost of that image (earlier sessions did, more than once, and the owner had to ask
+  for the plain circle again each time).
+  Before the step's first turn, **paths** in the 3D view
   show where each piece it moves will go and how it will be turned: a path follows one of
   the piece's stickers, in that sticker's color with a dark casing, leaving the sticker and
-  coming onto the face the sticker will be on within 45 degrees of straight out. A
+  coming onto the same piece face in its new pose within 45 degrees of that face's
+  normal. Paths, flying pieces, grays and the probe use the sticker's face on the piece. A
   piece that ends up solved has a full path and a ring where its sticker lands;
-  one only passing through has a dashed path. In a shape or core step, which solves no
+  one only passing through has a dashed path. **Sticker or piece** (the owner's rule): a path
+  follows a sticker where a sticker matters, and the piece where only its place does. Where
+  the step names a color to follow, or the piece lands solved (one sticker's path and ring
+  then fix the whole piece), it follows a sticker. A piece the step only moves aside or
+  passes through (dashed, no color named) follows the piece instead (`pieceOutward`): a
+  neutral dashed path from its outward point, where a line from its middle along the mean
+  of its stickers' facings leaves it (an edge's ridge between its stickers, a corner's tip),
+  with no end mark. Drawn in one of its sticker colors, it said that sticker mattered, and
+  which sticker it took changed with as little as the circle's lift (the owner saw an
+  Axis Cube edge's path go purple, yellow, purple as the lift slid). In a shape or core step, which solves no
   piece, each piece it applies to that moves or turns has a plain path (no ring), read
   from where it ends. Shape and core steps have only inner turns, which carry each core
   corner, single edge and double edge rigidly with the extension pieces against it (two,
@@ -1137,26 +1241,27 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   runs straight out of its outermost corner or edge along the axis it turns about (always
   clear: nothing is beyond it), and on the stem's end a white disc, outlined dark, has the
   share of a whole turn it turns filled in the page's highlight blue, with a blue arrow
-  just outside the rim from one end of that share to the other, the way it turns. Its
+  just outside the rim from one end of that share to the other, the way it turns (a half
+  turn the way the step's turn makes it, `U2` as `U` twice, as the arcs do). Its
   flying piece (with its unit) rises along the stem to just past the disc, turns there
   the same way the disc shows, and drops back in, each of the three eased at both ends.
   A path goes
-  around the puzzle, never through it (`route`). A piece whose move through the step is one quarter or half
+  around the puzzle's piece shapes (`route`). A piece whose move through the step is one quarter or half
   turn about the x, y or z axis (however many turns the step makes) has its path along
   that turn instead, as a hand turning its layer moves it: an arc about the axis, in its
-  layer, lifted off the sticker along the sticker's own facing as it turns (away from the
-  axis left a corner's side sticker at a slant, and the arc was dropped), just enough to
-  clear the puzzle and to leave and arrive within 45 degrees of straight out (`singleTurnSpins`; the shortest way cut over a corner beside the face,
-  which the owner read as a swing out of the layer). A half turn goes the way the step's
+  layer. The arc is a plain circle about the axis, whatever is around it (the
+  owner's "think of their movement like this"): it leaves the sticker square to the turn's
+  axis (`circleLift`; a tipped Axis Cube sticker's own facing bent it toward the next
+  layer first, which the owner saw as no plain circle), so the whole circle stays in one
+  plane across the axis, in its layer, and it rounds
+  into the circle along a quarter circle as wide as its lift (0.4 of a piece; lower, a
+  long path's bend jumped more than 50 degrees between one stride of its flying piece and
+  the next), and comes onto the new face the same way; where it passes behind pieces it
+  is drawn faintly (`singleTurnSpins` finds these moves). A half turn goes the way the step's
   first turn that moves the piece goes (in `D F U2`, a top piece goes the way `U2` turns,
-  not `D`). Where the sticker faces into a notch, with pieces on both sides of the spot it
-  faces, the arc rises straight out of it before it swings around (and drops straight into
-  one where it lands), holding the turn back for 0.1 or 0.15 of the way at each end and
-  rising on until three times that, so it bends into the swing gradually, only
-  where no arc turning at once clears, and as little as clears (an arc that
-  swung around as it rose ran into the notch's sides, and the owner saw the short way
-  taken for a `U2`). Where no lift clears within the room the view shows (an X-Cube
-  layer's extension in the way), the short way around is taken. It starts as an arc well outside the
+  not `D`). Its flying piece
+  turns only the way the layer turns, never back (a sticker tipped toward the axis, as the
+  Axis Cube's are, first moves back around it as it rises). Any other path starts as an arc well outside the
   puzzle (the short way around; for opposite sides, also by way of each of the six
   directions) and is pulled tight like an elastic band: each point moves toward the
   middle of its neighbors and back out of whatever it is pulled into, keeping a margin
@@ -1183,17 +1288,40 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   was nearer, and the owner saw a copy spin against its path. The sticker
   followed is the one whose route costs least, so a hop to a neighboring spot stays a
   short hop and the sticker facing the way the piece goes is preferred to one whose
-  path would turn back on itself; one on the faces the Home view shows is favored a little. Each loop
-  (`GUIDE_LOOP`): a small copy of each piece (a **flying piece**, made like the
+  path would turn back on itself; one on the faces the Home view shows is favored a little. Each loop:
+  a full-size copy of each piece (a **flying piece**, made like the
   puzzle's own: the same rounded plastic and stickers, lit by the same room and key light,
   casting and taking shadows, its pieces hiding each other as solid ones do) flies along its path, turning as the piece will turn (it leaves showing its
-  stickers as they are and arrives showing them as they will be), rests where it
-  arrives, vanishes, and after a short gap the loop starts again; none of this moves
-  where the device asks for reduced motion. Only the pieces the step applies to have
+  stickers as they are and arrives showing them as they will be), and after a short gap
+  the loop starts again; none of this moves
+  where the device asks for reduced motion. The loop shows the step's result on the
+  puzzle itself (**landing in place**, `LANDED_LOOP`, the owner's choice): each copy lands in
+  its spot, the piece there having faded out while the copies were still in flight (from
+  0.4 of the way until the last 450 ms; whatever moves that piece: only in a cycle has it
+  already left); the result holds a moment, then the puzzle fades back to where the step starts.
+  A fading piece is drawn by a stand-in, a full-size copy of it as drawn, while the piece
+  itself is left out of the 3D view (`landingFades`); the flat view keeps it. A piece that
+  turns in place lands in its own spot. Each copy is full size the whole way (the owner's
+  choice; small copies growing as they landed were tried first): at the start of each loop the pieces
+  it moves are taken away at once and the copy is there in their place, its middle kept
+  where the followed sticker's path puts it, corrected evenly along the way so it starts
+  and ends exactly in its spots; a piece one turn moves instead turns with its layer as one
+  rigid piece, lifted off as its path is, so its middle goes around a plain circle
+  (following the sticker, a tipped Axis Cube sticker's lift moved the middle off it).
+  **The path runs inside the flying piece** (`GUIDE_PATHS.arrowDepth`, 0.2; a piece rises `circleLift`, 0.4, on its plain circle): run along its outer face, a
+  path read as drawn over the piece whatever the lift, and the owner found the two hard to
+  place in depth. On a circle the piece rises the depth more than its path (each point keeps
+  `lift` for the path and `copyLift` for the piece; a path lowered instead rose too little
+  to round into its circle); on any other path the piece rides the depth farther out than its sticker's path, along that
+  sticker's facing, easing in and out over the first and last fifth of the way, so both
+  start and end exactly on the sticker as before. Where the piece is in front of the path,
+  the path is drawn faintly. A landed copy is a flying piece, not a piece of
+  the puzzle: it keeps its colors whatever the step's grays, and has no glow. Only the pieces the step applies to have
   glow. The ⓘ beside the 3D view explains how to read the paths.
   Where the puzzle is in the way, a path and its flying copy are drawn faintly (a second
   drawing that passes only behind what is already drawn, without the path's dark
-  casing), so a path on the far side can't be taken for one on the near side.
+  casing), so a path on the far side can't be taken for one on the near side. A path is
+  drawn after the flying copies, so it is faint where a copy is in front of it too.
   **Show** turns the 3D view to where the paths begin and end (as the editor's Show
   does for a problem). A parity step, which turns whole layers, has one neutral arrow for each turn instead:
   an arc around the outside of the layer, where a finger would swipe to turn it, as far
@@ -1223,7 +1351,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   takes the step's turns out of the turn list (a turn by hand, Clear, Edit) drops the step,
   its grays and its line; so does Edit puzzle. Going to another panel keeps the step. With
   no step, the line says what Next step does (drawn by CSS, so it isn't in the line's text).
-- **Lost?** (`#lost`, the fourth button of the Solve panel's row during a solve): for
+- **Lost?** (`#lost`, the fourth button of the Solve panel's row during a solve) is
+  available on puzzles with grid faces. On those puzzles it is for
   someone following a step on their own puzzle whose puzzle no longer matches the screen
   (a play-tester read a turn's ' wrong and couldn't get back). It asks about their puzzle
   instead of having them repaint it (`src/core/lost.ts`). It first asks which turn of the

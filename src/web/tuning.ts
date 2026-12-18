@@ -8,8 +8,8 @@
  * value settled on belongs once tuning is done.
  *
  * To add one, declare it once, where the code that uses it runs, under a key of its group
- * and its name. One of each kind (in main.ts, the Lighting group's sliders and the FPS
- * switch are real ones):
+ * and its name. One of each kind (in main.ts, the FPS and Faster motion switches are
+ * real ones):
  *
  *   // A slider: a number with a range. step defaults to a hundredth of the range.
  *   const exposure = tunable("light.exposure", {
