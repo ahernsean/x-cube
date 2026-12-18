@@ -4195,7 +4195,10 @@ function setupTabs() {
     const t = tabs.find((x) => x.dataset.tab === name);
     if (!t || t.hidden) return;
     show(t, true);
-    if (WIDE.matches) panelOf(t).scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
+    // On a wide screen a panel collapsed from its heading opens again, so what was asked for shows.
+    const panel = panelOf(t);
+    if (WIDE.matches && panel.classList.contains("collapsed")) panel.querySelector<HTMLElement>(".sec-toggle")?.click();
+    if (WIDE.matches) panel.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
   };
   refreshTabs = () => {
     const selected = tabs.find((t) => t.getAttribute("aria-selected") === "true");
@@ -4597,8 +4600,9 @@ function debugInfo(): string {
       // The Debug panel's timing audit, when it has run since the page opened.
       timingAudit: lastAudit ?? undefined,
       solving,
-      // When the solve began, so its time survives a restore.
+      // When the solve began and, once finished, when it ended, so its time survives a restore.
       solveStartedAt: solving ? solveStartedAt ?? undefined : undefined,
+      solveEndedAt: solving ? solveEndedAt ?? undefined : undefined,
       solveAnswers: answers,
       solveTop: activeSolve?.top,
       order: answers.order ?? "kinds",
@@ -4959,6 +4963,8 @@ function restoreDebug(json: string) {
     }
     restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
     if (typeof d.solveStartedAt === "number") solveStartedAt = d.solveStartedAt;
+    // A finished solve's time ends at its last turn, not when it is put back.
+    if (typeof d.solveEndedAt === "number") solveEndedAt = d.solveEndedAt;
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   render();
 }

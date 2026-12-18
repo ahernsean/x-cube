@@ -1831,6 +1831,14 @@ labTest("guide: a finished solve says so with its numbers, stays to be gone back
   await page.click("#big-next");
   await settle();
   check(await page.locator("#solve-done").isVisible() && /\b2 steps, 12 turns\b/.test(await page.locator("#solve-stats").innerText()), `the turn made again brings the card back with the same numbers (${await page.locator("#solve-done").isVisible()} ${await page.locator("#solve-stats").innerText()} ${await page.locator("#big-next").innerText()})`);
+  // Put back an hour after it finished, its time still ends at its last turn.
+  const saved = JSON.parse(await probe("debugInfo"));
+  check(typeof saved.solveStartedAt === "number" && typeof saved.solveEndedAt === "number", "debug info keeps when the solve began and ended");
+  const now = Date.now();
+  await probe("restoreDebug", JSON.stringify({ ...saved, solveStartedAt: now - 3_900_000, solveEndedAt: now - 3_600_000 }));
+  await page.waitForFunction(() => !document.getElementById("solve-done").hidden, null, { timeout: 30000 });
+  const restored = await page.locator("#solve-stats").innerText();
+  check(/, 5 min$/.test(restored), `restored an hour later, the finished solve still took 5 minutes (${restored})`);
   await page.click('[data-tab="start"]');
   await page.click("#shuffle");
   check(await page.locator("#confirm").isHidden(), "a finished solve isn't asked about before a shuffle");
@@ -1852,6 +1860,20 @@ labTest("guide: Done ends a finished X-Cube solve without asking, and the answer
   check(!after.solving && await page.locator("#confirm").isHidden() && await page.locator("#guide-questions").isVisible() && after.cursor > 0,
     `Done ends the solve without asking, shows the questions again and keeps the turn list (${JSON.stringify({ solving: after.solving, cursor: after.cursor })})`);
 });
+
+labTest("guide: on a wide screen, Solved opens the Solve panel when it was collapsed", async ({ page, check, play, settle }) => {
+  await page.selectOption("#puzzle-picker", "cube3");
+  await play("R U' R U R U R U' R' U' R2 x2");
+  await page.getByRole("button", { name: "The color on top now" }).click();
+  await page.click("#next-step");
+  await settle();
+  await finishSolve(page, settle, 30);
+  await page.click('#guide .sec-toggle');
+  check(await page.locator("#solve-done").isHidden(), "collapsed, the panel hides the card");
+  await page.click("#big-next");
+  await settle();
+  check(await page.locator("#solve-done").isVisible(), "a tap on Solved opens the panel, and the card shows");
+}, { context: { viewport: { width: 1024, height: 768 } } });
 
 labTest("guide: a finished solve turns the whole puzzle once under a burst of confetti", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
