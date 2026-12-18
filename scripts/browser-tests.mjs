@@ -1868,12 +1868,13 @@ labTest("guide: start-of-solve answers apply to the chosen puzzle and survive de
 labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, check, probe, play, settle }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click('[data-tab="turn"]');
-  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
+  // A shuffle whose solve needs every stage and flips the puzzle over.
+  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F U");
   await page.click('[data-tab="solve"]');
   await page.getByRole("button", { name: "The color on top now" }).click();
-  const stages = ["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomEdgeOrientation",
+  const stages = ["cubeTopEdges", "cubeTopCorners", "cubeTopAlign", "cubeSideEdges", "cubeBottomEdgeOrientation",
     "cubeBottomCornerPositions", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"];
-  const labels = ["White edges", "White corners", "Side edges", "Yellow edge orientation",
+  const labels = ["White edges", "White corners", "White layer", "Side edges", "Yellow edge orientation",
     "Yellow corner positions", "Yellow corner orientations", "Yellow edge positions"];
   const seen = [];
   let flips = 0, resumed = false, namedAlgorithms = 0, setups = 0;
@@ -1895,8 +1896,11 @@ labTest("multi-puzzle: the 3x3x3 guide plays all seven stages", async ({ page, c
         const focused = centers.filter((center) => guide.focus.includes(center));
         check(focused.length === expected, `the ${guide.stage} step keeps its reference centers colored`);
         if (guide.stage === "cubeTopEdges" && seen.length === 0) {
+          // The center in front, by the hold line (a regrip may come first).
+          const front = (await page.$eval("#hold-sides", (e) => e.textContent)).match(/(\w+) front/)[1];
+          const color = { green: "G", blue: "B", red: "R", orange: "O" }[front];
           const at = await probe("sticker", "F", "F");
-          check((await probe("at3d", at.x, at.y))?.color === "G", "the front center is drawn in its green color during the first step");
+          check((await probe("at3d", at.x, at.y))?.color === color, `the front center is drawn in its color during the first step (${front})`);
           await page.click("#guide-start");
           await settle();
           await page.click("#guide-start");
