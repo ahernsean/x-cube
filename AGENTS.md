@@ -1340,7 +1340,10 @@ hold Next step back, which replaces them), so Next step and
   waits, so a puzzle that jams never falls behind (play-testers fell behind a step playing
   on its own, not having found ▶₁). While turns play it reads Pause (as a tap on the 3D view
   does) and while paused Go on; once the turns have all played it loads the next step.
-  Hidden outside a solve, during Lost? and while editing. On a wide screen (an iPad) they
+  Held while it would make the next turn (as long as a turn button takes to flip, `LONG_PRESS_MS`),
+  it flips to **Play step**, darker as a key held down, and a release over it plays the rest of the
+  step's turns at once (`bindBigNext`; the owner's wish, for a step one wants to see whole, on a phone
+  above all); sliding off first does nothing. Hidden outside a solve, during Lost? and while editing. On a wide screen (an iPad) they
   sit straight under the 3D view, as wide as it, and larger (`placeSolveBar`): as near the
   puzzle as they can be without covering it (over the view they would hide the step's paths).
   Each step the guide has loaded stays in the turn list in a rounded box behind a tag
