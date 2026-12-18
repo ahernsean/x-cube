@@ -64,6 +64,9 @@ interface LayerStage {
   level: number;
   criterion: Criterion;
   moves: SolveAction[];
+  /** Where a center's turn shows, the layer's center is turned into place with its pieces:
+   * a person starts from the center and brings the pieces into line with it. */
+  withCenter?: boolean;
 }
 
 export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): SolveMethod {
@@ -83,7 +86,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
   // inverted variants express them in the starting layer order before the search
   // prices each route in the hold a person would actually use.
   const STAGES: LayerStage[] = [
-    { stage: "cubeTopEdges", name: "edges", goal: words.goals["edges"], kind: "edge", level: 1, criterion: "solved",
+    { stage: "cubeTopEdges", name: "edges", goal: words.goals["edges"], kind: "edge", level: 1, criterion: "solved", withCenter: true,
       moves: [...FACES].flatMap((face) => QUARTERS.map((suffix) => ({ turns: parseAlg(face + suffix, puzzle) }))) },
     { stage: "cubeTopCorners", name: "corners", goal: words.goals["corners"], kind: "corner", level: 1, criterion: "solved",
       moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.cornerTrigger.alg, "corner trigger"), ...algorithms.variants(CUBE3_ALGORITHMS.cornerTriggerFront.alg, "corner trigger")] },
@@ -128,12 +131,18 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       return centers(actual, actualHold, lastDirection);
     };
     const goal = (stage: LayerStage) => {
-      const ids = puzzle.pieces.filter(({ id, kind }) => kind === stage.kind && SLOTS[POSE_SLOT[id][hold]][1] === stage.level).map(({ id }) => id);
       const accepts = (id: number, pose: number) => {
         if (stage.criterion === "down") return ROT_DIR[pose * 6 + localDown] === 3;
         if (stage.criterion === "position") return POSE_SLOT[id][pose] === POSE_SLOT[id][hold];
         return pose === hold;
       };
+      const inLayer = (want: string) => puzzle.pieces.filter(({ id, kind }) => kind === want && SLOTS[POSE_SLOT[id][hold]][1] === stage.level).map(({ id }) => id);
+      const pieces = inLayer(stage.kind);
+      // The layer's center joins its pieces only while they are still to be solved: with
+      // them solved already, turning it into place would undo them and every later stage
+      // (two centers a quarter turn out, and all else solved, is one center algorithm).
+      const center = stage.withCenter && options.centerAlgorithms && !pieces.every((id) => accepts(id, state.ori[slotOf[id]]));
+      const ids = center ? [...pieces, ...inLayer("center")] : pieces;
       const start = ids.map((id) => state.ori[slotOf[id]]);
       return { ids, accepts, start, done: ids.every((id, i) => accepts(id, start[i])) };
     };
@@ -189,8 +198,9 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           // Landing means solved, in place and turned, not only meeting the stage's goal (an
           // edge oriented, a corner in position), and staying so through the operation.
           const lands = lessonSolved.filter((id) => solved(lessonState, lessonState.occ.indexOf(id)));
-          // A piece is named only when it is the one piece this checkpoint finishes.
-          const finished = stage.criterion === "solved" ? unfinished.filter(complete) : [];
+          // A piece is named only when it is the one edge or corner this checkpoint finishes
+          // (a center turned into place with them isn't named).
+          const finished = stage.criterion === "solved" ? unfinished.filter((id) => complete(id) && puzzle.pieces[id].kind === stage.kind) : [];
           const placed = finished.length === 1 ? finished[0] : undefined;
           const piece = placed === undefined ? "" : pieceStickerColors(puzzle.pieces[placed]).map((c) => COLOR_NAME[c]).join("-");
           const last = index === actions.length - 1 && stageDone;

@@ -299,7 +299,18 @@ mechanism and the method's wording and questions. It solves the starting layer's
 edges and corners, then the side edges. On the last layer it orients the edges,
 places and orients the corners, then places the edges. It works with each piece's
 identity and orientation. The Axis Cube starts with whichever two-color center
-is on top and names layers and holds by both colors. It orients the centers after
+is on top and names layers and holds by both colors. While its first layer's edges are
+still to be solved, they are solved with that center turned into place too
+(`withCenter`), as a person starts from the center and brings the edges into line with
+it: solved only against the side centers, the edges were left a quarter turn out from
+the center they ring, which the owner saw as not solved at all. With the edges solved
+already, turning the center would undo them and everything after, so it is left to the
+center steps (two centers a quarter turn out is one 8-turn algorithm). No later step
+turns that center, and the solve is no longer (143 turns on average over 20 shuffles,
+145 before). The edges' search (`shortestPoseRoute`) counts each piece only in the poses
+it can reach (a center, 4) and passes over states that a pair of the pieces alone
+couldn't finish within the fewest moves, which finds the same routes in a fraction of
+the time. It orients the centers after
 the side edges using the owner's neighboring-center algorithms and top-center
 half rotation (`solve-centers.ts`, `ALGORITHMS.md`), while the last layer's edges are
 not yet oriented. That step leaves the last layer's center as it is (its spin need

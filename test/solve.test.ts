@@ -508,6 +508,36 @@ test("solve: an Axis Cube step depends only on the position, so planning again i
   assert.ok(replans >= 4);
 });
 
+test("solve: the Axis Cube's first layer edges line up with the center on top, which no later step turns", () => {
+  // The owner's solve: its edges were solved against the side centers, with the center
+  // on top a quarter turn out, turned upright only 24 steps later.
+  const st = decodeState("A2:DSCK YWPL ZDGE BUMC RHOP FEGY");
+  const top = METHODS.get(AXIS_CUBE)!.initialTop!(st);
+  const steps = [...planSteps(st, "kinds", top)];
+  const up = AXIS_CUBE.slotAtXYZ(0, 1, 0);
+  const center = st.occ[up];
+  const edges = steps.filter((step) => step.stage === "cubeTopEdges");
+  assert.ok(edges.length > 0 && steps.slice(0, edges.length).every((step) => step.stage === "cubeTopEdges"));
+  for (const step of edges) applyTurns(st, step.turns);
+  assert.equal(st.occ[up], center);
+  for (const [x, z] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    assert.equal(st.ori[AXIS_CUBE.slotAtXYZ(x, 1, z)], st.ori[up], `the edge at ${x},${z} is turned as the center is`);
+  }
+  // Each later step keeps those edges solved, so the center still turns as they do.
+  const ring = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, z]) => st.occ[AXIS_CUBE.slotAtXYZ(x, 1, z)]);
+  for (const step of steps.slice(edges.length)) {
+    applyTurns(st, step.turns);
+    const turned = st.ori[st.occ.indexOf(center)];
+    if (step.stage.startsWith("cubeTop") || step.stage === "cubeSideEdges" || step.stage === "regrip") {
+      for (const id of ring) assert.equal(st.ori[st.occ.indexOf(id)], turned, `${step.stage} keeps the center turned as its edges`);
+    }
+    assert.ok(!(step.stage === "cubeCenters" || step.stage === "cubeFinalCenters") || turned === st.ori[st.occ.indexOf(ring[0])], `${step.stage} doesn't turn it`);
+  }
+  // With the edges solved already, the center is left to the center steps rather than
+  // undoing them: two centers a quarter turn out is one center algorithm.
+  assert.deepEqual([...planSteps(decodeState("A2:LILN FLKI BUUJ DRRG JRWZ SNIJ"), "kinds")].map((step) => step.alg), ["M E M' U M E' M' U'"]);
+});
+
 test("solve: a layer step names the centers its pieces are placed against: on the Axis Cube the one its goal names, on the 3x3x3 those around them", () => {
   // The owner's Axis Cube solve at steps 4 and 5, edges and corners around the blue and red
   // center: only that center, on top, keeps its colors, not the side centers.

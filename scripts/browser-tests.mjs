@@ -5441,11 +5441,11 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
 }, { motion: true });
 
 labTest("guide: each piece's full-size copy flies into the spot it lands in while the pieces it leaves and lands on fade", async ({ page, check, probe, settle }) => {
-  // The owner's Axis Cube step F' U: four pieces move, one by two turns.
+  // An Axis Cube top-edge step, L' U, where pieces move by one turn or by both.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:YYCD AOBP BYLS WWGF HKZN OCFH", turns: "y U' R2 F' U", cursor: 3, solving: true, solveAnswers: {}, solveTop: 4, order: "kinds",
-    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U' R2", shown: false }, { index: 3, stage: "cubeTopEdges", start: 3, alg: "F' U", shown: true }] }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:ETNW DQQM SMYM SPVP MFXL UTMP", turns: "F U' L' U", cursor: 2, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "F U'", shown: false }, { index: 2, stage: "cubeTopEdges", start: 2, alg: "L' U", shown: true }] }));
   let g = null;
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const from = g.paths.map((t) => t.split(" ")[1].split("/")[0]);
@@ -5480,12 +5480,12 @@ labTest("guide: each piece's full-size copy flies into the spot it lands in whil
 }, { motion: true });
 
 labTest("guide: a piece one turn moves follows a plain circle, and the Debug panel's Circle lift redraws it", async ({ page, check, probe, settle }) => {
-  // The owner's iPad position: an Axis Cube top-edge step, U' R2, where each piece moves by one turn.
+  // An Axis Cube top-edge step, R2 L2, where each piece moves by one turn.
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:YYCD AOBP BYLS WWGF HKZN OCFH", turns: "y U' R2", cursor: 1,
-    view: [0.08313, -0.70019, -0.08265, 0.70426], solving: true, solveAnswers: {}, solveTop: 4, order: "kinds",
-    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U' R2", shown: true }] }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:NZAL NJSQ HLMI GEEF EGCO QJOJ", turns: "R2 L2", cursor: 0,
+    view: [0.08313, -0.70019, -0.08265, 0.70426], solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2 L2", shown: true }] }));
   let g = null;
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const length = (g) => g.pathPoints.reduce((n, pts) => n + pts.slice(1).reduce((m, p, k) => m + Math.hypot(...p.map((v, i) => v - pts[k][i])), 0), 0);
@@ -5543,8 +5543,8 @@ labTest("guide: a flying piece passes along its path, which runs inside it by th
     `at 0.2, halfway it runs 0.2 inside the piece, and it starts and ends on the sticker as before (${JSON.stringify(deep)})`);
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:YYCD AOBP BYLS WWGF HKZN OCFH", turns: "y U' R2", cursor: 1, solving: true, solveAnswers: {}, solveTop: 4, order: "kinds",
-    steps: [{ index: 1, stage: "regrip", start: 0, alg: "y", shown: false }, { index: 2, stage: "cubeTopEdges", start: 1, alg: "U' R2", shown: true }] }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:NZAL NJSQ HLMI GEEF EGCO QJOJ", turns: "R2 L2", cursor: 0, solving: true, solveAnswers: {}, solveTop: 15, order: "kinds",
+    steps: [{ index: 1, stage: "cubeTopEdges", start: 0, alg: "R2 L2", shown: true }] }));
   for (let i = 0; i < 150 && !(await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const g = await probe("guide");
   check(g.arcs.length > 0 && g.arcs.every(Boolean), `each piece goes around a plain circle (${JSON.stringify(g.arcs)})`);
