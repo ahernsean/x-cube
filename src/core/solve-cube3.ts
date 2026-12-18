@@ -186,6 +186,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const color = centerName(state, layer);
         const label = stage.level === 0 ? stage.name : words.label(stage.name, color);
         const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
+        const place = facing === "up" ? "top" : "bottom";
+        const layerWords = stage.level === 0 ? "the middle layer" : `the ${place} layer`;
         const goalText = stage.goal(color, facing);
         const stageDone = ids.every((id) => isComplete(progress, id));
         const lessonState = actual.clone();
@@ -194,6 +196,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const lessons: SolveLesson[] = actions.map((action, index) => {
           if (action.regrip) return { turns: action.turns.length, goal: "", part: "regrip" };
           const unfinished = ids.filter((id) => !complete(id));
+          const layerOf = (st: State, id: number) => SLOTS[st.occ.indexOf(id)][1];
+          const inLayer = ids.filter((id) => puzzle.pieces[id].kind === stage.kind && layerOf(lessonState, id) === stage.level);
           applyTurns(lessonState, action.effect);
           // Landing means solved, in place and turned, not only meeting the stage's goal (an
           // edge oriented, a corner in position), and staying so through the operation.
@@ -201,14 +205,26 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
           // A piece is named only when it is the one edge or corner this checkpoint finishes
           // (a center turned into place with them isn't named).
           const finished = stage.criterion === "solved" ? unfinished.filter((id) => complete(id) && puzzle.pieces[id].kind === stage.kind) : [];
+          const name = (id: number) => pieceStickerColors(puzzle.pieces[id]).map((c) => COLOR_NAME[c]).join("-");
           const placed = finished.length === 1 ? finished[0] : undefined;
-          const piece = placed === undefined ? "" : pieceStickerColors(puzzle.pieces[placed]).map((c) => COLOR_NAME[c]).join("-");
+          const piece = placed === undefined ? "" : name(placed);
           const last = index === actions.length - 1 && stageDone;
+          // A named algorithm that finishes nothing takes a piece out of the layer, to bring
+          // it back turned or to make room.
+          const out = !piece && !last ? inLayer.filter((id) => layerOf(lessonState, id) !== stage.level) : [];
           const result = piece ? ` to solve the ${piece} ${stage.kind}`
+            : out.length === 1 ? ` to take the ${name(out[0])} ${stage.kind} out of ${layerWords}`
             : last ? ` to ${goalText[0].toLowerCase()}${goalText.slice(1)}` : "";
+          // Pieces put in order around the layer first and then all turned into place at once
+          // by the layer's own last turn (as a cross is closed and then turned to the centers).
+          const layerFace = place === "top" ? "U" : "D";
+          const ring = last && finished.length > 1 && formatAlg(action.turns.slice(-1), puzzle)[0] === layerFace;
+          const count = ["", "", "two", "three", "four"][finished.length] ?? String(finished.length);
           const next = actions.slice(index + 1).find((a) => a.name)?.name;
           const goal = action.name ? `Use the ${action.name}${result}`
             : piece ? `Solve the ${piece} ${stage.kind}`
+            : ring ? `Turn the ${place} layer: the ${count} ${stage.kind}s already in order around it turn into place together`
+            : last && finished.length > 1 ? `Solve the last ${count} ${stage.kind}s together`
             : last ? goalText
             : next ? `Turn the working layer to set up the ${next}`
             : "Position the highlighted edges for the next turns";

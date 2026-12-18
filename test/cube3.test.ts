@@ -372,7 +372,7 @@ test("cube3 solver: a checkpoint marks every piece it leaves solved as landing, 
   assert.deepEqual(lessons.slice(0, 4).map((s) => s.alg), ["R2 U", "F' L'", "U2 F", "U"]);
   assert.equal(lessons[3].moved.length, 4);
   assert.deepEqual([...lessons[3].lands].sort(), lessons[3].moved.map(([from]) => from).sort());
-  assert.match(lessons[3].goal, /^Make the orange cross/);
+  assert.equal(lessons[3].goal, "Turn the top layer: the four edges already in order around it turn into place together");
   // In every stage that solves its pieces, its last checkpoint lands every piece it moves.
   const finishing = new Set(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeBottomCornerOrientation", "cubeBottomEdgePositions"]);
   for (const scramble of ["R U2 F' L D B2 R'", "F2 L' U B' D2 R F U'", "B R2 D' L F2 U' R B'"]) {

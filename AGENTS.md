@@ -321,6 +321,14 @@ position and the starting center, so planning again partway through gives the re
 the same plan. The center route table is built on demand in the worker when the Lab
 plans a solve.
 
+A layer step's line says what its turns do, never only the stage again (its heading
+names the stage): the one piece it solves ("Solve the yellow-green edge"); where the
+layer's own last turn finishes several pieces already in order around it, "Turn the top
+layer: the four edges already in order around it turn into place together"; "Solve the
+last two edges together" otherwise; and a named algorithm that solves nothing but takes
+a piece out of the layer, to bring it back turned, says which ("Use the middle-layer
+insertion to take the green edge out of the middle layer").
+
 ## One system for every puzzle
 
 The Lab is meant to hold a dozen or more puzzles. To the greatest reasonable degree, they

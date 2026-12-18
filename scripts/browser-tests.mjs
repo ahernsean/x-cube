@@ -5514,6 +5514,8 @@ labTest("guide: a piece a step only moves aside follows a neutral path from the 
   for (let i = 0; i < 150 && !(g = await probe("guide"))?.pathPoints?.length; i++) await page.waitForTimeout(100);
   const expected = "piece FL > UB dashed; piece UL > UR dashed; piece UF > FL dashed";
   check(g.paths.join("; ") === expected, `each piece moved aside has a piece path (${g.paths.join("; ")})`);
+  const line = await page.locator("#guide-line").textContent();
+  check(/middle-layer insertion to take the [\w-]+ edge out of the middle layer/.test(line), `the step says which edge it takes out (${line})`);
   // Its color was the sticker's, which one changed with the circle's lift; now nothing does.
   for (const lift of [0.2, 0.5, 0.8]) {
     await probe("setTunable", "guide.arcCircleLift", lift);
