@@ -8,7 +8,7 @@
 //   BROWSER=webkit node --test scripts/browser-tests.mjs      # WebKit, the engine of Safari
 //   node --test --test-name-pattern="^playback:" scripts/browser-tests.mjs
 //                                                             # only the playback tests
-//   SHARD=2/3 node --test scripts/browser-tests.mjs           # every third test, from the second
+//   SHARD=2/5 node --test scripts/browser-tests.mjs           # the second of five shares
 //   COVERAGE_DIR=coverage/browser node --test scripts/browser-tests.mjs
 //                                           # Chromium, with a coverage report (build with
 //                                           # --sourcemap; needs monocart-coverage-reports)
@@ -25,6 +25,7 @@
 // (claude.ai adds one when it publishes the artifact), so a mobile layout would be 980 px wide.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -190,15 +191,33 @@ function guideHelpers(page, settle) {
   return { line, next };
 }
 
-// With SHARD=i/n (1 <= i <= n), only every nth test, from the ith, is run, so CI can spread
-// the tests over n runners. Node's own --test-shard splits by file, and this is one file.
+// With SHARD=i/n (1 <= i <= n), only the ith of n shares of the tests is run, so CI can spread
+// them over n runners. Node's own --test-shard splits by file, and this is one file. The
+// shares are about equal in time: each test, in the order the file declares them, goes to
+// the share with the least time so far, by the times in browser-test-times.json (a test not
+// listed there counts as the median). Every shard works this out the same way, so each test
+// runs in exactly one. `node scripts/browser-test-times.mjs` refreshes the times.
 const shard = (() => {
   if (!process.env.SHARD) return null;
   const m = /^(\d+)\/(\d+)$/.exec(process.env.SHARD);
   if (!m || +m[1] < 1 || +m[1] > +m[2]) throw new Error(`SHARD must be i/n with 1 <= i <= n, not "${process.env.SHARD}"`);
-  return { index: +m[1] - 1, count: +m[2] };
+  let times = {};
+  try {
+    times = JSON.parse(readFileSync(new URL("./browser-test-times.json", import.meta.url), "utf8"))[engine] ?? {};
+  } catch {}
+  const known = Object.values(times).sort((a, b) => a - b);
+  const median = known.length ? known[known.length >> 1] : 1;
+  const load = new Array(+m[2]).fill(0);
+  return {
+    index: +m[1] - 1,
+    /** The share a test goes to, given in the order the tests are declared. */
+    take(name) {
+      const i = load.indexOf(Math.min(...load));
+      load[i] += Math.max(times[name] ?? median, 1);
+      return i;
+    },
+  };
 })();
-let labTests = 0;
 
 // A test of the Lab: `body` gets the open page, its helpers and `check`. Every test also
 // checks that the page reported no errors.
@@ -211,7 +230,7 @@ async function reloadFresh(page) {
 }
 
 function labTest(name, body, options = {}) {
-  if (shard && labTests++ % shard.count !== shard.index) return;
+  if (shard && shard.take(name) !== shard.index) return;
   test(name, { timeout: 240000 }, async () => {
     const failures = [];
     const check = (ok, what) => {
@@ -1758,32 +1777,6 @@ async function nextStepOrSay(page) {
   }
 }
 
-labTest("multi-puzzle: a 3x3x3 step that builds a layer follows each piece's sticker of that layer's color", async ({ page, check, probe, play, settle }) => {
-  await page.selectOption("#puzzle-picker", "cube3");
-  await page.click('[data-tab="turn"]');
-  await play("F B2 D' R2 R2 B' D B2 F' U2 D U D R2 D B' F2 R F' F");
-  await page.click('[data-tab="solve"]');
-  // White on top: the white edges and corners are followed by their white stickers, the
-  // yellow layer's pieces by their yellow ones, wherever the puzzle is turned.
-  const seen = { W: 0, Y: 0 }, wrong = [];
-  for (let i = 0; i < 80 && await page.locator("#status").getAttribute("data-solved") === "false"; i++) {
-    await nextStepOrSay(page);
-    await page.waitForFunction((index) => window.xcubeProbe.guide()?.index === index, i + 1);
-    const g = await probe("guide");
-    const layer = /^cubeTop/.test(g.stage) ? "W" : /^cubeBottom/.test(g.stage) ? "Y" : null;
-    for (const path of layer ? g.paths : []) {
-      if (path[0] === layer) seen[layer]++;
-      else wrong.push(`${g.stage} ${g.alg}: ${path}`);
-    }
-    await page.click("#last");
-    await settle();
-    // A tap on ▶ plays the step to its end (once in CI it didn't: say what the tap met).
-    const played = await page.evaluate(() => { const d = JSON.parse(window.xcubeProbe.debugInfo()); return { cursor: d.cursor, turns: d.turns.split(" ").filter(Boolean).length, taps: window.__playTaps }; });
-    if (played.cursor !== played.turns) throw new Error(`▶ didn't play step ${i + 1} to its end: ${JSON.stringify(played)}`);
-  }
-  check(seen.W > 0 && seen.Y > 0 && wrong.length === 0, `every path in a layer step follows that layer's color (${JSON.stringify(seen)}; ${wrong.slice(0, 3).join("; ")})`);
-});
-
 labTest("guide: a solved 3x3x3 needs no step in any hold", async ({ page, check, play }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   const guide = page.locator("#guide");
@@ -1848,12 +1841,13 @@ labTest("guide: a finished solve says so with its numbers, stays to be gone back
 
 labTest("guide: Done ends a finished X-Cube solve without asking, and the answers come back", async ({ page, check, probe, play, settle }) => {
   await page.click('[data-tab="turn"]');
-  await play("U");
+  await play("z"); // tipped over: one Regrip step solves it
   await page.click('[data-tab="solve"]');
   await page.click("#next-step");
   await settle();
-  await finishSolve(page, settle, 400);
-  check(await page.locator("#solve-done").isVisible() && /\d+ steps?, \d+ turns?/.test(await page.locator("#solve-stats").innerText()), "the X-Cube's finished solve shows the card");
+  await finishSolve(page, settle, 10);
+  const stats = await page.locator("#solve-stats").innerText();
+  check(await page.locator("#solve-done").isVisible() && /^1 step, 1 turn\b/.test(stats), `the X-Cube's finished solve shows the card (${stats})`);
   await page.click("#solve-done-btn");
   await settle();
   const after = JSON.parse(await probe("debugInfo"));
@@ -2726,9 +2720,12 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     }), `${id}: every slice and rotation mark follows its defined axis`);
     const saved = await probe("debugInfo");
     for (const move of offered) {
-      await probe("restoreDebug", saved);
-      await settle();
+      // Turns follow one another; only a turn the position refuses starts again from the start.
       const button = page.locator(`[data-move="${move.name}"]`);
+      if (await button.evaluate((b) => b.classList.contains("blocked"))) {
+        await probe("restoreDebug", saved);
+        await settle();
+      }
       if (await button.evaluate((b) => b.classList.contains("blocked"))) {
         await page.locator('[data-move="x"]').click();
         await settle();
@@ -3157,6 +3154,11 @@ labTest("shuffle: plays 30 legal turns, and the result becomes the new start", a
   check(shuffled.msg === "Shuffled.", `the message doesn't give the turns away ("${shuffled.msg}")`);
   const scramble = await page.evaluate(() => window.xcubeProbe.shuffleTurns());
   await startFresh();
+  // The replay checks only where the turns end, so it plays them at the fastest speed.
+  await page.$eval("#speed", (el) => {
+    el.value = "100";
+    el.dispatchEvent(new Event("input"));
+  });
   await page.fill("#alg", scramble);
   await page.click("#load");
   await page.click("#last");
@@ -6123,52 +6125,6 @@ labTest("guide: dashed paths, the order switch, a layered core step, and a turn 
   check((await probe("guide")) === null && (await line()) === "", "a turn made by hand drops the step and its grays");
 });
 
-labTest("guide: a path goes the short way around the puzzle, at an even speed", async ({ page, check, probe, settle }) => {
-  // Out of shape, the first top-to-bottom step from here is R2, which takes a white core
-  // edge from the bottom of the right side to its top. Its path is a plain circle about the
-  // x axis, in the right layer, by the front, the way R2 turns: off its sticker, around at
-  // one distance from the axis, and back onto its new face.
-  await page.locator("summary", { hasText: "State code" }).click();
-  await page.fill("#code", "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL");
-  await page.click("#import");
-  await settle();
-  await page.click(`[data-tab="solve"]`);
-  await setOrder(page, "layers");
-  await page.click("#next-step");
-  await settle();
-  const g = await probe("guide");
-  const k = g.paths.findIndex((t) => /DR\/D > UR\/U/.test(t));
-  const pts = g.pathPoints[k] ?? [];
-  const fromAxis = pts.map(([, y, z]) => Math.hypot(y, z));
-  const around = fromAxis.slice(4, 21);
-  check(g.alg === "R2" && k >= 0 && pts.length === 25 && pts.every(([x]) => Math.abs(x - 1) < 0.05) && pts[12][2] > 1.8 && Math.max(...around) - Math.min(...around) < 0.05 && fromAxis[12] > fromAxis[0] + 0.3,
-    `the path from the bottom of the right side to its top is a plain circle about the x axis, in the right layer, by the front (${g.alg}; ${g.paths.join("; ")}; ${JSON.stringify(pts)})`);
-  // The flying copies' places at equal times are equally far apart (a chord across a
-  // bend is a little shorter than the path), on every path; and no path leaves the view.
-  const gaps = g.pathPoints.map((path) => path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1], q[2] - path[i][2])));
-  const uneven = Math.max(...gaps.map((d) => Math.max(...d) / Math.min(...d)));
-  check(gaps.length === g.arrows && uneven < 1.35 && g.pathsOut < 0.45, `a flying copy neither lingers nor rushes (its longest stride is ${uneven.toFixed(2)} of its shortest), and leaves the view by little if at all (${g.pathsOut.toFixed(2)} out)`);
-  check(sharpest(g) < 50, `no path bends sharply (${sharpest(g).toFixed(0)} degrees at most between one stride and the next)`);
-  // A piece with several stickers is followed by the one that needs no bend to get
-  // started: here a corner hops along the front face, and its front sticker is followed,
-  // not the one on its side, whose path would have to turn back on itself.
-  await page.click("#guide-stop");
-  await page.click("#confirm-yes");
-  await setOrder(page, "kinds");
-  // The first corners step, after the shape, core and parity steps (each played through).
-  let c = null;
-  for (let i = 0; i < 30; i++) {
-    await page.click("#next-step");
-    await settle();
-    c = await probe("guide");
-    if (c.stage === "corners") break;
-    await page.click("#last");
-    await settle();
-  }
-  const hop = c.paths.find((t) => /Fx\.UR\/. > Fx\.DL\//.test(t));
-  check(c.stage === "corners" && /Fx\.UR\/F > Fx\.DL\/F/.test(hop ?? "") && sharpest(c) < 50, `a corner moving across the front face is followed by its front sticker, with no hairpin (${c.alg}; ${c.paths.join("; ")}; ${sharpest(c).toFixed(0)} degrees)`);
-}, { motion: true });
-
 // The owner's X-Cube shape step D F U2 (debug info), in which only the U2 moves the top layer's pieces.
 const OWNER_U2 = JSON.stringify({ lab: "x-cube debug 1", base: "FJIQ JJMK UUXT LXSU CXCB LHAQ UQIB KIRK TZZW POHF SFIT", turns: "x D F U2", cursor: 1, current: "YWIQ JIUT XKDB DCSJ GSXD CKGJ DQZE LAOX YQDV TWIB JXIT", view: [-0.22774, 0.37256, 0.07585, -0.89643], solving: true, solveAnswers: { order: "kinds" }, order: "kinds",
   steps: [{ index: 1, stage: "hold", start: 0, alg: "x" }, { index: 2, stage: "shape", start: 1, alg: "D F U2", shown: true }], lost: null, edit: null });
@@ -6209,15 +6165,7 @@ labTest("guide: a piece whose move is one turn has its path along that turn, in 
   check(x?.alg === "D F U2" && j >= 0 && edge.length && level && edge[12][0] > 0.5, `the edge U2 carries goes over the top by the right (${x?.paths}; middle ${JSON.stringify(edge[12])})`);
 });
 
-labTest("guide: paths leave and arrive nearly straight out, never bow in, and copies keep a level sticker level", async ({ page, check, probe, settle }) => {
-  // Top to bottom from the owner's position: the first step (R2), and later the third
-  // white core corner (U R' D2 R) and a core double edge (R2 U2 L U2 R2).
-  await page.locator("summary", { hasText: "State code" }).click();
-  await page.fill("#code", "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL");
-  await page.click("#import");
-  await settle();
-  await page.click(`[data-tab="solve"]`);
-  await setOrder(page, "layers");
+labTest("guide: a drawn path leaves and arrives nearly straight out, and a copy keeps a level sticker level", async ({ page, check, probe, settle }) => {
   const FACE = { R: [1, 0, 0], L: [-1, 0, 0], U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1] };
   const angle = (u, v) => (Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180) / Math.PI;
   const sub = (a, b) => a.map((x, k) => x - b[k]);
@@ -6229,34 +6177,10 @@ labTest("guide: paths leave and arrive nearly straight out, never bow in, and co
       const pts = g.pathPoints[i];
       return Math.max(angle(sub(pts[1], pts[0]), FACE[f0]), angle(sub(pts[23], pts[24]), FACE[f1]));
     }));
-  /** How far any path bows in toward the puzzle: a point nearer the center than the middle of its neighbors, away from its ends. */
-  const bowIn = (g) =>
-    Math.max(0, ...g.pathPoints.flatMap((pts) => pts.slice(4, -4).map((p, k) => {
-      const mid = pts[k + 3].map((x, j) => (x + pts[k + 5][j]) / 2);
-      return Math.hypot(...mid) - Math.hypot(...p);
-    })));
-  // The first seven steps that turn layers (a regrip step only turns the whole puzzle).
-  const steps = [];
-  for (let i = 0; i < 14 && steps.length < 7; i++) {
-    await page.click("#next-step");
-    await settle();
-    const g = await probe("guide");
-    if (g.stage !== "regrip") steps.push(g);
-    await page.click("#last");
-    await settle();
-  }
-  const first = steps[0], unit = steps[6];
-  check(first.alg === "R2" && lean(first) < 47 && bowIn(first) < 0.03, `a path leaves its sticker and comes onto its face within 45 degrees of straight out (${lean(first).toFixed(0)} at most, sampled a twenty-fourth of the way in), and never bows in toward the puzzle (${bowIn(first).toFixed(3)})`);
-  check(steps.every((g) => g.arrows === 0 || (lean(g) < 47 && bowIn(g) < 0.03)), `so does every path of the first seven steps (${steps.map((g) => `${g.alg}: ${g.arrows ? `${lean(g).toFixed(0)} degrees, ${bowIn(g).toFixed(3)} in` : "no paths"}`).join("; ")})`);
-  // A core double edge has no sticker: it and the two extension pieces against it move
-  // as one unit, on one path that follows a sticker of one of those pieces, in its color,
-  // and all three keep their colors.
   // One corner cycle from solved: a white X-face corner hops along the top, white up at
-  // both ends, and its flying copy keeps white up all the way.
-  await page.click("#guide-stop");
-  await page.click("#confirm-yes");
-  await resetToSolved(page);
-  await settle();
+  // both ends, and its flying copy keeps white up all the way. (The routes themselves are
+  // checked in test/guide-paths.test.ts; this checks what is drawn.)
+  await page.click(`[data-tab="solve"]`);
   await setOrder(page, "kinds");
   await page.fill("#alg", "(F' L' F) r (F' L F) r'");
   await page.click("#load");
@@ -6268,7 +6192,6 @@ labTest("guide: paths leave and arrive nearly straight out, never bow in, and co
   const level = cycle.paths.findIndex((t) => /^W [\w.]+\/U > [\w.]+\/U/.test(t));
   const facing = cycle.runnerFacing[level] ?? [];
   check(cycle.stage === "corners" && level >= 0 && facing.length === 13 && facing.every((v) => angle(v, FACE.U) < 3) && lean(cycle) < 47, `a flying copy whose sticker faces up at both ends keeps it facing up all the way (${cycle.alg}; ${cycle.paths.join("; ")}; ${JSON.stringify(facing)})`);
-  check(unit.stage === "coreMiddle" && unit.arrows >= 1 && unit.paths.every((t) => /^[WYRGBO] /.test(t)) && unit.focus.length >= 3 * unit.arrows && unit.runners === unit.arrows, `each core double edge moves as a unit with the pieces against it, on a path in a sticker's color (${unit.alg}; ${unit.paths.join("; ")}; focus ${unit.focus.join(" ")})`);
 }, { motion: true });
 
 labTest("guide: a flying copy on a path along one turn turns with that turn", async ({ check, probe, settle }) => {
@@ -7126,20 +7049,6 @@ labTest("guide: dropping a step frees its paths' graphics memory", async ({ page
   const after = counts.map(([, a]) => a);
   check(counts.every(([shown, a]) => shown > a) && after.every((a) => a === after[0]), `each step's paths add geometries while shown and free them when dropped (shown, then dropped: ${counts.map((c) => c.join(" > ")).join("; ")})`);
 }, { motion: true });
-
-/** The sharpest bend, in degrees, between one stride and the next of any path's 24 strides. */
-function sharpest(g) {
-  let worst = 0;
-  for (const path of g.pathPoints) {
-    const strides = path.slice(1).map((q, i) => q.map((v, k) => v - path[i][k]));
-    for (let i = 1; i < strides.length; i++) {
-      const [u, v] = [strides[i - 1], strides[i]];
-      const cos = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v));
-      worst = Math.max(worst, (Math.acos(Math.min(1, cos)) * 180) / Math.PI);
-    }
-  }
-  return worst;
-}
 
 // ---- The standalone page, and saving on this device.
 

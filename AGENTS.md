@@ -448,6 +448,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   `solve-cycles.ts` finds commutator setups and parity corrections.
 - `src/core/solve-effects.ts` reports where the guide's pieces go, which land solved, and
   which stickers the paths can follow.
+- `src/web/guide-paths.ts`: the step guide's paths as curves in the puzzle's frame (`stickerPaths`:
+  which sticker each path follows, its route around the puzzle, an arc for one turn, a stem for
+  a piece that turns in place), made with three.js's math but no scene, so
+  `test/guide-paths.test.ts` checks the routes in Node; `main.ts` draws them.
 - `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
   in a Web Worker.
 - `src/core/lost.ts`: Lost? in the Lab: the positions one slip in followed turns gives, and the questions that tell them apart.
@@ -1540,7 +1544,7 @@ Never do any of these without an explicit instruction from the owner:
   tests of one area (`edit:`, `notation:`, `playback:`), so `--test-name-pattern="^topic:"`
   selects that area.
 - **Test locally only what you changed; let CI test the rest.** The full browser run takes
-  8 to 11 minutes per engine on one machine (CI splits it over three), which stalls
+  8 to 11 minutes per engine on one machine (CI splits it over five), which stalls
   iterating with the owner. So:
   - Before committing, run `npx tsc --noEmit` (fast) and only the tests that cover the code
     you changed: one unit test file (`node --test test/edit.test.ts`), or one test by name
@@ -1571,8 +1575,9 @@ Never do any of these without an explicit instruction from the owner:
   up everything it needs itself and can run alone. It runs with the device asking for
   reduced motion, so turns and the view turning take no time; a test that checks something
   while it moves (a turn part-way, a flying piece, a pause) passes `motion: true`. CI spreads
-  each engine's tests over three runners (`SHARD=i/n` runs every nth test, from the ith),
-  and joins the Chromium shards' coverage (`scripts/merge-browser-coverage.mjs`). The `all checks` job is the
+  each engine's tests over five runners (`SHARD=i/n` runs the ith of n shares, about equal
+  in time by `scripts/browser-test-times.json`; refresh it from CI logs with
+  `scripts/browser-test-times.mjs` when the shards' times drift apart), and joins the Chromium shards' coverage (`scripts/merge-browser-coverage.mjs`). The `all checks` job is the
   one a branch rule on `main` requires; renaming it means changing the rule.
 - **Publish the Lab early.** When your work includes publishing the Lab, publish as soon
   as the change builds and its focused check passes. Don't wait for a commit, a pull

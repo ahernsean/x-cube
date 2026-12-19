@@ -61,17 +61,19 @@ jobs:
       - run: npx tsc --noEmit
 
   # WebKit is the engine of Safari, and of every browser on iPhone and iPad. Each engine's
-  # tests are spread over three runners (SHARD in scripts/browser-tests.mjs), which run at
-  # once: the tests run one at a time, and the drawing is done on the CPU, so a runner of
-  # its own does more for a third of them than running them side by side on one would.
+  # tests are spread over five runners (SHARD in scripts/browser-tests.mjs, which gives each
+  # about the same time by scripts/browser-test-times.json), which run at once: the tests run
+  # one at a time, and the drawing is done on the CPU, so a runner of its own does more for a
+  # fifth of them than running them side by side on one would. Five per engine, the unit
+  # tests and the typecheck are 12 jobs, within the 20 a free account runs at once.
   browser:
-    name: Browser tests (${{ matrix.label }}, ${{ matrix.shard }} of 3)
+    name: Browser tests (${{ matrix.label }}, ${{ matrix.shard }} of 5)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
         include:
           - browser: chromium
             label: Chromium
@@ -139,7 +141,7 @@ jobs:
       - run: node --test scripts/browser-tests.mjs
         env:
           BROWSER: ${{ matrix.browser }}
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}/5
           COVERAGE_DIR: ${{ matrix.browser == 'chromium' && 'coverage/browser' || '' }}
           EXPECT_RENDERER: ${{ matrix.browser == 'chromium' && 'llvmpipe' || '' }}
       - name: Keep this shard's browser coverage
