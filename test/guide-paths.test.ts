@@ -138,3 +138,24 @@ test("guide paths: a 3x3x3 step that builds a layer follows each piece's sticker
   }
   assert.ok(seen.W > 0 && seen.Y > 0 && wrong.length === 0, `every path in a layer step follows that layer's color (${JSON.stringify(seen)}; ${wrong.slice(0, 3).join("; ")})`);
 });
+
+test("guide paths: the Axis Cube's top center rotates with its aligning layer", () => {
+  const st = decodeState("A2:MBMK EDJM YEKC JHIC KPLE BPGH");
+  const { from, step } = lessons(st).next().value!;
+  assert.equal(step.stage, "cubeTopAlign");
+  assert.equal(step.alg, "U");
+
+  const after = from.clone();
+  applyTurns(after, step.turns);
+  const up = st.puzzle.slotAt([0, 1, 0]);
+  const paths = stickerPaths(from, step);
+  assert.equal(paths.length, 9, "the guide follows the whole top layer");
+  const center = paths.find(({ from: slot }) => slot === up);
+  assert.ok(center?.twist, "the center rotates in its own spot");
+  assert.equal(center.to, up);
+  assert.equal(center.fromOri, from.ori[up]);
+  assert.equal(center.toOri, after.ori[up]);
+  assert.deepEqual(center.twist.axis, [0, 1, 0]);
+  assert.ok(Math.abs(center.twist.angle + Math.PI / 2) < 1e-9);
+  assert.equal(center.lands, false, "the alignment step only marks edges and corners as solved");
+});

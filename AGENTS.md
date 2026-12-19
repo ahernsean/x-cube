@@ -321,7 +321,8 @@ it is turned (the Axis Cube, whose centers have algorithms of their own), the fi
 is built around that center alone (`turnable`): its edges in order around that center,
 then its corners, with the whole layer at any of the four turns about its axis, since the
 side centers don't matter until the layer is done (the owner's words). Then one step
-(`cubeTopAlign`, `align`) turns the layer to line it up with the side centers. The 3x3x3's
+(`cubeTopAlign`, `align`) turns the layer to line it up with the side centers. The guide
+shows the top center rotating in its spot with the other pieces in the layer. The 3x3x3's
 top center looks the same however it is turned, so it can't say where an edge goes (one
 edge on top would always count as solved, which the owner didn't accept): there each piece
 is solved against the side centers, as the usual cross is, and the layer is never turned
