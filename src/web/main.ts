@@ -2324,8 +2324,8 @@ function frame(now?: number) {
         if (highlight) drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio());
         if (selected !== null) drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio(), drawnAt(edit!.shown, selected));
       }
-      drawPieceCards();
     }
+    if (sceneChanged) drawPieceCards();
   }
   if (busy === "draw") {
     busy = "";

@@ -6390,6 +6390,33 @@ labTest("lost: wide-screen disclosure headings work while their turn controls st
   assert.equal(await page.locator("#load").evaluate((el) => el.closest("[inert]") !== null), false);
 }, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
 
+labTest("lost: the Axis Cube draws orientation choices with the 3D view collapsed", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  const alg = "R D R";
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AAUA ZZCR MPGR VRJQ OYJL FYIX", turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }] }));
+  await settle();
+  await page.click("#lost");
+  await page.click("#lost-opts .lost-turn.primary");
+  await settle();
+  assert.equal(await probe("lostPick", 1), "amount");
+  const heading = page.getByRole("button", { name: "3D view", exact: true });
+  await heading.click();
+  assert.equal(await heading.getAttribute("aria-expanded"), "false");
+  assert.ok(await page.locator("#scene").isHidden());
+  for (const phase of ["up", "front"]) {
+    assert.equal((await probe("lost")).phase, phase);
+    await page.locator(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`).click();
+    await settle();
+  }
+  assert.equal((await probe("lost")).phase, "up-orientation");
+  assert.ok(await page.locator("#scene").isHidden());
+  const painted = await page.locator("#lost-opts .lost-shape canvas").evaluateAll((canvases) =>
+    canvases.map((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data
+      .some((value, index) => index % 4 === 3 && value > 0)));
+  assert.deepEqual(painted, [true, true, true, true], "each picture draws pixels while the 3D view is collapsed");
+}, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
+
 labTest("lost: the Axis Cube describes the ring using a visible colored center", async ({ page, probe, settle }) => {
   const steps = [
     ["cubeTopEdges", 0, "R2"], ["cubeTopEdges", 1, "U R U'"], ["cubeTopEdges", 4, "F'"], ["cubeTopEdges", 5, "L' U' F U"],
