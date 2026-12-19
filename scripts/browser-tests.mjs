@@ -5576,8 +5576,10 @@ labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the 
   const pathEnds = await probe("guideEndpoints");
   check(top && (await page.locator("#guide-line").textContent()).includes(`Edges around the ${top} center`),
     "the layer is named by the two colors of the center that was up at the start");
-  check(gray.stage === "cubeTopEdges" && gray.gray > 0 && pathEnds.length > 0 && !(await page.locator("#lost").isVisible()),
-    `the first layer step shows paths and grays, with Lost? hidden (${gray.stage}, ${gray.gray} grays, ${pathEnds.length} paths)`);
+  check(gray.stage === "cubeTopEdges" && gray.gray > 0 && pathEnds.length > 0,
+    `the first layer step shows paths and grays (${gray.stage}, ${gray.gray} grays, ${pathEnds.length} paths)`);
+  const lostButton = page.locator("#lost");
+  check(await lostButton.isVisible() && await lostButton.isEnabled(), "Lost? is available during the Axis Cube step");
   check(pathEnds.every(({ from, to }) => [from, to].every(({ point, tip, normal, cosine }) =>
     Math.hypot(...tip.map((v, i) => v - point[i] - normal[i] * 0.02)) < 1e-6 && cosine >= Math.SQRT1_2 - 1e-3)),
     `each path meets its sticker, or its piece's outward point, within 45 degrees (${JSON.stringify(pathEnds)})`);
@@ -6502,9 +6504,14 @@ labTest("lost: the Axis Cube offers pictures when a slip leaves a center turned"
     await page.locator(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`).click();
     await settle();
   };
-  for (let i = 0; i < 10 && !(await probe("lost")).text.includes("green and purple center"); i++) await reply();
+  for (let i = 0; i < 10; i++) {
+    const q = await probe("lost");
+    if (q.question === "R?" || q.phase === "confirm" || q.phase === "giveup") break;
+    await reply();
+  }
 
   const center = await probe("lost");
+  assert.equal(center.question, "R?", "the right center itself is marked");
   assert.match(center.text, /Which picture shows how the green and purple center sits/);
   assert.ok(center.outlined);
   assert.equal(await probe("lostRing"), null);
