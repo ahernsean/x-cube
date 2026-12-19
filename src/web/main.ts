@@ -2307,6 +2307,7 @@ function frame(now?: number) {
     if (view3dOpen) {
       updateCompass();
       updateLostLandmark(viewKey);
+      drawLostCenterLabel(canvas);
     }
     if (view3dOpen && sceneChanged) {
       prepareEnvironment?.();
@@ -5820,7 +5821,9 @@ function drawPieceCards() {
   if (thumbnailView === q) return;
   thumbnailView = q;
   for (const card of picker.querySelectorAll<HTMLButtonElement>(".placement-card")) {
-    const faces = P.pieces[Number(card.dataset.piece)].faces;
+    const piece = P.pieces[Number(card.dataset.piece)];
+    const faces = piece.faces;
+    const gray = shapeQuestion && !(P.centerLabels === "two-color" && piece.kind === "center");
     const ori = ROTATIONS[Number(card.dataset.orientation)];
     const rotate = (p: Vec3) => new THREE.Vector3(...matVec(ori, p)).applyQuaternion(axis);
     const image = card.querySelector("canvas")!;
@@ -5850,7 +5853,7 @@ function drawPieceCards() {
       if (n.z <= 0) return;
       fill(points[i], n.y > 0.15 ? "#465054" : "#22292c");
       if (face.sticker) {
-        const color = new THREE.Color(shapeQuestion ? 0xb6b6b6 : STICKER[face.sticker.color]);
+        const color = new THREE.Color(gray ? 0xb6b6b6 : STICKER[face.sticker.color]);
         color.multiplyScalar(0.72 + 0.28 * Math.max(0, 0.65 * n.y + 0.75 * n.z));
         fill(points[i], `#${color.getHexString()}`, 0.11);
       }
@@ -6940,6 +6943,8 @@ interface Lost {
   undo: LostAnswerSnapshot[];
   /** What the person told about their puzzle, as held: each answered sticker's color. */
   known: { question: Extract<Question, { kind: "color" }>; color: Color }[];
+  /** The placements confirmed by center shape answers after the grip questions. */
+  centers: { slot: number; id: number; ori: number }[];
   /** The question policy that was used to record the answers. */
   shapeQuestions: ShapeQuestions;
   /** The turns followed with no slip, held as the person holds the puzzle (once known): the puzzle shown while asking. */
@@ -7010,6 +7015,7 @@ function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters
     near: null,
     undo: [],
     known: [],
+    centers: [],
     shapeQuestions,
     log: [],
     expected: slipCandidates(steps[0].from, turns)[0],
@@ -7157,7 +7163,15 @@ function answerLost(a: string) {
     if (q.kind === "color" && a in COLORS) l.known = [...l.known, { question: q, color: a as Color }];
     if (l.orientCenters) l.near = q;
     l.cands = narrow(l.cands, q, a as Answer);
-    if (q.kind === "shape" && l.cands.length && !app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
+    if (q.kind === "shape" && l.cands.length) {
+      if (!app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
+      const { slot } = q;
+      const id = app.current.occ[slot], ori = app.current.ori[slot];
+      if (P.centerLabels === "two-color" && P.pieces[id]?.kind === "center" &&
+          l.cands.every(({ state }) => state.occ[slot] === id && state.ori[slot] === ori)) {
+        l.centers = [...l.centers, { slot, id, ori }];
+      }
+    }
     l.asked++;
     nextLostQuestion();
   } else if (l.phase === "confirm") {
@@ -7213,8 +7227,9 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
 const LOST_VIEW_MS_PER_QUARTER = 1600;
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
 
-/** The closest visible center to the mark in the view used for this question. */
+/** The closest colored center to the mark in the view used for this question. */
 function lostCenterLandmark(q: Question, view: any): string {
+  const known = lostKnown();
   const solids = placedFacesIn(app.current);
   const eye = eyeFrom(view);
   const visibleStickers = (slot: number) => solids[slot].filter((face) =>
@@ -7233,7 +7248,7 @@ function lostCenterLandmark(q: Question, view: any): string {
   let best: { name: string; dx: number; dy: number; distance: number } | null = null;
   for (let d = 0; d < DIRS.length; d++) {
     const center = centerOnAxis(app.current, d);
-    if (!center || center.slot === q.slot) continue;
+    if (!center || center.slot === q.slot || known.get(center.piece.id)?.size !== center.colors.length) continue;
     const faces = visibleStickers(center.slot);
     if (!faces.length) continue;
     const [x, y] = project(centroid(faces.map((f) => f.center)));
@@ -7559,11 +7574,37 @@ function placeLostMarker() {
     group.position.copy(p);
   }
   group.userData.question = q;
+  if (q.kind === "shape" && P.centerLabels === "two-color" && P.pieces[app.current.occ[q.slot]]?.kind === "center") {
+    group.userData.centerSolids = placedFacesIn(app.current);
+  }
   lostMarker = group;
   pivot.add(group);
 }
 
 let lostLandmarkView = "";
+
+function lostSwatches(colors: readonly Color[]) {
+  return colors.map((color) => `<i aria-hidden="true" style="background:${colorCss(color)}"></i>`).join("");
+}
+
+/** Labels the marked center without guessing how its two stickers sit. */
+function drawLostCenterLabel(canvas: HTMLCanvasElement) {
+  const label = $("lost-center-label");
+  const q = lost?.question;
+  const solids: PlacedFace[][] | undefined = lostMarker?.userData.centerSolids;
+  if (!q || !solids) return void (label.hidden = true);
+  const piece = P.pieces[app.current.occ[q.slot]];
+  const colors = pieceStickerColors(piece);
+  if (lostKnown().get(piece.id)?.size === colors.length) return void (label.hidden = true);
+  const eye = eyeFrom(pivot.quaternion);
+  const faces = solids[q.slot].filter((face) => face.sticker && placedFaceView(q.slot, face, eye, 0.1, solids) > 0);
+  if (!faces.length) return void (label.hidden = true);
+  const [x, y] = toScreen(canvas, new THREE.Vector3(...centroid(faces.map((face) => face.center))));
+  setHtml(label, lostSwatches(colors));
+  label.style.left = `${Math.max(24, Math.min(canvas.clientWidth - 24, x))}px`;
+  label.style.top = `${Math.max(40, Math.min(canvas.clientHeight, y))}px`;
+  label.hidden = false;
+}
 
 /** Keep the landmark tied to the view once the person has finished moving it. */
 function updateLostLandmark(view: string) {
@@ -7650,7 +7691,7 @@ function renderLost() {
       if (paired && (l.phase === "up" || l.phase === "front")) {
         const colors = [...a] as Color[];
         const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
-        return `<button class="lost-swatch" data-lost="${a}">${colors.map((c) => `<i style="background:${colorCss(c)}"></i>`).join("")}${name[0].toUpperCase()}${name.slice(1)}</button>`;
+        return `<button class="lost-swatch" data-lost="${a}">${lostSwatches(colors)}${name[0].toUpperCase()}${name.slice(1)}</button>`;
       }
       if (a in COLORS) return `<button class="lost-swatch" data-lost="${a}" aria-label="${LOST_ANSWER_NAME[a as Answer]}"><i style="background:${colorCss(a as Color)}"></i>${LOST_ANSWER_NAME[a as Answer]}</button>`;
       if (a === "black") return `<button class="lost-swatch" data-lost="black" aria-label="No sticker"><i class="bare"></i>No sticker</button>`;
@@ -8095,6 +8136,12 @@ function lostKnown() {
     const order = [...label] as Color[];
     center.piece.faces.forEach(({ sticker }, face) => {
       if (sticker) put(center.piece.id, face, order[center.colors.indexOf(sticker.color)]);
+    });
+  }
+  for (const { slot, id, ori } of l.centers) {
+    if (st.occ[slot] !== id || st.ori[slot] !== ori) continue;
+    P.pieces[id].faces.forEach(({ sticker }, face) => {
+      if (sticker) put(id, face, sticker.color);
     });
   }
   for (const { question, color } of l.known) {

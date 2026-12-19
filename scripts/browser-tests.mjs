@@ -6390,7 +6390,7 @@ labTest("lost: wide-screen disclosure headings work while their turn controls st
   assert.equal(await page.locator("#load").evaluate((el) => el.closest("[inert]") !== null), false);
 }, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
 
-labTest("lost: the Axis Cube describes the ring relative to the nearby center in the saved view", async ({ page, probe, settle }) => {
+labTest("lost: the Axis Cube describes the ring using a visible colored center", async ({ page, probe, settle }) => {
   const steps = [
     ["cubeTopEdges", 0, "R2"], ["cubeTopEdges", 1, "U R U'"], ["cubeTopEdges", 4, "F'"], ["cubeTopEdges", 5, "L' U' F U"],
     ["regrip", 9, "y"], ["cubeTopCorners", 10, "R D R'"], ["regrip", 13, "y'"], ["cubeTopCorners", 14, "R D' R'"],
@@ -6409,11 +6409,13 @@ labTest("lost: the Axis Cube describes the ring relative to the nearby center in
   const q = await probe("lost");
   assert.equal(q.phase, "ask");
   assert.equal((await probe("lostRing"))?.slot, "DB");
-  assert.match(q.text, /below the blue and yellow center/);
-  assert.ok(!q.text.includes("blue and red"));
+  assert.match(q.text, /below the red and yellow center/, "a colored center is used even with a closer gray center");
   await page.click('[data-view="home"]');
   await settle();
-  assert.notEqual((await probe("lost")).text, q.text, "changing the view refreshes the landmark");
+  assert.doesNotMatch((await probe("lost")).text, /center/, "the question uses the ring alone when it has no visible colored landmark");
+  await page.click('[data-view="bottom"]');
+  await settle();
+  assert.match((await probe("lost")).text, /below the green and white center/, "rotating the view updates the landmark");
   assert.equal((await probe("lostRing"))?.slot, "DB", "changing the view keeps the sticker being asked about");
 }, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
 
@@ -6514,12 +6516,20 @@ labTest("lost: the Axis Cube offers pictures when a slip leaves a center turned"
   assert.equal(center.question, "R?", "the right center itself is marked");
   assert.match(center.text, /Which picture shows how the green and purple center sits/);
   assert.ok(center.outlined);
+  const label = page.locator("#lost-center-label");
+  assert.ok(await label.isVisible(), "the marked center has a color label while its orientation is unknown");
+  assert.equal(await label.locator("i").count(), 2);
   assert.equal(await probe("lostRing"), null);
   assert.equal(await page.locator('#lost-opts [data-lost="none"]').textContent(), "Neither one");
   const shapes = page.locator("#lost-opts .lost-shape canvas");
   assert.equal(await shapes.count(), 2);
   const pictures = await shapes.evaluateAll((canvases) => canvases.map((canvas) => canvas.toDataURL()));
   assert.notEqual(pictures[0], pictures[1], "the center's two orientations look different");
+  const colored = await shapes.evaluateAll((canvases) => canvases.map((canvas) => {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    return pixels.some((green, i) => i % 4 === 1 && green > pixels[i - 1] + 20 && green > pixels[i + 1] + 20);
+  }));
+  assert.deepEqual(colored, [true, true], "both pictures show the center's green sticker in color");
   const saved = await probe("debugInfo");
   await probe("restoreDebug", saved);
   await settle();
@@ -6528,6 +6538,8 @@ labTest("lost: the Axis Cube offers pictures when a slip leaves a center turned"
   assert.match(await probe("lostAnswer"), /^shape:/);
   await reply();
   assert.equal((await probe("lost")).phase, "confirm");
+  assert.equal((await probe("lost")).known, center.known + 2, "the answer keeps both center stickers in color");
+  assert.ok(!(await label.isVisible()), "the color label goes away when the center is known");
   const truth = decodeState(base);
   assert.ok(applyTurns(truth, parseAlg("R2 D R", AXIS_CUBE)).ok);
   assert.equal(await probe("state"), encodeState(truth), "the selected shape recovers the exact turned center");

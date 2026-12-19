@@ -1426,15 +1426,19 @@ hold Next step back, which replaces them), so Next step and
   Its held normal matches the corresponding face across candidate positions. For a tilted
   sticker, the nearest mechanism axis supplies the ease cost. Equal components use
   direction order (right, left, up, down, front, back). The Axis Cube's questions tell
-  where the ring or halo sits relative to the nearest visible center in the view,
-  for example below the blue and yellow center. The words follow the view when it
+  where the ring or halo sits relative to the closest visible center still shown in color,
+  for example below the blue and yellow center. If the view has no colored center, the
+  ring or halo alone points to the piece. The words follow the view when it
   settles after a drag or a view change. The ring
   fits the sticker's polygon. If another piece hides the sticker in the first view,
   Lost? uses the placement editor's visibility check to find a clearer angle.
   If candidates show different shapes at a tilted sticker's spot, Lost? compares the
   whole piece there, even when a face points the same way in those shapes. The halo
-  marks the piece, and gray pictures follow the view, like the placement editor's
-  thumbnails. The question names a center by its two colors when it is the marked piece.
+  marks the piece, and the pictures follow the view, like the placement editor's
+  thumbnails. When the marked piece is a center, the question names its two colors,
+  the halo carries two color swatches while the orientation is unclear, and each picture
+  shows its stickers in color. The center itself gains both colors once its shape answer
+  establishes its orientation.
   **Neither one** is offered with two choices on tilted faces or in shape questions.
   A tilted sticker's color question also offers **Different shape**. It shows the
   candidate shapes for that spot, or offers **Edit puzzle** if every candidate shows
