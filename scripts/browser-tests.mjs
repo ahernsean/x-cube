@@ -25,6 +25,7 @@
 // (claude.ai adds one when it publishes the artifact), so a mobile layout would be 980 px wide.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
@@ -33,7 +34,7 @@ import { resolve, dirname } from "node:path";
 import { placementChoices, placementDraft } from "../src/core/edit.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { AXIS_CUBE, State, applyTurns } from "../src/core/puzzle.ts";
-import { encodeState } from "../src/core/serialize.ts";
+import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
 // in CI it is installed into node_modules.
@@ -5575,8 +5576,10 @@ labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the 
   const pathEnds = await probe("guideEndpoints");
   check(top && (await page.locator("#guide-line").textContent()).includes(`Edges around the ${top} center`),
     "the layer is named by the two colors of the center that was up at the start");
-  check(gray.stage === "cubeTopEdges" && gray.gray > 0 && pathEnds.length > 0 && !(await page.locator("#lost").isVisible()),
-    `the first layer step shows paths and grays, with Lost? hidden (${gray.stage}, ${gray.gray} grays, ${pathEnds.length} paths)`);
+  check(gray.stage === "cubeTopEdges" && gray.gray > 0 && pathEnds.length > 0,
+    `the first layer step shows paths and grays (${gray.stage}, ${gray.gray} grays, ${pathEnds.length} paths)`);
+  const lostButton = page.locator("#lost");
+  check(await lostButton.isVisible() && await lostButton.isEnabled(), "Lost? is available during the Axis Cube step");
   check(pathEnds.every(({ from, to }) => [from, to].every(({ point, tip, normal, cosine }) =>
     Math.hypot(...tip.map((v, i) => v - point[i] - normal[i] * 0.02)) < 1e-6 && cosine >= Math.SQRT1_2 - 1e-3)),
     `each path meets its sticker, or its piece's outward point, within 45 degrees (${JSON.stringify(pathEnds)})`);
@@ -6306,6 +6309,424 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
   check(!(await page.$eval("#guide-colors", (b) => b.classList.contains("sel"))), "a second tap turns it off");
 });
 
+labTest("lost: grid interviews keep their questions, answers and wording", async ({ page, probe, settle, play }) => {
+  const expected = { xcube: "28957cff285bf4036bce390fa8bd8d763ca376be77734b41f58f0281bcd0e557", cube3: "b93f7866e38d5e868f9cb3c25fd29e255b3d5a81e374ff6855dbc23787afeafb" };
+  for (const puzzle of Object.keys(expected)) {
+    await page.selectOption("#puzzle-picker", puzzle);
+    if (await page.locator("#confirm").isVisible()) await page.click("#confirm-yes");
+    assert.equal(await page.locator("#puzzle-picker").inputValue(), puzzle);
+    await settle();
+    await play("R U R' F");
+    await page.click('[data-tab="solve"]');
+    await page.click("#next-step");
+    await settle();
+    await page.waitForFunction(() => !document.getElementById("lost").disabled);
+    const transcript = [];
+    for (const pick of [1, 3, 5]) {
+      await page.click("#lost");
+      await settle();
+      if ((await probe("lost")).phase === "last") {
+        await page.click('#lost-opts [data-lost="unknown"]');
+        await settle();
+      }
+      assert.ok(await probe("lostPick", pick));
+      for (let i = 0; i < 12; i++) {
+        const { phase, question, answers, text } = await probe("lost");
+        const answer = await probe("lostAnswer");
+        transcript.push({ phase, question, answers, text, answer });
+        if (phase === "confirm") break;
+        assert.ok(answers.includes(answer), JSON.stringify({ phase, question, answers, text, answer }));
+        await page.locator(`#lost-opts [data-lost="${answer}"]`).click();
+        await settle();
+      }
+      assert.equal((await probe("lost")).phase, "confirm");
+      await page.click(".lost-cancel");
+      await settle();
+    }
+    const digest = createHash("sha256").update(JSON.stringify(transcript)).digest("hex");
+    assert.equal(digest, expected[puzzle], puzzle);
+  }
+});
+
+/** Open the Axis Cube's first solve step and start Lost? after a slip. */
+async function lostOnAxis({ page, play, probe, settle }) {
+  await page.selectOption("#puzzle-picker", "axis");
+  await play("R U R' F");
+  await page.click('[data-tab="solve"]');
+  await page.click("#next-step");
+  await page.locator("#lost").waitFor({ state: "visible" });
+  await settle();
+  await page.click("#lost");
+  await settle();
+  if ((await probe("lost")).phase === "last") {
+    await page.locator("#lost-opts .lost-turn.primary").click();
+    await settle();
+  }
+  assert.equal(await probe("lostPick", 1), "amount");
+}
+
+labTest("lost: wide-screen disclosure headings work while their turn controls stay locked", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AAUA ZZCR MPGR VRJQ OYJL FYIX", turns: "R D R", cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg: "R D R", shown: true }] }));
+  await settle();
+  await page.click("#lost");
+  await settle();
+  const question = await probe("lost");
+  const heading = page.getByRole("button", { name: "Turn the puzzle", exact: true });
+  const guide = page.locator("#guide");
+  const before = await guide.evaluate((el) => el.getBoundingClientRect().top + scrollY);
+  await heading.click();
+  assert.equal(await heading.getAttribute("aria-expanded"), "false");
+  assert.ok(await page.locator("#load").isHidden());
+  assert.ok(await guide.evaluate((el) => el.getBoundingClientRect().top + scrollY) < before);
+  await heading.press("Enter");
+  assert.equal(await heading.getAttribute("aria-expanded"), "true");
+  for (const control of ["#load", "#sticky-mod", "#turn-info-btn"]) {
+    assert.ok(await page.locator(control).evaluate((el) => !!el.closest("[inert]")));
+  }
+  assert.deepEqual(await probe("lost"), question);
+  await page.click(".lost-cancel");
+  assert.equal(await page.locator("#load").evaluate((el) => el.closest("[inert]") !== null), false);
+}, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
+
+labTest("lost: the Axis Cube draws orientation choices with the 3D view collapsed", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  const alg = "R D R";
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AAUA ZZCR MPGR VRJQ OYJL FYIX", turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }] }));
+  await settle();
+  await page.click("#lost");
+  await page.click("#lost-opts .lost-turn.primary");
+  await settle();
+  assert.equal(await probe("lostPick", 1), "amount");
+  const heading = page.getByRole("button", { name: "3D view", exact: true });
+  await heading.click();
+  assert.equal(await heading.getAttribute("aria-expanded"), "false");
+  assert.ok(await page.locator("#scene").isHidden());
+  for (const phase of ["up", "front"]) {
+    assert.equal((await probe("lost")).phase, phase);
+    await page.locator(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`).click();
+    await settle();
+  }
+  assert.equal((await probe("lost")).phase, "up-orientation");
+  assert.ok(await page.locator("#scene").isHidden());
+  const painted = await page.locator("#lost-opts .lost-shape canvas").evaluateAll((canvases) =>
+    canvases.map((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data
+      .some((value, index) => index % 4 === 3 && value > 0)));
+  assert.deepEqual(painted, [true, true, true, true], "each picture draws pixels while the 3D view is collapsed");
+}, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
+
+labTest("lost: the Axis Cube describes the ring using a visible colored center", async ({ page, probe, settle }) => {
+  const steps = [
+    ["cubeTopEdges", 0, "R2"], ["cubeTopEdges", 1, "U R U'"], ["cubeTopEdges", 4, "F'"], ["cubeTopEdges", 5, "L' U' F U"],
+    ["regrip", 9, "y"], ["cubeTopCorners", 10, "R D R'"], ["regrip", 13, "y'"], ["cubeTopCorners", 14, "R D' R'"],
+    ["cubeTopCorners", 17, "R' D R"], ["regrip", 20, "y'"], ["cubeTopCorners", 21, "R' D R"], ["regrip", 24, "y'"],
+    ["cubeTopCorners", 25, "R D R'"], ["regrip", 28, "y'"], ["cubeTopCorners", 29, "R D' R'"], ["cubeTopAlign", 32, "U2"], ["regrip", 33, "z2"],
+  ];
+  const turns = steps.map(([, , alg]) => alg).join(" ");
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1", base: "A2:HWYT UCUR MEZX YJGU UBDY SHNC",
+    turns: `${turns} x2 y2`, cursor: 36, solving: true, solveAnswers: {}, solveTop: 10,
+    view: [-0.01467, 0.67967, 0.0136, -0.73324],
+    steps: steps.map(([stage, start, alg], i) => ({ index: i + 1, stage, start, alg, shown: start === 33 })),
+    lost: { turns, cursor: 33, shown: 33, answers: ["RY", "GW"], editing: false },
+  }));
+  await settle();
+  const q = await probe("lost");
+  assert.equal(q.phase, "ask");
+  assert.equal((await probe("lostRing"))?.slot, "DB");
+  assert.match(q.text, /below the red and yellow center/, "a colored center is used even with a closer gray center");
+  await page.click('[data-view="home"]');
+  await settle();
+  assert.doesNotMatch((await probe("lost")).text, /center/, "the question uses the ring alone when it has no visible colored landmark");
+  await page.click('[data-view="bottom"]');
+  await settle();
+  assert.match((await probe("lost")).text, /below the green and white center/, "rotating the view updates the landmark");
+  assert.equal((await probe("lostRing"))?.slot, "DB", "changing the view keeps the sticker being asked about");
+}, { context: { viewport: { width: 1366, height: 886 }, hasTouch: true } });
+
+labTest("lost: the Axis Cube names two-color centers and finds a slip from the marked pieces", async (lab) => {
+  const { page, check, probe, settle } = lab;
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click('[data-tab="solve"]');
+  const alg = "U R F";
+  const start = State.solved(AXIS_CUBE);
+  assert.ok(applyTurns(start, parseAlg("F' R' U'", AXIS_CUBE)).ok);
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: encodeState(start), turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }] }));
+  await settle();
+  await page.click("#lost");
+  await page.click("#lost-opts .lost-turn.primary");
+  await settle();
+  assert.equal(await probe("lostPick", 1), "amount");
+  const reply = async () => {
+    const a = await probe("lostAnswer");
+    await page.locator(`#lost-opts [data-lost="${a}"]`).click();
+    await settle();
+  };
+  const up = await probe("lost");
+  check(up.answers.length === 6 && up.answers.every((a) => a.length === 2) && /Which center is on top/.test(up.text),
+    "six two-color centers name the options for the top");
+  check(await page.locator("#lost-opts button").getByText(/Purple and white/).count() === 1, "centers use the Hold line's names");
+  await reply();
+  const front = await probe("lost");
+  check(front.answers.length === 4 && front.known === 0, "the front has four choices and the centers are gray until oriented");
+  await reply();
+  const top = await probe("lost");
+  assert.equal(top.phase, "up-orientation");
+  assert.ok(top.outlined);
+  const canvases = page.locator("#lost-opts .lost-shape canvas");
+  assert.equal(await canvases.count(), 4);
+  const pictures = await canvases.evaluateAll((nodes) => nodes.map((canvas) => canvas.toDataURL()));
+  assert.equal(new Set(pictures).size, 4, "the four orientations look different");
+  const topChoice = await probe("lostAnswer");
+  const upSlot = AXIS_CUBE.slotAt([0, 1, 0]);
+  assert.notEqual(decodeState(await probe("state")).ori[upSlot], Number(topChoice.slice(2)),
+    "the slip turns the real center away from the step's result");
+  await reply();
+  const frontPose = await probe("lost");
+  assert.equal(frontPose.phase, "front-orientation");
+  assert.equal(frontPose.known, 2, "the top center keeps both colors after its orientation is told");
+  assert.equal(decodeState(await probe("state")).ori[upSlot], Number(topChoice.slice(2)));
+  await page.click("#lost-undo");
+  await settle();
+  assert.deepEqual(await probe("lost"), top, "Undo restores the last prompt and its candidates");
+  await reply();
+  const frontChoice = await probe("lostAnswer");
+  await reply();
+  const shown = decodeState(await probe("state"));
+  assert.equal(shown.ori[upSlot], Number(topChoice.slice(2)));
+  assert.equal(shown.ori[AXIS_CUBE.slotAt([0, 0, 1])], Number(frontChoice.slice(2)));
+  check((await probe("lost")).known === 4, "both centers sit as entered and keep both colors");
+  for (let asked = 0; (await probe("lost")).phase === "ask" && asked < 12; asked++) {
+    const l = await probe("lost");
+    const r = await probe("lostRing");
+    check(!l.answers.includes("empty"), "the Axis Cube always has a piece here");
+    if (r) {
+      const point = await probe("sticker", r.slot, r.face);
+      const hit = await probe("at3d", r.x, r.y);
+      check(/center|circled spot/.test(l.text) && r.normal.filter((v) => Math.abs(v) > 0.1).length > 1 &&
+        Math.hypot(point.x - r.x, point.y - r.y) < 3 && hit?.slot === r.slot && hit?.face === r.face,
+        `the ring is centered on the visible tilted sticker ${r.slot}/${r.face}`);
+    } else check(l.outlined && l.answers.some((a) => a.startsWith("shape:")), "the halo marks the piece to compare");
+    await reply();
+  }
+  check((await probe("lost")).phase === "confirm" && (await probe("lostAnswer")) === "yes", "the found position matches the slip");
+  await reply();
+  check((await probe("guide")).stage === "recover", "Yes loads Back on track");
+});
+
+labTest("lost: the Axis Cube offers pictures when a slip leaves a center turned", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click('[data-tab="solve"]');
+  const alg = "R D R";
+  const base = "A2:AAUA ZZCR MPGR VRJQ OYJL FYIX";
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base, turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }],
+    lost: { turns: alg, cursor: 0, shown: 0, shapeQuestions: "whole-piece", answers: [] } }));
+  await settle();
+  await page.click("#lost-opts .lost-turn.primary");
+  await settle();
+  assert.equal(await probe("lostPick", 1), "amount");
+  const reply = async () => {
+    await page.locator(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`).click();
+    await settle();
+  };
+  for (let i = 0; i < 10; i++) {
+    const q = await probe("lost");
+    if (q.question === "R?" || q.phase === "confirm" || q.phase === "giveup") break;
+    await reply();
+  }
+
+  const center = await probe("lost");
+  assert.equal(center.question, "R?", "the right center itself is marked");
+  assert.match(center.text, /Which picture shows how the green and purple center sits/);
+  assert.ok(center.outlined);
+  const label = page.locator("#lost-center-label");
+  assert.ok(await label.isVisible(), "the marked center has a color label while its orientation is unknown");
+  assert.equal(await label.locator("i").count(), 2);
+  assert.equal(await probe("lostRing"), null);
+  assert.equal(await page.locator('#lost-opts [data-lost="none"]').textContent(), "Neither one");
+  const shapes = page.locator("#lost-opts .lost-shape canvas");
+  assert.equal(await shapes.count(), 2);
+  const pictures = await shapes.evaluateAll((canvases) => canvases.map((canvas) => canvas.toDataURL()));
+  assert.notEqual(pictures[0], pictures[1], "the center's two orientations look different");
+  const colored = await shapes.evaluateAll((canvases) => canvases.map((canvas) => {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    return pixels.some((green, i) => i % 4 === 1 && green > pixels[i - 1] + 20 && green > pixels[i + 1] + 20);
+  }));
+  assert.deepEqual(colored, [true, true], "both pictures show the center's green sticker in color");
+  const saved = await probe("debugInfo");
+  await probe("restoreDebug", saved);
+  await settle();
+  assert.deepEqual((await probe("lost")).answers, center.answers, "the shape question replays with the same choices");
+
+  assert.match(await probe("lostAnswer"), /^shape:/);
+  await reply();
+  assert.equal((await probe("lost")).phase, "confirm");
+  assert.equal((await probe("lost")).known, center.known + 2, "the answer keeps both center stickers in color");
+  assert.ok(!(await label.isVisible()), "the color label goes away when the center is known");
+  const truth = decodeState(base);
+  assert.ok(applyTurns(truth, parseAlg("R2 D R", AXIS_CUBE)).ok);
+  assert.equal(await probe("state"), encodeState(truth), "the selected shape recovers the exact turned center");
+  await reply();
+  assert.equal((await probe("guide")).stage, "recover");
+});
+
+labTest("lost: Different shape offers the one-color corner in a saved Axis Cube interview", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click('[data-tab="solve"]');
+  const alg = "R D R";
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:AAUA ZZCR MPGR VRJQ OYJL FYIX", turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }],
+    lost: { turns: alg, cursor: 0, shown: 0, answers: ["t:2", "PW", "GW", "B", "R", "P", "W"] } }));
+  await settle();
+
+  const corner = AXIS_CUBE.slotPos.findIndex((p) => p.every((v) => v === 1));
+  const stickers = (id) => AXIS_CUBE.pieces[id].faces.filter((face) => face.sticker).length;
+  const shown = decodeState(await probe("state"));
+  assert.equal((await probe("lostRing"))?.slot, "UFR");
+  assert.equal(stickers(shown.occ[corner]), 3, "the old interview points to a three-color corner");
+  assert.equal(await page.locator('#lost-opts [data-lost="black"]').count(), 0);
+  const before = await probe("lost");
+
+  await page.getByRole("button", { name: "Different shape", exact: true }).click();
+  await settle();
+  assert.equal(await probe("lostRing"), null);
+  assert.ok((await probe("lost")).outlined, "the halo now marks the whole corner");
+  const choices = page.locator("#lost-opts .lost-shape");
+  const ids = await choices.evaluateAll((cards) => cards.map((card) => Number(card.dataset.piece)));
+  assert.deepEqual(ids.map(stickers), [3, 1]);
+  assert.equal(await page.locator('#lost-opts [data-lost="none"]').textContent(), "Neither one");
+  await page.click("#lost-undo");
+  await settle();
+  assert.deepEqual(await probe("lost"), before, "Undo backs out of the shape chooser");
+  await page.getByRole("button", { name: "Different shape", exact: true }).click();
+  await settle();
+  await page.locator(`#lost-opts .lost-shape[data-piece="${ids[1]}"]`).click();
+  await settle();
+  assert.equal(stickers(decodeState(await probe("state")).occ[corner]), 1, "the sketch selects the one-color corner");
+});
+
+labTest("lost: the Axis Cube turns to a sticker that would be hidden in the first view", async ({ page, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "axis");
+  await page.click('[data-tab="solve"]');
+  const alg = "U' R' F F' U R";
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "A2:ELHY EKZG HECZ PJQN BXNQ UCUP", turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }],
+    lost: { turns: alg, cursor: 0, shown: 0, answers: ["t:5", "PW", "GW", "black", "black", "black", "black"] } }));
+  await settle();
+  await page.locator('#lost-opts [data-lost="R"]').click();
+  await settle();
+  const ring = await probe("lostRing");
+  assert.equal(ring?.slot, "U");
+  const hit = await probe("at3d", ring.x, ring.y);
+  assert.equal(hit?.slot, ring.slot, "the up center is visible in front of the ring");
+  assert.equal(hit?.face, ring.face, "the ring points to the center's asked sticker");
+});
+
+labTest("lost: the Axis Cube opens placements from the closest position and searches again after editing", async (lab) => {
+  const { page, probe, check, settle } = lab;
+  await lostOnAxis(lab);
+  const before = JSON.parse(await probe("debugInfo")).lost;
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 4; j++) {
+      await page.locator(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`).click();
+      await settle();
+    }
+    const reject = (await probe("lost")).phase === "confirm" ? "no" : "none";
+    await page.click(`#lost-opts [data-lost="${reject}"]`);
+    await page.click('#lost-opts [data-lost="color"]');
+    await settle();
+    const edit = JSON.parse(await probe("debugInfo"));
+    check(edit.solving && edit.lost.editing && !!edit.edit.placement &&
+      edit.edit.shape === edit.current && await page.locator("#edit-done").textContent() === "Continue search",
+      "the placement editor starts from the nearest candidate with the solve kept");
+    if (i === 0) {
+      await page.click("#edit-cancel");
+      await settle();
+      const back = JSON.parse(await probe("debugInfo"));
+      check(!back.lost && back.cursor === before.cursor && back.turns === before.turns, "Cancel edit restores the solve");
+      await page.click("#lost");
+      await settle();
+      await page.click(".lost-cancel");
+      await settle();
+      const canceled = JSON.parse(await probe("debugInfo"));
+      check(!canceled.lost && canceled.cursor === before.cursor && canceled.turns === before.turns, "Cancel restores the solve");
+      await page.click("#lost");
+      await settle();
+      if ((await probe("lost")).phase === "last") {
+        await page.locator("#lost-opts .lost-turn.primary").click();
+        await settle();
+      }
+      assert.equal(await probe("lostPick", 1), "amount");
+    }
+  }
+  const debug = JSON.parse(await probe("debugInfo"));
+  const target = decodeState(debug.base);
+  const turns = parseAlg(debug.lost.turns, AXIS_CUBE);
+  // Candidate 1 makes the step's first turn by the first other amount.
+  const changed = debug.steps.find((step) => step.start === debug.lost.shown).start;
+  turns[changed].amount = turns[changed].amount === 1 ? 2 : 1;
+  assert.ok(applyTurns(target, turns).ok);
+  for (let i = 0; i < AXIS_CUBE.numSlots; i++) {
+    await page.click("#placement-next");
+    const { spot } = JSON.parse(await probe("debugInfo")).edit;
+    await page.locator(`#placement-list [data-piece="${target.occ[spot]}"][data-orientation="${target.ori[spot]}"]`).click();
+  }
+  await page.click("#edit-done");
+  await settle();
+  check((await probe("guide")).stage === "recover" && await probe("state") === encodeState(target),
+    "Continue search finds the slip from the edited position and loads Back on track");
+});
+
+labTest("lost: a long Axis Cube recovery search gives the delayed busy notice a frame and clears it", async ({ page, probe, settle, check }) => {
+  const puzzle = AXIS_CUBE;
+  const alg = "R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2 F' L2 D B M E S U D'";
+  const base = State.solved(puzzle);
+  const turns = parseAlg(alg, puzzle);
+  const recovered = base.clone();
+  const undo = [...turns].reverse().map((t) => ({ ...t, amount: 4 - t.amount }));
+  assert.ok(applyTurns(recovered, undo).ok);
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: encodeState(recovered), turns: alg, cursor: 0,
+    solving: true, steps: [{ index: 1, stage: "recover", start: 0, alg, shown: true }] }));
+  await page.click('[data-tab="solve"]');
+  await settle();
+  const clickAndRead = (selector) => page.evaluate((sel) => {
+    const pill = document.getElementById("busy");
+    const start = performance.now();
+    document.querySelector(sel).click();
+    const synchronousMs = performance.now() - start;
+    const style = getComputedStyle(pill);
+    return { on: !pill.hidden && pill.classList.contains("on"), text: pill.textContent, delay: style.transitionDelay,
+      opacity: style.opacity, synchronousMs, phase: window.xcubeProbe.lost()?.phase };
+  }, selector);
+  for (const [selector, phase, next] of [["#lost", undefined, "last"], ['#lost-opts [data-lost="unknown"]', "last", "up"]]) {
+    const notice = await clickAndRead(selector);
+    check(notice.on && notice.text === "Looking for your puzzle…" && notice.opacity === "0" && notice.delay === "0.25s" && notice.phase === phase,
+      `29 turns: the delayed notice is set before building candidates (${JSON.stringify(notice)})`);
+    await settle();
+    check((await probe("lost")).phase === next && await page.locator("#busy").isHidden(),
+      "the search advances the interview and clears the notice");
+  }
+  const saved = await probe("debugInfo");
+  await page.evaluate((json) => {
+    const pill = document.getElementById("busy");
+    const observer = new MutationObserver(() => {
+      if (pill.hidden || pill.textContent !== "Looking for your puzzle…") return;
+      window.__lostReplayNotice = { delay: getComputedStyle(pill).transitionDelay, replayed: !!window.xcubeProbe.lost() };
+      observer.disconnect();
+    });
+    observer.observe(pill, { attributes: true });
+    window.xcubeProbe.restoreDebug(json);
+  }, saved);
+  await settle();
+  assert.deepEqual(await page.evaluate(() => window.__lostReplayNotice), { delay: "0.25s", replayed: false });
+  assert.equal((await probe("lost")).phase, "up");
+  assert.ok(await page.locator("#busy").isHidden());
+});
+
 labTest("lost: the 3x3x3 offers its colors and excludes the opposite center", async ({ page, check, probe, settle, play }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await play("R U R' F");
@@ -6352,7 +6773,7 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
     const p = window.xcubeProbe, withoutGlow = p.drawnLight(false);
     return p.effects().glow3d && p.drawnLight(true).every((pixel, i) => pixel === withoutGlow[i]);
   }), "the gray puzzle in Lost? has no glow even with Glow on");
-  const inert = await page.evaluate(() => ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo"].every((id) => document.getElementById(id).inert));
+  const inert = await page.evaluate(() => ["dock", "tabs", "shuffle", "load", "alg-save", "undo"].every((id) => document.getElementById(id).closest("[inert]")));
   check(inert, "the turn list, the tabs, the other panels and Undo are set aside");
   const turnedBefore = await probe("debugInfo");
   // Inert stops a tap; a handler reached another way (a key, a script) must do nothing too.

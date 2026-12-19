@@ -1,20 +1,66 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
-import { answerOf, bestQuestion, centerColor, endCandidates, findAsHeld, holdAs, narrow, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, shapeChoices, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
 
-test("lost: direction questions are available on grid cells", () => {
+test("lost: centers and questions follow the puzzle's faces", () => {
   for (const puzzle of PUZZLES) {
     const st = State.solved(puzzle);
     const slot = puzzle.slotAt([0, 1, 0]);
-    assert.equal(centerColor(st, UP), puzzle.gridFaces ? "W" : null, puzzle.name);
-    assert.equal(answerOf(st, { kind: "color", slot, dir: UP }), puzzle.gridFaces ? "W" : null, puzzle.name);
+    const face = puzzle.pieces[st.occ[slot]].faces.findIndex((f) => f.sticker);
+    const f = puzzle.pieces[st.occ[slot]].faces[face];
+    assert.equal(answerOf(st, { kind: "color", slot, face, normal: f.normal }), f.sticker!.color);
+    assert.equal(centerChoices(puzzle).length, 6, puzzle.name);
+    assert.equal(centerChoices(puzzle, centerColor(st, UP)).length, 4, puzzle.name);
+    assert.equal(centerColor(st, UP), puzzle.centerLabels === "two-color" ? "PW" : "W", puzzle.name);
+    assert.equal(puzzle.slotPos.some((_, s) => canBeEmpty(puzzle, s)), puzzle.moves.some((m) => !!m.needsFull));
   }
+  assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
+});
+
+test("lost: a turned center with the same colors is a choice of shapes", () => {
+  const start = State.solved(AXIS_CUBE);
+  const same = slipCandidates(start, [])[0];
+  const turned = start.clone();
+  const slot = AXIS_CUBE.slotAt([1, 0, 0]);
+  const r = parseAlg("R", AXIS_CUBE)[0];
+  const after = start.clone();
+  assert.ok(applyTurn(after, r));
+  turned.ori[slot] = after.ori[slot];
+  assert.equal(centerColor(start, 0), centerColor(turned, 0));
+  const cands = [same, { ...same, state: turned }];
+  const q = bestQuestion(cands);
+  assert.ok(q?.kind === "shape");
+  assert.equal(q.slot, slot);
+  assert.equal(answersTo(cands, q).length, 2);
+  assert.equal(shapeChoices(cands, slot).size, 2);
+  assert.deepEqual(narrow(cands, q, answerOf(turned, q)!), [cands[1]]);
+});
+
+test("lost: a nearby spot wins when its question splits the candidates as well", () => {
+  const start = State.solved(AXIS_CUBE);
+  const candidate = slipCandidates(start, [])[0];
+  const nearby = AXIS_CUBE.slotAt([-1, -1, -1]);
+  const far = AXIS_CUBE.slotAt([1, 1, 1]);
+  const cornerTwist = (slot: number) => ROTATIONS.findIndex((m, i) =>
+    i > 0 && AXIS_CUBE.slotAt(matVec(m, AXIS_CUBE.slotPos[slot])) === slot);
+  const cands = [0, cornerTwist(nearby)].flatMap((n) => [0, cornerTwist(far)].map((f) => {
+    const state = start.clone();
+    state.ori[nearby] = n;
+    state.ori[far] = f;
+    return { ...candidate, state };
+  }));
+  assert.equal(bestQuestion(cands)?.slot, far);
+  const q = bestQuestion(cands, "whole-piece", { kind: "shape", slot: nearby, side: 3 });
+  assert.ok(q);
+  assert.equal(q.slot, nearby);
+  assert.equal(narrow(cands, q, answerOf(start, q)!).length, 2);
 });
 
 test("lost: the candidates are the right result and every single slip, each look once", () => {
@@ -37,119 +83,133 @@ test("lost: the candidates are the right result and every single slip, each look
 });
 
 test("lost: from the centers and a few stickers the interview finds the slip, and its way back returns to the start", () => {
-  const rnd = random(31);
-  let interviews = 0, most = 0;
-  for (let k = 0; k < 3; k++) {
-    const st = State.solved();
-    for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
-    const cur = st.clone();
-    let prev: { start: State; turns: Turn[] } | null = null;
-    for (const step of solveSteps(st, "kinds").slice(0, 12)) {
-      // Slips in this step or the one before it.
-      const start: State = prev?.start ?? cur;
-      const turns = [...(prev?.turns ?? []), ...step.turns];
-      const all = slipCandidates(start, turns);
-      const truth = all[rnd(all.length)];
-      // The person holds the puzzle some way of their own.
-      const held = truth.state.clone();
-      for (const t of parseAlg(["", "y", "x2", "z y'"][rnd(4)], held.puzzle)) applyTurn(held, t);
-      const up = centerColor(held, UP)!, front = centerColor(held, FRONT)!;
-      let group = holdAs(all, up, front);
-      const real = holdAs([truth], up, front)[0];
-      let asked = 0;
-      for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
-        const a = answerOf(real.state, q);
-        assert.ok(a !== null, "every question is about a spot the person can see");
-        group = narrow(group, q, a);
-        asked++;
+  for (const puzzle of PUZZLES) {
+    const rnd = random(31);
+    let interviews = 0, total = 0, most = 0;
+    for (let k = 0; k < 3; k++) {
+      const st = State.solved(puzzle);
+      for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      const cur = st.clone();
+      let prev: { start: State; turns: Turn[] } | null = null;
+      for (const step of solveSteps(st, "kinds").slice(0, 12)) {
+        // Slips in this step or the one before it.
+        const start: State = prev?.start ?? cur;
+        const turns = [...(prev?.turns ?? []), ...step.turns];
+        const all = slipCandidates(start, turns);
+        const truth = all[rnd(all.length)];
+        // The person holds the puzzle some way of their own.
+        const held = truth.state.clone();
+        for (const t of parseAlg(["", "y", "x2", "z y'"][rnd(4)], held.puzzle)) applyTurn(held, t);
+        const up = centerColor(held, UP)!, front = centerColor(held, FRONT)!;
+        let group = holdAs(all, up, front);
+        const real = holdAs([truth], up, front)[0];
+        assert.equal(real.state.appearanceKey(), held.appearanceKey(), "the hold keeps the piece orientations");
+        let asked = 0;
+        for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
+          const a = answerOf(real.state, q);
+          assert.ok(a !== null, "every question is about a spot the person can see");
+          group = narrow(group, q, a);
+          asked++;
+        }
+        assert.equal(group.length, 1);
+        assert.equal(group[0].state.appearanceKey(), real.state.appearanceKey(), "the one left looks like the person's puzzle");
+        const back = group[0].state.clone();
+        for (const t of wayBack(group[0])) applyTurn(back, t);
+        assert.equal(back.appearanceKey(), start.appearanceKey(), "its way back returns to where the turns began");
+        interviews++;
+        total += asked;
+        most = Math.max(most, asked);
+        prev = { start: cur.clone(), turns: step.turns };
+        for (const t of step.turns) applyTurn(cur, t);
       }
-      assert.equal(group.length, 1);
-      assert.equal(group[0].state.appearanceKey(), real.state.appearanceKey(), "the one left looks like the person's puzzle");
-      const back = group[0].state.clone();
-      for (const t of wayBack(group[0])) applyTurn(back, t);
-      assert.equal(back.appearanceKey(), start.appearanceKey(), "its way back returns to where the turns began");
-      interviews++;
-      most = Math.max(most, asked);
-      prev = { start: cur.clone(), turns: step.turns };
-      for (const t of step.turns) applyTurn(cur, t);
     }
+    assert.ok(interviews >= 30 && most <= 8, `${interviews} interviews, at most ${most} questions`);
+    console.log(`${puzzle.name} two steps: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
   }
-  assert.ok(interviews >= 30 && most <= 8, `${interviews} interviews, at most ${most} questions`);
 });
 
 test("lost: a slip several turns back, in an earlier step, is found from the whole solve so far", () => {
-  const rnd = random(7);
-  let interviews = 0, total = 0, most = 0;
-  for (let k = 0; k < 4; k++) {
-    const st = State.solved();
-    for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
-    const steps = solveSteps(st, "kinds");
-    for (const n of [6, 9, 12]) {
-      // The person followed n steps and knows their last turn; the slip was 1 to 5 turns before it.
-      const turns = steps.slice(0, n).flatMap((s) => s.turns);
-      const all = slipCandidates(st, turns);
-      const near = all.filter((c) => c.at >= turns.length - 6 && c.at < turns.length - 1);
-      const truth = near[rnd(near.length)];
-      const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
-      let group = holdAs(all, up, front);
-      const real = holdAs([truth], up, front)[0];
-      let asked = 0;
-      for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
-        group = narrow(group, q, answerOf(real.state, q)!);
-        asked++;
+  for (const puzzle of PUZZLES) {
+    const rnd = random(7);
+    let interviews = 0, total = 0, most = 0;
+    for (let k = 0; k < 4; k++) {
+      const st = State.solved(puzzle);
+      for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      const steps = solveSteps(st, "kinds");
+      for (const n of [6, 9, 12]) {
+        // The person followed n steps and knows their last turn; the slip was 1 to 5 turns before it.
+        const turns = steps.slice(0, n).flatMap((s) => s.turns);
+        const all = slipCandidates(st, turns);
+        const near = all.filter((c) => c.at >= turns.length - 6 && c.at < turns.length - 1);
+        const truth = near[rnd(near.length)];
+        const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
+        let group = holdAs(all, up, front);
+        const real = holdAs([truth], up, front)[0];
+        let asked = 0;
+        for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
+          group = narrow(group, q, answerOf(real.state, q)!);
+          asked++;
+        }
+        assert.equal(group.length, 1);
+        assert.equal(group[0].state.appearanceKey(), real.state.appearanceKey());
+        interviews++;
+        total += asked;
+        most = Math.max(most, asked);
       }
-      assert.equal(group.length, 1);
-      assert.equal(group[0].state.appearanceKey(), real.state.appearanceKey());
-      interviews++;
-      total += asked;
-      most = Math.max(most, asked);
     }
+    assert.ok(most <= 9, `${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
+    console.log(`${puzzle.name} whole solve: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
   }
-  assert.ok(most <= 9, `${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
-  console.log(`whole solve: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
 });
 
 test("lost: a turn made on the wrong face is a candidate", () => {
-  const cands = slipCandidates(State.solved(), parseAlg("R U R'", XCUBE));
-  const wrong = State.solved();
-  for (const t of parseAlg("R U L'", wrong.puzzle)) applyTurn(wrong, t);
-  assert.ok(cands.some((c) => c.slip === "face" && c.state.appearanceKey() === wrong.appearanceKey()));
+  for (const puzzle of PUZZLES) {
+    const cands = slipCandidates(State.solved(puzzle), parseAlg("R U R'", puzzle));
+    const wrong = State.solved(puzzle);
+    for (const t of parseAlg("R U L'", puzzle)) applyTurn(wrong, t);
+    assert.ok(cands.some((c) => c.slip === "face" && c.state.appearanceKey() === wrong.appearanceKey()));
+    if (!puzzle.moves.some((m) => m.kind === "outer")) {
+      assert.ok(cands.every((c) => c.slip !== "layer"), puzzle.name);
+    }
+  }
 });
 
 test("lost: a last turn misremembered by up to two turns either way is still found", () => {
-  const rnd = random(11);
-  let interviews = 0, total = 0, most = 0;
-  for (let k = 0; k < 4; k++) {
-    const st = State.solved();
-    for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
-    const steps = solveSteps(st, "kinds");
-    for (const n of [6, 9, 12]) {
-      const turns = steps.slice(0, n).flatMap((s) => s.turns);
-      const stepStart = steps.slice(0, n - 1).flatMap((s) => s.turns).length;
-      // The person says their last turn was the step's last; it was really up to two either side.
-      const said = turns.length - 1;
-      const real = Math.min(said, said - 2 + rnd(5));
-      const made = slipCandidates(st, turns.slice(0, real + 1)).filter((c) => c.at >= real - 5);
-      const truth = made[rnd(made.length)];
-      const stops = [...turns.keys()].filter((j) => j >= stepStart);
-      const all = endCandidates(st, turns, [said, said - 1, said + 1, said - 2, said + 2], stops);
-      const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
-      let group = holdAs(all, up, front);
-      const held = holdAs([truth], up, front)[0];
-      let asked = 0;
-      for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
-        group = narrow(group, q, answerOf(held.state, q)!);
-        asked++;
+  for (const puzzle of PUZZLES) {
+    const rnd = random(11);
+    let interviews = 0, total = 0, most = 0;
+    for (let k = 0; k < 4; k++) {
+      const st = State.solved(puzzle);
+      for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      const steps = solveSteps(st, "kinds");
+      for (const n of [6, 9, 12]) {
+        const turns = steps.slice(0, n).flatMap((s) => s.turns);
+        const stepStart = steps.slice(0, n - 1).flatMap((s) => s.turns).length;
+        // The person says their last turn was the step's last; it was really up to two either side.
+        const said = turns.length - 1;
+        const real = Math.min(said, said - 2 + rnd(5));
+        const made = slipCandidates(st, turns.slice(0, real + 1)).filter((c) => c.at >= real - 5);
+        const truth = made[rnd(made.length)];
+        const stops = [...turns.keys()].filter((j) => j >= stepStart);
+        const all = endCandidates(st, turns, [said, said - 1, said + 1, said - 2, said + 2], stops);
+        const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
+        let group = holdAs(all, up, front);
+        const held = holdAs([truth], up, front)[0];
+        let asked = 0;
+        for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
+          group = narrow(group, q, answerOf(held.state, q)!);
+          asked++;
+        }
+        assert.equal(group.length, 1);
+        assert.equal(group[0].state.appearanceKey(), held.state.appearanceKey(), "the one left looks like the person's puzzle");
+        interviews++;
+        total += asked;
+        most = Math.max(most, asked);
       }
-      assert.equal(group.length, 1);
-      assert.equal(group[0].state.appearanceKey(), held.state.appearanceKey(), "the one left looks like the person's puzzle");
-      interviews++;
-      total += asked;
-      most = Math.max(most, asked);
     }
+    assert.ok(most <= 9, `${interviews} interviews, at most ${most} questions`);
+    console.log(`${puzzle.name} misremembered last turn: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
   }
-  assert.ok(most <= 9, `${interviews} interviews, at most ${most} questions`);
-  console.log(`misremembered last turn: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
 });
 
 test("lost: a candidate's turns and its way back hold only turns the puzzle takes", () => {
@@ -169,41 +229,49 @@ test("lost: a candidate's turns and its way back hold only turns the puzzle take
 });
 
 test("lost: two stacked mistakes in a step's turns are found from a few answers", () => {
-  const rnd = random(3);
-  let interviews = 0, total = 0, most = 0;
-  for (let k = 0; k < 4; k++) {
-    const st = State.solved();
-    for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
-    const steps = solveSteps(st, "kinds");
-    const m = steps.findIndex((s, i) => i >= 4 && s.turns.length >= 8);
-    const at = st.clone();
-    for (const s of steps.slice(0, m)) for (const t of s.turns) applyTurn(at, t);
-    const turns = steps[m].turns;
-    const seen = new Set<string>();
-    const all = [...slipCandidates(at, turns, 0, seen), ...twoSlipCandidates(at, turns, 0, seen)];
-    const two = all.filter((c) => c.second);
-    for (let r = 0; r < 3; r++) {
-      const truth = two[rnd(two.length)];
-      const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
-      let group = holdAs(all, up, front);
-      const held = holdAs([truth], up, front)[0];
-      let asked = 0;
-      for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
-        group = narrow(group, q, answerOf(held.state, q)!);
-        asked++;
+  for (const puzzle of PUZZLES) {
+    const rnd = random(3);
+    let interviews = 0, total = 0, most = 0;
+    for (const scramble of [
+      "R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2",
+      "M F U2 L' B D R2 B' R F2 E U R' D2 F L",
+      "B U' F2 D2 L F R' U B L2 F' U2 D R' B2 L",
+      "D' R U2 F' M L' D2 B L U F' R2 B2 D R' F2",
+    ]) {
+      const at = State.solved(puzzle);
+      for (const t of parseAlg(scramble, puzzle)) assert.ok(applyTurn(at, t));
+      const original = solveSteps(at).flatMap((step) => step.turns).slice(0, 14);
+      // Back on track undoes the turns the person made after the first slip.
+      const retry = slipCandidates(at, original).find((c) => c.slip === "amount" && wayBack(c).length >= 8);
+      assert.ok(retry, `${puzzle.name}: ${scramble} gives a Back on track step with at least eight turns`);
+      const turns = wayBack(retry);
+      const recoverFrom = retry.state;
+      const seen = new Set<string>();
+      const all = [...slipCandidates(recoverFrom, turns, 0, seen), ...twoSlipCandidates(recoverFrom, turns, 0, seen)];
+      const two = all.filter((c) => c.second);
+      for (let r = 0; r < 3; r++) {
+        const truth = two[rnd(two.length)];
+        const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
+        let group = holdAs(all, up, front);
+        const held = holdAs([truth], up, front)[0];
+        let asked = 0;
+        for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
+          group = narrow(group, q, answerOf(held.state, q)!);
+          asked++;
+        }
+        assert.equal(group.length, 1);
+        assert.equal(group[0].state.appearanceKey(), held.state.appearanceKey());
+        const back = group[0].state.clone();
+        for (const t of wayBack(group[0])) assert.ok(applyTurn(back, t), "the way back takes only turns the puzzle makes");
+        assert.equal(back.appearanceKey(), recoverFrom.appearanceKey(), "and it returns to where the step began");
+        interviews++;
+        total += asked;
+        most = Math.max(most, asked);
       }
-      assert.equal(group.length, 1);
-      assert.equal(group[0].state.appearanceKey(), held.state.appearanceKey());
-      const back = group[0].state.clone();
-      for (const t of wayBack(group[0])) assert.ok(applyTurn(back, t), "the way back takes only turns the puzzle makes");
-      assert.equal(back.appearanceKey(), at.appearanceKey(), "and it returns to where the step began");
-      interviews++;
-      total += asked;
-      most = Math.max(most, asked);
     }
+    assert.ok(most <= 10, `${interviews} interviews, at most ${most} questions`);
+    console.log(`${puzzle.name} two stacked mistakes: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
   }
-  assert.ok(most <= 10, `${interviews} interviews, at most ${most} questions`);
-  console.log(`two stacked mistakes: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
 });
 
 test("lost: two stacked mistakes are found wherever the person stopped, when the last turn isn't known", () => {
@@ -223,14 +291,17 @@ test("lost: two stacked mistakes are found wherever the person stopped, when the
 test("lost: knowing the puzzle exactly, two slips are found wherever the person stopped, however they hold it", () => {
   // Codex's example for Continue search: made as R B' L' F' U2 R' D, two slips seven turns
   // apart, and stopped there; then held turned a quarter about the vertical.
+  for (const puzzle of PUZZLES) {
+    const start = State.solved(puzzle);
+    const turns = parseAlg("R' B' L' F' U2 R' D' U'", puzzle);
+    const target = State.solved(puzzle);
+    for (const t of parseAlg("R B' L' F' U2 R' D y", puzzle)) applyTurn(target, t);
+    const found = findAsHeld(twoSlips(start, turns, 0, null, turns.map((_, i) => i)), target);
+    assert.ok(found, puzzle.name);
+    assert.equal(found.last, 6, "stopped after turn 7");
+    assert.equal(found.state.appearanceKey(), target.appearanceKey(), "held as the puzzle is");
+  }
   const start = State.solved();
-  const turns = parseAlg("R' B' L' F' U2 R' D' U'", XCUBE);
-  const target = State.solved();
-  for (const t of parseAlg("R B' L' F' U2 R' D y", target.puzzle)) applyTurn(target, t);
-  const found = findAsHeld(twoSlips(start, turns, 0, null, turns.map((_, i) => i)), target);
-  assert.ok(found, "found");
-  assert.equal(found!.last, 6, "stopped after turn 7");
-  assert.equal(found!.state.appearanceKey(), target.appearanceKey(), "held as the puzzle is");
   // A search that finds nothing goes through every stop of a long step in reasonable time.
   const long = parseAlg("l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F'", start.puzzle);
   const t0 = performance.now();

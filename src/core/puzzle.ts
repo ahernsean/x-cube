@@ -171,6 +171,8 @@ export interface PuzzleDef<K extends string = string> {
   /** Unit-cube grid cells with axis-aligned faces, for direction-indexed helpers. */
   gridFaces: boolean;
   editableShape: boolean;
+  /** Spots where an extension may be absent, and the face that points away from the core. */
+  extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
   range: number;
   step: number;
@@ -421,6 +423,10 @@ export const XCUBE: PuzzleDef<Kind> = {
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
   flatView: true,
   editableShape: true,
+  extensionFaces: new Map(xCubeGrid.slotPos.flatMap((p, slot) => {
+    const axis = p.findIndex((c) => Math.abs(c) === xCubeGrid.range);
+    return axis < 0 ? [] : [[slot, axis * 2 + (p[axis] < 0 ? 1 : 0)]];
+  })),
   centerLabels: "face",
   turnButtons: ["U", "D", "F", "B", "L", "R", "f", "b", "l", "r", "u", "d", "M", "E", "S", "x", "y", "z"],
   stateCode: {

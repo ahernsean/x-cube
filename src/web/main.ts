@@ -27,7 +27,7 @@ import { GUIDE_PATHS, guidePaths, turnAngle as turnAngleOf, type GuideFace, type
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, narrow, slipCandidates, wayBack, type Answer, type Candidate, type Question } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, questionFace, questionSide, samePieceShape, shapeChoices, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -2226,6 +2226,11 @@ function frame(now?: number) {
     requestAnimationFrame(frame);
     return;
   }
+  if (now !== undefined && busyWork) {
+    const work = busyWork;
+    busyWork = null;
+    work();
+  }
   view3dSection ??= document.querySelector<HTMLElement>("[data-sec=view3d]");
   const wasMoving = fasterMotionOn && puzzleIsMoving();
   if (tween) {
@@ -2299,7 +2304,11 @@ function frame(now?: number) {
     showMarks();
     const view3dOpen = !view3dSection?.classList.contains("collapsed") || !WIDE.matches;
     shaderWarmup?.defer();
-    if (view3dOpen) updateCompass();
+    if (view3dOpen) {
+      updateCompass();
+      updateLostLandmark(viewKey);
+      drawLostCenterLabel(canvas);
+    }
     if (view3dOpen && sceneChanged) {
       prepareEnvironment?.();
       drawPuzzleView(camera);
@@ -2315,8 +2324,8 @@ function frame(now?: number) {
         if (highlight) drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio());
         if (selected !== null) drawOutline(camera, null, size.x, size.y, renderer.getPixelRatio(), drawnAt(edit!.shown, selected));
       }
-      drawPlacementCards();
     }
+    if (sceneChanged) drawPieceCards();
   }
   if (busy === "draw") {
     busy = "";
@@ -3379,9 +3388,11 @@ const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" 
  */
 const BUSY_DELAY_MS = 250;
 let busy: "" | "hold" | "draw" = "";
+let busyWork: (() => void) | null = null;
 /** The first notices and 3D view drawings in order ("show", "skip", "draw"), for the tests. */
 const busyLog: string[] = [];
-function showBusy(text: string) {
+function showBusy(text: string, work?: () => void) {
+  if (work) busyWork = work;
   if (busyLog.length < 20) busyLog.push("show");
   const pill = $("busy");
   pill.textContent = text;
@@ -4550,6 +4561,7 @@ function infoHelp(): string[] {
     gestures,
     labels,
     "<strong>During a solve step</strong>, only the pieces the step applies to keep their colors; gray ones end the step just as they started, and dark gray ones may end up anywhere. Each colored piece has a path from one of its stickers, in that sticker's color, to where that sticker will be, and a small copy of the piece flies along it. A solid path that ends in a ring: the piece ends up solved. A dashed path: it is passing through and moves again later. A solid path with no ring: a shape or core step moves it, and it is solved later.",
+    'If your puzzle goes another way, tap <span class="ui-name">Lost?</span>. Name the centers on top and facing you, then check the stickers marked by the ring. If pictures appear, choose the one that matches the piece marked by the halo. <span class="ui-name">Undo</span> goes back one answer. <span class="ui-name">Yes</span> loads the turns to get back on track when the puzzles match.',
   ];
 }
 let infoKey = "";
@@ -4613,7 +4625,7 @@ function debugInfo(): string {
       // Lost? under way: the solve's own turn list and step shown, and the answers given, which replay the interview.
       lost: (() => {
         const l = lost ?? lostEdit;
-        return l && { turns: formatAlg(l.saved.history, app.base.puzzle), cursor: l.saved.cursor, shown: l.saved.guide?.start ?? null, answers: l.log, editing: !!lostEdit };
+        return l && { turns: formatAlg(l.saved.history, app.base.puzzle), cursor: l.saved.cursor, shown: l.saved.guide?.start ?? null, answers: l.log, editing: !!lostEdit, shapeQuestions: l.shapeQuestions, orientCenters: l.orientCenters };
       })(),
       edit: edit?.placement ? {
         shape: encodeState(edit.shape),
@@ -4963,7 +4975,13 @@ function restoreDebug(json: string) {
       if (typeof d.solveTop === "string" && Object.hasOwn(COLOR_NAME, d.solveTop)) options.top = d.solveTop as Color;
       if (typeof d.solveTop === "number" && P.pieces[d.solveTop]?.kind === "center") options.top = d.solveTop;
     }
-    restoreSolve(options, d.steps, L ? () => restoreLost(d) : undefined);
+    restoreSolve(options, d.steps, L ? () => {
+      const step = lostStep();
+      const cursor = app.cursor;
+      runLostSearch(() => {
+        if (app.base === base && app.cursor === cursor && lostStep() === step) restoreLost(d);
+      });
+    } : undefined);
     if (typeof d.solveStartedAt === "number") solveStartedAt = d.solveStartedAt;
     // A finished solve's time ends at its last turn, not when it is put back.
     if (typeof d.solveEndedAt === "number") solveEndedAt = d.solveEndedAt;
@@ -4980,7 +4998,8 @@ function restoreDebug(json: string) {
 function restoreLost(d: any) {
   const L = d.lost;
   guide = trail.find((g) => g.start === L.shown) ?? null;
-  startLost();
+  const shapes = L.shapeQuestions;
+  startLost(shapes === "whole-piece" ? shapes : shapes === true || shapes === "missing-face" ? "missing-face" : "color-only", L.orientCenters === true);
   if (!lost) return setMessage("The solve is back, but Lost? couldn't be started again from it", "error");
   for (const a of L.answers) {
     if (!lost) break;
@@ -5337,10 +5356,19 @@ function bindUI() {
     const field = $("debug-text") as HTMLTextAreaElement;
     if (!field.readOnly && field.value.trim()) putBackDebug(field.value);
   });
-  $("lost").addEventListener("click", () => startLost());
+  $("lost").addEventListener("click", () => {
+    const step = lostStep();
+    if (step) runLostSearch(() => { if (lostStep() === step) startLost(); });
+  });
   $("lost-box").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-lost]");
-    if (b) answerLost(b.dataset.lost!);
+    if (!b) return;
+    const interview = lost;
+    const answer = b.dataset.lost!;
+    const phase = interview?.phase;
+    if (answer !== "cancel" && answer !== "undo" && (phase === "last" || phase === "front" || phase === "front-orientation")) {
+      runLostSearch(() => { if (lost === interview) answerLost(answer); });
+    } else answerLost(answer);
   });
   $("strip-next").addEventListener("click", () => nextStep());
   bindBigNext();
@@ -5363,7 +5391,11 @@ function bindUI() {
   bindViewTools();
   recordTaps();
   $("edit-start").addEventListener("click", () => endingSolve(() => startEdit()));
-  $("edit-done").addEventListener("click", () => endEdit(true));
+  $("edit-done").addEventListener("click", () => {
+    const interview = lostEdit;
+    if (interview) runLostSearch(() => { if (lostEdit === interview) endEdit(true); });
+    else endEdit(true);
+  });
   $("edit-cancel").addEventListener("click", () => endEdit(false));
   $("placement-close").addEventListener("click", () => selectPlacementSlot(null));
   $("placement-used").addEventListener("click", () => {
@@ -5780,15 +5812,18 @@ function renderPlacementPicker() {
   thumbnailView = "";
 }
 
-function drawPlacementCards() {
-  const slot = edit?.placement?.selected;
-  if (slot === undefined || slot === null) return;
+function drawPieceCards() {
+  const shapeQuestion = lost?.phase === "ask" && lost.question?.kind === "shape";
+  const picker = shapeQuestion || (lost && lostCenterSide(lost) !== null) ? $("lost-opts") : edit?.placement?.selected != null ? $("placement-list") : null;
+  if (!picker) return;
   const axis = pivot.quaternion;
   const q = [axis.x, axis.y, axis.z, axis.w].map((v) => v.toFixed(3)).join(",");
   if (thumbnailView === q) return;
   thumbnailView = q;
-  for (const card of $("placement-list").querySelectorAll<HTMLButtonElement>(".placement-card")) {
-    const faces = P.pieces[Number(card.dataset.piece)].faces;
+  for (const card of picker.querySelectorAll<HTMLButtonElement>(".placement-card")) {
+    const piece = P.pieces[Number(card.dataset.piece)];
+    const faces = piece.faces;
+    const gray = shapeQuestion && !(P.centerLabels === "two-color" && piece.kind === "center");
     const ori = ROTATIONS[Number(card.dataset.orientation)];
     const rotate = (p: Vec3) => new THREE.Vector3(...matVec(ori, p)).applyQuaternion(axis);
     const image = card.querySelector("canvas")!;
@@ -5818,7 +5853,7 @@ function drawPlacementCards() {
       if (n.z <= 0) return;
       fill(points[i], n.y > 0.15 ? "#465054" : "#22292c");
       if (face.sticker) {
-        const color = new THREE.Color(STICKER[face.sticker.color]);
+        const color = new THREE.Color(gray ? 0xb6b6b6 : STICKER[face.sticker.color]);
         color.multiplyScalar(0.72 + 0.28 * Math.max(0, 0.65 * n.y + 0.75 * n.z));
         fill(points[i], `#${color.getHexString()}`, 0.11);
       }
@@ -5920,21 +5955,29 @@ function drawPlacements(draft: PlacementEdit) {
     volumeOcclusion.clearPieces();
     volumePiecesReady = false;
   }
-  placedFaces = P.slotPos.map((p, s) => {
-    const rotation = ROTATIONS[draft.position.ori[s]];
-    return P.pieces[draft.position.occ[s]].faces.map(({ normal, vertices, sticker }) => {
+  placedFaces = placedFacesIn(draft.position);
+}
+
+function placedFacesIn(st: State): PlacedFace[][] {
+  return st.puzzle.slotPos.map((p, s) => {
+    const rotation = ROTATIONS[st.ori[s]];
+    return (st.puzzle.pieces[st.occ[s]]?.faces ?? []).map(({ normal, vertices, sticker }) => {
       const n = matVec(rotation, normal);
       const local = centroid(vertices);
       const middle = matVec(rotation, local);
       const center: Vec3 = [p[0] + middle[0], p[1] + middle[1], p[2] + middle[2]];
-      const radius = Math.min(...vertices.map((a, i) => {
-        const b = vertices[(i + 1) % vertices.length];
-        const edge = new THREE.Vector3(...subtract(b, a));
-        return edge.clone().cross(new THREE.Vector3(...subtract(local, a))).length() / edge.length();
-      }));
-      return { center, normal: n, offset: dot(n, center), radius: radius * 0.67, sticker };
+      return { center, normal: n, offset: dot(n, center), radius: faceRingRadius(vertices, local), sticker };
     });
   });
+}
+
+/** A ring around the middle of a polygon, inside its edges. */
+function faceRingRadius(vertices: readonly Vec3[], middle = centroid(vertices)): number {
+  return 0.67 * Math.min(...vertices.map((a, i) => {
+    const b = vertices[(i + 1) % vertices.length];
+    const edge = new THREE.Vector3(...subtract(b, a));
+    return edge.clone().cross(new THREE.Vector3(...subtract(middle, a))).length() / edge.length();
+  }));
 }
 
 function drawPlacementGlow(draft: PlacementEdit) {
@@ -5949,11 +5992,11 @@ function drawPlacementGlow(draft: PlacementEdit) {
 }
 
 /** Tests whether the segment to the face center enters another piece's solid. */
-function placedFaceView(slot: number, face: PlacedFace, eye: Vec3, minCos: number): number {
+function placedFaceView(slot: number, face: PlacedFace, eye: Vec3, minCos: number, solids = placedFaces): number {
   const ray = subtract(face.center, eye);
   const cosine = -dot(ray, face.normal) / Math.hypot(...ray);
   if (cosine < minCos) return -1;
-  for (const [s, solid] of placedFaces.entries()) {
+  for (const [s, solid] of solids.entries()) {
     if (s === slot) continue;
     let low = 0, high = 1 - 1e-5;
     for (const { normal, offset } of solid) {
@@ -6034,8 +6077,8 @@ function nextPlacementSpot() {
   if (duration > 0.1) goToView([view.x, view.y, view.z, view.w], NEXT_SPOT_MS_PER_QUARTER);
 }
 
-function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = []): any {
-  const faces = slots.flatMap((s) => placedFaces[s].filter((f, i) => f.sticker &&
+function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = [], solids = placedFaces): any {
+  const faces = slots.flatMap((s) => solids[s].filter((f, i) => f.sticker &&
     (!marks.length || marks.some((m) => m.slot === s && m.face === i))).map((f) => [s, f] as const));
   const views = [pivot.quaternion.clone(), ...Object.values(VIEWS).map((q) => new THREE.Quaternion(...q))];
   for (const s of slots) views.push(lookFrom(new THREE.Vector3(...P.slotPos[s])));
@@ -6044,7 +6087,7 @@ function bestPlacementView(slots: number[], marks: readonly { slot: number; face
   for (const q of views) {
     const eye = eyeFrom(q);
     const score = faces.reduce((sum, [s, face]) => {
-      const cos = placedFaceView(s, face, eye, 0.2);
+      const cos = placedFaceView(s, face, eye, 0.2, solids);
       return cos > 0 ? sum + 10 + cos : sum;
     }, 0);
     if (score > highest) (best = q), (highest = score);
@@ -6889,11 +6932,21 @@ interface Lost {
   last: number;
   /** The steps those turns are: every step back to back before the one Lost? was asked from, and that one. */
   steps: Guide[];
-  phase: "last" | "up" | "front" | "ask" | "confirm" | "giveup";
-  up: Color | null;
-  front: Color | null;
+  phase: "last" | "up" | "front" | "up-orientation" | "front-orientation" | "ask" | "confirm" | "giveup";
+  up: string | null;
+  front: string | null;
+  orientCenters: boolean;
+  upOrientation: number | null;
+  frontOrientation: number | null;
+  /** The last spot answered, used to keep the next questions near it. */
+  near: Question | null;
+  undo: LostAnswerSnapshot[];
   /** What the person told about their puzzle, as held: each answered sticker's color. */
-  known: { slot: number; dir: number; color: Color }[];
+  known: { question: Extract<Question, { kind: "color" }>; color: Color }[];
+  /** The placements confirmed by center shape answers after the grip questions. */
+  centers: { slot: number; id: number; ori: number }[];
+  /** The question policy that was used to record the answers. */
+  shapeQuestions: ShapeQuestions;
   /** The turns followed with no slip, held as the person holds the puzzle (once known): the puzzle shown while asking. */
   expected: Candidate;
   /** Why it gave up, in words (phase "giveup"). */
@@ -6907,6 +6960,13 @@ interface Lost {
   /** The turn list, the cursor, the steps so far and the step shown, as they were: Cancel and No go back to them. */
   saved: { history: Turn[]; cursor: number; trail: Guide[]; guide: Guide | null; guideLine: string };
 }
+interface LostAnswerSnapshot {
+  interview: Omit<Lost, "undo">;
+  history: Turn[];
+  cursor: number;
+  view: Quat;
+}
+
 let lost: Lost | null = null;
 /** The probe's pick of the person's puzzle, by the turns made. */
 let lostTruth: Candidate | null = null;
@@ -6914,12 +6974,17 @@ let lostMarker: any = null;
 
 /** The step Lost? asks about: the one shown, or else the newest of the solve. */
 function lostStep(): Guide | null {
-  if (!P.gridFaces || !solving || edit || lost) return null;
+  if (!solving || edit || lost) return null;
   const g = guide ?? trail[trail.length - 1] ?? null;
   return g && guideHolds(g) && g.step.turns.length ? g : null;
 }
 
-function startLost() {
+/** Give the delayed notice a frame before a search that may block the page. */
+function runLostSearch(work: () => void) {
+  if (!busyWork) showBusy("Looking for your puzzle…", work);
+}
+
+function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters = P.centerLabels === "two-color") {
   const g = lostStep();
   if (!g) return;
   resetViewZoom();
@@ -6944,7 +7009,14 @@ function startLost() {
     phase: g.step.turns.length > 1 ? "last" : "up",
     up: null,
     front: null,
+    orientCenters,
+    upOrientation: null,
+    frontOrientation: null,
+    near: null,
+    undo: [],
     known: [],
+    centers: [],
+    shapeQuestions,
     log: [],
     expected: slipCandidates(steps[0].from, turns)[0],
     why: "",
@@ -6962,7 +7034,11 @@ function startLost() {
 
 /** While Lost? asks, the turn list, the tabs, the other panels' controls and Undo are set aside (the view still tumbles). */
 function setLostLock(on: boolean) {
-  for (const id of ["dock", "tabs", "panel-start", "panel-turn", "panel-algs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = on;
+  for (const id of ["dock", "tabs", "undo", "puzzle-picker"]) $(id).inert = on;
+  // The disclosure headings still let the person arrange the panels on a wide screen.
+  for (const id of ["panel-start", "panel-turn", "panel-algs"]) {
+    for (const child of $(id).querySelectorAll<HTMLElement>(":scope > :not(.sec-head), :scope > .sec-head > :not(h2)")) child.inert = on;
+  }
   $("guide").classList.toggle("lost-on", on);
 }
 
@@ -6990,14 +7066,60 @@ function showCandidate(c: Candidate) {
 
 const LOST_ANSWER_NAME: Record<string, string> = { ...Object.fromEntries(Object.entries(COLORS).map(([c, v]) => [c, v.name[0].toUpperCase() + v.name.slice(1)])), black: "No sticker", yes: "Yes", no: "No, it's empty" };
 
+function lostCenterSide(l: Lost): number | null {
+  if (l.phase === "up-orientation") return 2;
+  if (l.phase === "front-orientation") return 4;
+  return null;
+}
+
+/** The placements the named center can take in this spot, as the puzzle is held. */
+function lostCenterChoices(slot: number) {
+  const id = app.current.occ[slot];
+  const { available } = placementChoices(placementDraft(app.current), slot);
+  return new Map(available.filter((p) => p.id === id).map((p) => [`o:${p.ori}`, p]));
+}
+
+function askLostCenter(l: Lost, side: number) {
+  const center = centerOnAxis(app.current, side)!;
+  l.phase = side === 2 ? "up-orientation" : "front-orientation";
+  l.question = { kind: "shape", slot: center.slot, side };
+  const view = lookFrom(new THREE.Vector3(...(side === 2 ? [0.28, 2, 0.7] : [0.3, 0.4, 2])));
+  goToView([view.x, view.y, view.z, view.w], LOST_VIEW_MS_PER_QUARTER);
+  placeLostMarker();
+}
+
+function undoLost(l: Lost) {
+  const previous = l.undo.pop();
+  if (!previous) return;
+  lost = { ...previous.interview, undo: l.undo };
+  app.history = previous.history;
+  jump(previous.cursor);
+  goToView(previous.view, LOST_VIEW_MS_PER_QUARTER);
+  placeLostMarker();
+  lostKey = "";
+  render();
+}
+
 function answerLost(a: string) {
   const l = lost;
   if (!l) return;
   if (a === "cancel") return cancelLost();
-  l.log.push(a);
+  if (a === "undo") return undoLost(l);
+  const { undo, ...interview } = l;
+  const view = tween?.to ?? pivot.quaternion;
+  undo.push({ interview, history: app.history, cursor: app.cursor, view: [view.x, view.y, view.z, view.w] });
+  l.log = [...l.log, a];
   if (a === "color") return lostToEdit(l.cands[0] ?? null);
+  if (a === "different-shape" && l.phase === "ask" && l.question?.kind === "color") {
+    const q = l.question;
+    if (shapeChoices(l.cands, q.slot).size < 2) return giveUpLost("The piece on your puzzle has a different shape there.");
+    showLostQuestion(l, { kind: "shape", slot: q.slot, side: questionSide(P, q) });
+    return render();
+  }
   if (a === "empty") return giveUpLost("Your puzzle has no piece there, and every way I looked at has one.");
-  if (a === "none") return giveUpLost("None of the ways I looked at gives your puzzle that color there.");
+  if (a === "none") return giveUpLost(l.question?.kind === "shape"
+    ? "None of the ways I looked at gives your puzzle that shape there."
+    : "None of the ways I looked at gives your puzzle that color there.");
   if (l.phase === "last") {
     const k = a === "unknown" ? -1 : Number(a.slice(2));
     if (a !== "unknown" && (!a.startsWith("t:") || !(k >= 0 && k < l.all.length))) return;
@@ -7005,10 +7127,10 @@ function answerLost(a: string) {
     showCandidate(l.expected);
     l.phase = "up";
   } else if (l.phase === "up") {
-    l.up = a as Color;
+    l.up = a;
     l.phase = "front";
   } else if (l.phase === "front") {
-    l.front = a as Color;
+    l.front = a;
     l.cands = holdAs(l.cands, l.up!, l.front);
     // The puzzle shown is the step's, held as the person holds theirs, so the spots asked about are where theirs are.
     const held = holdAs([l.expected], l.up!, l.front)[0];
@@ -7016,11 +7138,40 @@ function answerLost(a: string) {
       l.expected = held;
       showCandidate(held);
     }
-    nextLostQuestion();
+    if (l.orientCenters && l.cands.length) {
+      askLostCenter(l, 2);
+    } else nextLostQuestion();
+  } else if (lostCenterSide(l) !== null && l.question) {
+    const slot = l.question.slot;
+    const placement = lostCenterChoices(slot).get(a);
+    if (!placement) return;
+    const matching = l.cands.filter(({ state }) => state.ori[slot] === placement.ori);
+    if (!matching.length) return giveUpLost("The marked center sits differently in every position I found.");
+    l.cands = matching;
+    showCandidate(matching[0]);
+    if (l.phase === "up-orientation") {
+      l.upOrientation = placement.ori;
+      askLostCenter(l, 4);
+    } else {
+      l.frontOrientation = placement.ori;
+      l.near = l.question;
+      nextLostQuestion();
+    }
   } else if (l.phase === "ask" && l.question) {
     const q = l.question;
-    if (q.kind === "color" && a in COLORS) l.known.push({ slot: q.slot, dir: q.dir, color: a as Color });
+    if (q.kind === "shape" && !app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
+    if (q.kind === "color" && a in COLORS) l.known = [...l.known, { question: q, color: a as Color }];
+    if (l.orientCenters) l.near = q;
     l.cands = narrow(l.cands, q, a as Answer);
+    if (q.kind === "shape" && l.cands.length) {
+      if (!app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
+      const { slot } = q;
+      const id = app.current.occ[slot], ori = app.current.ori[slot];
+      if (P.centerLabels === "two-color" && P.pieces[id]?.kind === "center" &&
+          l.cands.every(({ state }) => state.occ[slot] === id && state.ori[slot] === ori)) {
+        l.centers = [...l.centers, { slot, id, ori }];
+      }
+    }
     l.asked++;
     nextLostQuestion();
   } else if (l.phase === "confirm") {
@@ -7033,11 +7184,10 @@ function answerLost(a: string) {
 /** Asks the next question, or, with one candidate left (or none to tell the rest apart), shows it. */
 function nextLostQuestion() {
   const l = lost!;
-  l.question = bestQuestion(l.cands);
-  if (l.question) {
-    l.phase = "ask";
-    lookAtSpot(l.question);
-  } else if (!l.cands.length) {
+  const q = bestQuestion(l.cands, l.shapeQuestions, l.near);
+  if (q) return showLostQuestion(l, q);
+  l.question = null;
+  if (!l.cands.length) {
     return giveUpLost("None of the ways I looked at fits your answers.");
   } else {
     l.phase = "confirm";
@@ -7045,6 +7195,20 @@ function nextLostQuestion() {
     resetViewZoom();
     goToView(VIEWS.home); // the whole puzzle, to compare with theirs
   }
+  placeLostMarker();
+}
+
+function showLostQuestion(l: Lost, q: Question) {
+  l.phase = "ask";
+  l.question = q;
+  const reference = l.cands[0];
+  if (q.kind === "shape" || isTiltedQuestion(q) && l.shapeQuestions === "whole-piece") {
+    if (!samePieceShape(app.current, reference.state, q.slot)) showCandidate(reference);
+  } else if (q.kind === "color" && isTiltedQuestion(q) && questionFace(app.current, q) === undefined) {
+    // Replays can point to a face that the puzzle shown lacks.
+    showCandidate(reference);
+  }
+  lookAtSpot(q);
   placeLostMarker();
 }
 
@@ -7063,19 +7227,70 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
 const LOST_VIEW_MS_PER_QUARTER = 1600;
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
 
-/**
- * A question put by how the person holds their puzzle: the side its spot is on and that
- * side's center color, then the question ("Look at your puzzle, not the screen. Over on
- * the right side, the one with a red center, what color is the sticker shown in the
- * ring?"). The centers' colors are the same in every candidate held that way.
- */
-function lostQuestionWords(l: Lost, q: Question): string {
-  const p = P.slotPos[q.slot];
-  const d = q.kind === "color" ? q.dir : DIRS.findIndex((v) => v.every((c, i) => c === (Math.abs(p[i]) === 2 ? Math.sign(p[i]) : 0)));
-  const c = d >= 0 ? centerColor(l.expected.state, d) : null;
+/** The closest colored center to the mark in the view used for this question. */
+function lostCenterLandmark(q: Question, view: any): string {
+  const known = lostKnown();
+  const solids = placedFacesIn(app.current);
+  const eye = eyeFrom(view);
+  const visibleStickers = (slot: number) => solids[slot].filter((face) =>
+    face.sticker && placedFaceView(slot, face, eye, 0.1, solids) > 0);
+  const project = (point: Vec3) => {
+    const screen = new THREE.Vector3(...point).applyQuaternion(view).add(pivot.position).project(camera);
+    return [screen.x * camera.aspect, screen.y];
+  };
+  const face = q.kind === "color" ? questionFace(app.current, q) : undefined;
+  const mark = face === undefined ? undefined : solids[q.slot][face];
+  if (mark && placedFaceView(q.slot, mark, eye, 0.1, solids) <= 0) return "";
+  const visible = mark ? [mark] : visibleStickers(q.slot);
+  if (!visible.length) return "";
+  const spot = project(centroid(visible.map((f) => f.center)));
+
+  let best: { name: string; dx: number; dy: number; distance: number } | null = null;
+  for (let d = 0; d < DIRS.length; d++) {
+    const center = centerOnAxis(app.current, d);
+    if (!center || center.slot === q.slot || known.get(center.piece.id)?.size !== center.colors.length) continue;
+    const faces = visibleStickers(center.slot);
+    if (!faces.length) continue;
+    const [x, y] = project(centroid(faces.map((f) => f.center)));
+    const dx = spot[0] - x, dy = spot[1] - y;
+    const distance = dx * dx + dy * dy;
+    if (!best || distance < best.distance) {
+      best = { name: center.colors.map((c) => COLOR_NAME[c]).join(" and "), dx, dy, distance };
+    }
+  }
+  if (!best) return "";
+  const { dx, dy, name } = best;
+  const horizontal = Math.abs(dx), vertical = Math.abs(dy);
+  const sideways = dx < 0 ? "to the left of" : "to the right of";
+  const height = dy < 0 ? "below" : "above";
+  const where = Math.max(horizontal, vertical) < 0.03 ? "near"
+    : horizontal < 0.65 * vertical ? height
+    : vertical < 0.65 * horizontal ? sideways
+    : `${height} and ${sideways}`;
+  return `${where} the ${name} center`;
+}
+
+function lostQuestionWords(q: Question): string {
+  if (q.kind === "shape" || P.centerLabels === "two-color" && q.kind === "color") {
+    const piece = P.pieces[app.current.occ[q.slot]];
+    const name = piece?.kind === "center" ? pieceStickerColors(piece).map((c) => COLOR_NAME[c]).sort().join(" and ") : "";
+    const landmark = name ? "" : lostCenterLandmark(q, tween?.to ?? pivot.quaternion);
+    if (q.kind === "shape") {
+      if (name) return `Which picture shows how the ${name} center sits on your puzzle?`;
+      const ask = "Which picture shows how the marked piece sits on your puzzle?";
+      return landmark ? `In this view, the halo is ${landmark}. ${ask}` : ask;
+    }
+    if (name) return `On your ${name} center, what color is the sticker shown in the ring?`;
+    const ask = "What color is the sticker at the circled spot on your puzzle?";
+    return landmark ? `In this view, the ring is ${landmark}. ${ask}` : ask;
+  }
+  const d = questionSide(P, q);
+  const colors = centerColors(app.current, d);
+  const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
-  if (d < 0 || !c) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
-  return `Look at your puzzle, not the screen. ${LOST_SIDES[d]}, the one with a ${COLOR_NAME[c].toLowerCase()} center, ${ask}`;
+  if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
+  const article = colors.length > 1 ? "the" : "a";
+  return `Look at your puzzle, not the screen. ${LOST_SIDES[d]}, the one with ${article} ${name} center, ${ask}`;
 }
 
 /** What a candidate's slip was, in words. */
@@ -7297,11 +7512,22 @@ function lostEditCancel(l: Lost) {
 
 /** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right. */
 function lookAtSpot(q: Question) {
-  const p = P.slotPos[q.slot];
-  const out: readonly number[] = q.kind === "color" ? DIRS[q.dir] : p.map((c) => (Math.abs(c) === 2 ? Math.sign(c) : 0));
+  const out = q.kind === "color" ? q.normal : DIRS[questionSide(P, q)];
   const v = new THREE.Vector3(...out).multiplyScalar(2).add(new THREE.Vector3(0.35, 0.45, 0.35));
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
-  const q4 = lookFrom(v);
+  let q4 = lookFrom(v);
+  if (q.kind === "shape") {
+    q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current));
+  }
+  if (q.kind === "color" && isTiltedQuestion(q)) {
+    const index = questionFace(app.current, q);
+    if (index !== undefined) {
+      const solids = placedFacesIn(app.current);
+      if (placedFaceView(q.slot, solids[q.slot][index], eyeFrom(q4), 0.2, solids) < 0) {
+        q4 = bestPlacementView([q.slot], [{ slot: q.slot, face: index }], solids);
+      }
+    }
+  }
   // As slowly as the slowest turn, so the person can follow which way the puzzle goes.
   resetViewZoom();
   goToView([q4.x, q4.y, q4.z, q4.w], LOST_VIEW_MS_PER_QUARTER);
@@ -7320,19 +7546,25 @@ function placeLostMarker() {
     disposeTree(lostMarker);
     lostMarker = null;
   }
-  const q = lost?.phase === "ask" ? lost.question : null;
+  const q = lost && (lost.phase === "ask" || lostCenterSide(lost) !== null) ? lost.question : null;
   if (!q) return;
   const group = new THREE.Group();
-  const mat = (color: number) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true });
   const p = new THREE.Vector3(...P.slotPos[q.slot]);
   if (q.kind === "color") {
-    const n = new THREE.Vector3(...DIRS[q.dir]);
-    for (const [r, w, c] of [[0.42, 0.075, 0x111111], [0.42, 0.045, 0xffffff]] as const) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, w, 10, 48), mat(c));
+    const n = new THREE.Vector3(...q.normal);
+    const index = questionFace(app.current, q);
+    const face = index === undefined ? undefined : P.pieces[app.current.occ[q.slot]].faces[index];
+    const tilted = isTiltedQuestion(q);
+    const shape = tilted && face ? guideFace(q.slot, app.current.ori[q.slot], face) : null;
+    const radius = shape && face ? faceRingRadius(face.vertices) : 0.42;
+    for (const [w, c] of [[0.075, 0x111111], [0.045, 0xffffff]] as const) {
+      const material = new THREE.MeshBasicMaterial({ color: c, depthTest: tilted, depthWrite: false, transparent: true });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, w * radius / 0.42, 10, 48), material);
       ring.renderOrder = 10 + (c === 0xffffff ? 1 : 0);
       group.add(ring);
     }
-    group.position.copy(p.add(n.clone().multiplyScalar(0.53)));
+    if (shape) group.position.set(...shape.point).addScaledVector(n, 0.012);
+    else group.position.copy(p.addScaledVector(n, 0.53));
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
   } else if (app.current.occ[q.slot] < 0) {
     // An empty spot: the Shape tool's glass box, larger, which the halo then outlines (`lostOutlined`).
@@ -7342,8 +7574,44 @@ function placeLostMarker() {
     group.position.copy(p);
   }
   group.userData.question = q;
+  if (q.kind === "shape" && P.centerLabels === "two-color" && P.pieces[app.current.occ[q.slot]]?.kind === "center") {
+    group.userData.centerSolids = placedFacesIn(app.current);
+  }
   lostMarker = group;
   pivot.add(group);
+}
+
+let lostLandmarkView = "";
+
+function lostSwatches(colors: readonly Color[]) {
+  return colors.map((color) => `<i aria-hidden="true" style="background:${colorCss(color)}"></i>`).join("");
+}
+
+/** Labels the marked center without guessing how its two stickers sit. */
+function drawLostCenterLabel(canvas: HTMLCanvasElement) {
+  const label = $("lost-center-label");
+  const q = lost?.question;
+  const solids: PlacedFace[][] | undefined = lostMarker?.userData.centerSolids;
+  if (!q || !solids) return void (label.hidden = true);
+  const piece = P.pieces[app.current.occ[q.slot]];
+  const colors = pieceStickerColors(piece);
+  if (lostKnown().get(piece.id)?.size === colors.length) return void (label.hidden = true);
+  const eye = eyeFrom(pivot.quaternion);
+  const faces = solids[q.slot].filter((face) => face.sticker && placedFaceView(q.slot, face, eye, 0.1, solids) > 0);
+  if (!faces.length) return void (label.hidden = true);
+  const [x, y] = toScreen(canvas, new THREE.Vector3(...centroid(faces.map((face) => face.center))));
+  setHtml(label, lostSwatches(colors));
+  label.style.left = `${Math.max(24, Math.min(canvas.clientWidth - 24, x))}px`;
+  label.style.top = `${Math.max(40, Math.min(canvas.clientHeight, y))}px`;
+  label.hidden = false;
+}
+
+/** Keep the landmark tied to the view once the person has finished moving it. */
+function updateLostLandmark(view: string) {
+  if (P.centerLabels !== "two-color" || lost?.phase !== "ask" || !lost.question ||
+      tween || drawingPointers.size || lostLandmarkView === view) return;
+  lostLandmarkView = view;
+  setText($("lost-q"), lostQuestionWords(lost.question));
 }
 
 /** The interview in the Solve panel: the question and an answer button for each answer some candidate gives. */
@@ -7353,13 +7621,16 @@ function renderLost() {
   box.hidden = !lost;
   if (!lost) return void (lostKey = "");
   const l = lost;
-  const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}`;
+  ($("lost-undo") as HTMLButtonElement).disabled = !l.undo.length;
+  const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
   if (key === lostKey) return;
   lostKey = key;
+  lostLandmarkView = "";
   let text = "";
   let answers: string[] = [];
-  const colors = P.colors;
-  const opposite = P.opposites;
+  const paired = P.centerLabels === "two-color";
+  const centerSide = lostCenterSide(l);
+  const centerPictures = centerSide !== null && l.question ? lostCenterChoices(l.question.slot) : null;
   if (l.phase === "last") {
     const g = l.steps[l.steps.length - 1];
     text = `Let's find where your puzzle went another way. Which turn of step ${g.index} did you make last? If you made them all, it's the last one.`;
@@ -7367,15 +7638,26 @@ function renderLost() {
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
-    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center color is on top?`;
-    answers = [...colors];
+    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center${paired ? "" : " color"} is on top?`;
+    answers = centerChoices(P);
   } else if (l.phase === "front") {
-    text = "Which center color faces you?";
-    answers = colors.filter((c) => c !== l.up && c !== opposite[l.up!]);
+    text = `Which center${paired ? "" : " color"} faces you?`;
+    answers = centerChoices(P, l.up);
+  } else if (centerPictures && l.question) {
+    const name = (centerSide === 2 ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
+    const side = centerSide === 2 ? "on top" : "in front";
+    text = `Keep holding your puzzle the same way. Which picture matches how the ${name} center sits ${side}?`;
+    answers = [...centerPictures.keys()];
   } else if (l.phase === "ask") {
     const q = l.question!;
-    text = lostQuestionWords(l, q);
-    answers = [...answersTo(l.cands, q), ...(q.kind === "color" ? [...(canBeEmpty(P, q.slot) ? ["empty"] : []), "none"] : [])];
+    text = lostQuestionWords(q);
+    const options = answersTo(l.cands, q);
+    const tilted = isTiltedQuestion(q);
+    answers = [
+      ...options.filter((a) => !tilted || a !== "black"),
+      ...(tilted ? ["different-shape"] : []),
+      ...(q.kind === "filled" ? [] : [...(canBeEmpty(P, q.slot) ? ["empty"] : []), "none"]),
+    ];
   } else if (l.phase === "giveup") {
     text = `I can't find how your puzzle got this way. ${l.why} Edit the puzzle on this screen to match yours, then tap Continue search, and I'll look again from there.`;
     answers = ["color"];
@@ -7385,22 +7667,39 @@ function renderLost() {
   }
   setText($("lost-q"), text);
   setText($("lost-count"), l.phase === "ask" ? `Question ${l.asked + 1}` : l.phase === "giveup" ? "Not found" : "");
+  const question = l.question;
+  const shapes: ReadonlyMap<string, { id: number; ori: number }> | null =
+    centerPictures ?? (question?.kind === "shape" && l.phase === "ask" ? shapeChoices(l.cands, question.slot) : null);
+  const tilted = isTiltedQuestion(question);
+  const twoChoices = answers.filter((a) => a !== "different-shape").length === 3;
+  $("lost-opts").classList.toggle("lost-shapes", !!shapes);
   setHtml($("lost-opts"), answers
-    .map((a) => {
+    .map((a, i) => {
+      const shape = shapes?.get(a);
+      if (shape) return `<button class="placement-card lost-shape" type="button" data-lost="${a}"
+        data-piece="${shape.id}" data-orientation="${shape.ori}" aria-label="${centerPictures ? "Orientation" : "Shape"} ${i + 1} of ${shapes!.size}">
+        <canvas width="160" height="120" aria-hidden="true"></canvas></button>`;
       if (a.startsWith("t:")) {
         const k = Number(a.slice(2));
         return `<button class="btn small lost-text lost-turn${k === l.all.length - 1 ? " primary" : ""}" data-lost="${a}">${turnName(l.all[k], l.from.puzzle)}</button>`;
       }
       if (a === "unknown") return `<span class="lost-break"></span><button class="btn small lost-text" data-lost="unknown">I don't know</button>`;
       if (a === "empty") return `<button class="btn small lost-text" data-lost="empty">No piece here</button>`;
-      if (a === "none") return `<button class="btn small lost-text" data-lost="none">None of these</button>`;
+      if (a === "different-shape") return `<button class="btn small lost-text" data-lost="different-shape">Different shape</button>`;
+      if (a === "none") return `<button class="btn small lost-text" data-lost="none">${(shapes || tilted) && twoChoices ? "Neither one" : "None of these"}</button>`;
       if (a === "color") return `<button class="btn small lost-text primary" data-lost="color">Edit puzzle</button>`;
+      if (paired && (l.phase === "up" || l.phase === "front")) {
+        const colors = [...a] as Color[];
+        const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
+        return `<button class="lost-swatch" data-lost="${a}">${lostSwatches(colors)}${name[0].toUpperCase()}${name.slice(1)}</button>`;
+      }
       if (a in COLORS) return `<button class="lost-swatch" data-lost="${a}" aria-label="${LOST_ANSWER_NAME[a as Answer]}"><i style="background:${colorCss(a as Color)}"></i>${LOST_ANSWER_NAME[a as Answer]}</button>`;
       if (a === "black") return `<button class="lost-swatch" data-lost="black" aria-label="No sticker"><i class="bare"></i>No sticker</button>`;
       const label = l.phase === "confirm" ? (a === "yes" ? "Yes" : "No") : LOST_ANSWER_NAME[a as Answer];
       return `<button class="btn small lost-text${l.phase === "confirm" && a === "yes" ? " primary" : ""}" data-lost="${a}">${label}</button>`;
     })
     .join(""));
+  if (shapes) thumbnailView = "";
 }
 
 /**
@@ -7776,7 +8075,6 @@ function refreshGuide() {
   // The paths show only before the step's first turn, so Show step applies only there.
   updateShowTarget();
   ($("guide-show") as HTMLButtonElement).disabled = !guide || plainStep(guide.step) || app.cursor !== guide.start;
-  $("lost").hidden = !P.gridFaces;
   ($("lost") as HTMLButtonElement).disabled = !lostStep() || playing || shuffling;
   renderLost();
   updateShowButton();
@@ -7826,27 +8124,31 @@ function lostKnown() {
   const l = lost;
   if (!l) return out;
   const st = app.current;
-  const put = (slot: number, dir: number, color: Color) => {
-    const id = st.occ[slot];
-    if (id < 0) return;
-    const local = ROT_DIR[ROT_INV[st.ori[slot]] * 6 + dir];
-    if (!st.colorAt(slot, dir)) return;
-    let faces = out.get(id);
-    if (!faces) out.set(id, faces = new Map());
-    faces.set(local, color);
+  const put = (piece: number, face: number, color: Color) => {
+    let faces = out.get(piece);
+    if (!faces) out.set(piece, faces = new Map());
+    faces.set(face, color);
   };
-  for (const [dir, color] of [[2, l.up], [4, l.front]] as const) {
-    if (!color) continue;
-    const v = DIRS[dir];
-    for (const k of [2, 1]) {
-      const s = P.slotAt([v[0] * k, v[1] * k, v[2] * k]);
-      if (s >= 0 && st.occ[s] >= 0 && isExposed(st, s, dir)) {
-        put(s, dir, color);
-        break;
-      }
-    }
+  for (const [dir, label, orientation] of [[2, l.up, l.upOrientation], [4, l.front, l.frontOrientation]] as const) {
+    if (!label || l.orientCenters && orientation === null) continue;
+    const center = centerOnAxis(st, dir);
+    if (!center || l.orientCenters && st.ori[center.slot] !== orientation) continue;
+    const order = [...label] as Color[];
+    center.piece.faces.forEach(({ sticker }, face) => {
+      if (sticker) put(center.piece.id, face, order[center.colors.indexOf(sticker.color)]);
+    });
   }
-  for (const k of l.known) put(k.slot, k.dir, k.color);
+  for (const { slot, id, ori } of l.centers) {
+    if (st.occ[slot] !== id || st.ori[slot] !== ori) continue;
+    P.pieces[id].faces.forEach(({ sticker }, face) => {
+      if (sticker) put(id, face, sticker.color);
+    });
+  }
+  for (const { question, color } of l.known) {
+    const face = questionFace(st, question);
+    const id = st.occ[question.slot];
+    if (face !== undefined && P.pieces[id].faces[face].sticker) put(id, face, color);
+  }
   return out;
 }
 
@@ -7876,11 +8178,11 @@ function drawGuide() {
     for (const c of P.pieces) {
       if (within && (guideFullColor || g!.focus.has(c.id))) continue;
       const level = within && g!.free.has(c.id) ? 2 : 1;
-      c.faces.forEach(({ sticker }) => {
+      c.faces.forEach(({ sticker }, face) => {
         if (!sticker) return;
         const { color, index: d } = sticker;
         // What the person told about their puzzle shows in its color.
-        const told = known?.get(c.id)?.get(d);
+        const told = known?.get(c.id)?.get(face);
         if (told && paintMaterial) {
           const look = { sticker: paintMaterial.sticker(told), tile: paintMaterial.tile(told) };
           for (const [mesh, mat] of [[stickerMesh3d[c.id]?.[d], look.sticker], [tileMesh[c.id]?.[d], look.tile]]) {
@@ -8478,8 +8780,8 @@ function haloMesh(kind: "glow") {
 
 /** What Lost?'s "Is there a piece here?" outlines: the piece in that spot, or the glass box in it. */
 function lostOutlined(): any {
-  const q = lost?.phase === "ask" ? lost.question : null;
-  if (q?.kind !== "filled" || !lostMarker) return null;
+  const q = lost && (lost.phase === "ask" || lostCenterSide(lost) !== null) ? lost.question : null;
+  if (!q || q.kind === "color" || !lostMarker) return null;
   const id = app.current.occ[q.slot];
   return id >= 0 ? meshes[id] : (lostMarker.children[0] ?? null);
 }
@@ -9776,7 +10078,7 @@ function installProbe() {
   (window as any).xcubeProbe = {
     /** The view's turn in progress: its length, and how far it turns, in quarter turns. */
     viewTurn: () => tween && { ms: tween.ms, quarters: tween.from.angleTo(tween.to) / (Math.PI / 2) },
-    idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running && !reflectionRestPending,
+    idle: () => !anim && !queue.length && !settle && !live && !tween && !zoomTween && !shapeAnim && !working && !planner.running && !reflectionRestPending && !busyWork,
     viewZoom: () => camera.zoom,
     /** A finished solve's celebration: confetti bursts so far, and whether the view is making its slow turn. */
     celebration: () => ({ bursts: confettiBursts, spinning: tween?.spin !== undefined }),
@@ -10351,14 +10653,28 @@ function installProbe() {
       lost && {
         phase: lost.phase,
         cands: lost.cands.length,
-        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[lost.question.dir]}` : `${P.slotName(lost.question.slot)}?`),
+        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[questionSide(P, lost.question)]}` : `${P.slotName(lost.question.slot)}?`),
         answers: [...document.querySelectorAll<HTMLElement>("#lost-opts [data-lost]")].map((b) => b.dataset.lost),
         marked: !!lostMarker,
         outlined: !!lostOutlined(),
         known: [...lostKnown().values()].reduce((total, faces) => total + faces.size, 0),
         text: $("lost-q").textContent,
-        gray: guideDimmed.filter((m) => stickerMesh3d.some((faces) => faces.includes(m))).length,
+        gray: P.pieces.reduce((total, piece) => total + piece.faces.filter(({ sticker }) =>
+          sticker && stickerMesh3d[piece.id]?.[sticker.index]?.material === grayMaterial?.(sticker.color, 1).sticker,
+        ).length, 0),
       },
+    /** The Lost? ring's center on screen and the sticker it marks. */
+    lostRing: () => {
+      const q = lost?.question;
+      if (!lostMarker || q?.kind !== "color") return null;
+      const face = questionFace(app.current, q);
+      if (face === undefined) return null;
+      const slot = P.slotName(q.slot);
+      const sticker = P.pieces[app.current.occ[q.slot]].faces[face].sticker;
+      if (!sticker) return null;
+      const point = pivot.localToWorld(lostMarker.position.clone());
+      return { ...probeScreen(point, canvas().getBoundingClientRect()), slot, face: sticker.index, normal: q.normal };
+    },
     /** Picks candidate i of those left as the person's puzzle (by the turns made), for lostAnswer to answer as. */
     lostPick: (i: number) => {
       lostTruth = lost?.phase === "up" || lost?.phase === "last" ? (lost.cands[i] ?? null) : null;
@@ -10372,7 +10688,12 @@ function installProbe() {
       if (l.phase === "up") return centerColor(lostTruth.state, 2);
       if (l.phase === "front") return centerColor(lostTruth.state, 4);
       const held = holdAs([lostTruth], l.up!, l.front!)[0].state;
-      if (l.phase === "ask") return answerOf(held, l.question!) ?? (held.occ[l.question!.slot] < 0 ? "empty" : "none");
+      if (lostCenterSide(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
+      if (l.phase === "ask") {
+        const answer = answerOf(held, l.question!);
+        if (answer === "black" && isTiltedQuestion(l.question)) return "different-shape";
+        return answer ?? (held.occ[l.question!.slot] < 0 ? "empty" : "none");
+      }
       return held.appearanceKey() === l.cands[0].state.appearanceKey() ? "yes" : "no";
     },
     painted: (slot: string, face: string) => edit?.colors[slotByName(slot) * 6 + COMPASS_FACES.indexOf(face)] ?? null,

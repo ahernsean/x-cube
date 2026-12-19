@@ -11,7 +11,7 @@ export function centerOnAxis(st: State, direction: number) {
     const piece = puzzle.pieces[st.occ[slot]];
     if (!piece) continue;
     const colors = pieceStickerColors(piece);
-    if (colors.length) return { piece, colors: colors.sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) };
+    if (colors.length) return { slot, piece, colors: colors.sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) };
   }
   return undefined;
 }
