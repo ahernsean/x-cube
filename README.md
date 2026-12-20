@@ -1,6 +1,6 @@
 # X-Cube simulator
 
-This file is for anyone using the puzzle, the Lab or the command line: how to hold the
+This file is for anyone using the puzzle or the Lab: how to hold the
 puzzle, the notation, slot names, where the Lab runs and the commands. **Agents (and
 anyone changing the code) also read [AGENTS.md](AGENTS.md)** for the vocabulary, the model,
 the piece kinds and the code map. Solving algorithms are in [ALGORITHMS.md](ALGORITHMS.md).
@@ -9,7 +9,6 @@ A simulator and algorithm-search toolkit for the X-Cube (Moving Parts, 2013): a 
 with 3x3 extensions on four sides that turn on their own only when complete.
 
 - `src/core/` is the engine (TypeScript, no dependencies). The CLI and the browser viewer share it.
-- `src/cli/xc.ts` is the command-line driver.
 - `src/web/` is the browser viewer ("X-Cube Lab"). It is built into one HTML file.
 - `test/` holds the tests. They encode the behavior confirmed on the physical puzzle.
 
@@ -42,7 +41,7 @@ Regulations, Article 12, version of April 1, 2026); `x` turns like `R`. `M`, `E`
 not in the Regulations; they are the usual names for the middle slices. No standard covers the X-Cube's
 extensions, so `r l u d f b` are this project's own.
 
-On the 3x3x3 (choose **Puzzle** in the Lab’s **Start** panel, or use `--puzzle cube3`), lowercase letters are refused. The WCA has no
+On the 3x3x3 (choose **Puzzle** in the Lab’s **Start** panel), lowercase letters are refused. The WCA has no
 lowercase wide turns (it reads `r` as `R`, Regulation E2c6+), and on the X-Cube `r` is an
 outer turn. The WCA's wide turns `Rw` (`R M'`, or `L x`) and `2Rw` (the same turn on a
 3x3x3, Regulation 12a2+) are accepted when typed, so standard algorithms paste as written;
@@ -66,7 +65,7 @@ In cycle output, `A -> B` means the piece that was in slot A is now in slot B.
 
 ## Where to run it
 
-X-Cube Lab runs in three places. The command-line tools run wherever Node.js does.
+X-Cube Lab runs in three places. 
 
 | | Saved states | Best for |
 |---|---|---|
@@ -121,15 +120,6 @@ Then open `http://<computer's IP address>:8000/` in Safari. On a Mac the IP addr
 System Settings → Wi-Fi → Details. The page is there only while the server runs. For the
 merged version, use GitHub Pages instead.
 
-### The command-line tools
-
-From the `x-cube` folder (examples are under [Commands](#commands)):
-
-```
-node src/cli/xc.ts show "R U R' U'"
-node src/cli/xc.ts show "U" --state "VLTM DWOP ..."   # start from a state code copied from the Lab
-```
-
 ### The checks CI runs
 
 ```
@@ -173,15 +163,6 @@ COVERAGE_DIR=coverage/browser node --test scripts/browser-tests.mjs   # open cov
 ```
 npm install
 npm test
-node src/cli/xc.ts show   "R' S' R b R' S R b'"   # status, flat view, cycles
-node src/cli/xc.ts steps  "R U R' U'"             # status after every turn
-node src/cli/xc.ts effect "[R' F' R, b]"          # which pieces moved
-node src/cli/xc.ts order  "R U"                   # repetitions until it looks the same
-node src/cli/xc.ts solve  "R U F' l"              # steps from that position to solved
-node src/cli/xc.ts solve  "R U F' l" --mode layers   # ... solving the outer pieces top to bottom
-node src/cli/xc.ts show "U" --from "R"            # start from solved + setup
-node src/cli/xc.ts show "U" --state "VLTM DWOP ..."        # start from a saved state code
-node src/cli/xc.ts show "R U M'" --puzzle cube3             # a traditional 3x3x3
 node scripts/build-web.ts                         # build dist/index.html and dist/x-cube-lab.html
 node --test scripts/browser-tests.mjs             # browser tests of the built Lab (needs Playwright;
                                                   # BROWSER=webkit for WebKit)
@@ -204,7 +185,7 @@ in its own step. On the X-Cube, longer shape and core corrections get checkpoint
 and cycle steps explain their setup, 3-cycle and undo.
 3x3x3 state codes are 24 letters, written after `C2:` (solved is `C2:NKID DJIB PENZ YRJU
 IMTM WLXQ`); like the X-Cube's, a typo is refused rather than read as another position.
-Loading a code selects its puzzle, including when passed to the CLI with `--state`.
+Loading a code selects its puzzle.
 
 Choose **Axis Cube** in the puzzle picker for the shape-changing puzzle with a tilted shell.
 Drag the 3D view to look around; use two fingers to spin and pinch to zoom, then tap the
@@ -213,7 +194,7 @@ twice as large. Use the **Turn** buttons or turn field to move the pieces.
 Its turn letters use the 3x3x3's mechanism, with each layer named for its two-color center.
 Shuffle, Undo, playback and saved positions work as on the other puzzles. Axis Cube state
 codes use a required `A2:` prefix and 24 letters, and keep each center's orientation.
-Use `--puzzle axis` on the command line.
+
 
 The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).
 
