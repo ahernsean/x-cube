@@ -257,9 +257,13 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         applyTurns(after, actions.flatMap((action) => action.effect));
         // Solved as a person sees it: in the frame the step finishes its layer in.
         const solved = (st: State, slot: number) => ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === frame;
-        const visible = puzzle.pieces.filter(({ kind }) => options.centerAlgorithms || kind !== "center").map(({ id }) => actual.occ.indexOf(id));
-        const effects = describeChanges(actual, after, visible, (id) => ids.includes(id), (_, slot) => solved(after, slot));
         const layer = stage.level < 0 ? DOWN : UP;
+        const layerCenter = stage.level === 0 ? undefined : centerOnAxis(state, layer)?.piece.id;
+        // The alignment turn carries the center too. Its rotation is visible in the guide.
+        const lessonFocus = stage.align && aroundCenter && layerCenter !== undefined ? [...ids, layerCenter] : ids;
+        const visible = puzzle.pieces.filter(({ kind }) => aroundCenter || kind !== "center").map(({ id }) => actual.occ.indexOf(id));
+        const effects = describeChanges(actual, after, visible, (id) => lessonFocus.includes(id),
+          (id, slot) => ids.includes(id) && solved(after, slot));
         const layerColor = options.followColor?.(state, layer);
         const color = centerName(state, layer);
         const label = stage.level === 0 ? stage.name : words.label(stage.name, color);
@@ -282,7 +286,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         // or else as the most of the layer's edges and corners are (the step's own on a tie).
         const layerPieces = stage.turnable ? STAGES.filter((s) => s.turnable && s.level === stage.level)
           .flatMap((s) => goal(s).ids.filter((id) => puzzle.pieces[id].kind === s.kind)) : [];
-        const topCenter = options.centerAlgorithms && stage.turnable ? centerOnAxis(state, layer)?.piece.id : undefined;
+        const topCenter = stage.turnable ? layerCenter : undefined;
         const lessonFrame = () => {
           if (!stage.turnable) return frame;
           const count = (f: number) => topCenter !== undefined
@@ -346,10 +350,9 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         // do with the step, and colored, they were taken for part of it.
         const matchCenters = stage.criterion === "solved" && (stage.kind === "edge" || stage.kind === "corner");
         const referenceCenters = layerColor && matchCenters ? [...new Set(ids.flatMap((id) => pieceStickerColors(puzzle.pieces[id])))] : [];
-        const named = !layerColor && matchCenters && stage.level !== 0 ? centerOnAxis(state, layer) : undefined;
-        const referenceCenterPieces = named ? [named.piece.id] : [];
+        const referenceCenterPieces = !layerColor && matchCenters && layerCenter !== undefined ? [layerCenter] : [];
         return { stage: stage.stage, label, referenceCenters, ...(referenceCenterPieces.length ? { referenceCenterPieces } : {}),
-          followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, puzzle), turns, lessons, lessonFocus: ids, lessonSolved,
+          followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, puzzle), turns, lessons, lessonFocus, lessonSolved,
           ...effects, parts: [{ name: "turns", turns: turns.length }], regrip: "" };
       };
     }
