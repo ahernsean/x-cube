@@ -33,7 +33,7 @@ turns them with the 24 rotations of a cube (`ROTATIONS` and `DIRS` in
    faces from `src/core/polyhedron.ts`, as the Axis Cube's come from `axisPieceFaces`.
 3. Add it to `PUZZLES`. The picker, the CLI's `--puzzle`, the state-code reader, the timing
    audit and the tests that loop over every puzzle pick it up from there.
-4. Write any new color names into `COLORS` and `COLOR_NAME`.
+4. Add any new color to `COLORS` (`COLOR_NAME` follows from it).
 
 ## Its state codes
 
