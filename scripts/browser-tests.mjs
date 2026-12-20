@@ -4945,6 +4945,93 @@ labTest("info: debug info records the last taps, and those from before a reload"
     `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
 });
 
+labTest("info: debug info put back gives the same debug info, on every puzzle", async ({ page, check, probe, settle, play }) => {
+  // Debug info is a restart dump: copied (A), put back, and copied again (B), A equals B, but
+  // for what changes by itself (the time, the device, the taps, the shaders' timings).
+  const changing = new Set(["at", "device", "taps", "earlierTaps", "shaderWarmup", "timingAudit"]);
+  const info = async () => JSON.parse(await probe("debugInfo"));
+  const roundTrip = async (what) => {
+    await settle();
+    const a = await info();
+    await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(a));
+    const differ = (b) => Object.keys({ ...a, ...b }).filter((k) => !changing.has(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    // Steps come back as plans reach them: wait until B equals A, or stops changing.
+    let b, last = "";
+    for (let k = 0; k < 40; k++) {
+      await settle();
+      b = await info();
+      const now = JSON.stringify(differ(b).map((key) => b[key]));
+      if (!differ(b).length || now === last) break;
+      last = now;
+      await page.waitForTimeout(250);
+    }
+    const off = differ(b);
+    check(!off.length, `${what}: the same after being put back${off.length ? " (" + off.map((k) => `${k}: ${JSON.stringify(a[k])} became ${JSON.stringify(b[k])}`).join("; ") + ")" : ""}`);
+    return b;
+  };
+  const startSolve = async () => {
+    await page.click('[data-tab="solve"]');
+    await page.click("#next-step");
+    await page.locator("#lost").waitFor({ state: "visible" });
+    await settle();
+  };
+  const stopSolve = async () => {
+    await page.evaluate(() => document.getElementById("guide-stop").click());
+    await page.evaluate(() => document.getElementById("confirm-yes")?.click());
+    await settle();
+  };
+  const boxes = () => page.$$eval("#history .step-box", (els) => els.length);
+
+  await play("R U R' F");
+  await startSolve();
+  await page.click("#fwd");
+  await roundTrip("an X-Cube solve part-way through a step");
+  await stopSolve();
+  const stopped = await roundTrip("an X-Cube solve that was stopped");
+  check(!stopped.solving && await boxes() === 1 && !(await page.evaluate(() => document.getElementById("guide").classList.contains("solving"))),
+    "a stopped solve's step is back in its box in the turn list, and the solve stays stopped");
+  await page.click('[data-tab="start"]');
+  await page.click("#edit-start");
+  await page.evaluate(() => document.querySelector('[data-paint="Y"]').click());
+  await roundTrip("an X-Cube edit opened after a solve was stopped");
+  await page.click("#edit-cancel");
+  await settle();
+
+  await page.selectOption("#puzzle-picker", "cube3");
+  await settle();
+  await play("R U R' F");
+  await startSolve();
+  await roundTrip("a 3x3x3 solve");
+  await stopSolve();
+  await roundTrip("a 3x3x3 solve that was stopped");
+
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await play("R U R' F");
+  await startSolve();
+  await roundTrip("an Axis Cube solve");
+  await page.click("#lost");
+  await settle();
+  if ((await probe("lost")).phase === "last") {
+    await page.locator("#lost-opts .lost-turn.primary").click();
+    await settle();
+  }
+  await probe("lostPick", 1);
+  for (let k = 0; k < 3 && (await probe("lost")).phase !== "confirm"; k++) {
+    await page.click(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`);
+    await settle();
+  }
+  await roundTrip("an Axis Cube's Lost? after a few answers");
+  await page.click('#lost-box [data-lost="cancel"]');
+  await settle();
+  await stopSolve();
+  await page.click('[data-tab="start"]');
+  await page.click("#edit-start");
+  await page.click("#placement-next");
+  await page.locator("#placement-list [data-piece]").first().click();
+  await roundTrip("an Axis Cube edit");
+});
+
 labTest("info: Paste debug info puts back an edit that isn't valid", async ({ page, check, probe, settle, gesture }) => {
   // An edit whose shape isn't valid has no state code; its debug info is the way back to it.
   await page.click("#edit-start");
@@ -7120,10 +7207,10 @@ labTest("session: a reload picks up a 3x3x3 solve, and an Axis Cube solve, Lost?
     await page.click("#resume-yes");
     await page.waitForFunction((b) => {
       const d = JSON.parse(window.xcubeProbe.debugInfo());
-      return d.base === b.base && (!b.solving || d.steps.length === b.steps.length) && !!d.lost === !!b.lost && !!d.edit === !!b.edit;
+      return d.base === b.base && d.steps.length === b.steps.length && !!d.lost === !!b.lost && !!d.edit === !!b.edit;
     }, before, { timeout: 30000 }).catch(async (e) => {
       const d = JSON.parse(await probe("debugInfo"));
-      throw new Error(`not restored: ${JSON.stringify({ base: [before.base, d.base], solving: before.solving, steps: [before.steps.length, d.steps.length], lost: [!!before.lost, !!d.lost], edit: [before.edit, d.edit] })}`);
+      throw new Error(`not restored: ${JSON.stringify({ base: [before.base, d.base], steps: [before.steps.length, d.steps.length], lost: [!!before.lost, !!d.lost], edit: [before.edit, d.edit] })}`);
     });
     await settle();
     return { before, after: JSON.parse(await probe("debugInfo")) };
