@@ -49,7 +49,7 @@ function main(argv: string[]) {
       const steps = [];
       for (let i = 0; i < turns.length; i++) {
         const r = applyTurns(st, [turns[i]]);
-        steps.push(r.ok ? { turn: i + 1, name: turnName(turns[i], puzzle), ok: true, status: status(st) } : { turn: i + 1, name: turnName(turns[i], puzzle), ok: false, error: r.error });
+        steps.push(r.ok ? { turn: i + 1, name: turnName(turns[i], puzzle), ok: true, status: status(st) } : { turn: i + 1, name: turnName(turns[i], puzzle), ok: false, error: r.error?.replace(/^turn 1 /, `turn ${i + 1} `) });
         if (!r.ok) break;
       }
       return { ...base, steps };

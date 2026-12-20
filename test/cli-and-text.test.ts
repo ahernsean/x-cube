@@ -77,6 +77,7 @@ test("cli: cycles, notation, steps, order and solve", () => {
   assert.equal(JSON.parse(xc("order", "R U", "--puzzle", "cube3").out).repetitions, 105);
   const steps = JSON.parse(xc("steps", "R f U").out).steps;
   assert.equal(steps.length, 2); assert.equal(steps[1].ok, false);
+  assert.match(steps[1].error, /^turn 2 \(f\): .*6\/9/);
   for (const puzzle of PUZZLES) assert.ok(JSON.parse(xc("solve", "R", "--puzzle", puzzle.id).out).steps.length);
   assert.equal(JSON.parse(xc("solve", "").out).solved, true);
 });
