@@ -460,7 +460,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 - `src/core/lost.ts`: the turns that could have led to a different position, the hold
   that matches the person's centers, and the piece face questions that tell the positions
   apart on every puzzle.
-- `src/cli/xc.ts`: command-line driver (see `README.md`, "Commands").
+- `src/cli/xc.ts`: agents’ tool with JSON output; see `.agents/skills/puzzle-analysis/SKILL.md`.
 - `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
   stickers with rounded corners.
 - `src/web/tuning.ts`: settings being tuned by eye (`tunable`: sliders, switches and menus), which the Debug panel lists.
@@ -1682,3 +1682,7 @@ context a cold reader doesn't have.
   once its feedback has been addressed, and handle CI failures.
 - Codex and Claude may both review pull requests. Treat a review finding as a claim to
   check: reproduce it, then fix it with a test or reply with the evidence that it's wrong.
+
+## Skills
+
+Skills live in `.agents/skills`; `.claude/skills` is a symlink to it.

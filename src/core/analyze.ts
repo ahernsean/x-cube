@@ -67,6 +67,7 @@ export interface PieceMove {
 export interface Effect {
   /** Cycles of slots, following where each piece went. */
   cycles: string[];
+  structuredCycles: { slots: string[]; closed: boolean }[];
   /** Pieces that stay in place but are rotated (and whose rotation is visible). */
   twisted: string[];
   /** Number of exposed grid faces whose color or presence differs. Zero outside the grid. */
@@ -102,6 +103,7 @@ export function effect(a: State, b: State): Effect {
   }
   // cycles over slots (only through occupied slots; a piece moving into an empty slot shows as a path)
   const cycles: string[] = [];
+  const structuredCycles: { slots: string[]; closed: boolean }[] = [];
   const done = new Set<number>();
   for (const start of next.keys()) {
     if (done.has(start)) continue;
@@ -115,6 +117,7 @@ export function effect(a: State, b: State): Effect {
     }
     const closed = cur === start;
     if (!closed) path.push(cur);
+    structuredCycles.push({ slots: path.map(slotName), closed });
     cycles.push(path.map(slotName).join(" -> ") + (closed ? " -> (back)" : ""));
   }
   let visibleChanges = 0;
@@ -128,7 +131,7 @@ export function effect(a: State, b: State): Effect {
       }
     }
   }
-  return { cycles, twisted, visibleChanges, shapeSame: a.shapeKey() === b.shapeKey(), moved };
+  return { cycles, structuredCycles, twisted, visibleChanges, shapeSame: a.shapeKey() === b.shapeKey(), moved };
 }
 
 // ---------------------------------------------------------------- text views

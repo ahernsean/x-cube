@@ -1,118 +1,79 @@
-// Command-line driver.
-//
-//   node src/cli/xc.ts show  "<alg>" [--from "<setup alg>"] [--state <code>]
-//   node src/cli/xc.ts steps "<alg>" [--from ...]      show status after each turn
-//   node src/cli/xc.ts effect "<alg>" [--from ...]     cycles / twists caused by alg
-//   node src/cli/xc.ts order "<alg>" [--from ...]      repeats until the start state looks the same
-//   node src/cli/xc.ts encode "<alg>"                  print a state code for solved + alg
-//   node src/cli/xc.ts solve "<alg>" [--state <code>] [--mode kinds|layers]
-//                                                      steps from the position after alg to solved
-//   --puzzle xcube|cube3|axis                          which puzzle (default from --state, otherwise xcube)
-
-import { effect, isHomeShape, netView, statusLine } from "../core/analyze.ts";
+// Agents' command-line tool. Output is JSON; see .agents/skills/puzzle-analysis/SKILL.md.
+import { effect, isHomeShape, isInShape, isSolved, netView, outerAvailability } from "../core/analyze.ts";
 import { formatAlg, parseAlg } from "../core/notation.ts";
 import { pieceStickerColors } from "../core/piece-faces.ts";
 import { COLOR_NAME, PUZZLES, State, XCUBE, applyTurns, turnName } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
 import { METHODS, planLessons } from "../core/solve.ts";
 
-function fail(msg: string): never {
-  console.error(msg);
-  process.exit(1);
+function fail(message: string): never { throw new Error(message); }
+function status(st: State) {
+  const outer = outerAvailability(st).map(([name, pieces]) => {
+    const of = st.puzzle.moves.find(move => move.name === name)!.slots.length;
+    return [name, { pieces, of, allowed: pieces === of }] as const;
+  });
+  return { ...(st.puzzle.shape.changes ? { shape: st.puzzle.shape.name } : {}), inShape: isInShape(st), homeShape: isHomeShape(st), tipped: !isHomeShape(st) && isInShape(st), solved: isSolved(st),
+    ...(outer.length ? { outerTurns: Object.fromEntries(outer) } : {}) };
 }
-
 function main(argv: string[]) {
-  const [cmd, alg = "", ...rest] = argv;
+  const [command, alg = "", ...rest] = argv;
   const args = new Map<string, string>();
   for (let i = 0; i < rest.length; i += 2) args.set(rest[i], rest[i + 1]);
-  if (!cmd) fail("usage: xc <show|steps|effect|order|encode|solve> \"<alg>\" [--from \"<alg>\"] [--state <code>] [--puzzle xcube|cube3|axis]");
+  if (!command) fail("usage: xc <show|steps|effect|order|encode|solve> <alg>");
   const coded = args.has("--state") ? decodeState(args.get("--state")!) : null;
   let puzzle = coded?.puzzle ?? XCUBE;
-  if (args.has("--puzzle")) {
-    const want = args.get("--puzzle");
-    puzzle = PUZZLES.find((p) => p.id === want) ?? fail(`unknown puzzle ${want} (use ${PUZZLES.map((p) => p.id).join(" or ")})`);
-  }
+  if (args.has("--puzzle")) puzzle = PUZZLES.find(p => p.id === args.get("--puzzle")) ?? fail(`unknown puzzle ${args.get("--puzzle")}`);
   if (coded && coded.puzzle !== puzzle) fail(`the state code is for ${coded.puzzle.name}`);
   const start = coded ?? State.solved(puzzle);
-  const turns = parseAlg(alg, start.puzzle);
+  const turns = parseAlg(alg, puzzle);
   if (args.has("--from")) {
-    const r = applyTurns(start, parseAlg(args.get("--from")!, start.puzzle));
-    if (!r.ok) fail(`setup failed: ${r.error}`);
+    const setup = applyTurns(start, parseAlg(args.get("--from")!, puzzle));
+    if (!setup.ok) fail(`setup failed: ${setup.error}`);
   }
+  const base = { ok: true, command, puzzle: puzzle.id, start: encodeState(start), alg: formatAlg(turns, puzzle), turns: turns.length };
   const st = start.clone();
-
-  switch (cmd) {
-    case "show":
-    case "effect": {
+  switch (command) {
+    case "show": case "effect": {
       const r = applyTurns(st, turns);
-      console.log(`alg: ${formatAlg(turns, start.puzzle)}  (${turns.length} turns)`);
-      if (!r.ok) console.log(`STOPPED: ${r.error}`);
-      console.log(statusLine(st));
-      if (cmd === "show") {
-        const listing = puzzle.gridFaces ? netView(st) : Array.from(st.occ, (id, slot) => {
-          const piece = puzzle.pieces[id];
-          const name = puzzle.slotName(slot);
-          return piece ? `${name}  ${piece.name}  orientation ${st.ori[slot]}  ${pieceStickerColors(piece).map((color) => COLOR_NAME[color]).join(", ")}`
-            : `${name}  empty`;
-        }).join("\n");
-        console.log("\n" + listing + "\n");
-      }
       const e = effect(start, st);
-      if (puzzle.gridFaces) console.log(`shape unchanged: ${e.shapeSame}; visible face changes: ${e.visibleChanges}`);
-      console.log(`pieces moved: ${e.moved.length}`);
-      for (const c of e.cycles) console.log("  cycle: " + c);
-      for (const t of e.twisted) console.log("  twisted in place: " + t);
-      break;
+      return { ...base, state: encodeState(st), stopped: r.ok ? null : { at: r.applied + 1, error: r.error }, status: status(st),
+        moved: e.moved, cycles: e.structuredCycles, twisted: e.twisted,
+        ...(puzzle.gridFaces ? { shapeSame: e.shapeSame, visibleChanges: e.visibleChanges } : {}),
+        ...(command === "show" ? { pieces: Array.from(st.occ, (id, slot) => {
+          const piece = puzzle.pieces[id];
+          return piece ? { slot: puzzle.slotName(slot), piece: piece.name, kind: piece.kind, orientation: st.ori[slot], colors: pieceStickerColors(piece).map(c => COLOR_NAME[c]) } : { slot: puzzle.slotName(slot), empty: true };
+        }), ...(puzzle.gridFaces ? { net: netView(st).split("\n") } : {}) } : {}) };
     }
     case "steps": {
+      const steps = [];
       for (let i = 0; i < turns.length; i++) {
         const r = applyTurns(st, [turns[i]]);
-        console.log(`${String(i + 1).padStart(3)} ${turnName(turns[i], st.puzzle).padEnd(3)} ${r.ok ? statusLine(st) : "BLOCKED: " + r.error}`);
+        steps.push(r.ok ? { turn: i + 1, name: turnName(turns[i], puzzle), ok: true, status: status(st) } : { turn: i + 1, name: turnName(turns[i], puzzle), ok: false, error: r.error?.replace(/^turn 1 /, `turn ${i + 1} `) });
         if (!r.ok) break;
       }
-      break;
+      return { ...base, steps };
     }
     case "order": {
-      const target = start.appearanceKey();
+      let repetitions: number | null = null;
       for (let n = 1; n <= 5000; n++) {
         const r = applyTurns(st, turns);
         if (!r.ok) fail(`repeat ${n}: ${r.error}`);
-        if (st.appearanceKey() === target) {
-          console.log(`looks identical to the start after ${n} repetitions`);
-          return;
-        }
+        if (st.appearanceKey() === start.appearanceKey()) { repetitions = n; break; }
       }
-      console.log("no return within 5000 repetitions");
-      break;
+      return { ...base, repetitions };
     }
-    case "encode": {
+    case "encode": case "solve": {
+      if (command === "solve" && !METHODS.has(puzzle)) fail("There is no solve guide for this puzzle.");
       const r = applyTurns(st, turns);
       if (!r.ok) fail(r.error!);
-      console.log(encodeState(st));
-      const shape = st.puzzle.shape;
-      if (shape.changes) console.log(isHomeShape(st) ? `(${shape.name})` : `(not ${shape.name})`);
-      break;
+      if (command === "encode") return { ...base, code: encodeState(st), ...(puzzle.shape.changes ? { homeShape: isHomeShape(st) } : {}) };
+      const mode = args.get("--mode") ?? "kinds";
+      if (mode !== "kinds" && mode !== "layers") fail(`unknown mode ${mode} (use kinds or layers)`);
+      const plan = [...planLessons(st, mode)];
+      return { ...base, mode, solved: plan.length === 0, steps: plan.map(s => ({ stage: s.stage, goal: s.goal, alg: s.alg, turns: s.turns.length, regrip: s.regrip, moved: s.moved.map(([a,b]) => [puzzle.slotName(a), puzzle.slotName(b)]), free: s.free.map(puzzle.slotName), lands: s.lands.map(puzzle.slotName) })), totalTurns: plan.reduce((n, s) => n + s.turns.length, 0) };
     }
-    case "solve": {
-      if (!METHODS.has(puzzle)) fail("There is no solve guide for this puzzle.");
-      const r = applyTurns(st, turns);
-      if (!r.ok) fail(r.error!);
-      let steps;
-      try {
-        const mode = args.get("--mode") ?? "kinds";
-        if (mode !== "kinds" && mode !== "layers") fail(`unknown mode ${mode} (use kinds or layers)`);
-        steps = [...planLessons(st, mode)];
-      } catch (e) {
-        fail((e as Error).message);
-      }
-      if (!steps.length) console.log("already solved");
-      steps.forEach((step, i) => console.log(`${String(i + 1).padStart(2)} ${step.stage.padEnd(13)} ${step.alg}\n                 ${step.goal}`));
-      if (steps.length) console.log(`${steps.reduce((n, step) => n + step.turns.length, 0)} turns in ${steps.length} ${steps.length === 1 ? "step" : "steps"}`);
-      break;
-    }
-    default:
-      fail(`unknown command ${cmd}`);
+    default: return fail(`unknown command ${command}`);
   }
 }
-
-main(process.argv.slice(2));
+try { console.log(JSON.stringify(main(process.argv.slice(2)), null, 2)); }
+catch (e) { console.log(JSON.stringify({ ok: false, error: (e as Error).message }, null, 2)); process.exitCode = 1; }
