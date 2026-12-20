@@ -2,8 +2,9 @@
 
 This file is for anyone using the puzzle or the Lab: how to hold the
 puzzle, the notation, slot names, where the Lab runs and the commands. **Agents (and
-anyone changing the code) also read [AGENTS.md](AGENTS.md)** for the vocabulary, the model,
-the piece kinds and the code map. Solving algorithms are in [ALGORITHMS.md](ALGORITHMS.md).
+anyone changing the code) also read [AGENTS.md](AGENTS.md)** for the vocabulary, the piece
+kinds and the working rules, and the skills in `.agents/skills` for the model, the code
+map and how each part of the Lab works. Solving algorithms are in [ALGORITHMS.md](ALGORITHMS.md).
 
 A simulator and algorithm-search toolkit for the X-Cube (Moving Parts, 2013): a 3x3x3
 with 3x3 extensions on four sides that turn on their own only when complete.

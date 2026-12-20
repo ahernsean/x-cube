@@ -1,0 +1,85 @@
+---
+name: code-map
+description: Where each part of the code lives and what it does, module by module (core, web, CLI, build, test sites). Use when looking for where something is implemented, or before a change that touches more than one module.
+---
+
+## Code map
+
+- `src/core/geometry.ts`: rotations, directions.
+- `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a grid,
+  the slots filled when solved, and the moves), states, applying turns. `XCUBE` is the
+  X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
+  slots and turn tables and supplies its own piece faces and colors. Every `State` carries its
+  `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle
+  too. The module's `PIECES`, `SLOT_POS` and `MOVE_DEFS` aliases belong to the X-Cube,
+  whose codes, shape editor and solve operations use them. The Lab reads the selected
+  definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
+  codes can switch it.
+  Each definition supplies its colors, opposite colors, center-label wording, flat
+  view availability, and whether its shape can be edited. The X-Cube also supplies its
+  extension spots and their away-facing directions for Lost? (`extensionFaces`).
+  `COLORS` holds the
+  shared names and screen values. The editor and solve method registries determine
+  whether their controls are offered.
+- `src/core/piece-faces.ts`: faces in each piece's solved frame, unit-cube grid faces,
+  and the precomputed appearance of the faces under each rotation.
+- `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
+  mechanism, and the Axis Cube's shape test.
+- `src/core/polyhedron.ts`: intersects half-spaces to generate the ordered polygon faces
+  of a convex solid.
+- `src/core/notation.ts`: parser and formatter.
+- `src/core/analyze.ts`: shape and solved tests, effect (cycles and twists), text face views,
+  flat-view rim data (`faceRimView`).
+- `src/core/algorithms.ts`: the known algorithms the Lab lists, each with an example position.
+- `src/core/edit.ts`: the Lab's editor: fitting sticker colors to real pieces
+  (`fitColors`) for the X-Cube and 3x3x3, and checking the Axis Cube's chosen pieces
+  and orientations (`fitPlacements`).
+- `src/core/edit-shape.ts`: the X-Cube shape editor (`draftTap` and the other shape draft functions).
+- `src/core/edit-common.ts`: draft state and helpers shared by the color and shape editors.
+- `src/core/edit-reachability.ts` computes the joint permutation parities and orientation
+  totals that a fixed-grid puzzle's turns allow. The 3x3x3 editor uses those constraints
+  to tell whether turns can reach the fitted colors.
+- `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
+  based on appearance (look-alike twins compare equal).
+- `src/core/solve.ts` selects the next stage operation and builds a plan of regrips and
+  checkpoints. The X-Cube method in `solve-xcube.ts` supplies its shape, core and outer
+  stages, turn sets, and commutators. The layer method in `solve-cube3.ts` supplies
+  shared layer goals and algorithms for the 3x3x3 and Axis Cube, anchored on the
+  starting center.
+- `src/core/solve-search.ts` searches stage coordinates by iterative deepening, builds
+  distance tables, and finds routes by breadth-first or easiest-first search. The stage
+  chooses the goal and the representation of the pieces it tracks.
+- `src/core/solve-ease.ts` applies the puzzle's turn weights, grip changes and visibility
+  costs. `solve-algorithms.ts` matches taught forms and builds checkpoints, and
+  `solve-cycles.ts` finds commutator setups and parity corrections.
+- `src/core/solve-effects.ts` reports where the guide's pieces go, which land solved, and
+  which stickers the paths can follow.
+- `src/web/guide-paths.ts`: the step guide's paths as curves in the puzzle's frame (`stickerPaths`:
+  which sticker each path follows, its route around the puzzle, an arc for one turn, a stem for
+  a piece that turns in place), made with three.js's math but no scene, so
+  `test/guide-paths.test.ts` checks the routes in Node; `main.ts` draws them.
+- `src/web/planner.ts`, `src/web/plan-worker.ts`: the step guide's plan of the whole solve, made
+  in a Web Worker.
+- `src/core/lost.ts`: the turns that could have led to a different position, the hold
+  that matches the person's centers, and the piece face questions that tell the positions
+  apart on every puzzle.
+- `src/cli/xc.ts`: agents’ tool with JSON output; see `.agents/skills/puzzle-analysis/SKILL.md`.
+- `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
+  stickers with rounded corners.
+- `src/web/tuning.ts`: settings being tuned by eye (`tunable`: sliders, switches and menus), which the Debug panel lists.
+- `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
+  updated as its layers turn.
+- `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
+  at rest; `src/web/glow-mesh.ts`: the flat view's sticker glow in three.js.
+- `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into
+  `dist/x-cube-lab.html` (published as a claude.ai artifact, which supplies the document
+  skeleton) and `dist/index.html` (a complete page, published to GitHub Pages at
+  https://ahernsean.github.io/x-cube/ by `.github/workflows/pages.yml` on every change to
+  `main`).
+- **Test site for each pull request:** `cloudflare-preview.yml` builds `dist/index.html` on
+  the pull request, with no secrets, and `cloudflare-publish.yml` (run from `main`)
+  publishes it to Cloudflare Pages on branch `pr-<number>`, at
+  `https://pr-<number>.ahernsean-x-cube-test.pages.dev`. The link shows on the pull request
+  as a "Test site" status in its checks, a comment updated on each push, and an annotation
+  on the build's check. `cloudflare-cleanup.yml` deletes the branch's deployments when the
+  pull request closes.
