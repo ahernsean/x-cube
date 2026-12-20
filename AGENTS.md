@@ -189,8 +189,9 @@ every operation, on every puzzle and device, including work that blocks the page
 ## Algorithms
 
 `ALGORITHMS.md` collects algorithms found or verified with the engine, each with the
-situation it solves, how to recognize it, and the test that checks it. Add new ones there,
-and to `src/core/algorithms.ts` (with an example position) so the Lab lists them.
+situation it solves, how to recognize it, and the test that checks it; `src/core/algorithms.ts`
+lists them in the Lab, each with an example position. The `add-algorithm` skill says how to
+add one.
 
 ## Solving method
 
@@ -595,7 +596,8 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   `savedAt`, `source`; the newest 20, `DEBUG_KEEP`), where an agent reads it with the
   artifact's database tools: the owner can say "look at the latest debug info" instead of
   pasting it ("Debug info copied, and saved for Claude at Nov 20, 2026, 1:19:52 AM", the
-  time as the saved copies' list gives it).
+  time as the saved copies' list gives it; the `debug-info` skill says how to read and
+  reproduce it).
   **Paste debug info**, beside it, puts the position, the view and the edit back, and a
   solve in progress with its steps (`restoreSolve`: the solver is deterministic, so each
   step comes again from a plan made from where it starts, in the order it was solved in;
@@ -713,7 +715,7 @@ hold Next step back, which replaces them), so Next step and
   Lab opens at the defaults, which is where a value settled on belongs. Debug info reports
   the changed ones (`tuning`) but Paste debug info doesn't set them. For a pull request
   that needs something tuned by eye, declare its settings with `tunable` rather than
-  building a panel of its own, and take out the ones settled before it merges (the lighting
+  building a panel of its own (the `tune-by-eye` skill), and take out the ones settled before it merges (the lighting
   and the step guide's paths were tuned there and are fixed now: `LIGHT`, and `GUIDE_PATHS`,
   which the probe's `setGuideSetting` changes for a test). The **FPS** switch (group Drawing,
   `debug.fps`) is there for good: a readout over the 3D view, beside Undo, over the edge
@@ -1594,66 +1596,29 @@ Never do any of these without an explicit instruction from the owner:
 - Name every test `<topic>: <what it checks>`, with a short lowercase topic shared by the
   tests of one area (`edit:`, `notation:`, `playback:`), so `--test-name-pattern="^topic:"`
   selects that area.
-- **Test locally only what you changed; let CI test the rest.** The full browser run takes
-  8 to 11 minutes per engine on one machine (CI splits it over five), which stalls
-  iterating with the owner. So:
-  - Before committing, run `npx tsc --noEmit` (fast) and only the tests that cover the code
-    you changed: one unit test file (`node --test test/edit.test.ts`), or one test by name
-    (`node --test --test-name-pattern="^edit:" test/*.test.ts`). For a Lab change, build
-    (`node scripts/build-web.ts`) and run the browser tests of the area you changed
-    (`node --test --test-name-pattern="^playback:" scripts/browser-tests.mjs`, with
-    `BROWSER=webkit` for WebKit), or check a behavior they don't cover yet with a short
-    Playwright script in your scratch space, at phone width (390 px) where layout is involved.
-  - Don't run the full `npm test` or `scripts/browser-tests.mjs` locally as a matter of
-    course, and never for code you didn't change, or after a merge from `main` with no
-    conflicts. Push, and let CI run everything.
-  - Use CI as your test runner: after pushing, read the check results (the GitHub tools give
-    the check runs and job logs) and fix what fails. Reproduce a CI failure locally with the
-    narrowest run that shows it, then show that same run passing.
-  - A push to a pull request cancels CI still running on its previous commit; that run's
-    `all checks` is then skipped (it runs only if the run wasn't cancelled), not failed.
-    A replaced run is part of the normal process, not a failure. When
-    a check result or any other CI notice is for a commit that is no longer the pull
-    request's head, say nothing about it to the owner: no report, no "nothing to act on",
-    no mention in a later summary. Check which commit it is for, and if it is superseded,
-    end the turn without comment. Only results on the current head are worth a message.
+- **Test locally only what you changed; let CI test the rest.** Before committing, run
+  `npx tsc --noEmit` and the tests that cover the code you changed, never the full run as a
+  matter of course; push, and use CI as the test runner. The `browser-tests` skill has the
+  commands, the container setup, how to write a browser test and how CI splits the work.
+- A push to a pull request cancels CI still running on its previous commit, and that run's
+  `all checks` is skipped, not failed. When a check result or any other CI notice is for a
+  commit that is no longer the pull request's head, say nothing about it to the owner: no
+  report, no "nothing to act on", no mention in a later summary. Only results on the
+  current head are worth a message.
 - CI (`.github/workflows/ci.yml`) runs the unit tests, the typecheck, and the build and
-  browser tests in Chromium and WebKit, each as its own check, all on Node 24 (the version
-  `package.json` requires). Keep it green. It reports coverage (unit tests, and browser
-  tests in Chromium) on each run's summary page; no minimum is enforced. When you add
-  a Lab behavior, test it in `scripts/browser-tests.mjs`, through the probe if it draws.
-  Each browser test (`labTest`) opens the Lab in its own browser context, so it must set
-  up everything it needs itself and can run alone. It runs with the device asking for
-  reduced motion, so turns and the view turning take no time; a test that checks something
-  while it moves (a turn part-way, a flying piece, a pause) passes `motion: true`. CI spreads
-  each engine's tests over five runners (`SHARD=i/n` runs the ith of n shares, about equal
-  in time by `scripts/browser-test-times.json`; refresh it from CI logs with
-  `scripts/browser-test-times.mjs` when the shards' times drift apart), and joins the Chromium shards' coverage (`scripts/merge-browser-coverage.mjs`). The `all checks` job is the
-  one a branch rule on `main` requires; renaming it means changing the rule.
-- **Publish the Lab early.** When your work includes publishing the Lab, publish as soon
-  as the change builds and its focused check passes. Don't wait for a commit, a pull
-  request or CI: the owner tries changes in the Lab before they are shared with others,
-  and rapid feedback is the point. If CI then fails, fix it and publish again. This says
-  when to publish, not that every change must be published: if the owner has said to hold
-  off (for example while another agent is publishing), wait until they say go.
+  browser tests in Chromium and WebKit. Keep it green. When you add a Lab behavior, test it
+  in `scripts/browser-tests.mjs`, through the probe if it draws.
+- **Publish the Lab early**, when your work includes publishing it: as soon as the change
+  builds and its focused check passes, unless the owner has said to hold off. The
+  `publish-lab` skill says how.
 - Library versions must be at least two weeks old.
 
 ### Safari is the main browser
 
 The owner uses the Lab mostly on an iPhone and iPad, where every browser is WebKit. A run
 that covers only Chromium has not tested the main engine; CI's WebKit check covers it on
-every push. Run WebKit locally only to reproduce a WebKit failure or to check a change
-that touches something engines differ on (layout, gestures, WebGL): install it with
-`npx playwright install --with-deps webkit`, then point your focused check at `webkit`.
-
-In a container without a GPU, Mesa's EGL and llvmpipe must be installed before you run
-the browser tests, as CI installs them: without them Chromium quietly draws with
-SwiftShader, and every test runs about ten times slower. In Claude Code cloud sessions
-`.claude/hooks/session-start.sh` installs them at the start of each session. Any other
-agent installs them when its container is created:
-`apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1-mesa-dri`.
-Run Chromium tests with `EXPECT_RENDERER=llvmpipe`, so the startup test fails if Chromium
-fell back anyway.
+every push. Check locally in WebKit what engines differ on (layout, gestures, WebGL); the
+`browser-tests` skill says how, and how to set up a container without a GPU.
 
 ### A screenshot is not evidence about width
 
@@ -1674,15 +1639,23 @@ context a cold reader doesn't have.
 - The description has a **Summary** section only, describing what changed and why.
 - Keep the title and description current with every push; never leave them describing
   only some of the commits.
-- When the environment supports GitHub event subscriptions, subscribe to pull request
-  activity and use those events to follow reviews and CI. Subscribe to each pull request's
-  GitHub notifications when available.
-- Respond directly in each pull request comment thread when considering its feedback.
-  Explain the fix or the evidence behind a different conclusion. Mark a thread resolved
-  once its feedback has been addressed, and handle CI failures.
-- Codex and Claude may both review pull requests. Treat a review finding as a claim to
-  check: reproduce it, then fix it with a test or reply with the evidence that it's wrong.
+- Follow it through review and CI to the end; the `pull-requests` skill says how, and
+  treats every review finding as a claim to check before acting on it.
 
 ## Skills
 
-Skills live in `.agents/skills`; `.claude/skills` is a symlink to it.
+Procedures live in skills, in `.agents/skills` (`.claude/skills` is a symlink to it, for
+Claude Code); an agent loads one when its description matches the task. This file keeps
+what every task needs; a skill, how to do one kind of task.
+
+- `puzzle-analysis`: check any fact about a position, turns or an algorithm with `xc`.
+- `browser-tests`: run the tests locally, set up a container for them, write a browser
+  test, read and fix CI, keep the shards even.
+- `pull-requests`: open a pull request and follow it through CI and review threads.
+- `debug-info`: read the debug info the owner sends, from the shared database or pasted,
+  and reproduce it in a browser.
+- `add-algorithm`: add an algorithm to the Lab's list and `ALGORITHMS.md`.
+- `tune-by-eye`: let the owner tune a setting in the Debug panel; read a timing audit.
+- `publish-lab`: update the Lab artifact for the owner to try.
+
+`test/skills.test.ts` checks each skill's name and description, and that the files it names exist.
