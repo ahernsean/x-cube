@@ -9,7 +9,7 @@ import { METHODS, planLessons } from "../core/solve.ts";
 function fail(message: string): never { throw new Error(message); }
 function status(st: State) {
   const outer = outerAvailability(st);
-  return { shape: st.puzzle.shape.changes ? st.puzzle.shape.name : "Cube shape", homeShape: isHomeShape(st), tipped: !isHomeShape(st) && isInShape(st), solved: isSolved(st),
+  return { ...(st.puzzle.shape.changes ? { shape: st.puzzle.shape.name } : {}), inShape: isInShape(st), homeShape: isHomeShape(st), tipped: !isHomeShape(st) && isInShape(st), solved: isSolved(st),
     ...(outer.length ? { outerTurns: Object.fromEntries(outer.map(([name, count]) => [name, count === 9])) } : {}) };
 }
 function main(argv: string[]) {

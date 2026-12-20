@@ -47,6 +47,18 @@ test("cli: all commands return JSON for all puzzles", () => {
   }
 });
 
+test("cli: status identifies the shape and whether it is present", () => {
+  const show = (alg: string, puzzle = "xcube") => JSON.parse(xc("show", alg, "--puzzle", puzzle).out).status;
+  assert.equal(show("R").shape, "X shape");
+  assert.equal(show("R").inShape, false);
+  assert.equal(show("U").inShape, true);
+  assert.equal(show("x").inShape, true);
+  assert.equal(show("x").tipped, true);
+  assert.equal("shape" in show("R", "cube3"), false);
+  assert.equal(show("R", "axis").shape, "Cube shape");
+  assert.equal(show("R", "axis").inShape, false);
+});
+
 test("cli: cycles, notation, steps, order and solve", () => {
   const show = JSON.parse(xc("show", "R' S' R b R' S R b'").out);
   assert.equal(show.moved.length, 3); assert.equal(show.cycles.length, 1);
