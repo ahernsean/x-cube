@@ -605,7 +605,7 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
 plans the others differently now; turns after the cursor that no restored step holds don't
 hold Next step back, which replaces them), so Next step and
   Lost? go on from there. A stopped solve's steps, still boxed in the turn list, come back
-  too, and the solve stays stopped. Copied, put back and copied again, debug info is the same,
+  too (and the one shown again from its tag, if any), and the solve stays stopped. Copied, put back and copied again, debug info is the same,
   but for what changes by itself (the time, the device, the taps, the shaders' timings); a
   browser test checks it on every puzzle. Debug info is a restart dump: saved during Lost?, it also holds
   the solve's own turn list, cursor and shown step (the list shown then is a guess at the

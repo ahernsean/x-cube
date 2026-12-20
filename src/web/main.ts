@@ -5150,7 +5150,9 @@ function restoreNext() {
     planner.stop();
     solving = false;
     activeSolve = null;
-    guide = null;
+    // A step shown again from its tag after the stop stays shown.
+    guide = r.shown && guideHolds(r.shown) ? r.shown : null;
+    scrollToStep = !!guide;
     drawGuide();
     render();
     return r.then?.();

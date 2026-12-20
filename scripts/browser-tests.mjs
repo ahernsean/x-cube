@@ -4991,6 +4991,12 @@ labTest("info: debug info put back gives the same debug info, on every puzzle", 
   const stopped = await roundTrip("an X-Cube solve that was stopped");
   check(!stopped.solving && await boxes() === 1 && !(await page.evaluate(() => document.getElementById("guide").classList.contains("solving"))),
     "a stopped solve's step is back in its box in the turn list, and the solve stays stopped");
+  // A stopped solve's step can be shown again from its tag, the solve still stopped.
+  await page.click("#history .step-tag");
+  await settle();
+  const tapped = await roundTrip("a stopped solve's step shown again from its tag");
+  check(!tapped.solving && tapped.steps[0]?.shown && await page.$$eval("#history .step-box.on", (els) => els.length) === 1,
+    `the step shown again is back and marked, the solve still stopped (${JSON.stringify(tapped.steps)})`);
   // Once its steps are back, nothing goes on planning the rest of a stopped solve (from a fresh
   // page, as after a reload, so no plan made before is at hand).
   await page.reload();
