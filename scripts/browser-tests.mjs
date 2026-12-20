@@ -7609,6 +7609,55 @@ labTest(
 );
 
 labTest(
+  "saved states: a 3x3x3 and an Axis Cube position and algorithm are kept with their own puzzle and load it back",
+  async ({ page, check, play, probe, settle, turnList, counter }) => {
+    const kept = {};
+    for (const id of ["cube3", "axis"]) {
+      await page.selectOption("#puzzle-picker", id);
+      await settle();
+      await play("R U");
+      kept[id] = JSON.parse(await probe("debugInfo")).current;
+      await page.click('[data-tab="start"]');
+      await page.fill("#save-name", `${id} save`);
+      await page.click("#save");
+      await page.click('[data-tab="algs"]');
+      await page.fill("#alg-name", `${id} alg`);
+      await page.click("#alg-save");
+      await page.evaluate(() => document.getElementById("reset").click());
+      await page.evaluate(() => document.getElementById("confirm-yes")?.click());
+      await settle();
+    }
+    check(kept.cube3.startsWith("C2:") && kept.axis.startsWith("A2:"), `each position is kept as its puzzle's code (${kept.cube3}, ${kept.axis})`);
+    await page.selectOption("#puzzle-picker", "xcube");
+    await settle();
+    await page.click('[data-tab="start"]');
+    const rows = await page.$$eval("#saved-list li", (lis) => lis.map((li) => li.querySelector(".saved-name")?.textContent + " / " + (li.querySelector(".saved-main .hint")?.textContent ?? "")));
+    check(rows.includes("cube3 save / 3x3x3") && rows.includes("axis save / Axis Cube"), `saved states name another puzzle beside their names (${rows.join("; ")})`);
+    const load = (name) => page.evaluate((n) => [...document.querySelectorAll("#saved-list li")].find((li) => li.querySelector(".saved-name")?.textContent === n).querySelector("[data-load]").click(), name);
+    for (const id of ["cube3", "axis"]) {
+      await load(`${id} save`);
+      await settle();
+      const now = { puzzle: await page.inputValue("#puzzle-picker"), current: JSON.parse(await probe("debugInfo")).current, base: await page.$eval("#base-label", (e) => e.textContent) };
+      check(now.puzzle === id && now.current === kept[id] && now.base === `${id} save`, `loading the ${id} save selects its puzzle and position (${JSON.stringify(now)})`);
+    }
+    const algs = () => page.$$eval("#known-list .saved-name", (els) => els.map((e) => e.textContent));
+    await page.click('[data-tab="algs"]');
+    const onAxis = await algs();
+    check(onAxis.includes("axis alg") && !onAxis.includes("cube3 alg"), `the Axis Cube lists its own saved algorithm and not the 3x3x3's (${onAxis.join("; ")})`);
+    const mine = await page.evaluate(() => [...document.querySelectorAll("#known-list li")].find((li) => li.textContent.includes("axis alg"))?.querySelector("[data-alg-load]")?.dataset.algLoad);
+    await page.click(`[data-alg-load="${mine}"]`);
+    await settle();
+    const loaded = { puzzle: await page.inputValue("#puzzle-picker"), alg: await turnList(), counter: await counter() };
+    check(loaded.puzzle === "axis" && loaded.alg === "R U" && loaded.counter === "0/2", `the Axis Cube algorithm loads back with its turns unplayed (${JSON.stringify(loaded)})`);
+    await page.selectOption("#puzzle-picker", "cube3");
+    await settle();
+    const onCube3 = await algs();
+    check(onCube3.includes("cube3 alg") && !onCube3.includes("axis alg"), `the 3x3x3 lists its own (${onCube3.join("; ")})`);
+  },
+  onThisDevice,
+);
+
+labTest(
   "saved states: a failed device save is reported, not listed",
   async ({ page, check }) => {
     const full = await deviceSave(page);
