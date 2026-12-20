@@ -4966,7 +4966,9 @@ function restoreDebug(json: string) {
   // A copy without answers uses the method defaults for this solve.
   const answers = readSolveAnswers(P, d.solveAnswers);
   if (d.solveAnswers != null) keepSolveAnswers(P, answers);
-  if (METHODS.has(P) && d.solving && (!d.edit || L) && Array.isArray(d.steps) && d.steps.length) {
+  // A stopped solve's steps stay in the turn list, so they come back too, with the solve still
+  // stopped, and then an edit opened since.
+  if (METHODS.has(P) && (!d.edit || !d.solving || L) && Array.isArray(d.steps) && d.steps.length) {
     const start = app.base.clone();
     const first = Number.isInteger(d.steps[0]?.start) ? d.steps[0].start : app.cursor;
     applyTurns(start, app.history.slice(0, first));
@@ -4981,7 +4983,7 @@ function restoreDebug(json: string) {
       runLostSearch(() => {
         if (app.base === base && app.cursor === cursor && lostStep() === step) restoreLost(d);
       });
-    } : undefined);
+    } : d.edit && EDITOR_RULES.has(P) ? () => restoreEdit(d.edit) : undefined, !d.solving);
     if (typeof d.solveStartedAt === "number") solveStartedAt = d.solveStartedAt;
     // A finished solve's time ends at its last turn, not when it is put back.
     if (typeof d.solveEndedAt === "number") solveEndedAt = d.solveEndedAt;
@@ -5061,15 +5063,16 @@ function readPlacementEdit(shape: State, saved: any): PlacementEdit | null {
 
 /** A solve from debug info, being given back a step at a time as plans reach each step's start (`restoreSolve`). */
 type SavedStep = { index: number; stage: string; start: number; alg: string; shown?: boolean };
-let restoring: { steps: SavedStep[]; total: number; got: number; shown: Guide | null; planned: Set<string>; then?: () => void } | null = null;
+let restoring: { steps: SavedStep[]; total: number; got: number; shown: Guide | null; planned: Set<string>; then?: () => void; stopped?: boolean } | null = null;
 
 /**
  * Puts a solve from debug info back: the guide's steps, each in its box in the turn list,
  * with the one shown. The solver is deterministic, so each step comes again from a plan made
  * from where it starts, in the order it was solved in; a step that doesn't (one Lost? made
- * to undo a slip, which no plan has) keeps its turns without a box.
+ * to undo a slip, which no plan has) keeps its turns without a box. A solve that was stopped
+ * (`stopped`) gets its steps' boxes back and stays stopped, as Stop solving leaves them.
  */
-function restoreSolve(options: PlanOptions, steps: SavedStep[], then?: () => void) {
+function restoreSolve(options: PlanOptions, steps: SavedStep[], then?: () => void, stopped = false) {
   activeSolve = options;
   solving = true;
   solveStartedAt = solveEndedAt = null;
@@ -5077,7 +5080,7 @@ function restoreSolve(options: PlanOptions, steps: SavedStep[], then?: () => voi
   // A solve restored already finished isn't celebrated again.
   celebrated = nothingToSolve();
   const fit = steps.filter((s) => Number.isInteger(s.start) && s.start >= 0 && s.start <= app.history.length && typeof s.alg === "string");
-  restoring = { steps: fit, total: steps.length, got: 0, shown: null, planned: new Set(), then };
+  restoring = { steps: fit, total: steps.length, got: 0, shown: null, planned: new Set(), then, stopped };
   restoreNext();
 }
 
@@ -5142,6 +5145,18 @@ function restoreNext() {
     r.steps.shift();
   }
   restoring = null;
+  if (r.stopped) {
+    // As Stop solving does: the rest of a stopped solve isn't planned.
+    planner.stop();
+    solving = false;
+    activeSolve = null;
+    // A step shown again from its tag after the stop stays shown.
+    guide = r.shown && guideHolds(r.shown) ? r.shown : null;
+    scrollToStep = !!guide;
+    drawGuide();
+    render();
+    return r.then?.();
+  }
   guide = r.shown && guideHolds(r.shown) ? r.shown : null;
   scrollToStep = !!guide;
   drawGuide();
@@ -10094,6 +10109,7 @@ function installProbe() {
     },
     /** Where the step guide's plan is made ("worker" or "page"), and making it on the page from now on. */
     planWhere: () => planner.where,
+    planRunning: () => planner.running,
     planInPage: () => void (planner.inPage = true),
     /** Model sticker and measured curve at each end of a path. */
     guideEndpoints: () => (guide?.arrows ?? []).filter((p) => (p.face >= 0 || p.outward) && !p.twist).map((p) => {

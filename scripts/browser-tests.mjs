@@ -4945,6 +4945,108 @@ labTest("info: debug info records the last taps, and those from before a reload"
     `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
 });
 
+labTest("info: debug info put back gives the same debug info, on every puzzle", async ({ page, check, probe, settle, play }) => {
+  // Debug info is a restart dump: copied (A), put back, and copied again (B), A equals B, but
+  // for what changes by itself (the time, the device, the taps, the shaders' timings).
+  const changing = new Set(["at", "device", "taps", "earlierTaps", "shaderWarmup", "timingAudit"]);
+  const info = async () => JSON.parse(await probe("debugInfo"));
+  const roundTrip = async (what) => {
+    await settle();
+    const a = await info();
+    await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(a));
+    const differ = (b) => Object.keys({ ...a, ...b }).filter((k) => !changing.has(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    // Steps come back as plans reach them: wait until B equals A, or stops changing.
+    let b, last = "";
+    for (let k = 0; k < 40; k++) {
+      await settle();
+      b = await info();
+      const now = JSON.stringify(differ(b).map((key) => b[key]));
+      if (!differ(b).length || now === last) break;
+      last = now;
+      await page.waitForTimeout(250);
+    }
+    const off = differ(b);
+    check(!off.length, `${what}: the same after being put back${off.length ? " (" + off.map((k) => `${k}: ${JSON.stringify(a[k])} became ${JSON.stringify(b[k])}`).join("; ") + ")" : ""}`);
+    return b;
+  };
+  const startSolve = async () => {
+    await page.click('[data-tab="solve"]');
+    await page.click("#next-step");
+    await page.locator("#lost").waitFor({ state: "visible" });
+    await settle();
+  };
+  const stopSolve = async () => {
+    await page.evaluate(() => document.getElementById("guide-stop").click());
+    await page.evaluate(() => document.getElementById("confirm-yes")?.click());
+    await settle();
+  };
+  const boxes = () => page.$$eval("#history .step-box", (els) => els.length);
+
+  // Scrambled far enough that the plan is still being made when the first step comes back.
+  await play("R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2");
+  await startSolve();
+  await page.click("#fwd");
+  await roundTrip("an X-Cube solve part-way through a step");
+  await stopSolve();
+  const stopped = await roundTrip("an X-Cube solve that was stopped");
+  check(!stopped.solving && await boxes() === 1 && !(await page.evaluate(() => document.getElementById("guide").classList.contains("solving"))),
+    "a stopped solve's step is back in its box in the turn list, and the solve stays stopped");
+  // A stopped solve's step can be shown again from its tag, the solve still stopped.
+  await page.click("#history .step-tag");
+  await settle();
+  const tapped = await roundTrip("a stopped solve's step shown again from its tag");
+  check(!tapped.solving && tapped.steps[0]?.shown && await page.$$eval("#history .step-box.on", (els) => els.length) === 1,
+    `the step shown again is back and marked, the solve still stopped (${JSON.stringify(tapped.steps)})`);
+  // Once its steps are back, nothing goes on planning the rest of a stopped solve (from a fresh
+  // page, as after a reload, so no plan made before is at hand).
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+  await page.evaluate(() => document.getElementById("resume-no").click());
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(stopped));
+  await page.waitForFunction(() => document.querySelectorAll("#history .step-box").length === 1 && !document.getElementById("guide").classList.contains("solving"), null, { timeout: 30000 });
+  check(!(await probe("planRunning")), "once a stopped solve's steps are back, the rest of it isn't planned");
+  await page.click('[data-tab="start"]');
+  await page.click("#edit-start");
+  await page.evaluate(() => document.querySelector('[data-paint="Y"]').click());
+  await roundTrip("an X-Cube edit opened after a solve was stopped");
+  await page.click("#edit-cancel");
+  await settle();
+
+  await page.selectOption("#puzzle-picker", "cube3");
+  await settle();
+  await play("R U R' F");
+  await startSolve();
+  await roundTrip("a 3x3x3 solve");
+  await stopSolve();
+  await roundTrip("a 3x3x3 solve that was stopped");
+
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  await play("R U R' F");
+  await startSolve();
+  await roundTrip("an Axis Cube solve");
+  await page.click("#lost");
+  await settle();
+  if ((await probe("lost")).phase === "last") {
+    await page.locator("#lost-opts .lost-turn.primary").click();
+    await settle();
+  }
+  await probe("lostPick", 1);
+  for (let k = 0; k < 3 && (await probe("lost")).phase !== "confirm"; k++) {
+    await page.click(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`);
+    await settle();
+  }
+  await roundTrip("an Axis Cube's Lost? after a few answers");
+  await page.click('#lost-box [data-lost="cancel"]');
+  await settle();
+  await stopSolve();
+  await page.click('[data-tab="start"]');
+  await page.click("#edit-start");
+  await page.click("#placement-next");
+  await page.locator("#placement-list [data-piece]").first().click();
+  await roundTrip("an Axis Cube edit");
+});
+
 labTest("info: Paste debug info puts back an edit that isn't valid", async ({ page, check, probe, settle, gesture }) => {
   // An edit whose shape isn't valid has no state code; its debug info is the way back to it.
   await page.click("#edit-start");
@@ -7108,6 +7210,83 @@ labTest(
   },
 );
 
+labTest("session: a reload picks up a 3x3x3 solve, and an Axis Cube solve, Lost? and edit", async ({ page, check, probe, settle, play }) => {
+  // The restart dump holds each puzzle's own state codes, solve answers, interview and edit.
+  const pickUp = async (label) => {
+    await probe("saveSession");
+    const before = JSON.parse(await probe("debugInfo"));
+    await page.reload();
+    await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+    const what = await page.evaluate(() => (document.getElementById("resume").hidden ? null : document.getElementById("resume-what").textContent));
+    check(what?.startsWith(label + " · "), `after the reload it offers "${label}" (${what})`);
+    await page.click("#resume-yes");
+    await page.waitForFunction((b) => {
+      const d = JSON.parse(window.xcubeProbe.debugInfo());
+      return d.base === b.base && d.steps.length === b.steps.length && !!d.lost === !!b.lost && !!d.edit === !!b.edit;
+    }, before, { timeout: 30000 }).catch(async (e) => {
+      const d = JSON.parse(await probe("debugInfo"));
+      throw new Error(`not restored: ${JSON.stringify({ base: [before.base, d.base], steps: [before.steps.length, d.steps.length], lost: [!!before.lost, !!d.lost], edit: [before.edit, d.edit] })}`);
+    });
+    await settle();
+    return { before, after: JSON.parse(await probe("debugInfo")) };
+  };
+  const startSolve = async (alg) => {
+    await play(alg);
+    await page.click('[data-tab="solve"]');
+    await page.click("#next-step");
+    await page.locator("#lost").waitFor({ state: "visible" });
+    await settle();
+  };
+  const sameSolve = (b, a) => a.solving && a.base === b.base && a.turns === b.turns && a.cursor === b.cursor &&
+    JSON.stringify(a.steps) === JSON.stringify(b.steps) && JSON.stringify(a.solveAnswers) === JSON.stringify(b.solveAnswers);
+
+  await page.selectOption("#puzzle-picker", "cube3");
+  await startSolve("R U R' F");
+  let { before, after } = await pickUp("Solving, step 1");
+  check(after.base.startsWith("C2:") && sameSolve(before, after), `the 3x3x3 solve comes back (${after.base}, ${after.steps.length} step at ${after.cursor})`);
+
+  await page.evaluate(() => document.getElementById("guide-stop").click());
+  await page.evaluate(() => document.getElementById("confirm-yes")?.click());
+  await page.selectOption("#puzzle-picker", "axis");
+  await startSolve("R U R' F");
+  ({ before, after } = await pickUp("Solving, step 1"));
+  check(after.base.startsWith("A2:") && sameSolve(before, after), `the Axis Cube solve comes back (${after.base}, ${after.steps.length} step at ${after.cursor})`);
+
+  await page.click("#lost");
+  await settle();
+  if ((await probe("lost")).phase === "last") {
+    await page.locator("#lost-opts .lost-turn.primary").click();
+    await settle();
+  }
+  // Answer the centers and one spot, so putting it back replays the answers.
+  check(await probe("lostPick", 1) === "amount", "the person's puzzle has a turn made by another amount");
+  for (let k = 0; k < 3 && (await probe("lost")).phase !== "confirm"; k++) {
+    await page.click(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`);
+    await settle();
+  }
+  const asked = await probe("lost");
+  ({ before, after } = await pickUp("Lost? during step 1"));
+  await page.waitForFunction(() => !!window.xcubeProbe.lost(), null, { timeout: 30000 });
+  const back = await probe("lost");
+  check(JSON.stringify(after.lost) === JSON.stringify(before.lost) && back.phase === asked.phase && back.cands === asked.cands && back.question === asked.question && before.lost.answers.length >= 3,
+    `the Axis Cube's Lost? comes back at the same question after ${before.lost.answers.length} answers (${JSON.stringify({ asked, back })})`);
+
+  await page.click('#lost-box [data-lost="cancel"]');
+  await settle();
+  await page.evaluate(() => document.getElementById("guide-stop").click());
+  await page.evaluate(() => document.getElementById("confirm-yes")?.click());
+  await settle();
+  await page.click('[data-tab="start"]');
+  await page.click("#edit-start");
+  await page.click("#placement-next");
+  await page.locator("#placement-list [data-piece]").first().click();
+  await settle();
+  const choices = JSON.parse(await probe("debugInfo")).edit?.placement?.choices;
+  ({ before, after } = await pickUp("Edit puzzle"));
+  check(choices?.length === 1 && JSON.stringify(after.edit?.placement) === JSON.stringify(before.edit.placement) && after.edit.spot === before.edit.spot,
+    `the Axis Cube edit comes back with its confirmed piece (${JSON.stringify(after.edit?.placement)})`);
+});
+
 labTest("session: an edit is kept on the device as it changes, not only when the page is hidden", async ({ page, check, play, settle }) => {
   await play("R U");
   await page.waitForTimeout(1800);
@@ -7527,6 +7706,55 @@ labTest(
       during = { asked, base: await page.$eval("#base-label", (e) => e.textContent), solving: await page.evaluate(() => document.getElementById("guide").classList.contains("solving")) };
     }
     check(during?.asked && during.base === "Test save" && !during.solving, `during a solve, Load asks first, and End solve ends it and loads the position (${JSON.stringify(during)})`);
+  },
+  onThisDevice,
+);
+
+labTest(
+  "saved states: a 3x3x3 and an Axis Cube position and algorithm are kept with their own puzzle and load it back",
+  async ({ page, check, play, probe, settle, turnList, counter }) => {
+    const kept = {};
+    for (const id of ["cube3", "axis"]) {
+      await page.selectOption("#puzzle-picker", id);
+      await settle();
+      await play("R U");
+      kept[id] = JSON.parse(await probe("debugInfo")).current;
+      await page.click('[data-tab="start"]');
+      await page.fill("#save-name", `${id} save`);
+      await page.click("#save");
+      await page.click('[data-tab="algs"]');
+      await page.fill("#alg-name", `${id} alg`);
+      await page.click("#alg-save");
+      await page.evaluate(() => document.getElementById("reset").click());
+      await page.evaluate(() => document.getElementById("confirm-yes")?.click());
+      await settle();
+    }
+    check(kept.cube3.startsWith("C2:") && kept.axis.startsWith("A2:"), `each position is kept as its puzzle's code (${kept.cube3}, ${kept.axis})`);
+    await page.selectOption("#puzzle-picker", "xcube");
+    await settle();
+    await page.click('[data-tab="start"]');
+    const rows = await page.$$eval("#saved-list li", (lis) => lis.map((li) => li.querySelector(".saved-name")?.textContent + " / " + (li.querySelector(".saved-main .hint")?.textContent ?? "")));
+    check(rows.includes("cube3 save / 3x3x3") && rows.includes("axis save / Axis Cube"), `saved states name another puzzle beside their names (${rows.join("; ")})`);
+    const load = (name) => page.evaluate((n) => [...document.querySelectorAll("#saved-list li")].find((li) => li.querySelector(".saved-name")?.textContent === n).querySelector("[data-load]").click(), name);
+    for (const id of ["cube3", "axis"]) {
+      await load(`${id} save`);
+      await settle();
+      const now = { puzzle: await page.inputValue("#puzzle-picker"), current: JSON.parse(await probe("debugInfo")).current, base: await page.$eval("#base-label", (e) => e.textContent) };
+      check(now.puzzle === id && now.current === kept[id] && now.base === `${id} save`, `loading the ${id} save selects its puzzle and position (${JSON.stringify(now)})`);
+    }
+    const algs = () => page.$$eval("#known-list .saved-name", (els) => els.map((e) => e.textContent));
+    await page.click('[data-tab="algs"]');
+    const onAxis = await algs();
+    check(onAxis.includes("axis alg") && !onAxis.includes("cube3 alg"), `the Axis Cube lists its own saved algorithm and not the 3x3x3's (${onAxis.join("; ")})`);
+    const mine = await page.evaluate(() => [...document.querySelectorAll("#known-list li")].find((li) => li.textContent.includes("axis alg"))?.querySelector("[data-alg-load]")?.dataset.algLoad);
+    await page.click(`[data-alg-load="${mine}"]`);
+    await settle();
+    const loaded = { puzzle: await page.inputValue("#puzzle-picker"), alg: await turnList(), counter: await counter() };
+    check(loaded.puzzle === "axis" && loaded.alg === "R U" && loaded.counter === "0/2", `the Axis Cube algorithm loads back with its turns unplayed (${JSON.stringify(loaded)})`);
+    await page.selectOption("#puzzle-picker", "cube3");
+    await settle();
+    const onCube3 = await algs();
+    check(onCube3.includes("cube3 alg") && !onCube3.includes("axis alg"), `the 3x3x3 lists its own (${onCube3.join("; ")})`);
   },
   onThisDevice,
 );

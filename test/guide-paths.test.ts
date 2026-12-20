@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { DIRS, type Vec3 } from "../src/core/geometry.ts";
-import { CUBE3, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
 import { decodeState } from "../src/core/serialize.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { planLessons, readSolveAnswers, solveContext, type SolveStep } from "../src/core/solve.ts";
@@ -158,4 +158,23 @@ test("guide paths: the Axis Cube's top center rotates with its aligning layer", 
   assert.deepEqual(center.twist.axis, [0, 1, 0]);
   assert.ok(Math.abs(center.twist.angle + Math.PI / 2) < 1e-9);
   assert.equal(center.lands, false, "the alignment step only marks edges and corners as solved");
+});
+
+test("guide paths: the Axis Cube's tilted stickers leave and arrive nearly straight out, and its centers turn in place", () => {
+  const st = State.solved(AXIS_CUBE);
+  applyTurns(st, parseAlg("R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2", st.puzzle));
+  const stages = new Set<string>();
+  for (const { from, step } of lessons(st)) {
+    if (step.stage === "regrip") continue;
+    stages.add(step.stage);
+    const paths = stickerPaths(from, step);
+    const names = paths.map((p) => label(st.puzzle, p)).join("; ");
+    assert.ok(paths.length > 0, `${step.stage} ${step.alg}: has paths`);
+    assert.ok(lean(paths) < 47, `${step.stage} ${step.alg}: within 45 degrees of straight out at both ends (${lean(paths).toFixed(0)}; ${names})`);
+    assert.ok(bowIn(paths) < 0.03, `${step.stage} ${step.alg}: never bows in toward the puzzle (${bowIn(paths).toFixed(3)})`);
+    assert.ok(Math.max(...paths.map((p) => p.out)) < 0.45, `${step.stage} ${step.alg}: leaves the view by little if at all`);
+    // A center turned upright stays in its spot: a twist disc each, never a path that moves.
+    if (/Centers$/.test(step.stage)) assert.ok(paths.length === 2 && paths.every((p) => p.twist && p.from === p.to), `${step.stage} ${step.alg}: two centers turn in place (${names})`);
+  }
+  assert.ok(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeCenters", "cubeFinalCenters"].every((s) => stages.has(s)), [...stages].join(", "));
 });

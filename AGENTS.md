@@ -604,7 +604,10 @@ wasteful, and confusing to work in. Design toward shared systems and abstraction
   message says "Solve restored: 10 steps", or how many of them came back, and that the solver
 plans the others differently now; turns after the cursor that no restored step holds don't
 hold Next step back, which replaces them), so Next step and
-  Lost? go on from there. Debug info is a restart dump: saved during Lost?, it also holds
+  Lost? go on from there. A stopped solve's steps, still boxed in the turn list, come back
+  too (and the one shown again from its tag, if any), and the solve stays stopped. Copied, put back and copied again, debug info is the same,
+  but for what changes by itself (the time, the device, the taps, the shaders' timings); a
+  browser test checks it on every puzzle. Debug info is a restart dump: saved during Lost?, it also holds
   the solve's own turn list, cursor and shown step (the list shown then is a guess at the
   person's) and every answer given, in order (`Lost.log`, the last turn named included),
   and whether Lost?'s Edit puzzle was open; Lost? is deterministic, so once the solve is
