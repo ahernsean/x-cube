@@ -335,7 +335,7 @@ export function guidePaths(THREE: typeof Three) {
     // A piece whose move is one turn follows a plain circle about the turn's axis, as the
     // layer turns it, whatever is around it, even where it passes behind other pieces (drawn
     // faintly there): it says "the piece only turns about this axis" (the owner's rule, in
-    // AGENTS.md). The sticker's middle is lifted off square to the axis (`circleLift`), and
+    // the `lab-solve-guide` skill). The sticker's middle is lifted off square to the axis (`circleLift`), and
     // the path rounds into the circle and out of it along a quarter circle as wide as the
     // lift. It is laid out flat, with the swing's length measured at the lift's height, then
     // wrapped around the axis; each point carries how far around it is (`share`), its lift

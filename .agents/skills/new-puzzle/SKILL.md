@@ -37,7 +37,7 @@ turns them with the 24 rotations of a cube (`ROTATIONS` and `DIRS` in
 
 ## Its state codes
 
-Follow "State codes" in `AGENTS.md`: an index of the reachable positions times a check
+Follow the `puzzle-model` skill's "State codes": an index of the reachable positions times a check
 prime, with letters A to Z in groups of 4 and its own prefix (`X2:`, `C2:`, `A2:`), plus a
 slot-by-slot format for positions turns can't reach (`X1:`, `C1:`, `A1:`). Give it a ranking
 in `src/core/state-index.ts` (a fixed-core puzzle can share `buildFixedCoreRanking`) and a
@@ -65,8 +65,8 @@ puzzle, so a puzzle can arrive before all of them.
 
 - Name its parts and colors as `WORDING.md` says ("puzzle", never "cube"), and add a section
   to `README.md` on choosing it, holding it and its codes.
-- Add it to `AGENTS.md`: the code map, the state codes, and every vocabulary entry whose
-  behavior differs for it. Name any shared feature it leaves out and why.
+- Add it where the skills describe the shared systems: the `code-map`, the state codes in
+  `puzzle-model`, and every entry in the `lab-*` skills whose behavior differs for it. Name any shared feature it leaves out and why.
 
 ## Tests
 

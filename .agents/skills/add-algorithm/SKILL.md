@@ -16,4 +16,4 @@ description: How to add an algorithm to the Lab's list and to ALGORITHMS.md. Use
    position. Add a test there for anything the `result` kinds don't cover.
 
 The owner's priorities for turns (avoid the back, then the bottom; `R` before `F`) are in
-`AGENTS.md`, "Solving method"; an algorithm meant for a person should follow them.
+the `solver` skill; an algorithm meant for a person should follow them.
