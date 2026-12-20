@@ -1,6 +1,6 @@
 ---
 name: solver
-description: How the X-Cube's solving method works: stages, modes (corners then edges, top to bottom), regrips, ease weights and the owner's turn priorities, seeing the pieces, the commutator cycles and parity. Use before changing src/core/solve*.ts or explaining why a solve step chose its turns.
+description: How the X-Cube's solving method works, with its stages, modes (corners then edges, top to bottom), regrips, ease weights and the owner's turn priorities, seeing the pieces, the commutator cycles and parity. Use before changing src/core/solve*.ts or explaining why a solve step chose its turns.
 ---
 
 ## Algorithms

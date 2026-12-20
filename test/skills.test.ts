@@ -16,6 +16,9 @@ test("skills: each has its own name and a description", () => {
     assert.ok(front, `${name}: frontmatter`);
     assert.equal(front[1], name);
     assert.ok(front[2].length >= 40 && front[2].length <= 1024, `${name}: description length`);
+    // A plain YAML scalar ends at ": " or " #", and can't start with an indicator, so
+    // loaders that parse the frontmatter as YAML would refuse or cut the description.
+    assert.doesNotMatch(front[2], /: | #|^[-?:,[\]{}#&*!|>'"%@`]/, `${name}: description must be a plain YAML scalar`);
   }
 });
 

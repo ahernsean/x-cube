@@ -1,6 +1,6 @@
 ---
 name: lab-editor
-description: How Edit puzzle works: painting colors, the X-Cube's Shape tool, the Axis Cube's piece placements, problems, hints, halos, rings, Show and the arrow, and what Valid means. Use before changing the editor (src/core/edit*.ts or its Lab code) or explaining an editor message.
+description: How Edit puzzle works, with painting colors, the X-Cube's Shape tool, the Axis Cube's piece placements, problems, hints, halos, rings, Show and the arrow, and what Valid means. Use before changing the editor (src/core/edit*.ts or its Lab code) or explaining an editor message.
 ---
 
 How the Lab's editor behaves, in the owner's and previous agents' terms.

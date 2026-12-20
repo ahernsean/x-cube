@@ -1,6 +1,6 @@
 ---
 name: lab-controls
-description: The Lab's page, controls and behavior: layout on phone and iPad, panels and tabs, playback, gestures, turn buttons, dialogs, the busy notice and never looking frozen, shuffle, state code field, status chips, hold line, saved states and algorithms list. Use before changing or reasoning about any Lab control, layout, gesture or message.
+description: The Lab's page, controls and behavior, with layout on phone and iPad, panels and tabs, playback, gestures, turn buttons, dialogs, the busy notice and never looking frozen, shuffle, state code field, status chips, hold line, saved states and algorithms list. Use before changing or reasoning about any Lab control, layout, gesture or message.
 ---
 
 How the X-Cube Lab's page behaves, in the owner's and previous agents' terms. Messages follow `WORDING.md`.

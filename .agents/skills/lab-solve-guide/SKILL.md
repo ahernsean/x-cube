@@ -1,6 +1,6 @@
 ---
 name: lab-solve-guide
-description: How the Lab's step guide and Lost? behave: Start solving, Next step, the step list and turn list boxes, grays, paths and flying pieces, regrips, the big buttons, and Lost?'s questions, candidates and Back on track steps. Use before changing the Solve panel, the guide's drawing or src/core/lost.ts, or explaining a guide or Lost? behavior.
+description: How the Lab's step guide and Lost? behave, with Start solving, Next step, the step list and turn list boxes, grays, paths and flying pieces, regrips, the big buttons, and Lost?'s questions, candidates and Back on track steps. Use before changing the Solve panel, the guide's drawing or src/core/lost.ts, or explaining a guide or Lost? behavior.
 ---
 
 How the Lab's guide behaves, in the owner's and previous agents' terms. The solver behind it is the `solver` skill.

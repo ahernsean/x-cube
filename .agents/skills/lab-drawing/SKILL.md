@@ -1,6 +1,6 @@
 ---
 name: lab-drawing
-description: How the Lab draws the puzzle: the 3D and flat views, edge labels, drawing on demand, lighting, plastic, stickers, gloss, glow and light, shading, shadows, reflections, the Display panel and the test probe. Use before changing or reasoning about anything the Lab draws or how it looks, or a browser test that reads the drawing.
+description: How the Lab draws the puzzle, with the 3D and flat views, edge labels, drawing on demand, lighting, plastic, stickers, gloss, glow and light, shading, shadows, reflections, the Display panel and the test probe. Use before changing or reasoning about anything the Lab draws or how it looks, or a browser test that reads the drawing.
 ---
 
 How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry names the code and the decisions behind it.
