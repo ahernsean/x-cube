@@ -1,0 +1,86 @@
+---
+name: new-puzzle
+description: How to add a new puzzle to the Lab, or plan one. Use when asked to add, design or estimate a new puzzle (a shape mod, a bigger cube, a Pyraminx, a Megaminx), or to give an existing feature to a puzzle that lacks it.
+---
+
+Read `AGENTS.md`, "One system for every puzzle", first. A new puzzle is new data (its
+`PuzzleDef`) and new parts handed to shared engines (its editor rules and its solving
+method). It is never a parallel path beside the existing puzzles. Look at how the Axis Cube
+was added (`AXIS_CUBE` in `src/core/puzzle.ts`, `src/core/axis-cube.ts`), since it is the
+closest example: its own shape and colors on the 3x3x3's mechanism.
+
+## First, does the model already fit?
+
+Every puzzle today sits on a cubic grid: `buildPuzzle` places slots at grid points and
+turns them with the 24 rotations of a cube (`ROTATIONS` and `DIRS` in
+`src/core/geometry.ts`).
+
+- **It fits** when the mechanism turns like a cube's: a shape mod or another sticker pattern
+  of a 3x3x3 (as the Axis Cube is), or a bigger cube on the same kind of grid. Go on below.
+- **It doesn't fit** when the puzzle turns about other axes: a Pyraminx's four, a Megaminx's
+  six through its faces. The shared model has to be generalized first (each puzzle's own
+  rotation group, slot positions and turn axes), so that the X-Cube, the 3x3x3 and the Axis
+  Cube become instances of it with every existing test still passing. Propose that design
+  to the owner before writing the puzzle. Don't fork the model for one puzzle.
+
+## The definition (`src/core/puzzle.ts`)
+
+1. Build the grid with `buildPuzzle` (slots, pieces, moves and turn tables), or reuse
+   another puzzle's grid and tables, as `AXIS_CUBE` spreads `CUBE3`.
+2. Fill in what is the puzzle's own: `id`, `name`, `colors`, `opposites`, `faceColor`,
+   `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView`,
+   `editableShape`, `centerLabels` and `turnButtons`. Pieces cut from a solid get their
+   faces from `src/core/polyhedron.ts`, as the Axis Cube's come from `axisPieceFaces`.
+3. Add it to `PUZZLES`. The picker, the CLI's `--puzzle`, the state-code reader, the timing
+   audit and the tests that loop over every puzzle pick it up from there.
+4. Write any new color names into `COLORS` and `COLOR_NAME`.
+
+## Its state codes
+
+Follow "State codes" in `AGENTS.md`: an index of the reachable positions times a check
+prime, with letters A to Z in groups of 4 and its own prefix (`X2:`, `C2:`, `A2:`), plus a
+slot-by-slot format for positions turns can't reach (`X1:`, `C1:`, `A1:`). Give it a ranking
+in `src/core/state-index.ts` (a fixed-core puzzle can share `buildFixedCoreRanking`) and a
+`stateCode` in the definition. Pick a check prime and remainder that keep its codes apart
+from every other puzzle's, and state how strong the check is.
+
+## The parts it hands to shared engines
+
+Each is optional. The Lab offers the matching control only when the registry has the
+puzzle, so a puzzle can arrive before all of them.
+
+- **Solving:** a `SolveMethod` in `METHODS` (`src/core/solve.ts`). `layerMethod`
+  (`src/core/solve-cube3.ts`) solves anything layer by layer from goals and allowed turns, as
+  the 3x3x3 and Axis Cube use it. Without one, the Solve panel and tab are hidden.
+- **Editing:** color rules or placement rules in `EDITOR_RULES` (`src/core/edit.ts`), with
+  reachability from `fixedOrbitReachability` (`src/core/edit-reachability.ts`) for a
+  fixed-grid puzzle.
+- **Notation help:** `notationHelp` in `src/core/notation.ts` chooses its rows from the
+  puzzle's moves and traits. Make sure the puzzle's turns are described, in WCA terms where
+  the WCA has them.
+- **Algorithms:** practice algorithms in `src/core/algorithms.ts` (the `add-algorithm`
+  skill).
+
+## Words and docs
+
+- Name its parts and colors as `WORDING.md` says ("puzzle", never "cube"), and add a section
+  to `README.md` on choosing it, holding it and its codes.
+- Add it to `AGENTS.md`: the code map, the state codes, and every vocabulary entry whose
+  behavior differs for it. Name any shared feature it leaves out and why.
+
+## Tests
+
+- Unit tests that loop over `PUZZLES` (`test/puzzle.test.ts`, `test/lost.test.ts`) now cover
+  it. Run them, and add checks of its own turns, shape test and codes, physically confirmed
+  facts first.
+- Browser tests that list puzzle ids (`for (const id of ["axis", "cube3", "xcube"])` and
+  the like in `scripts/browser-tests.mjs`) need the new id wherever the feature applies to
+  it. Search for each list and decide case by case. The `browser-tests` skill says how to
+  run them.
+- Run `node src/cli/xc.ts show "R U" --puzzle <id>` to check the CLI.
+
+## Pull request
+
+Say in its summary which shared code it changes, which shared features the puzzle has, and
+which it leaves out and why. Publish the Lab early (the `publish-lab` skill) so the owner
+can try it on the puzzle in hand.

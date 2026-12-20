@@ -380,7 +380,8 @@ insertion to take the green edge out of the middle layer").
 
 The Lab is meant to hold a dozen or more puzzles. To the greatest reasonable degree, they
 share code, behavior and appearance: a separate implementation for each puzzle would be
-wasteful, and confusing to work in. Design toward shared systems and abstractions.
+wasteful, and confusing to work in. Design toward shared systems and abstractions. The `new-puzzle` skill
+says how to add one.
 
 - **Shared by default.** The model, notation, state codes, editor, solver, drawing,
   gestures, views, playback, messages, help and tests are each one system that every
@@ -1657,5 +1658,6 @@ what every task needs; a skill, how to do one kind of task.
 - `add-algorithm`: add an algorithm to the Lab's list and `ALGORITHMS.md`.
 - `tune-by-eye`: let the owner tune a setting in the Debug panel; read a timing audit.
 - `publish-lab`: update the Lab artifact for the owner to try.
+- `new-puzzle`: add a puzzle to the Lab, or plan one the model doesn't fit yet.
 
 `test/skills.test.ts` checks each skill's name and description, and that the files it names exist.
