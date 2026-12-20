@@ -4982,7 +4982,8 @@ labTest("info: debug info put back gives the same debug info, on every puzzle", 
   };
   const boxes = () => page.$$eval("#history .step-box", (els) => els.length);
 
-  await play("R U R' F");
+  // Scrambled far enough that the plan is still being made when the first step comes back.
+  await play("R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2");
   await startSolve();
   await page.click("#fwd");
   await roundTrip("an X-Cube solve part-way through a step");
@@ -4990,6 +4991,14 @@ labTest("info: debug info put back gives the same debug info, on every puzzle", 
   const stopped = await roundTrip("an X-Cube solve that was stopped");
   check(!stopped.solving && await boxes() === 1 && !(await page.evaluate(() => document.getElementById("guide").classList.contains("solving"))),
     "a stopped solve's step is back in its box in the turn list, and the solve stays stopped");
+  // Once its steps are back, nothing goes on planning the rest of a stopped solve (from a fresh
+  // page, as after a reload, so no plan made before is at hand).
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
+  await page.evaluate(() => document.getElementById("resume-no").click());
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(stopped));
+  await page.waitForFunction(() => document.querySelectorAll("#history .step-box").length === 1 && !document.getElementById("guide").classList.contains("solving"), null, { timeout: 30000 });
+  check(!(await probe("planRunning")), "once a stopped solve's steps are back, the rest of it isn't planned");
   await page.click('[data-tab="start"]');
   await page.click("#edit-start");
   await page.evaluate(() => document.querySelector('[data-paint="Y"]').click());

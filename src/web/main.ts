@@ -5146,6 +5146,8 @@ function restoreNext() {
   }
   restoring = null;
   if (r.stopped) {
+    // As Stop solving does: the rest of a stopped solve isn't planned.
+    planner.stop();
     solving = false;
     activeSolve = null;
     guide = null;
@@ -10105,6 +10107,7 @@ function installProbe() {
     },
     /** Where the step guide's plan is made ("worker" or "page"), and making it on the page from now on. */
     planWhere: () => planner.where,
+    planRunning: () => planner.running,
     planInPage: () => void (planner.inPage = true),
     /** Model sticker and measured curve at each end of a path. */
     guideEndpoints: () => (guide?.arrows ?? []).filter((p) => (p.face >= 0 || p.outward) && !p.twist).map((p) => {
