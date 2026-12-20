@@ -59,6 +59,16 @@ test("cli: status identifies the shape and whether it is present", () => {
   assert.equal(show("R", "axis").inShape, false);
 });
 
+test("cli: outer turn availability includes filled and total slots", () => {
+  const status = JSON.parse(xc("show", "R").out).status;
+  assert.deepEqual(status.outerTurns, {
+    r: { pieces: 9, of: 9, allowed: true }, l: { pieces: 9, of: 9, allowed: true },
+    u: { pieces: 3, of: 9, allowed: false }, d: { pieces: 3, of: 9, allowed: false },
+    f: { pieces: 6, of: 9, allowed: false }, b: { pieces: 6, of: 9, allowed: false },
+  });
+  assert.equal("outerTurns" in JSON.parse(xc("show", "R", "--puzzle", "cube3").out).status, false);
+});
+
 test("cli: cycles, notation, steps, order and solve", () => {
   const show = JSON.parse(xc("show", "R' S' R b R' S R b'").out);
   assert.equal(show.moved.length, 3); assert.equal(show.cycles.length, 1);

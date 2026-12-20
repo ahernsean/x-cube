@@ -1,5 +1,5 @@
 // Agents' command-line tool. Output is JSON; see .agents/skills/puzzle-analysis/SKILL.md.
-import { effect, isHomeShape, isInShape, isSolved, netView, outerAvailability } from "../core/analyze.ts";
+import { effect, isHomeShape, isInShape, isSolved, netView } from "../core/analyze.ts";
 import { formatAlg, parseAlg } from "../core/notation.ts";
 import { pieceStickerColors } from "../core/piece-faces.ts";
 import { COLOR_NAME, PUZZLES, State, XCUBE, applyTurns, turnName } from "../core/puzzle.ts";
@@ -8,9 +8,13 @@ import { METHODS, planLessons } from "../core/solve.ts";
 
 function fail(message: string): never { throw new Error(message); }
 function status(st: State) {
-  const outer = outerAvailability(st);
+  const outer = st.puzzle.moves.filter(move => move.needsFull).map(move => {
+    const pieces = move.slots.filter(slot => st.occ[slot] >= 0).length;
+    const of = move.slots.length;
+    return [move.name, { pieces, of, allowed: pieces === of }] as const;
+  });
   return { ...(st.puzzle.shape.changes ? { shape: st.puzzle.shape.name } : {}), inShape: isInShape(st), homeShape: isHomeShape(st), tipped: !isHomeShape(st) && isInShape(st), solved: isSolved(st),
-    ...(outer.length ? { outerTurns: Object.fromEntries(outer.map(([name, count]) => [name, count === 9])) } : {}) };
+    ...(outer.length ? { outerTurns: Object.fromEntries(outer) } : {}) };
 }
 function main(argv: string[]) {
   const [command, alg = "", ...rest] = argv;
