@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as THREE from "three";
 import { ROTATIONS, type Vec3 } from "../src/core/geometry.ts";
-import { turnAngle } from "../src/web/guide-paths.ts";
+import { guidePaths, turnAngle } from "../src/web/guide-paths.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
 import { CUBE3, PUZZLES, State, applyTurn, applyTurns, buildPuzzle, invertTurns, turnName, turnTable, type PuzzleDef, type Turn } from "../src/core/puzzle.ts";
 
@@ -71,4 +72,22 @@ test("turns: a move outside the cube rotation group fails at build time", () => 
     isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
     moves: [{ name: "T", kind: "inner", axis: [u, u, u], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" }],
   }), /not in ROTATIONS/);
+});
+
+
+test("turns: guide spins use the exact diagonal move axis in either direction", () => {
+  const negativeAxis: Vec3 = [-u, -u, -u];
+  const reversed = { ...synthetic, moves: synthetic.moves.map((move) => ({ ...move, axis: negativeAxis, ccw: -1 as const })) };
+  for (const puzzle of [synthetic, reversed]) {
+    const before = State.solved(puzzle), after = before.clone();
+    const from = puzzle.slotAt([1, 0, 0]);
+    applyTurn(after, { def: 0, amount: 1 });
+    const to = after.occ.indexOf(before.occ[from]);
+    const step = { stage: "corners" as const, goal: "", alg: "T", turns: [{ def: 0, amount: 1 }],
+      moved: [[from, to]] as [number, number][], free: [], parts: [], lands: [from], regrip: "" };
+    const spin = guidePaths(THREE).singleTurnSpins(before, step, after).get(before.occ[from]);
+    assert.ok(spin, "the moved piece has a turn axis");
+    assert.deepEqual(spin.axis, [u, u, u]);
+    assert.ok(Math.abs(spin.angle - 2 * Math.PI / 3) < 1e-9);
+  }
 });

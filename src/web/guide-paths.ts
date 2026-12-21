@@ -120,7 +120,11 @@ export function guidePaths(THREE: typeof Three) {
       v.divideScalar(sin);
       const k = [0, 1, 2].find((i) => Math.abs(v.getComponent(i)) > 1e-6)!;
       if (v.getComponent(k) < 0) v.negate();
-      if (!P.moves.some((move) => Math.abs(new THREE.Vector3(...move.axis).dot(v)) > 1 - 1e-6)) return;
+      const matchingMove = P.moves.find((move) => Math.abs(new THREE.Vector3(...move.axis).dot(v)) > 1 - 1e-6);
+      if (!matchingMove) return;
+      const exactAxis = new THREE.Vector3(...matchingMove.axis);
+      if (exactAxis.dot(v) < 0) exactAxis.negate();
+      v.copy(exactAxis);
       let angle = 2 * Math.atan2(sin, q.w) * Math.sign([q.x, q.y, q.z][k]);
       if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
       if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
