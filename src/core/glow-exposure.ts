@@ -10,7 +10,7 @@ export type ExposureSamples = readonly (readonly ExposureSample[])[];
 const plus = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale = (a: Vec3, t: number): Vec3 => [a[0] * t, a[1] * t, a[2] * t];
 function interior(st: State): Solid | undefined {
-  const faces = st.puzzle.grid?.interiorFaces ?? [];
+  const faces = st.puzzle.interiorFaces;
   if (!faces.length) return undefined;
   return { id: -1, center: [0, 0, 0],
     radius: Math.max(...faces.flatMap((f) => f.vertices.map((v) => Math.hypot(...v)))),

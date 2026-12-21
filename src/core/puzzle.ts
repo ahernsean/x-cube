@@ -125,6 +125,8 @@ export interface PuzzleSpec<K extends string = string> {
   /** Pieces are unit-cube cells with axis-aligned faces, so their stickers can be indexed by direction. */
   gridFaces: boolean;
   grid: PuzzleGrid | null;
+  /** Fixed solid at the mechanism's center, omitted from the movable pieces; empty if none. */
+  interiorFaces: readonly ShapeFace[];
   moves: MoveSpec[];
 }
 
@@ -147,7 +149,7 @@ export interface GridSpec<K extends string = string> {
  * The slots of a cubic grid, with unit-cube pieces stickered on every face that isn't
  * against another filled slot or the interior, and the grid's own tables.
  */
-export function gridSlots<K extends string>(g: GridSpec<K>): Pick<PuzzleSpec<K>, "slots" | "pieceFaces" | "gridFaces" | "grid"> {
+export function gridSlots<K extends string>(g: GridSpec<K>): Pick<PuzzleSpec<K>, "slots" | "pieceFaces" | "gridFaces" | "grid" | "interiorFaces"> {
   const { range: R, step } = g;
   const pos: Vec3[] = [];
   for (let x = -R; x <= R; x += step)
@@ -169,7 +171,8 @@ export function gridSlots<K extends string>(g: GridSpec<K>): Pick<PuzzleSpec<K>,
       return inside ? null : FACE_COLOR[d];
     }),
     gridFaces: true,
-    grid: { range: R, step, slotNeighbor, interiorFaces: g.isInterior([0, 0, 0]) ? gridPieceFaces(() => null) : [] },
+    grid: { range: R, step, slotNeighbor },
+    interiorFaces: g.isInterior([0, 0, 0]) ? gridPieceFaces(() => null) : [],
   };
 }
 
@@ -241,6 +244,8 @@ export interface PuzzleDef<K extends string = string> {
   /** The cubic grid the slots are on, or null; grid-only code reads it through gridOf (grid.ts). */
   grid: PuzzleGrid | null;
   pieces: readonly Piece<K>[];
+  /** Fixed solid at the mechanism's center, omitted from the movable pieces; empty if none. */
+  interiorFaces: readonly ShapeFace[];
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -368,6 +373,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     numSlots,
     grid: spec.grid,
     pieces,
+    interiorFaces: spec.interiorFaces,
     numPieces: pieces.length,
     faceColor: FACE_COLOR,
     moves,

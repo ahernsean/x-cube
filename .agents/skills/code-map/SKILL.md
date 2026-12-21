@@ -22,7 +22,7 @@ description: Where each part of the code lives and what it does, module by modul
   shared names and screen values. The editor and solve method registries determine
   whether their controls are offered.
 - `src/core/grid.ts`: the tables only a puzzle on a cubic grid has (`range`, `step`,
-  `slotNeighbor`, `interiorFaces`), kept in `PuzzleDef.grid`. Grid-only code reads them
+  `slotNeighbor`), kept in `PuzzleDef.grid`. Grid-only code reads them
   through `gridOf`, which refuses a puzzle without a grid.
 - `src/core/piece-faces.ts`: faces in each piece's solved frame, unit-cube grid faces,
   and the precomputed appearance of the faces under each rotation.

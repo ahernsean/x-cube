@@ -1,6 +1,5 @@
 // A puzzle's cubic grid: the tables only a puzzle whose slots sit on a cubic grid has.
 
-import type { ShapeFace } from "./piece-faces.ts";
 import type { PuzzleDef } from "./puzzle.ts";
 
 export interface PuzzleGrid {
@@ -9,8 +8,6 @@ export interface PuzzleGrid {
   step: number;
   /** slotNeighbor[s * 6 + d] = slot next to s in direction d (DIRS), -1 if outside the grid, -2 for the puzzle's solid interior. */
   slotNeighbor: Int16Array;
-  /** Fixed solid at the mechanism's center, omitted from the movable pieces. */
-  interiorFaces: readonly ShapeFace[];
 }
 
 /**

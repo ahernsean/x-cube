@@ -24,7 +24,7 @@ function fingerprint(P: PuzzleDef): string {
     range: grid.range,
     step: grid.step,
     slotNeighbor: [...grid.slotNeighbor],
-    interiorFaces: grid.interiorFaces,
+    interiorFaces: P.interiorFaces,
     homeShapes: P.homeShapes,
     orientedAppearance: [...P.orientedAppearance],
     slotAt: P.slotPos.map((p) => P.slotAt(p)),
@@ -79,6 +79,7 @@ const fromPositions = (id: string, positions: Vec3[], moves: MoveSpec[]) => buil
   pieceFaces: () => [],
   gridFaces: false,
   grid: null,
+  interiorFaces: [],
   moves,
 });
 
