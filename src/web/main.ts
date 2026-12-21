@@ -3,7 +3,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // three.js r128 is loaded as a global from cdnjs by the page.
 
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
-import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
+import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
@@ -987,9 +987,9 @@ interface TurnPose {
 
 /** Rotate a vector about a unit axis by an angle (radians, CCW). */
 function rotAxis(axis: Vec3, c: number, s: number, v: number[]): number[] {
-  const cardinal = axis.findIndex((value, i) => value === 1 && axis.every((n, j) => j === i || n === 0));
+  const cardinal = cubeAxisIndex(axis);
   const [x, y, z] = v;
-  if (cardinal < 0) {
+  if (cardinal === null) {
     const [a, b, d] = axis, projection = a*x + b*y + d*z;
     return [c*x + s*(b*z-d*y) + (1-c)*projection*a, c*y + s*(d*x-a*z) + (1-c)*projection*b, c*z + s*(a*y-b*x) + (1-c)*projection*d];
   }
@@ -5272,12 +5272,6 @@ function bindViewTools() {
     if (e.key === "Escape") close();
   });
   $("message").addEventListener("click", dismissMessage);
-}
-
-/** The cube axis used by a button mark, or none for other axes. */
-function cubeAxisIndex(axis: Vec3): number | null {
-  const index = axis.findIndex((v, i) => Math.abs(v) === 1 && axis.every((x, j) => j === i || x === 0));
-  return index < 0 ? null : index;
 }
 
 /** Build the keys from the offered turns, in the definition's order, with notes on what the slices and rotations turn like. */

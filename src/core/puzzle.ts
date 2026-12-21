@@ -63,6 +63,7 @@ export type MoveKind = "inner" | "outer" | "wide" | "slice" | "rotation";
 export interface MoveDef {
   name: string;
   kind: MoveKind;
+  /** Unit axis with its first nonzero component positive; ccw supplies the turn sense. */
   axis: Vec3;
   order: number;
   /** +1 if clockwise is counterclockwise (right-handed) about axis, -1 if clockwise. */
@@ -266,6 +267,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
 
   const moves: MoveDef[] = spec.moves.map((m) => {
     if (!Number.isInteger(m.order) || m.order < 2 || !m.axis.every(Number.isFinite) || Math.abs(Math.hypot(...m.axis) - 1) > 1e-9) throw new Error(`${spec.id}: invalid move axis or order for ${m.name}`);
+    if (m.axis.find((v) => v !== 0)! < 0) throw new Error(`${spec.id}: move ${m.name} axis first nonzero component must be positive`);
     const slots: number[] = [];
     for (let s = 0; s < numSlots; s++) if (m.layer(slotPos[s].reduce((sum, x, i) => sum + x * m.axis[i], 0))) slots.push(s);
     const def: MoveDef = { name: m.name, kind: m.kind, axis: m.axis, order: m.order, ccw: m.ccw, slots, layerOrder: m.layerOrder, description: m.description };

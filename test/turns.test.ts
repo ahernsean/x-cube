@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { ROTATIONS, type Vec3 } from "../src/core/geometry.ts";
+import { ROTATIONS, cubeAxisIndex, type Vec3 } from "../src/core/geometry.ts";
 import { guidePaths, turnAngle } from "../src/web/guide-paths.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
 import { CUBE3, PUZZLES, State, applyTurn, applyTurns, buildPuzzle, invertTurns, turnName, turnTable, type PuzzleDef, type Turn } from "../src/core/puzzle.ts";
@@ -76,18 +76,50 @@ test("turns: a move outside the cube rotation group fails at build time", () => 
 
 
 test("turns: guide spins use the exact diagonal move axis in either direction", () => {
-  const negativeAxis: Vec3 = [-u, -u, -u];
-  const reversed = { ...synthetic, moves: synthetic.moves.map((move) => ({ ...move, axis: negativeAxis, ccw: -1 as const })) };
-  for (const puzzle of [synthetic, reversed]) {
+  const reverseGrid = buildPuzzle({
+    id: "reverse", name: "reverse", range: 1, step: 1,
+    isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
+    isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
+    moves: [{ name: "T", kind: "inner", axis: [u, u, u], order: 3, ccw: -1, layer: (c) => c > 1e-8, layerOrder: 0, description: "test" }],
+  });
+  const reversed: PuzzleDef = { ...CUBE3, ...reverseGrid, turnButtons: ["T"] };
+  for (const [puzzle, amount] of [[synthetic, 1], [reversed, 2]] as const) {
     const before = State.solved(puzzle), after = before.clone();
     const from = puzzle.slotAt([1, 0, 0]);
-    applyTurn(after, { def: 0, amount: 1 });
+    applyTurn(after, { def: 0, amount });
     const to = after.occ.indexOf(before.occ[from]);
-    const step = { stage: "corners" as const, goal: "", alg: "T", turns: [{ def: 0, amount: 1 }],
+    const step = { stage: "corners" as const, goal: "", alg: "T", turns: [{ def: 0, amount }],
       moved: [[from, to]] as [number, number][], free: [], parts: [], lands: [from], regrip: "" };
     const spin = guidePaths(THREE).singleTurnSpins(before, step, after).get(before.occ[from]);
     assert.ok(spin, "the moved piece has a turn axis");
     assert.deepEqual(spin.axis, [u, u, u]);
     assert.ok(Math.abs(spin.angle - 2 * Math.PI / 3) < 1e-9);
   }
+});
+
+test("turns: move axes must have their first nonzero component positive", () => {
+  for (const axis of [[-1, 0, 0], [0, -1, 0], [0, 0, -1], [-u, u, -u]] as Vec3[]) {
+    assert.throws(() => buildPuzzle({
+      id: "negative", name: "negative", range: 1, step: 1,
+      isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
+      isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
+      moves: [{ name: "T", kind: "inner", axis, order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" }],
+    }), /first nonzero component.*positive/);
+  }
+});
+
+
+test("turns: cube axis indices identify only positive coordinate axes", () => {
+  assert.deepEqual(([[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [u, u, u]] as Vec3[]).map(cubeAxisIndex), [0, 1, 2, null, null]);
+});
+
+test("turns: all four canonical body-diagonal axes build", () => {
+  const axes: Vec3[] = [[u, u, u], [u, -u, -u], [u, -u, u], [u, u, -u]];
+  const puzzle = buildPuzzle({
+    id: "diagonals", name: "diagonals", range: 1, step: 1,
+    isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
+    isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
+    moves: axes.map((axis, i) => ({ name: `T${i}`, kind: "inner" as const, axis, order: 3, ccw: 1 as const, layer: () => true, layerOrder: 0, description: "test" })),
+  });
+  assert.deepEqual(puzzle.moves.map((move) => move.axis), axes);
 });

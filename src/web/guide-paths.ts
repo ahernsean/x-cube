@@ -1,5 +1,5 @@
 import type * as Three from "three";
-import { DIRS, ROTATIONS, matVec, type Vec3 } from "../core/geometry.ts";
+import { DIRS, ROTATIONS, cubeAxisIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { State, applyTurn, type Color, type PuzzleDef, type Turn } from "../core/puzzle.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import type { SolveStep } from "../core/solve.ts";
@@ -467,8 +467,8 @@ export function guidePaths(THREE: typeof Three) {
     // Level with the layer's pieces nearest the middle (an inner turn also holds
     // its extension), and just outside the farthest of those pieces.
     const level = Math.min(...filled.map((s) => coordinate(s) * out)) * out;
-    const cardinal = def.axis.findIndex((v) => v === 1);
-    const rim = cardinal >= 0 ? (() => {
+    const cardinal = cubeAxisIndex(def.axis);
+    const rim = cardinal !== null ? (() => {
       const [u, v] = [0, 1, 2].filter((k) => k !== cardinal);
       return Math.max(...filled.filter((s) => Math.abs(coordinate(s) - level) < 1e-8).map((s) => Math.hypot(Math.abs(P.slotPos[s][u]) + 0.5, Math.abs(P.slotPos[s][v]) + 0.5)));
     })() : Math.max(...filled.filter((s) => Math.abs(coordinate(s) - level) < 1e-8).map((s) => new THREE.Vector3(...P.slotPos[s]).projectOnPlane(direction).length() + Math.SQRT1_2));

@@ -5,6 +5,14 @@
 // Every piece position has integer coordinates in -2..2.
 
 export type Vec3 = readonly [number, number, number];
+
+/** The positive cube axis of a unit vector, or null for another direction. */
+export function cubeAxisIndex(axis: Vec3): 0 | 1 | 2 | null {
+  for (const i of [0, 1, 2] as const)
+    if (axis[i] === 1 && axis.every((v, j) => j === i || v === 0)) return i;
+  return null;
+}
+
 /** Row-major 3x3 integer matrix. */
 export type Mat3 = readonly number[];
 
