@@ -1,4 +1,5 @@
 import { DIRS } from "./geometry.ts";
+import { gridOf } from "./grid.ts";
 import { pieceStickerColors } from "./piece-faces.ts";
 import { COLOR_NAME, type State } from "./puzzle.ts";
 
@@ -6,7 +7,8 @@ import { COLOR_NAME, type State } from "./puzzle.ts";
 export function centerOnAxis(st: State, direction: number) {
   const { puzzle } = st;
   const [x, y, z] = DIRS[direction];
-  for (let k = puzzle.range; k >= 1; k -= puzzle.step) {
+  const { range, step } = gridOf(puzzle);
+  for (let k = range; k >= 1; k -= step) {
     const slot = puzzle.slotAtXYZ(x * k, y * k, z * k);
     const piece = puzzle.pieces[st.occ[slot]];
     if (!piece) continue;

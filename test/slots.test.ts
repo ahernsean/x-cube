@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { gridOf } from "../src/core/grid.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
 
 /** The grid-only tables, wherever the definition keeps them. */
-const gridData = (P: PuzzleDef) => ({ range: P.range, step: P.step, slotNeighbor: P.slotNeighbor, interiorFaces: P.interiorFaces });
+const gridData = (P: PuzzleDef) => gridOf(P);
 
 /** Everything buildPuzzle makes for a puzzle, as one hash. */
 function fingerprint(P: PuzzleDef): string {
@@ -62,4 +63,10 @@ test("puzzle: state codes for fixed scrambles are unchanged", () => {
       "A2:WOKY UJSC QEIR FHUW CIWX QIBG",
     ],
   );
+});
+
+test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle offers no grid-only feature", () => {
+  assert.throws(() => gridOf({ ...CUBE3, name: "Test puzzle", grid: null }), /Test puzzle has no grid/);
+  for (const P of PUZZLES)
+    assert.ok(P.grid || (!P.flatView && !P.gridFaces && !P.editableShape), `${P.name} has grid-only features without a grid`);
 });

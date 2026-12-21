@@ -1,6 +1,7 @@
 // Analysis: shape tests, solved test, effect of an algorithm, text views.
 
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { gridOf } from "./grid.ts";
 import { State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- shape
@@ -26,7 +27,7 @@ export function shapeStatus(st: State): "in" | "tipped" | "out" {
 
 /** Grid-only: a face is visible when the neighboring slot is empty or outside the lattice. */
 export function isExposed(st: State, s: number, d: number): boolean {
-  const n = st.puzzle.slotNeighbor[s * 6 + d];
+  const n = gridOf(st.puzzle).slotNeighbor[s * 6 + d];
   if (n === -2) return false; // the solid center of the puzzle
   return n === -1 || st.occ[n] < 0;
 }
@@ -154,12 +155,15 @@ const VIEW_FRAMES: Record<string, [Vec3, Vec3, Vec3]> = {
 };
 
 /** The number of slots across the puzzle's grid (5 on the X-Cube, 3 on a 3x3x3). */
-export const gridWidth = (st: State) => (2 * st.puzzle.range) / st.puzzle.step + 1;
+export const gridWidth = (st: State) => {
+  const { range, step } = gridOf(st.puzzle);
+  return (2 * range) / step + 1;
+};
 
 /** Slot of the first piece seen along each line of sight (gridWidth squared, row-major), or -1. */
 function frontSlots(st: State, face: number): Int16Array {
   const [rowV, colV, view] = VIEW_FRAMES[FACE_NAMES[face]];
-  const { range: R, step } = st.puzzle;
+  const { range: R, step } = gridOf(st.puzzle);
   const n = gridWidth(st);
   const out = new Int16Array(n * n).fill(-1);
   for (let r = -R; r <= R; r += step)

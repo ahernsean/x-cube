@@ -3,6 +3,7 @@
 
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
@@ -177,15 +178,11 @@ export interface PuzzleDef<K extends string = string> {
   /** Spots where an extension may be absent, and the face that points away from the core. */
   extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
-  range: number;
-  step: number;
   slotPos: readonly Vec3[];
   numSlots: number;
-  /** slotNeighbor[s * 6 + d] = slot next to s in direction d, -1 if outside the grid, -2 for the puzzle's solid interior. */
-  slotNeighbor: Int16Array;
+  /** The cubic grid the slots are on, or null; grid-only code reads it through gridOf (grid.ts). */
+  grid: PuzzleGrid | null;
   pieces: readonly Piece<K>[];
-  /** Fixed solid at the mechanism's center, omitted from the movable pieces. */
-  interiorFaces: readonly ShapeFace[];
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -306,13 +303,10 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
   return {
     id: spec.id,
     name: spec.name,
-    range: R,
-    step,
     slotPos,
     numSlots,
-    slotNeighbor,
+    grid: { range: R, step, slotNeighbor, interiorFaces: spec.isInterior([0, 0, 0]) ? gridPieceFaces(() => null) : [] },
     pieces,
-    interiorFaces: spec.isInterior([0, 0, 0]) ? gridPieceFaces(() => null) : [],
     numPieces: pieces.length,
     faceColor: FACE_COLOR,
     moves,
@@ -455,7 +449,7 @@ export const XCUBE: PuzzleDef<Kind> = {
   flatView: true,
   editableShape: true,
   extensionFaces: new Map(xCubeGrid.slotPos.flatMap((p, slot) => {
-    const axis = p.findIndex((c) => Math.abs(c) === xCubeGrid.range);
+    const axis = p.findIndex((c) => Math.abs(c) === gridOf(xCubeGrid).range);
     return axis < 0 ? [] : [[slot, axis * 2 + (p[axis] < 0 ? 1 : 0)]];
   })),
   centerLabels: "face",
@@ -558,7 +552,7 @@ export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE];
 // codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.
 export const SLOT_POS = XCUBE.slotPos;
 export const NUM_SLOTS = XCUBE.numSlots; // 80
-export const SLOT_NEIGHBOR = XCUBE.slotNeighbor;
+export const SLOT_NEIGHBOR = gridOf(XCUBE).slotNeighbor;
 export const PIECES = XCUBE.pieces;
 export const NUM_PIECES = XCUBE.numPieces; // 62 (52 that matter + 6 centers + 4 extension centers)
 export const MOVE_DEFS = XCUBE.moves;

@@ -35,6 +35,7 @@
 import { UNPAINTED, outwardDir, cap, problem, numberWord, ALL_ROTS, CENTER_SLOTS, type Draft } from "./edit-common.ts";
 import { shapeDraftColors } from "./edit-shape.ts";
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
+import { gridOf } from "./grid.ts";
 import { gridStickerColor, hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
 import { fixedOrbitReachability } from "./edit-reachability.ts";
@@ -506,7 +507,8 @@ function hintFor(shape: State, colors: FaceColors, spots: number[], wrong: numbe
     const across = (t: number) => {
       const p = puzzle.slotPos[t];
       const axis = p.findIndex((v) => v !== 0);
-      for (let r = puzzle.step; r <= puzzle.range; r += puzzle.step) {
+      const { range, step } = gridOf(puzzle);
+      for (let r = step; r <= range; r += step) {
         const o = puzzle.slotAt(p.map((v) => -v * r / Math.abs(p[axis])) as [number, number, number]);
         const c = o >= 0 && counted(o) ? shownColors(colors, o)[0] : undefined;
         if (c) return puzzle.faceColor[puzzle.faceColor.indexOf(c) ^ 1];

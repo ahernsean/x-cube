@@ -3,6 +3,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // three.js r128 is loaded as a global from cdnjs by the page.
 
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
+import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
@@ -3013,7 +3014,7 @@ function showNetAnimation(_on: boolean) {
 }
 
 // World units from the center to the edge of each face box, with room for glow and turns.
-const netHalf = () => P.range + 1.15;
+const netHalf = () => gridOf(P).range + 1.15;
 
 /** Points a flat-view camera straight at its face, for the puzzle's current orientation q. */
 function aimNetCam(nc: (typeof netCams)[number], q: any) {
@@ -8989,7 +8990,7 @@ function haloSlots(): number[] {
   const e = edit;
   const out = new Set<number>();
   for (const s of e.highlight!) {
-    const near = [0, 1, 2, 3, 4, 5].map((d) => P.slotNeighbor[s * 6 + d]);
+    const near = [0, 1, 2, 3, 4, 5].map((d) => gridOf(P).slotNeighbor[s * 6 + d]);
     const enclosed = draftFilled(e, s) && near.every((n) => n === -2 || (n >= 0 && draftFilled(e, n)));
     if (!enclosed) out.add(s);
     else for (const n of near) if (n >= 0 && P.slotPos[n].some((c) => Math.abs(c) === 2)) out.add(n);
@@ -9447,7 +9448,7 @@ function placeHalos() {
 /** Whether face d of slot s is bare: by the shape being edited while editing, else by st. */
 function bareFace(st: State, s: number, d: number): boolean {
   if (!edit) return isExposed(st, s, d);
-  const n = P.slotNeighbor[s * 6 + d];
+  const n = gridOf(P).slotNeighbor[s * 6 + d];
   return (draftFilled(edit, s) || hintGhostAt(s)) && n !== -2 && !(n >= 0 && draftFilled(edit, n));
 }
 
@@ -9457,7 +9458,7 @@ function faceView(st: State, s: number, d: number, minCos = 0.2): number {
   // not, and one put in is (as a blank).
   // A glass box stands for what is in its own spot; it doesn't cover the face behind it.
   const there = (t: number) => (edit ? draftFilled(edit, t) || (t === s && hintGhostAt(t)) : st.occ[t] >= 0);
-  const n = P.slotNeighbor[s * 6 + d];
+  const n = gridOf(P).slotNeighbor[s * 6 + d];
   if (!drawn || !there(s) || n === -2 || (n >= 0 && there(n))) return -1;
   pivot.updateMatrixWorld(true);
   const p = P.slotPos[s], v = DIRS[d];
@@ -10916,7 +10917,8 @@ function installProbe() {
       const ids = probeImage(cam, NET_LAYER, n, n, "id");
       const colors = probeImage(cam, NET_LAYER, n, n, "color");
       const toPx = (u: number) => ((u + netHalf()) / (2 * netHalf())) * n;
-      const cells = Array.from({ length: gridWidth(app.current) }, (_, i) => i * P.step - P.range);
+      const { range, step } = gridOf(P);
+      const cells = Array.from({ length: gridWidth(app.current) }, (_, i) => i * step - range);
       return cells.map((row) => cells.map((col) => probeDecode(ids, colors, n, n, toPx(col), toPx(row))));
     },
   };
