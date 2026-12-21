@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { gridOf } from "../src/core/grid.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
+import type { Vec3 } from "../src/core/geometry.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurns, buildPuzzle, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
 
 /** The grid-only tables, wherever the definition keeps them. */
@@ -69,4 +70,28 @@ test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle 
   assert.throws(() => gridOf({ ...CUBE3, name: "Test puzzle", grid: null }), /Test puzzle has no grid/);
   for (const P of PUZZLES)
     assert.ok(P.grid || (!P.flatView && !P.gridFaces && !P.editableShape), `${P.name} has grid-only features without a grid`);
+});
+
+/** A puzzle spec from bare positions, every slot filled, with placeholder faces. */
+const fromPositions = (id: string, positions: Vec3[], moves: MoveSpec[]) => buildPuzzle({
+  id, name: id,
+  slots: positions.map((pos) => ({ pos, home: true, kind: "piece", outward: null, name: pos.join(",") })),
+  pieceFaces: () => [],
+  gridFaces: false,
+  grid: null,
+  moves,
+});
+
+test("puzzle: a slot list builds with slotAt over its bounding box, and refuses a position that isn't an integer", () => {
+  const P = fromPositions("line", [[3, 0, 0], [-3, 0, 0], [0, 5, -1]], []);
+  assert.deepEqual([P.slotAt([3, 0, 0]), P.slotAtXYZ(-3, 0, 0), P.slotAt([0, 5, -1])], [0, 1, 2]);
+  assert.deepEqual([P.slotAtXYZ(0, 0, 0), P.slotAtXYZ(4, 0, 0), P.slotAtXYZ(0, 6, -1), P.slotAtXYZ(2.5, 0, 0), P.slotAtXYZ(-2.5, 0.5, 0)], [-1, -1, -1, -1, -1]);
+  assert.equal(P.grid, null);
+  assert.throws(() => fromPositions("half", [[0.5, 0, 0]], []), /half: slot 0.5,0,0 is at \(0.5, 0, 0\), but slots must be at integer coordinates/);
+  assert.throws(() => fromPositions("twice", [[1, 0, 0], [1, 0, 0]], []), /both at \(1, 0, 0\)/);
+});
+
+test("puzzle: a turn that takes a slot where there is none names the move and the position", () => {
+  const turn: MoveSpec = { name: "T", kind: "inner", axis: [0, 0, 1], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" };
+  assert.throws(() => fromPositions("lopsided", [[1, 0, 0], [0, 1, 0], [-1, 0, 0]], [turn]), /lopsided: move T takes slot -1,0,0 to \(0, -1, 0\), which is not a slot/);
 });

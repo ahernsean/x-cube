@@ -6,8 +6,8 @@ description: Where each part of the code lives and what it does, module by modul
 ## Code map
 
 - `src/core/geometry.ts`: rotations, directions.
-- `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a grid,
-  the slots filled when solved, and the moves), states, applying turns. `XCUBE` is the
+- `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a list of
+  slots, which `gridSlots` makes for a cubic grid, and the moves), states, applying turns. `XCUBE` is the
   X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
   slots and turn tables and supplies its own piece faces and colors. Every `State` carries its
   `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle

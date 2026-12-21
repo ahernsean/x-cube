@@ -11,21 +11,24 @@ closest example: its own shape and colors on the 3x3x3's mechanism.
 
 ## First, does the model already fit?
 
-Every puzzle today sits on a cubic grid: `buildPuzzle` places slots at grid points and
-turns them with the 24 rotations of a cube (`ROTATIONS` and `DIRS` in
-`src/core/geometry.ts`).
+`buildPuzzle` takes a list of slots at integer coordinates and turns them with the 24
+rotations of a cube (`ROTATIONS` and `DIRS` in `src/core/geometry.ts`). Every puzzle today
+makes that list with `gridSlots`, from a cubic grid, which also gives it unit-cube piece
+faces and a `grid` record. A puzzle without a grid sets `grid: null` and has no flat view,
+`gridFaces` or editable shape (`gridOf` in `src/core/grid.ts`).
 
 - **It fits** when the mechanism turns like a cube's: a shape mod or another sticker pattern
   of a 3x3x3 (as the Axis Cube is), or a bigger cube on the same kind of grid. Go on below.
-- **It doesn't fit yet** when its slots or allowed holds do not match the cubic grid, as
-  with the Pyraminx. Moves can use arbitrary unit axes and orders, but their rotations must
-  be among the cube's 24. A Megaminx also needs its own rotation group. Generalize the
+- **It doesn't fit yet** when its allowed holds are not the cube's 24, as with the
+  Pyraminx's 12. Slots can be any integer positions and moves can use arbitrary unit axes
+  and orders, but their rotations must be among the cube's 24. A Megaminx also needs its own rotation group. Generalize the
   shared model for those differences before adding the puzzle; don't fork it for one puzzle.
 
 ## The definition (`src/core/puzzle.ts`)
 
-1. Build the grid with `buildPuzzle` (slots, pieces, moves and turn tables), or reuse
-   another puzzle's grid and tables, as `AXIS_CUBE` spreads `CUBE3`.
+1. Build it with `buildPuzzle` (slots, pieces, moves and turn tables) from a slot list,
+   `gridSlots` for a cubic grid, or reuse another puzzle's slots and tables, as
+   `AXIS_CUBE` spreads `CUBE3`.
 2. Fill in what is the puzzle's own: `id`, `name`, `colors`, `opposites`, `faceColor`,
    `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView`,
    `editableShape`, `centerLabels` and `turnButtons`. Pieces cut from a solid get their
