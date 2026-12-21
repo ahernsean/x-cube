@@ -350,8 +350,8 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     }
   }
 
-  // The solved occupancy under every rotation that maps the slots onto themselves.
-  // Shared change 3 for the Pyraminx (issue #51) replaces ROTATIONS here with the puzzle's own allowed holds.
+  // The solved occupancy under every cube rotation that maps the slots onto themselves;
+  // a puzzle that allows fewer holds will list its own.
   const homeShapes = [
     ...new Set(
       ROTATIONS.flatMap((m) => {
