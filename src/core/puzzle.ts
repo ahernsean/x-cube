@@ -90,6 +90,12 @@ export interface MoveSpec {
   axis: Vec3;
   order: number;
   ccw: 1 | -1;
+  /**
+   * Is a slot in the layer, given the dot product of its position with the unit axis?
+   * On a cube axis that is an integer coordinate. On a diagonal axis it is irrational
+   * (about (1,1,1)/√3: 5.196 for a tip at (3,3,3), 1.732 at (1,1,1), ±1.155 at (±2,0,0)),
+   * so test it with strict inequalities that leave a margin, never equality.
+   */
   layer: (c: number) => boolean;
   layerOrder: number;
   description: string;
