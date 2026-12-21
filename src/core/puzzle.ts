@@ -260,6 +260,8 @@ export interface PuzzleDef<K extends string = string> {
   /** Slot index at coordinates, or -1 (no allocation; for hot loops). */
   slotAtXYZ(x: number, y: number, z: number): number;
   slotName(s: number): string;
+  /** Indices of rotations that map all slots onto slots, in ascending order. */
+  holds: readonly number[];
   /** The solved occupancy keys (State.shapeKey) in each orientation, regardless of piece geometry. */
   homeShapes: readonly string[];
   /** orientedAppearance[id * NUM_ROT + r] is shared by all pieces and rotations with coincident faces. */
@@ -350,18 +352,19 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     }
   }
 
-  // The solved occupancy under every cube rotation that maps the slots onto themselves;
-  // a puzzle that allows fewer holds will list its own.
+  const holds = ROTATIONS.map((_, r) => r).filter((r) =>
+    slotPos.every((p) => slotAt(matVec(ROTATIONS[r], p)) >= 0));
+  // The solved occupancy under each allowed hold.
   const homeShapes = [
     ...new Set(
-      ROTATIONS.flatMap((m) => {
+      holds.map((r) => {
+        const m = ROTATIONS[r];
         let k = "";
         for (let s = 0; s < numSlots; s++) {
           const t = slotAt(matVec(m, slotPos[s]));
-          if (t < 0) return [];
           k += spec.slots[t].home ? "1" : "0";
         }
-        return [k];
+        return k;
       }),
     ),
   ];
@@ -383,6 +386,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     slotAt,
     slotAtXYZ,
     slotName,
+    holds,
     homeShapes,
     gridFaces: spec.gridFaces,
     orientedAppearance: buildAppearances(pieces),
