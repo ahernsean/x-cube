@@ -14,8 +14,11 @@ closest example: its own shape and colors on the 3x3x3's mechanism.
 `buildPuzzle` takes a list of slots at integer coordinates and turns them with the 24
 rotations of a cube (`ROTATIONS` and `DIRS` in `src/core/geometry.ts`). Every puzzle today
 makes that list with `gridSlots`, from a cubic grid, which also gives it unit-cube piece
-faces and a `grid` record. A puzzle without a grid sets `grid: null` and has no flat view,
-`gridFaces` or editable shape (`gridOf` in `src/core/grid.ts`).
+faces and a `grid` record. A puzzle without a grid sets `grid` to null and
+`flatView`, `gridFaces` and `editableShape` to false. That is not all it loses: the Hold line, edge
+labels, Lost?, the step guide and the editor's views still read the grid (the callers
+listed at `gridOf` in `src/core/grid.ts`) and throw without one. Generalize them first,
+as shared changes, before adding a puzzle without a grid.
 
 - **It fits** when the mechanism turns like a cube's: a shape mod or another sticker pattern
   of a 3x3x3 (as the Axis Cube is), or a bigger cube on the same kind of grid. Go on below.

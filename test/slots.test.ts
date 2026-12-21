@@ -66,7 +66,7 @@ test("puzzle: state codes for fixed scrambles are unchanged", () => {
   );
 });
 
-test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle offers no grid-only feature", () => {
+test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle has no flat view, grid faces or editable shape", () => {
   assert.throws(() => gridOf({ ...CUBE3, name: "Test puzzle", grid: null }), /Test puzzle has no grid/);
   for (const P of PUZZLES)
     assert.ok(P.grid || (!P.flatView && !P.gridFaces && !P.editableShape), `${P.name} has grid-only features without a grid`);
