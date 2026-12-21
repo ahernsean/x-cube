@@ -124,6 +124,8 @@ export function guidePaths(THREE: typeof Three) {
       let angle = 2 * Math.atan2(sin, q.w) * Math.sign([q.x, q.y, q.z][k]);
       if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
       if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
+      // The first turn about this axis that moves the piece (in D F U2, the U2
+      // that carries a top piece, not the D). A half turn goes the way it goes.
       const sim = st.clone();
       const turn = step.turns.find((x) => {
         const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
@@ -458,6 +460,8 @@ export function guidePaths(THREE: typeof Three) {
     const side = def.slots.reduce((sum, s) => sum + coordinate(s), 0);
     if (Math.abs(side) < 1e-9 || !filled.length) return [];
     const out = Math.sign(side);
+    // Level with the layer's pieces nearest the middle (an inner turn also holds
+    // its extension), and just outside the farthest of those pieces.
     const level = Math.min(...filled.map((s) => coordinate(s) * out)) * out;
     const cardinal = def.axis.findIndex((v) => v === 1);
     const rim = cardinal >= 0 ? (() => {
@@ -469,6 +473,7 @@ export function guidePaths(THREE: typeof Three) {
     const toward = new THREE.Vector3(1, 0.8, 1).projectOnPlane(axis).normalize().multiplyScalar(Math.min(rim + 0.25, 3.2));
     const start = toward.applyQuaternion(new THREE.Quaternion().slerp(whole, 0.5).invert());
     const curve = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, k) => start.clone().applyQuaternion(new THREE.Quaternion().slerp(whole, k / 16)).addScaledVector(axis, level * out)), false, "centripetal");
+    // Show turns the view by the path's ends: here the layer's middle, seen from outside.
     const center = filled.find((s) => new THREE.Vector3(...P.slotPos[s]).projectOnPlane(direction).length() < 1e-8) ?? filled[0];
     const face = { slot: center, point: P.slotPos[center], normal: axis.toArray() as Vec3 };
     return [{ from: center, startFace: face, to: center, endFace: face, face: -1, color: null, lands: false, dashed: false, layer: true, piece: -1, fromOri: 0, toOri: 0, curve, hits: 0, out: 0, turning: 0, bend: 0 }];

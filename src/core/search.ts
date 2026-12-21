@@ -12,7 +12,7 @@ import { State, applyTurn, blockedReason, type Turn } from "./puzzle.ts";
 export interface SearchOptions {
   /** Which moves to use. Defaults to the puzzle's offered turns in button order, excluding whole-puzzle rotations. */
   moves?: string[];
-  /** Amounts to allow per move (1 = clockwise, 2 = half, 3 = counterclockwise). */
+  /** Amounts to allow per move, from 1 through that move's order minus one. */
   amounts?: number[];
   maxDepth: number;
   /** Stop after this many solutions (default 1). Solutions are reported in order of length. */
@@ -44,6 +44,8 @@ export function search(start: State, goal: (st: State) => boolean, opts: SearchO
     for (const a of opts.amounts ?? Array.from({ length: MOVE_DEFS[def].order - 1 }, (_, i) => i + 1))
       if (Number.isInteger(a) && a > 0 && a < MOVE_DEFS[def].order) turns.push({ def, amount: a });
   }
+  // Two consecutive turns of one move merge only if every amount of that move is
+  // allowed; otherwise repeats must be searched (R R when only clockwise turns are allowed).
   const mergeRepeats = (def: number) => !opts.amounts || Array.from({ length: MOVE_DEFS[def].order - 1 }, (_, i) => i + 1).every((a) => opts.amounts!.includes(a));
   const maxSolutions = opts.maxSolutions ?? 1;
   const nodeLimit = opts.nodeLimit ?? 2e8;

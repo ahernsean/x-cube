@@ -65,7 +65,7 @@ export interface MoveDef {
   kind: MoveKind;
   axis: Vec3;
   order: number;
-  /** Sense of a clockwise turn about the axis. */
+  /** +1 if clockwise is counterclockwise (right-handed) about axis, -1 if clockwise. */
   ccw: 1 | -1;
   /** Slots in the turning layer(s). */
   slots: readonly number[];
@@ -631,7 +631,8 @@ export class State {
 
 // ---------------------------------------------------------------- turns
 
-/** A single turn: a move index and an amount from 1 through the move order minus one. */
+/** A single turn: a move index and an amount from 1 through the move order minus one.
+ * Callers must keep the amount in that range; turnTableIndex checks it at runtime. */
 export interface Turn {
   def: number;
   amount: number;

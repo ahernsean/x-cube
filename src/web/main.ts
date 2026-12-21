@@ -2460,6 +2460,8 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
     if (distance < 1e-6) continue;
     const speed = Math.max(minSpeed, distance / step);
     const dot = dx * vx + dy * vy;
+    // Similar screen directions can turn different layers near a corner or a
+    // foreshortened face. Favor axes that lie along the touched surface.
     const normalDot = axis.dot(new THREE.Vector3(...hit.normal));
     const alongSurface = Math.sqrt(Math.max(0, 1 - normalDot ** 2));
     const score = Math.abs(dot) / (step * speed) * alongSurface;
@@ -2510,7 +2512,8 @@ function updateLiveTurn(l: Live, x: number, y: number) {
   drawDuringTurn({ def: l.def, angle: l.theta, before: app.current });
 }
 
-/** Finger lifted: settle to a turn (a short swipe or quick flick can also count). */
+/** Finger lifted: a quarter turn needs 27 degrees, other turns half their angle
+ * (60 degrees for an order-3 move); a quick flick can also count. */
 function releaseLiveTurn(l: Live) {
   const quarter = 2 * Math.PI / P.moves[l.def].order;
   const turns = l.theta / quarter;
@@ -4051,6 +4054,8 @@ function renderNet(_st: State) {
     .join("");
 }
 
+// This cube-oriented picker maps 2 to the prime on an order-3 move; a puzzle with
+// different orders needs a picker that offers its own amounts.
 const modifierAmount = (a: 1 | 2 | 3, order: number) => a === 3 ? order - 1 : Math.min(a, order - 1);
 const suffixFor = (a: number, order: number) => a === 1 ? "" : a === order - 1 ? "'" : String(a);
 const invertAmount = (a: number, order: number) => order - a;
