@@ -39,7 +39,8 @@ export function isSolved(st: State): boolean {
   const P = st.puzzle;
   let keys = solvedAppearances.get(P);
   if (!keys) {
-    keys = new Set(ROTATIONS.map((m, r) => {
+    keys = new Set(P.holds.map((r) => {
+      const m = ROTATIONS[r];
       const rotated = new State(undefined, undefined, P);
       for (const { id, home } of P.pieces) {
         const slot = P.slotAt(matVec(m, P.slotPos[home]));

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { gridOf } from "../src/core/grid.ts";
+import { isSolved } from "../src/core/analyze.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
 import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
@@ -149,6 +150,13 @@ test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, a
     assert.ok(tetraSlots.every((p) => TETRA.slotAt(matVec(ROTATIONS[a], p)) >= 0));
     assert.ok(TETRA.holds.includes(ROT_INV[a]));
     for (const b of TETRA.holds) assert.ok(TETRA.holds.includes(ROT_MUL[a * NUM_ROT + b]));
+    const turned = new State(undefined, undefined, TETRA);
+    for (const { id, home } of TETRA.pieces) {
+      const slot = TETRA.slotAt(matVec(ROTATIONS[a], TETRA.slotPos[home]));
+      turned.occ[slot] = id;
+      turned.ori[slot] = a;
+    }
+    assert.ok(isSolved(turned));
   }
   for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.equal(puzzle.holds.length, 24);
   assert.deepEqual(TETRA.homeShapes, ["1".repeat(14)]);
