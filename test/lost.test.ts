@@ -24,6 +24,16 @@ test("lost: centers and questions follow the puzzle's faces", () => {
   assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
 });
 
+test("lost: matching a hold uses only the puzzle's allowed holds", () => {
+  const puzzle = { ...XCUBE, holds: [0] };
+  const home = State.solved(puzzle);
+  const candidate = slipCandidates(home, [])[0];
+  const turned = home.clone();
+  assert.ok(applyTurn(turned, parseAlg("y", puzzle)[0]));
+  assert.ok(findAsHeld([candidate], home));
+  assert.equal(findAsHeld([candidate], turned), undefined);
+});
+
 test("lost: a turned center with the same colors is a choice of shapes", () => {
   const start = State.solved(AXIS_CUBE);
   const same = slipCandidates(start, [])[0];

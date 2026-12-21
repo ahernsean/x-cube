@@ -16,7 +16,7 @@ import { turnTable } from "./puzzle.ts";
 // piece, or whether a spot of an extension holds a piece at all. The question asked is
 // the one whose answers split the candidates left most evenly.
 
-import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { centerOnAxis } from "./center-faces.ts";
 import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
@@ -227,17 +227,22 @@ const homeCenterNames = perPuzzle((P) => {
 });
 
 const UP = 2, FRONT = 4;
-/** The 24 ways to hold the puzzle, as whole-puzzle turns from the way it is held now. */
+/** Allowed holds as whole-puzzle turns from the way it is held now. */
 const holds = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
   const turns = parseAlg(`${a} ${b}`, P);
+  let rotation = 0;
+  const allowed = turns.every((turn) => {
+    rotation = ROT_MUL[turnTable(P, turn).rot * NUM_ROT + rotation];
+    return P.holds.includes(rotation);
+  });
   let upFrom = UP, frontFrom = FRONT;
   for (const { def, amount } of [...turns].reverse()) {
     const inv = ROT_INV[turnTable(P, { def, amount }).rot];
     upFrom = ROT_DIR[inv * 6 + upFrom];
     frontFrom = ROT_DIR[inv * 6 + frontFrom];
   }
-  return { turns, upFrom, frontFrom };
-})));
+  return { turns, upFrom, frontFrom, allowed };
+})).filter(({ allowed }) => allowed));
 
 /** Turns each candidate whole so the given centers are up and in front, as the person holds it. */
 export function holdAs(cands: Candidate[], up: string, front: string): Candidate[] {
