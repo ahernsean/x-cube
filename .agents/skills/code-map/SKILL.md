@@ -6,8 +6,8 @@ description: Where each part of the code lives and what it does, module by modul
 ## Code map
 
 - `src/core/geometry.ts`: rotations, directions.
-- `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a grid,
-  the slots filled when solved, and the moves), states, applying turns. `XCUBE` is the
+- `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a list of
+  slots, which `gridSlots` makes for a cubic grid, and the moves), states, applying turns. `XCUBE` is the
   X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
   slots and turn tables and supplies its own piece faces and colors. Every `State` carries its
   `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle
@@ -21,6 +21,9 @@ description: Where each part of the code lives and what it does, module by modul
   `COLORS` holds the
   shared names and screen values. The editor and solve method registries determine
   whether their controls are offered.
+- `src/core/grid.ts`: the tables only a puzzle on a cubic grid has (`range`, `step`,
+  `slotNeighbor`), kept in `PuzzleDef.grid`. Grid-only code reads them
+  through `gridOf`, which refuses a puzzle without a grid.
 - `src/core/piece-faces.ts`: faces in each piece's solved frame, unit-cube grid faces,
   and the precomputed appearance of the faces under each rotation.
 - `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3

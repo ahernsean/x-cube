@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import { gridOf } from "../src/core/grid.ts";
+import { parseAlg } from "../src/core/notation.ts";
+import { NUM_ROT, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
+import { encodeState } from "../src/core/serialize.ts";
+
+/** The grid-only tables, wherever the definition keeps them. */
+const gridData = (P: PuzzleDef) => gridOf(P);
+
+/** Everything buildPuzzle makes for a puzzle, as one hash. */
+function fingerprint(P: PuzzleDef): string {
+  const grid = gridData(P);
+  const data = {
+    slotPos: P.slotPos,
+    names: P.slotPos.map((_, s) => P.slotName(s)),
+    pieces: P.pieces.map((c) => ({ id: c.id, home: c.home, kind: c.kind, outward: c.outward, name: c.name, faces: c.faces, stickers: c.stickers })),
+    moves: P.moves,
+    turnTables: P.turnTables.map((t) => ({ from: [...t.from], to: [...t.to], rot: t.rot })),
+    turnOffsets: P.turnOffsets,
+    moveByName: [...P.moveByName],
+    range: grid.range,
+    step: grid.step,
+    slotNeighbor: [...grid.slotNeighbor],
+    interiorFaces: P.interiorFaces,
+    homeShapes: P.homeShapes,
+    orientedAppearance: [...P.orientedAppearance],
+    slotAt: P.slotPos.map((p) => P.slotAt(p)),
+    gridFaces: P.gridFaces,
+  };
+  return createHash("sha256").update(JSON.stringify(data)).digest("hex").slice(0, 16);
+}
+
+test("puzzle: slots, pieces, turn tables and grid tables are unchanged for every puzzle", () => {
+  assert.deepEqual(
+    { xcube: fingerprint(XCUBE), cube3: fingerprint(CUBE3), axis: fingerprint(AXIS_CUBE) },
+    { xcube: "998ea3d3cb5dd5d4", cube3: "cdb073e3ade160a4", axis: "729b33b81f86aac7" },
+  );
+});
+
+test("puzzle: state codes for fixed scrambles are unchanged", () => {
+  const code = (P: PuzzleDef, alg: string) => {
+    const st = State.solved(P);
+    assert.ok(applyTurns(st, parseAlg(alg, P)).ok);
+    return encodeState(st);
+  };
+  assert.deepEqual(
+    [
+      code(XCUBE, "r U f2 D b' L2 l U' R2 f R U"),
+      code(XCUBE, "U2 R2 l b' D F2 r x y' F R' E"),
+      code(CUBE3, "R U R' U' F2 D L' B2 M E S'"),
+      code(CUBE3, "Rw U2 x' D' L2 z"),
+      code(AXIS_CUBE, "R U F' D2 B L"),
+      code(AXIS_CUBE, "U2 R2 M E' y"),
+    ],
+    [
+      "FSRN MPQK ADLM WRDN XGXY PJGP EUJA TUAR PGBY BOCI DGSJ",
+      "MQFI CSBU SJWE YBQM VLMY LOLI FIOR JAZU THGG MQIN PBBH",
+      "C2:WQOB XKIL PYDM JCUN NVZW LWDS",
+      "C2:PGRZ WQOF NCAP VBND ALET UZKL",
+      "A2:KHVB LHVI HKKL CLTT THBC XZDC",
+      "A2:WOKY UJSC QEIR FHUW CIWX QIBG",
+    ],
+  );
+});
+
+test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle has no flat view, grid faces or editable shape", () => {
+  assert.throws(() => gridOf({ ...CUBE3, name: "Test puzzle", grid: null }), /Test puzzle has no grid/);
+  for (const P of PUZZLES)
+    assert.ok(P.grid || (!P.flatView && !P.gridFaces && !P.editableShape), `${P.name} has grid-only features without a grid`);
+});
+
+/** A puzzle spec from bare positions, every slot filled, with placeholder faces. */
+const fromPositions = (id: string, positions: Vec3[], moves: MoveSpec[]) => buildPuzzle({
+  id, name: id,
+  slots: positions.map((pos) => ({ pos, home: true, kind: "piece", outward: null, name: pos.join(",") })),
+  pieceFaces: () => [],
+  gridFaces: false,
+  grid: null,
+  interiorFaces: [],
+  moves,
+});
+
+test("puzzle: a slot list builds with slotAt over its bounding box, and refuses a position that isn't an integer", () => {
+  const P = fromPositions("line", [[3, 0, 0], [-3, 0, 0], [0, 5, -1]], []);
+  assert.deepEqual([P.slotAt([3, 0, 0]), P.slotAtXYZ(-3, 0, 0), P.slotAt([0, 5, -1])], [0, 1, 2]);
+  assert.deepEqual([P.slotAtXYZ(0, 0, 0), P.slotAtXYZ(4, 0, 0), P.slotAtXYZ(0, 6, -1), P.slotAtXYZ(2.5, 0, 0), P.slotAtXYZ(-2.5, 0.5, 0)], [-1, -1, -1, -1, -1]);
+  assert.equal(P.grid, null);
+  assert.throws(() => fromPositions("half", [[0.5, 0, 0]], []), /half: slot 0.5,0,0 is at \(0.5, 0, 0\), but slots must be at integer coordinates/);
+  assert.throws(() => fromPositions("twice", [[1, 0, 0], [1, 0, 0]], []), /both at \(1, 0, 0\)/);
+});
+
+test("puzzle: a turn that takes a slot where there is none names the move and the position", () => {
+  const turn: MoveSpec = { name: "T", kind: "inner", axis: [0, 0, 1], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" };
+  assert.throws(() => fromPositions("lopsided", [[1, 0, 0], [0, 1, 0], [-1, 0, 0]], [turn]), /lopsided: move T takes slot -1,0,0 to \(0, -1, 0\), which is not a slot/);
+});
+
+// A puzzle on the Pyraminx's slots, which are not a cubic grid: a tip at 3 times each
+// vertex, an axial at each vertex, and an edge at each of (±2,0,0), (0,±2,0), (0,0,±2).
+// Each vertex has a layer turn and a tip turn. A vertex whose first nonzero component is
+// negative turns about the opposite axis, with ccw flipped to keep the turn sense.
+const VERTICES: Vec3[] = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+const scale = (v: Vec3, k: number): Vec3 => [v[0] * k, v[1] * k, v[2] * k];
+const vertexTurns = VERTICES.flatMap((v, i): MoveSpec[] => {
+  const sign = v.find((c) => c !== 0)! > 0 ? 1 : -1;
+  const axis = scale(v, sign / Math.sqrt(3));
+  // The layer tests read the dot product with the vertex itself: sqrt(3) times c along it.
+  const alongVertex = (c: number) => sign * c * Math.sqrt(3);
+  return [
+    { name: `V${i}`, kind: "inner", axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 0, layerOrder: 0, description: "vertex layer" },
+    { name: `T${i}`, kind: "outer", axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 5, layerOrder: 1, description: "tip" },
+  ];
+});
+const tetraSlots: Vec3[] = [
+  ...VERTICES.map((v) => scale(v, 3)),
+  ...VERTICES,
+  [2, 0, 0], [-2, 0, 0], [0, 2, 0], [0, -2, 0], [0, 0, 2], [0, 0, -2],
+];
+const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns), turnButtons: vertexTurns.map((m) => m.name) };
+
+test("puzzle: a puzzle on the Pyraminx's slots builds without a grid, its turns permute their layers and close in three", () => {
+  assert.equal(TETRA.numSlots, 14);
+  assert.equal(TETRA.grid, null);
+  assert.deepEqual(TETRA.moves.map((m) => m.slots.length), [5, 1, 5, 1, 5, 1, 5, 1]);
+  for (let i = 0; i < 4; i++) assert.deepEqual(TETRA.moves[2 * i + 1].slots, [TETRA.slotAt(tetraSlots[i])], "each tip turn holds its own tip");
+  for (let i = 0; i < 4; i++) {
+    // Every single turn is counterclockwise seen from its vertex, flipped axis or not.
+    const v = VERTICES[i], m = ROTATIONS[TETRA.turnTables[TETRA.turnOffsets[2 * i]].rot], e: Vec3 = [2 * v[0], 0, 0], q = matVec(m, e);
+    assert.ok((e[1] * q[2] - e[2] * q[1]) * v[0] + (e[2] * q[0] - e[0] * q[2]) * v[1] + (e[0] * q[1] - e[1] * q[0]) * v[2] > 0, `V${i} turns counterclockwise about its vertex`);
+  }
+  for (const table of TETRA.turnTables) assert.deepEqual([...table.to].sort((a, b) => a - b), [...table.from].sort((a, b) => a - b));
+  const scrambled = State.solved(TETRA);
+  for (const def of [0, 2, 5, 4, 6, 1, 2, 7]) applyTurn(scrambled, { def, amount: 1 });
+  for (let def = 0; def < TETRA.moves.length; def++) {
+    const st = scrambled.clone();
+    for (let k = 0; k < 3; k++) applyTurn(st, { def, amount: 1 });
+    assert.ok(st.equals(scrambled), `three turns of ${TETRA.moves[def].name}`);
+  }
+});
+
+test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, and homeShapes uses only those", () => {
+  const symmetries = ROTATIONS.filter((m) => tetraSlots.every((p) => TETRA.slotAt(matVec(m, p)) >= 0));
+  assert.equal(symmetries.length, 12);
+  assert.deepEqual(TETRA.homeShapes, ["1".repeat(14)]);
+});
+
+/** Order of the group the permutations generate (Schreier-Sims, with base points 0, 1, 2, ...). */
+function groupOrder(gens: number[][]): bigint {
+  type Perm = number[];
+  const n = gens[0].length;
+  const compose = (a: Perm, b: Perm) => b.map((x) => a[x]); // b, then a
+  const inverse = (a: Perm) => { const r: Perm = []; a.forEach((x, i) => (r[x] = i)); return r; };
+  const identity = [...Array(n).keys()];
+  // T[k][x]: an element fixing points below k that takes k to x. S[k]: generators added at level k.
+  const T: (Perm | undefined)[][] = Array.from({ length: n }, (_, k) => { const t: (Perm | undefined)[] = []; t[k] = identity; return t; });
+  const S: Perm[][] = Array.from({ length: n }, () => []);
+  const sift = (g: Perm, from: number): [Perm, number] | null => {
+    for (let k = from; k < n; k++) {
+      const t = T[k][g[k]];
+      if (!t) return [g, k];
+      g = compose(inverse(t), g);
+    }
+    return null;
+  };
+  const extend = (k: number, x: number, s: Perm) => {
+    const st = compose(s, T[k][x]!), y = st[k];
+    if (!T[k][y]) {
+      T[k][y] = st;
+      for (let j = k; j < n; j++) for (const s2 of S[j]) extend(k, y, s2);
+    } else {
+      const rest = sift(compose(inverse(T[k][y]!), st), k + 1);
+      if (rest) add(...rest);
+    }
+  };
+  const add = (g: Perm, k: number) => {
+    S[k].push(g);
+    for (let i = k; i >= 0; i--) for (let x = 0; x < n; x++) if (T[i][x]) extend(i, x, g);
+  };
+  for (const g of gens) {
+    const rest = sift(g, 0);
+    if (rest) add(...rest);
+  }
+  return T.reduce((order, t) => order * BigInt(t.filter(Boolean).length), 1n);
+}
+
+test("puzzle: the Pyraminx's turns reach 75,582,720 positions", () => {
+  // The (slot, orientation) points each piece reaches from its home, and each move's
+  // single turn as a permutation of them, read from the turn tables.
+  const stepTo = (s: number, r: number, def: number) => {
+    const table = TETRA.turnTables[TETRA.turnOffsets[def]];
+    const i = table.from.indexOf(s);
+    return i < 0 ? s * NUM_ROT + r : table.to[i] * NUM_ROT + ROT_MUL[table.rot * NUM_ROT + r];
+  };
+  const points: number[] = [], index = new Map<number, number>();
+  const visit = (key: number) => { if (!index.has(key)) { index.set(key, points.length); points.push(key); } };
+  for (const piece of TETRA.pieces) visit(piece.home * NUM_ROT);
+  for (let i = 0; i < points.length; i++) for (let def = 0; def < TETRA.moves.length; def++) visit(stepTo(Math.floor(points[i] / NUM_ROT), points[i] % NUM_ROT, def));
+  const gens = TETRA.moves.map((_, def) => points.map((key) => index.get(stepTo(Math.floor(key / NUM_ROT), key % NUM_ROT, def))!));
+  // 4 tips and 4 axials with 3 orientations each, and 6 edges with 6 places and 2 flips each.
+  assert.equal(points.length, 4 * 3 + 4 * 3 + 6 * 12);
+  assert.equal(groupOrder(gens), 75_582_720n);
+});

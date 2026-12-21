@@ -15,6 +15,7 @@
 //   permutations of equal parity; extension center spin sum = outer corner parity (mod 2).
 
 import { axisRotation, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, type Vec3 } from "./geometry.ts";
+import { gridOf } from "./grid.ts";
 import type { Kind, PuzzleDef, State } from "./puzzle.ts";
 
 export interface PositionRanking {
@@ -25,7 +26,7 @@ export interface PositionRanking {
   unrank(index: bigint, st: State): void;
 }
 
-type Grid = Pick<PuzzleDef, "numSlots" | "numPieces" | "pieces" | "slotPos" | "slotNeighbor" | "slotAt">;
+type Grid = Pick<PuzzleDef, "name" | "numSlots" | "numPieces" | "pieces" | "slotPos" | "grid" | "slotAt">;
 
 const same = (a: Vec3, b: Vec3) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const rotate = (r: number, v: Vec3) => matVec(ROTATIONS[r], v);
@@ -235,7 +236,8 @@ interface Site {
   face: number;
 }
 export function buildXCubeRanking(puzzle: Grid) {
-  const { pieces, numSlots, slotPos, slotNeighbor } = puzzle;
+  const { pieces, numSlots, slotPos } = puzzle;
+  const { slotNeighbor } = gridOf(puzzle);
   const ids = (kind: Kind) => pieces.filter((piece) => piece.kind === kind).map((piece) => piece.id);
   const outerCorners = ids("outerCorner");
   const outerEdges = ids("outerEdge");

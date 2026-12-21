@@ -3,6 +3,7 @@
 
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
@@ -89,6 +90,12 @@ export interface MoveSpec {
   axis: Vec3;
   order: number;
   ccw: 1 | -1;
+  /**
+   * Is a slot in the layer, given the dot product of its position with the unit axis?
+   * On a cube axis that is an integer coordinate. On a diagonal axis it is irrational
+   * (about (1,1,1)/√3: 5.196 for a tip at (3,3,3), 1.732 at (1,1,1), ±1.155 at (±2,0,0)),
+   * so test it with strict inequalities that leave a margin, never equality.
+   */
   layer: (c: number) => boolean;
   layerOrder: number;
   description: string;
@@ -96,10 +103,35 @@ export interface MoveSpec {
   typedOnly?: boolean;
 }
 
-/** What makes a puzzle: its grid of slots, which of them are filled when solved, and its moves. */
+/** One place a piece can be, as a puzzle's spec lists it. */
+export interface SlotSpec<K extends string = string> {
+  /** Integer coordinates (non-integer ones wait for a puzzle with its own rotation group). */
+  pos: Vec3;
+  /** Filled in the solved puzzle. */
+  home: boolean;
+  kind: K;
+  /** For an outer piece, the direction (in the piece's own frame) of its outward face; else null. */
+  outward: number | null;
+  name: string;
+}
+
+/** What makes a puzzle: its slots, the faces of the piece at home in each filled one, and its moves. */
 export interface PuzzleSpec<K extends string = string> {
   id: string;
   name: string;
+  slots: readonly SlotSpec<K>[];
+  /** Faces of the piece whose home is this slot (an index into `slots`), in its solved frame, stickers included. */
+  pieceFaces: (slot: number) => ShapeFace[];
+  /** Pieces are unit-cube cells with axis-aligned faces, so their stickers can be indexed by direction. */
+  gridFaces: boolean;
+  grid: PuzzleGrid | null;
+  /** Fixed solid at the mechanism's center, omitted from the movable pieces; empty if none. */
+  interiorFaces: readonly ShapeFace[];
+  moves: MoveSpec[];
+}
+
+/** A cubic grid of slots, which gridSlots turns into a spec's slot list. */
+export interface GridSpec<K extends string = string> {
   /** Slot coordinates are integers in -range..range, spaced `step` apart (2 on even cubes, whose slots are at odd coordinates). */
   range: number;
   step: number;
@@ -111,7 +143,37 @@ export interface PuzzleSpec<K extends string = string> {
   kindOf: (p: Vec3) => K;
   outwardOf?: (p: Vec3) => number | null;
   slotName: (p: Vec3) => string;
-  moves: MoveSpec[];
+}
+
+/**
+ * The slots of a cubic grid, with unit-cube pieces stickered on every face that isn't
+ * against another filled slot or the interior, and the grid's own tables.
+ */
+export function gridSlots<K extends string>(g: GridSpec<K>): Pick<PuzzleSpec<K>, "slots" | "pieceFaces" | "gridFaces" | "grid" | "interiorFaces"> {
+  const { range: R, step } = g;
+  const pos: Vec3[] = [];
+  for (let x = -R; x <= R; x += step)
+    for (let y = -R; y <= R; y += step)
+      for (let z = -R; z <= R; z += step) if (g.isSlot([x, y, z])) pos.push([x, y, z]);
+  const index = new Map(pos.map((p, i) => [p.join(), i]));
+  const step3 = (p: Vec3, d: number): Vec3 => [p[0] + step * DIRS[d][0], p[1] + step * DIRS[d][1], p[2] + step * DIRS[d][2]];
+  const slotNeighbor = new Int16Array(pos.length * 6);
+  for (let s = 0; s < pos.length; s++)
+    for (let d = 0; d < 6; d++) {
+      const q = step3(pos[s], d);
+      slotNeighbor[s * 6 + d] = g.isInterior(q) ? -2 : index.get(q.join()) ?? -1;
+    }
+  return {
+    slots: pos.map((p) => ({ pos: p, home: g.isHome(p), kind: g.kindOf(p), outward: g.outwardOf?.(p) ?? null, name: g.slotName(p) })),
+    pieceFaces: (s) => gridPieceFaces((d) => {
+      const q = step3(pos[s], d);
+      const inside = g.isInterior(q) || (g.isSlot(q) && g.isHome(q));
+      return inside ? null : FACE_COLOR[d];
+    }),
+    gridFaces: true,
+    grid: { range: R, step, slotNeighbor },
+    interiorFaces: g.isInterior([0, 0, 0]) ? gridPieceFaces(() => null) : [],
+  };
 }
 
 interface TurnTable {
@@ -177,14 +239,12 @@ export interface PuzzleDef<K extends string = string> {
   /** Spots where an extension may be absent, and the face that points away from the core. */
   extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
-  range: number;
-  step: number;
   slotPos: readonly Vec3[];
   numSlots: number;
-  /** slotNeighbor[s * 6 + d] = slot next to s in direction d, -1 if outside the grid, -2 for the puzzle's solid interior. */
-  slotNeighbor: Int16Array;
+  /** The cubic grid the slots are on, or null; grid-only code reads it through gridOf (grid.ts). */
+  grid: PuzzleGrid | null;
   pieces: readonly Piece<K>[];
-  /** Fixed solid at the mechanism's center, omitted from the movable pieces. */
+  /** Fixed solid at the mechanism's center, omitted from the movable pieces; empty if none. */
   interiorFaces: readonly ShapeFace[];
   numPieces: number;
   faceColor: readonly Color[];
@@ -228,41 +288,37 @@ export function turnTable(puzzle: PuzzleDef, turn: Turn): TurnTable {
 }
 
 export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels" | "turnButtons"> {
-  const { range: R, step } = spec;
-  const n = (2 * R) / step + 1;
-  const onGrid = (c: number) => c >= -R && c <= R && (c + R) % step === 0;
-  const key = (x: number, y: number, z: number) => (((x + R) / step) * n + (y + R) / step) * n + (z + R) / step;
-
-  const slotPos: Vec3[] = [];
-  for (let x = -R; x <= R; x += step)
-    for (let y = -R; y <= R; y += step)
-      for (let z = -R; z <= R; z += step) if (spec.isSlot([x, y, z])) slotPos.push([x, y, z]);
+  const slotPos = spec.slots.map((slot) => slot.pos);
   const numSlots = slotPos.length;
-  const at = new Int16Array(n * n * n).fill(-1);
-  slotPos.forEach((p, i) => (at[key(p[0], p[1], p[2])] = i));
-  const slotAtXYZ = (x: number, y: number, z: number) => (onGrid(x) && onGrid(y) && onGrid(z) ? at[key(x, y, z)] : -1);
-  const slotAt = (p: Vec3) => slotAtXYZ(p[0], p[1], p[2]);
-  const slotName = (s: number) => spec.slotName(slotPos[s]);
+  const slotName = (s: number) => spec.slots[s].name;
+  for (const { pos, name } of spec.slots)
+    if (!pos.every(Number.isInteger)) throw new Error(`${spec.id}: slot ${name} is at (${pos.join(", ")}), but slots must be at integer coordinates`);
 
-  const step3 = (p: Vec3, d: number): Vec3 => [p[0] + step * DIRS[d][0], p[1] + step * DIRS[d][1], p[2] + step * DIRS[d][2]];
-  const slotNeighbor = new Int16Array(numSlots * 6);
-  for (let s = 0; s < numSlots; s++)
-    for (let d = 0; d < 6; d++) {
-      const q = step3(slotPos[s], d);
-      slotNeighbor[s * 6 + d] = spec.isInterior(q) ? -2 : slotAt(q);
-    }
+  // A dense table over the slots' bounding box, so slotAtXYZ allocates nothing.
+  const lo = [0, 1, 2].map((i) => Math.min(...slotPos.map((p) => p[i])));
+  const hi = [0, 1, 2].map((i) => Math.max(...slotPos.map((p) => p[i])));
+  const [nx, ny, nz] = [0, 1, 2].map((i) => hi[i] - lo[i] + 1);
+  const [x0, y0, z0] = lo;
+  const at = new Int16Array(nx * ny * nz).fill(-1);
+  slotPos.forEach((p, s) => {
+    const k = ((p[0] - x0) * ny + p[1] - y0) * nz + p[2] - z0;
+    if (at[k] >= 0) throw new Error(`${spec.id}: slots ${slotName(at[k])} and ${slotName(s)} are both at (${p.join(", ")})`);
+    at[k] = s;
+  });
+  const slotAtXYZ = (x: number, y: number, z: number) => {
+    const i = x - x0, j = y - y0, k = z - z0;
+    if (!(Number.isInteger(i) && Number.isInteger(j) && Number.isInteger(k) && i >= 0 && i < nx && j >= 0 && j < ny && k >= 0 && k < nz)) return -1;
+    return at[(i * ny + j) * nz + k];
+  };
+  const slotAt = (p: Vec3) => slotAtXYZ(p[0], p[1], p[2]);
 
   const pieces: Piece<K>[] = [];
   for (let s = 0; s < numSlots; s++) {
-    const p = slotPos[s];
-    if (!spec.isHome(p)) continue;
-    const faces = gridPieceFaces((d) => {
-      const q = step3(p, d);
-      const inside = spec.isInterior(q) || (spec.isSlot(q) && spec.isHome(q));
-      return inside ? null : FACE_COLOR[d];
-    });
-    const stickers = gridStickerColors(faces);
-    pieces.push({ id: pieces.length, home: s, kind: spec.kindOf(p), faces, stickers, outward: spec.outwardOf?.(p) ?? null, name: slotName(s) });
+    const slot = spec.slots[s];
+    if (!slot.home) continue;
+    const faces = spec.pieceFaces(s);
+    const stickers = spec.gridFaces ? gridStickerColors(faces) : DIRS.map(() => null);
+    pieces.push({ id: pieces.length, home: s, kind: slot.kind, faces, stickers, outward: slot.outward, name: slotName(s) });
   }
 
   const moves: MoveDef[] = spec.moves.map((m) => {
@@ -284,21 +340,28 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
       const rot = rotationAbout(d.axis, d.ccw * a * 2 * Math.PI / d.order);
       const m = ROTATIONS[rot];
       const from = Int16Array.from(d.slots);
-      const to = Int16Array.from(d.slots.map((s) => slotAt(matVec(m, slotPos[s]))));
-      if (to.some((t) => t < 0)) throw new Error(`${spec.id}: move ${d.name} maps outside the grid`);
+      const to = Int16Array.from(d.slots.map((s) => {
+        const q = matVec(m, slotPos[s]);
+        const t = slotAt(q);
+        if (t < 0) throw new Error(`${spec.id}: move ${d.name} takes slot ${slotName(s)} to (${q.map((v) => v + 0).join(", ")}), which is not a slot`);
+        return t;
+      }));
       turnTables.push({ from, to, rot });
     }
   }
 
+  // The solved occupancy under every cube rotation that maps the slots onto themselves;
+  // a puzzle that allows fewer holds will list its own.
   const homeShapes = [
     ...new Set(
-      ROTATIONS.map((m) => {
+      ROTATIONS.flatMap((m) => {
         let k = "";
         for (let s = 0; s < numSlots; s++) {
-          const q = matVec(m, slotPos[s]);
-          k += spec.isHome(q) ? "1" : "0";
+          const t = slotAt(matVec(m, slotPos[s]));
+          if (t < 0) return [];
+          k += spec.slots[t].home ? "1" : "0";
         }
-        return k;
+        return [k];
       }),
     ),
   ];
@@ -306,13 +369,11 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
   return {
     id: spec.id,
     name: spec.name,
-    range: R,
-    step,
     slotPos,
     numSlots,
-    slotNeighbor,
+    grid: spec.grid,
     pieces,
-    interiorFaces: spec.isInterior([0, 0, 0]) ? gridPieceFaces(() => null) : [],
+    interiorFaces: spec.interiorFaces,
     numPieces: pieces.length,
     faceColor: FACE_COLOR,
     moves,
@@ -323,7 +384,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     slotAtXYZ,
     slotName,
     homeShapes,
-    gridFaces: true,
+    gridFaces: spec.gridFaces,
     orientedAppearance: buildAppearances(pieces),
     scratchOcc: new Int16Array(numSlots),
     scratchOri: new Uint8Array(numSlots),
@@ -395,33 +456,35 @@ function matchesSolvedOccupancy(st: State, homeOnly = false): boolean {
 const xCubeGrid = buildPuzzle<Kind>({
   id: "xcube",
   name: "X-Cube",
-  range: 2,
-  step: 1,
-  isSlot: (p) => twos(p) <= 1 && !isOrigin(p) && p.every((c) => Math.abs(c) <= 2),
-  isInterior: isOrigin,
-  isHome: inHomeX,
-  kindOf: (p) => {
-    const nz = nonzeros(p);
-    if (twos(p) === 1) return nz === 1 ? "extCenter" : nz === 2 ? "outerEdge" : "outerCorner";
-    if (nz === 1) return "center";
-    if (nz === 3) return "coreCorner";
-    return p[1] === 0 ? "doubleEdge" : "singleEdge";
-  },
-  outwardOf: (p) => {
-    const axis = p.findIndex((c) => Math.abs(c) === 2);
-    return axis < 0 ? null : axis * 2 + (p[axis] > 0 ? 0 : 1);
-  },
-  /**
-   * Core slots use standard cubie names (UFR, UF, U). Extension slots are named
-   * "<face>x.<position within that extension>", e.g. "Fx.UR" is the up-right piece of the
-   * front extension, "Fx" its center.
-   */
-  slotName: ([x, y, z]) => {
-    if (Math.abs(x) === 2) return `${x > 0 ? "R" : "L"}x${y || z ? "." + facesName(0, y, z) : ""}`;
-    if (Math.abs(y) === 2) return `${y > 0 ? "U" : "D"}x${x || z ? "." + facesName(x, 0, z) : ""}`;
-    if (Math.abs(z) === 2) return `${z > 0 ? "F" : "B"}x${x || y ? "." + facesName(x, y, 0) : ""}`;
-    return facesName(x, y, z);
-  },
+  ...gridSlots<Kind>({
+    range: 2,
+    step: 1,
+    isSlot: (p) => twos(p) <= 1 && !isOrigin(p) && p.every((c) => Math.abs(c) <= 2),
+    isInterior: isOrigin,
+    isHome: inHomeX,
+    kindOf: (p) => {
+      const nz = nonzeros(p);
+      if (twos(p) === 1) return nz === 1 ? "extCenter" : nz === 2 ? "outerEdge" : "outerCorner";
+      if (nz === 1) return "center";
+      if (nz === 3) return "coreCorner";
+      return p[1] === 0 ? "doubleEdge" : "singleEdge";
+    },
+    outwardOf: (p) => {
+      const axis = p.findIndex((c) => Math.abs(c) === 2);
+      return axis < 0 ? null : axis * 2 + (p[axis] > 0 ? 0 : 1);
+    },
+    /**
+     * Core slots use standard cubie names (UFR, UF, U). Extension slots are named
+     * "<face>x.<position within that extension>", e.g. "Fx.UR" is the up-right piece of the
+     * front extension, "Fx" its center.
+     */
+    slotName: ([x, y, z]) => {
+      if (Math.abs(x) === 2) return `${x > 0 ? "R" : "L"}x${y || z ? "." + facesName(0, y, z) : ""}`;
+      if (Math.abs(y) === 2) return `${y > 0 ? "U" : "D"}x${x || z ? "." + facesName(x, 0, z) : ""}`;
+      if (Math.abs(z) === 2) return `${z > 0 ? "F" : "B"}x${x || y ? "." + facesName(x, y, 0) : ""}`;
+      return facesName(x, y, z);
+    },
+  }),
   moves: [
     ...FACE_AXES.flatMap(([n, axis, sgn]): MoveSpec[] => [
       { name: n, kind: "inner", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 1, layerOrder: sgn > 0 ? 0 : 4, description: `${n} face layer plus its extension (inner turn)` },
@@ -455,7 +518,7 @@ export const XCUBE: PuzzleDef<Kind> = {
   flatView: true,
   editableShape: true,
   extensionFaces: new Map(xCubeGrid.slotPos.flatMap((p, slot) => {
-    const axis = p.findIndex((c) => Math.abs(c) === xCubeGrid.range);
+    const axis = p.findIndex((c) => Math.abs(c) === gridOf(xCubeGrid).range);
     return axis < 0 ? [] : [[slot, axis * 2 + (p[axis] < 0 ? 1 : 0)]];
   })),
   centerLabels: "face",
@@ -482,13 +545,15 @@ export const XCUBE: PuzzleDef<Kind> = {
 const cube3Grid = buildPuzzle<CubeKind>({
   id: "cube3",
   name: "3x3x3",
-  range: 1,
-  step: 1,
-  isSlot: (p) => !isOrigin(p) && p.every((c) => Math.abs(c) <= 1),
-  isInterior: isOrigin,
-  isHome: () => true,
-  kindOf: (p) => (["center", "edge", "corner"] as const)[nonzeros(p) - 1],
-  slotName: ([x, y, z]) => facesName(x, y, z),
+  ...gridSlots<CubeKind>({
+    range: 1,
+    step: 1,
+    isSlot: (p) => !isOrigin(p) && p.every((c) => Math.abs(c) <= 1),
+    isInterior: isOrigin,
+    isHome: () => true,
+    kindOf: (p) => (["center", "edge", "corner"] as const)[nonzeros(p) - 1],
+    slotName: ([x, y, z]) => facesName(x, y, z),
+  }),
   moves: [
     ...FACE_AXES.flatMap(([n, axis, sgn]): MoveSpec[] => [
       { name: n, kind: "inner", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn === 1, layerOrder: sgn > 0 ? 0 : 4, description: `${n} face layer` },
@@ -558,7 +623,7 @@ export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE];
 // codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.
 export const SLOT_POS = XCUBE.slotPos;
 export const NUM_SLOTS = XCUBE.numSlots; // 80
-export const SLOT_NEIGHBOR = XCUBE.slotNeighbor;
+export const SLOT_NEIGHBOR = gridOf(XCUBE).slotNeighbor;
 export const PIECES = XCUBE.pieces;
 export const NUM_PIECES = XCUBE.numPieces; // 62 (52 that matter + 6 centers + 4 extension centers)
 export const MOVE_DEFS = XCUBE.moves;
