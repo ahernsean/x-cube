@@ -4008,25 +4008,34 @@ labTest("reflections: the orange seam softens during a tilt and is sharp with th
       neighbors: [-2, -1, 0, 1, 2].map((dy) => [-2, -1, 0, 1, 2].map((dx) => difference(dx, dy))),
     };
   });
+  // Restoring a view can change the scene's layout after the first offscreen draw.
+  // Compare colors only once the projected sample lands on the same pixel twice.
+  const stableSample = async () => {
+    const samples = [await sample()];
+    for (let i = 0; i < 5; i++) {
+      await settle();
+      const next = await sample();
+      samples.push(next);
+      const previous = samples[samples.length - 2];
+      if (next.x === previous.x && next.y === previous.y) return { sample: next, samples };
+    }
+    throw new Error(`reflection sample position did not settle: ${JSON.stringify(samples)}`);
+  };
   await probe("restoreDebug", JSON.stringify(debug));
-  await settle();
-  const atEdgeSample = await sample();
-  const atEdgeAgain = await sample();
+  const atEdgeSamples = await stableSample();
   // A 0.02-radian turn of the view moves the orange sticker across the reflected sample.
   const [x, y, z, w] = debug.view, sin = Math.sin(0.01), cos = Math.cos(0.01);
   const tilted = [cos * x + sin * z, cos * y + sin * w, cos * z - sin * x, cos * w - sin * y];
   await probe("restoreDebug", JSON.stringify({ ...debug, view: tilted }));
-  await settle();
-  const pastEdgeSample = await sample();
-  const atEdge = atEdgeSample.center, pastEdge = pastEdgeSample.center;
-  console.log(`seam samples: ${JSON.stringify({ atEdgeSample, atEdgeAgain, pastEdgeSample })}`);
+  const pastEdgeSamples = await stableSample();
+  const atEdge = atEdgeSamples.sample.center, pastEdge = pastEdgeSamples.sample.center;
+  console.log(`seam samples: ${JSON.stringify({ atEdgeSamples, pastEdgeSamples })}`);
   check(atEdge > 25 && atEdge < 95 && pastEdge < atEdge && atEdge - pastEdge < 65,
     `the orange blends into the adjoining reflection over the tilt (${atEdge} → ${pastEdge})`);
 
   await probe("restoreDebug", JSON.stringify(debug));
   await flip("bump-map", false);
-  await settle();
-  const mirror = (await sample()).center;
+  const mirror = (await stableSample()).sample.center;
   check(mirror > 105 && mirror > atEdge + 25, `the same point shows the sharp orange reflection with Bump map off (${mirror})`);
 }, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
 
