@@ -3998,25 +3998,35 @@ labTest("reflections: the orange seam softens during a tilt and is sharp with th
     const x = Math.floor(width * (center.x - rect.left) / rect.width) + 10;
     const y = Math.floor(height * (center.y - rect.top) / rect.height) - 4;
     const pixels = p.reflectionFrame(2, width, height);
-    const i = 4 * ((height - 1 - y) * width + x);
-    return pixels[i] - pixels[i + 1];
+    const difference = (dx, dy) => {
+      const i = 4 * ((height - 1 - y - dy) * width + x + dx);
+      return pixels[i] - pixels[i + 1];
+    };
+    return {
+      x, y,
+      center: difference(0, 0),
+      neighbors: [-2, -1, 0, 1, 2].map((dy) => [-2, -1, 0, 1, 2].map((dx) => difference(dx, dy))),
+    };
   });
   await probe("restoreDebug", JSON.stringify(debug));
   await settle();
-  const atEdge = await sample();
+  const atEdgeSample = await sample();
+  const atEdgeAgain = await sample();
   // A 0.02-radian turn of the view moves the orange sticker across the reflected sample.
   const [x, y, z, w] = debug.view, sin = Math.sin(0.01), cos = Math.cos(0.01);
   const tilted = [cos * x + sin * z, cos * y + sin * w, cos * z - sin * x, cos * w - sin * y];
   await probe("restoreDebug", JSON.stringify({ ...debug, view: tilted }));
   await settle();
-  const pastEdge = await sample();
+  const pastEdgeSample = await sample();
+  const atEdge = atEdgeSample.center, pastEdge = pastEdgeSample.center;
+  console.log(`seam samples: ${JSON.stringify({ atEdgeSample, atEdgeAgain, pastEdgeSample })}`);
   check(atEdge > 25 && atEdge < 95 && pastEdge < atEdge && atEdge - pastEdge < 65,
     `the orange blends into the adjoining reflection over the tilt (${atEdge} → ${pastEdge})`);
 
   await probe("restoreDebug", JSON.stringify(debug));
   await flip("bump-map", false);
   await settle();
-  const mirror = await sample();
+  const mirror = (await sample()).center;
   check(mirror > 105 && mirror > atEdge + 25, `the same point shows the sharp orange reflection with Bump map off (${mirror})`);
 }, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
 
