@@ -17,8 +17,8 @@ const after = (alg: string) => {
 };
 const at = (x: number, y: number, z: number) => slotAt([x, y, z]);
 
-test("edit: center placement checks only allowed holds", () => {
-  const puzzle = { ...AXIS_CUBE, holds: [0] };
+test("edit: center placement checks only slot symmetries", () => {
+  const puzzle = { ...AXIS_CUBE, symmetries: [0] };
   const rules = EDITOR_RULES.get(AXIS_CUBE)!;
   assert.equal(rules.tool, "placements");
   if (rules.tool !== "placements") throw new Error("Expected placement rules");

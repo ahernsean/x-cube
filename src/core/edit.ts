@@ -358,7 +358,7 @@ function bits(n: number): number {
 
 /** What's wrong with the center arrangement, using the slots that show the centers' colors. */
 function centerProblem(puzzle: PuzzleDef, home: number[], spot: (d: number) => number, allows: (home: number, dir: number) => boolean): Problem | null {
-  if (puzzle.holds.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) return null;
+  if (puzzle.symmetries.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) return null;
   const hint = centerHint(puzzle, home, allows, spot);
   const apart = [0, 2, 4].filter((d) => (home[d] ^ 1) !== home[d + 1]);
   if (apart.length) {
@@ -391,7 +391,7 @@ function centerHint(puzzle: PuzzleDef, home: number[], allows: (home: number, di
   const name = (h: number) => COLOR_NAME[FACE_COLOR[h]];
   let best = Infinity;
   let ways: [number, number, number][][] = []; // per rotation: (direction, color now, color then)
-  for (const r of puzzle.holds) {
+  for (const r of puzzle.symmetries) {
     const want = [0, 1, 2, 3, 4, 5].map((d) => [0, 1, 2, 3, 4, 5].find((h) => ROT_DIR[r * 6 + h] === d)!);
     if (want.some((h, d) => !allows(h, d))) continue;
     const changes = [0, 1, 2, 3, 4, 5].filter((d) => want[d] !== home[d]).map((d): [number, number, number] => [d, home[d], want[d]]);
@@ -965,7 +965,7 @@ function reachablePlacements(st: State): Problem | null {
   const centers = DIRS.map((d) => st.puzzle.slotAt(d));
   const home = centers.map((s) => centers.indexOf(st.puzzle.pieces[st.occ[s]].home));
   // The centers move together as a frame. Their orientation in their spots is checked below.
-  if (!st.puzzle.holds.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) {
+  if (!st.puzzle.symmetries.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) {
     const apart = [0, 2, 4].find((d) => (home[d] ^ 1) !== home[d + 1]);
     if (apart !== undefined) {
       const opposite = home.indexOf(home[apart] ^ 1);

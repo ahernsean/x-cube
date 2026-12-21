@@ -7,7 +7,7 @@ import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts"
 import { centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
 import { formatAlg, parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, holdOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
 import { METHODS, planLessons } from "../src/core/solve.ts";
 
@@ -70,8 +70,8 @@ test("puzzle: state codes for fixed scrambles are unchanged", () => {
   );
 });
 
-test("solve: grip candidates are limited to allowed holds", () => {
-  const puzzle = { ...CUBE3, holds: [0] };
+test("solve: grip candidates are limited to slot symmetries", () => {
+  const puzzle = { ...CUBE3, symmetries: [0] };
   const motion = solveMotion(puzzle, FACE_EASE);
   assert.deepEqual(motion.grips.map((grip) => grip.rotation), [0]);
   assert.equal(motion.poseSlots[0].length, NUM_ROT);
@@ -79,16 +79,16 @@ test("solve: grip candidates are limited to allowed holds", () => {
 
 test("solve: a grip is accepted by its final rotation", () => {
   const turns = parseAlg("x2 y", CUBE3);
-  const rotation = holdOf(CUBE3, turns);
+  const rotation = rotationOf(CUBE3, turns);
   assert.equal(ROT_MUL[rotation * NUM_ROT + rotation], 0);
-  const puzzle = { ...CUBE3, holds: [0, rotation] };
-  assert.ok(!puzzle.holds.includes(holdOf(puzzle, turns.slice(0, 1))));
+  const puzzle = { ...CUBE3, symmetries: [0, rotation] };
+  assert.ok(!puzzle.symmetries.includes(rotationOf(puzzle, turns.slice(0, 1))));
   const grip = solveMotion(puzzle, FACE_EASE).grips.find((g) => g.rotation === rotation);
   assert.deepEqual(grip?.turns, turns);
 });
 
-test("puzzle: indexed center frames use allowed holds", () => {
-  const puzzle = { ...CUBE3, holds: [0] };
+test("puzzle: indexed center frames use slot symmetries", () => {
+  const puzzle = { ...CUBE3, symmetries: [0] };
   const st = State.solved(puzzle);
   assert.ok(encodeState(st).startsWith("C2:"));
   assert.ok(applyTurn(st, parseAlg("y", puzzle)[0]));
@@ -149,13 +149,13 @@ const tetraSlots: Vec3[] = [
 ];
 const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns, true), turnButtons: vertexTurns.map((m) => m.name) };
 
-test("lost: a tetrahedral hold is accepted even when its first turn is not a hold", () => {
-  const puzzle = { ...CUBE3, holds: TETRA.holds };
+test("lost: a tetrahedral symmetry is accepted even when its first turn is not a symmetry", () => {
+  const puzzle = { ...CUBE3, symmetries: TETRA.symmetries };
   const turns = parseAlg("x y", puzzle);
-  assert.equal(holdOf(puzzle, []), 0);
-  assert.equal(holdOf(puzzle, turns), ROT_MUL[holdOf(puzzle, turns.slice(1)) * NUM_ROT + holdOf(puzzle, turns.slice(0, 1))]);
-  assert.ok(!puzzle.holds.includes(holdOf(puzzle, turns.slice(0, 1))));
-  assert.ok(puzzle.holds.includes(holdOf(puzzle, turns)));
+  assert.equal(rotationOf(puzzle, []), 0);
+  assert.equal(rotationOf(puzzle, turns), ROT_MUL[rotationOf(puzzle, turns.slice(1)) * NUM_ROT + rotationOf(puzzle, turns.slice(0, 1))]);
+  assert.ok(!puzzle.symmetries.includes(rotationOf(puzzle, turns.slice(0, 1))));
+  assert.ok(puzzle.symmetries.includes(rotationOf(puzzle, turns)));
   const home = State.solved(puzzle);
   const target = home.clone();
   assert.ok(applyTurns(target, turns).ok);
@@ -166,7 +166,7 @@ test("lost: a tetrahedral hold is accepted even when its first turn is not a hol
 });
 
 test("solve: regrips are shortened by their final hold", () => {
-  const puzzle = { ...CUBE3, holds: TETRA.holds };
+  const puzzle = { ...CUBE3, symmetries: TETRA.symmetries };
   const home = State.solved(puzzle);
   METHODS.set(puzzle, {
     questions: [], setup: () => ({}), centerName: () => "a center",
@@ -200,18 +200,18 @@ test("puzzle: a puzzle on the Pyraminx's slots builds without a grid, its turns 
   }
 });
 
-test("puzzle: tetrahedral holds form a group and turn solved positions to solved positions", () => {
+test("puzzle: tetrahedral symmetries form a group and turn solved positions to solved positions", () => {
   const symmetries = ROTATIONS.filter((m) => tetraSlots.every((p) => TETRA.slotAt(matVec(m, p)) >= 0));
   assert.equal(symmetries.length, 12);
-  assert.equal(TETRA.holds.length, 12);
-  const slotsByHold = rotatedSlots(TETRA);
-  assert.deepEqual([...slotsByHold.keys()], TETRA.holds);
-  assert.ok(TETRA.holds.includes(0));
-  for (const a of TETRA.holds) {
+  assert.equal(TETRA.symmetries.length, 12);
+  const slotsBySymmetry = rotatedSlots(TETRA);
+  assert.deepEqual([...slotsBySymmetry.keys()], TETRA.symmetries);
+  assert.ok(TETRA.symmetries.includes(0));
+  for (const a of TETRA.symmetries) {
     assert.ok(tetraSlots.every((p) => TETRA.slotAt(matVec(ROTATIONS[a], p)) >= 0));
-    assert.deepEqual([...slotsByHold.get(a)!].sort((x, y) => x - y), tetraSlots.map((_, s) => s));
-    assert.ok(TETRA.holds.includes(ROT_INV[a]));
-    for (const b of TETRA.holds) assert.ok(TETRA.holds.includes(ROT_MUL[a * NUM_ROT + b]));
+    assert.deepEqual([...slotsBySymmetry.get(a)!].sort((x, y) => x - y), tetraSlots.map((_, s) => s));
+    assert.ok(TETRA.symmetries.includes(ROT_INV[a]));
+    for (const b of TETRA.symmetries) assert.ok(TETRA.symmetries.includes(ROT_MUL[a * NUM_ROT + b]));
     const turned = new State(undefined, undefined, TETRA);
     for (const { id, home } of TETRA.pieces) {
       const slot = TETRA.slotAt(matVec(ROTATIONS[a], TETRA.slotPos[home]));
@@ -223,13 +223,13 @@ test("puzzle: tetrahedral holds form a group and turn solved positions to solved
     assert.ok(isHomeShape(turned), "every tetrahedral slot is occupied in this fixture");
   }
   const mixed = State.solved(TETRA);
-  mixed.ori[0] = TETRA.holds.find((r) => matVec(ROTATIONS[r], [1, 0, 0])[0] !== 1)!;
+  mixed.ori[0] = TETRA.symmetries.find((r) => matVec(ROTATIONS[r], [1, 0, 0])[0] !== 1)!;
   assert.equal(isSolved(mixed), false);
-  for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.deepEqual(puzzle.holds, [...Array(NUM_ROT).keys()]);
+  for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.deepEqual(puzzle.symmetries, [...Array(NUM_ROT).keys()]);
   assert.deepEqual(TETRA.homeShapes, ["1".repeat(14)]);
 });
 
-test("puzzle: tetrahedral holds recognize a turned solved shape", () => {
+test("puzzle: tetrahedral symmetries recognize a turned solved shape", () => {
   const built = buildPuzzle({
     id: "tetra-sparse", name: "tetra-sparse",
     slots: tetraSlots.map((pos, s) => ({ pos, home: s === 0, kind: "piece", outward: null, name: String(s) })),
@@ -238,7 +238,7 @@ test("puzzle: tetrahedral holds recognize a turned solved shape", () => {
   });
   const puzzle: PuzzleDef = { ...TETRA, ...built };
   let tipped = 0;
-  for (const r of puzzle.holds) {
+  for (const r of puzzle.symmetries) {
     const st = new State(undefined, undefined, puzzle);
     const slot = puzzle.slotAt(matVec(ROTATIONS[r], puzzle.slotPos[0]));
     st.occ[slot] = 0;

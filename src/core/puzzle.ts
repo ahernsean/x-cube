@@ -261,7 +261,7 @@ export interface PuzzleDef<K extends string = string> {
   slotAtXYZ(x: number, y: number, z: number): number;
   slotName(s: number): string;
   /** Indices of rotations that map all slots onto slots, in ascending order. */
-  holds: readonly number[];
+  symmetries: readonly number[];
   /** The solved occupancy keys (State.shapeKey) in each orientation, regardless of piece geometry. */
   homeShapes: readonly string[];
   /** orientedAppearance[id * NUM_ROT + r] is shared by all pieces and rotations with coincident faces. */
@@ -290,7 +290,7 @@ export function turnTable(puzzle: PuzzleDef, turn: Turn): TurnTable {
 }
 
 /** Rotation of a sequence of whole-puzzle turns, applied in order. */
-export function holdOf(puzzle: PuzzleDef, turns: readonly Turn[]): number {
+export function rotationOf(puzzle: PuzzleDef, turns: readonly Turn[]): number {
   return turns.reduce((rotation, turn) => ROT_MUL[turnTable(puzzle, turn).rot * NUM_ROT + rotation], 0);
 }
 
@@ -357,12 +357,12 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     }
   }
 
-  const holds = ROTATIONS.map((_, r) => r).filter((r) =>
+  const symmetries = ROTATIONS.map((_, r) => r).filter((r) =>
     slotPos.every((p) => slotAt(matVec(ROTATIONS[r], p)) >= 0));
-  // The solved occupancy under each allowed hold.
+  // The solved occupancy under each slot symmetry.
   const homeShapes = [
     ...new Set(
-      holds.map((r) => {
+      symmetries.map((r) => {
         const m = ROTATIONS[r];
         let k = "";
         for (let s = 0; s < numSlots; s++) {
@@ -391,7 +391,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     slotAt,
     slotAtXYZ,
     slotName,
-    holds,
+    symmetries,
     homeShapes,
     gridFaces: spec.gridFaces,
     orientedAppearance: buildAppearances(pieces),

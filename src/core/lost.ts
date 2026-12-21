@@ -22,7 +22,7 @@ import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
-import { State, applyTurn, holdOf, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { State, applyTurn, rotationOf, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 /** One way the turns may have gone. */
 export interface Candidate {
@@ -160,7 +160,7 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
   const up = centerColor(target, UP), front = centerColor(target, FRONT);
   if (!up || !front) return undefined;
-  const held = holds(target.puzzle).map(({ turns }) => run(target, turns));
+  const held = symmetryTurns(target.puzzle).map(({ turns }) => run(target, turns));
   // A cheap first look (the colors facing away on the extension spots) before the full one.
   const prints = target.puzzle.extensionFaces && new Set(held.map(outerPrint));
   const keys = new Set(held.map((st) => st.appearanceKey()));
@@ -217,7 +217,7 @@ export const centerColor = (st: State, d: number): string | null => centerOnAxis
 export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
   const names = homeCenterNames(P);
   const knownUp = up && names.includes(up) ? up : null;
-  const allowed = new Set(P.holds.flatMap((r) => {
+  const allowed = new Set(P.symmetries.flatMap((r) => {
     const inverse = ROT_INV[r];
     const heldUp = names[ROT_DIR[inverse * 6 + UP]];
     if (knownUp && heldUp !== knownUp) return [];
@@ -235,10 +235,10 @@ const homeCenterNames = perPuzzle((P) => {
 });
 
 const UP = 2, FRONT = 4;
-/** Allowed holds as whole-puzzle turns from the way it is held now. */
-const holds = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
+/** Slot symmetries as whole-puzzle turns from the way it is held now. */
+const symmetryTurns = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
   const turns = parseAlg(`${a} ${b}`, P);
-  const allowed = P.holds.includes(holdOf(P, turns));
+  const allowed = P.symmetries.includes(rotationOf(P, turns));
   let upFrom = UP, frontFrom = FRONT;
   for (const { def, amount } of [...turns].reverse()) {
     const inv = ROT_INV[turnTable(P, { def, amount }).rot];
@@ -255,7 +255,7 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
   for (const c of cands) {
     const from = c.grip.length ? run(c.state, invertTurns(c.grip, c.state.puzzle)) : c.state;
     const centers = DIRS.map((_, d) => centerColor(from, d));
-    const hold = holds(from.puzzle).find(({ upFrom, frontFrom }) => centers[upFrom] === up && centers[frontFrom] === front);
+    const hold = symmetryTurns(from.puzzle).find(({ upFrom, frontFrom }) => centers[upFrom] === up && centers[frontFrom] === front);
     if (!hold) continue;
     const st = run(from, hold.turns);
     // Held alike, candidates that differ only by a whole rotation look the same.

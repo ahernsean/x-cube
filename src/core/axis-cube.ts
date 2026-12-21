@@ -31,7 +31,7 @@ export function axisPieceFaces(home: Vec3, cutGap = 0, inset = 0): ShapeFace[] {
 /** Test whether the pieces fit inside a cube of the original size in any reachable shell orientation. */
 export function axisInShape(st: State, homeOnly = false): boolean {
   const { slotPos, pieces } = st.puzzle;
-  return (homeOnly ? [IDENTITY] : st.puzzle.holds.map((r) => ROTATIONS[r])).some((frame) => {
+  return (homeOnly ? [IDENTITY] : st.puzzle.symmetries.map((r) => ROTATIONS[r])).some((frame) => {
     const normals = [0, 2, 4].map((d) => matVec(frame, AXIS_SHELL_NORMALS[d]));
     return slotPos.every((slot, s) => {
       const ori = ROTATIONS[st.ori[s]];

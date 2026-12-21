@@ -39,7 +39,7 @@ export function isSolved(st: State): boolean {
   const P = st.puzzle;
   let keys = solvedAppearances.get(P);
   if (!keys) {
-    keys = new Set(P.holds.map((r) => {
+    keys = new Set(P.symmetries.map((r) => {
       const m = ROTATIONS[r];
       const rotated = new State(undefined, undefined, P);
       for (const { id, home } of P.pieces) {

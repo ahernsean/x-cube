@@ -24,8 +24,8 @@ test("lost: centers and questions follow the puzzle's faces", () => {
   assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
 });
 
-test("lost: matching a hold uses only the puzzle's allowed holds", () => {
-  const puzzle = { ...XCUBE, holds: [0] };
+test("lost: matching a hold uses only the puzzle's symmetries", () => {
+  const puzzle = { ...XCUBE, symmetries: [0] };
   const home = State.solved(puzzle);
   assert.deepEqual(centerChoices(puzzle), ["W"]);
   assert.deepEqual(centerChoices(puzzle, "W"), ["G"]);

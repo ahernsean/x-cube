@@ -14,8 +14,8 @@ const at = (alg: string, puzzle = AXIS_CUBE) => {
   return st;
 };
 
-test("puzzle: shape comparisons use allowed holds", () => {
-  const restricted = { ...AXIS_CUBE, holds: [0] };
+test("puzzle: shape comparisons use slot symmetries", () => {
+  const restricted = { ...AXIS_CUBE, symmetries: [0] };
   assert.ok(isInShape(at("", restricted)));
   assert.ok(isInShape(at("x", AXIS_CUBE)));
   assert.equal(isInShape(at("x", restricted)), false);

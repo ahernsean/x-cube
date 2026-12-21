@@ -139,10 +139,10 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       }
     }
     const slotOf = puzzle.pieces.map(({ id }) => state.occ.indexOf(id));
-    const hold = puzzle.holds.find((pose) => puzzle.pieces.every(({ id, kind }) =>
+    const hold = puzzle.symmetries.find((pose) => puzzle.pieces.every(({ id, kind }) =>
       kind !== "center" || POSE_SLOT[id][pose] === slotOf[id],
     ));
-    if (hold === undefined) throw new Error("The centers do not match an allowed hold");
+    if (hold === undefined) throw new Error("The centers do not match a slot symmetry");
     const localDown = ROT_DIR[ROT_INV[hold] * 6 + 3];
     const orientCenters = (lastDirection?: number) => {
       if (!options.centerAlgorithms) return null;
