@@ -3,7 +3,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // editing the shape.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
+import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
 import { NUM_ROT, ROT_INV } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
@@ -16,6 +16,17 @@ const after = (alg: string) => {
   return st;
 };
 const at = (x: number, y: number, z: number) => slotAt([x, y, z]);
+
+test("edit: center placement checks only allowed holds", () => {
+  const puzzle = { ...AXIS_CUBE, holds: [0] };
+  const rules = EDITOR_RULES.get(AXIS_CUBE)!;
+  assert.equal(rules.tool, "placements");
+  if (rules.tool !== "placements") throw new Error("Expected placement rules");
+  const st = State.solved(puzzle);
+  assert.equal(rules.reachable(st), null);
+  assert.ok(applyTurn(st, parseAlg("y", puzzle)[0]));
+  assert.ok(rules.reachable(st));
+});
 
 test("edit: unedited colors fit back to the same state, in and out of shape", () => {
   for (const st of [State.solved(), after("F f R U r"), after("R' S' R b R' S R b'"), after("(R U F' L D)3"), after("M R S' x")]) {
