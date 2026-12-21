@@ -37,8 +37,8 @@ red right, orange left and blue back. The colors are set in `FACE_COLOR` in
 
 Commas and periods outside brackets are read as spaces.
 
-**Standard notation.** `R L U D F B`, `x y z`, `'` and `2` are the WCA's notation (WCA
-Regulations, Article 12, version of April 1, 2026); `x` turns like `R`. `M`, `E` and `S` are
+**Standard notation.** `R L U D F B`, `x y z`, `'` and `2` are the WCA's notation ([WCA
+Regulations](https://www.worldcubeassociation.org/regulations/full), Article 12, version of April 1, 2026); `x` turns like `R`. `M`, `E` and `S` are
 not in the Regulations; they are the usual names for the middle slices. No standard covers the X-Cube's
 extensions, so `r l u d f b` are this project's own.
 

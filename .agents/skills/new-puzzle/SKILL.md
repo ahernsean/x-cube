@@ -62,7 +62,10 @@ puzzle, so a puzzle can arrive before all of them.
   fixed-grid puzzle.
 - **Notation help:** `notationHelp` in `src/core/notation.ts` chooses its rows from the
   puzzle's moves and traits. Make sure the puzzle's turns are described, in WCA terms where
-  the WCA has them.
+  the WCA has them: Article 12 of the [WCA Regulations](https://www.worldcubeassociation.org/regulations/full)
+  gives the notation for each event's puzzle (12e for the Pyraminx), and Article 4 how each
+  is held to scramble. The website is hard for a fetching tool to read; the same text is in
+  the [regulations' source](https://raw.githubusercontent.com/thewca/wca-regulations/official/wca-regulations.md).
 - **Algorithms:** practice algorithms in `src/core/algorithms.ts` (the `add-algorithm`
   skill).
 
