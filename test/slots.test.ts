@@ -28,7 +28,6 @@ function fingerprint(P: PuzzleDef): string {
     slotNeighbor: [...grid.slotNeighbor],
     interiorFaces: P.interiorFaces,
     homeShapes: P.homeShapes,
-    holds: P.holds,
     orientedAppearance: [...P.orientedAppearance],
     slotAt: P.slotPos.map((p) => P.slotAt(p)),
     gridFaces: P.gridFaces,
@@ -39,7 +38,7 @@ function fingerprint(P: PuzzleDef): string {
 test("puzzle: slots, pieces, turn tables and grid tables are unchanged for every puzzle", () => {
   assert.deepEqual(
     { xcube: fingerprint(XCUBE), cube3: fingerprint(CUBE3), axis: fingerprint(AXIS_CUBE) },
-    { xcube: "4c7d931356b645b8", cube3: "5b949f6345fad5b7", axis: "b74e3273d550aa68" },
+    { xcube: "998ea3d3cb5dd5d4", cube3: "cdb073e3ade160a4", axis: "729b33b81f86aac7" },
   );
 });
 
@@ -158,7 +157,7 @@ test("puzzle: a puzzle on the Pyraminx's slots builds without a grid, its turns 
   }
 });
 
-test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, and homeShapes uses only those", () => {
+test("puzzle: tetrahedral holds form a group and turn solved positions to solved positions", () => {
   const symmetries = ROTATIONS.filter((m) => tetraSlots.every((p) => TETRA.slotAt(matVec(m, p)) >= 0));
   assert.equal(symmetries.length, 12);
   assert.equal(TETRA.holds.length, 12);
@@ -183,7 +182,7 @@ test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, a
   const mixed = State.solved(TETRA);
   mixed.ori[0] = TETRA.holds.find((r) => matVec(ROTATIONS[r], [1, 0, 0])[0] !== 1)!;
   assert.equal(isSolved(mixed), false);
-  for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.equal(puzzle.holds.length, 24);
+  for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.deepEqual(puzzle.holds, [...Array(NUM_ROT).keys()]);
   assert.deepEqual(TETRA.homeShapes, ["1".repeat(14)]);
 });
 
