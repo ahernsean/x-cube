@@ -14,6 +14,13 @@ const at = (alg: string, puzzle = AXIS_CUBE) => {
   return st;
 };
 
+test("puzzle: shape comparisons use allowed holds", () => {
+  const restricted = { ...AXIS_CUBE, holds: [0] };
+  assert.ok(isInShape(at("", restricted)));
+  assert.ok(isInShape(at("x", AXIS_CUBE)));
+  assert.equal(isInShape(at("x", restricted)), false);
+});
+
 test("axis: the shell and cuts make 26 pieces with 42 stickers", () => {
   const counts = { corner: [] as number[], edge: [] as number[], center: [] as number[] };
   const faceAreas: number[][] = Array.from({ length: 6 }, () => []);
