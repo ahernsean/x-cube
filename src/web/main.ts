@@ -2426,7 +2426,7 @@ let live: Live | null = null;
 let settle: { live: Live; from: number; to: number; start: number; ms: number } | null = null;
 
 interface SwipeTurn {
-  def: number;
+  axis: number;
   sign: number;
   dirX: number;
   dirY: number;
@@ -2442,18 +2442,8 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
   const minSpeed = el.clientHeight * 0.1;
   let best: SwipeTurn | null = null;
   let bestScore = 0;
-  const candidates: number[] = [];
   for (const axis of [0, 1, 2]) {
-    const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
-    if (def !== undefined) candidates.push(def);
-  }
-  const slot = P.slotAt(hit.cell);
-  P.moves.forEach((move, def) => {
-    if (!move.typedOnly && move.kind !== "rotation" && move.slots.includes(slot) && !candidates.includes(def)) candidates.push(def);
-  });
-  for (const def of candidates) {
-    const axis = new THREE.Vector3(...P.moves[def].axis);
-    const tangent = axis.clone().cross(hit.point);
+    const tangent = new THREE.Vector3().setComponent(axis, 1).cross(hit.point);
     const [ex, ey] = toScreen(el, hit.point.clone().addScaledVector(tangent, step));
     const vx = ex - sx, vy = ey - sy;
     const distance = Math.hypot(vx, vy);
@@ -2462,13 +2452,12 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
     const dot = dx * vx + dy * vy;
     // Similar screen directions can turn different layers near a corner or a
     // foreshortened face. Favor axes that lie along the touched surface.
-    const normalDot = axis.dot(new THREE.Vector3(...hit.normal));
-    const alongSurface = Math.sqrt(Math.max(0, 1 - normalDot ** 2));
+    const alongSurface = Math.sqrt(Math.max(0, 1 - hit.normal[axis] ** 2));
     const score = Math.abs(dot) / (step * speed) * alongSurface;
     if (score <= bestScore) continue;
     bestScore = score;
     const sign = Math.sign(dot);
-    best = { def, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: speed };
+    best = { axis, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: speed };
   }
   return best;
 }
@@ -2476,7 +2465,9 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
 function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx: number, dy: number): Live | null {
   const swipe = projectedSwipeTurn(el, hit, dx, dy);
   if (!swipe) return null;
-  const { def, sign, dirX, dirY, pxPerRadian } = swipe;
+  const { axis, sign, dirX, dirY, pxPerRadian } = swipe;
+  const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
+  if (def === undefined) return null;
   const turn: Turn = { def, amount: 1 };
   const why = blockedReason(app.current, turn);
   if (why) {
