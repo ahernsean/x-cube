@@ -5278,6 +5278,12 @@ function bindViewTools() {
   $("message").addEventListener("click", dismissMessage);
 }
 
+/** The cube axis used by a button mark, or none for other axes. */
+function cubeAxisIndex(axis: Vec3): number | null {
+  const index = axis.findIndex((v, i) => Math.abs(v) === 1 && axis.every((x, j) => j === i || x === 0));
+  return index < 0 ? null : index;
+}
+
 /** Build the keys from the offered turns, in the definition's order, with notes on what the slices and rotations turn like. */
 function buildMoveButtons() {
   const groups = { face: $("face-keys"), outer: $("outer-keys"), slice: $("slice-keys"), rotation: $("rotation-keys") };
@@ -5289,8 +5295,8 @@ function buildMoveButtons() {
     button.className = `mv${kind === "outer" ? " outer" : ""}`;
     button.dataset.move = move.name;
     if (kind === "slice" || kind === "rotation") {
-      const cubeAxis = move.axis.findIndex((v, i) => v === 1 && move.axis.every((x, j) => j === i || x === 0));
-      if (cubeAxis >= 0) button.dataset.axis = String(cubeAxis);
+      const cubeAxis = cubeAxisIndex(move.axis);
+      if (cubeAxis !== null) button.dataset.axis = String(cubeAxis);
       button.dataset.kind = kind;
     }
     button.textContent = move.name;
@@ -10161,7 +10167,8 @@ function installProbe() {
     }),
     /** The turns of the last shuffle (the page doesn't show them). */
     shuffleTurns: () => shuffleAlg,
-    moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis, typedOnly: !!typedOnly, needsFull: !!needsFull })),
+    // The probe exposes the cube-only axis mark, as used by the turn buttons.
+    moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis: cubeAxisIndex(axis), typedOnly: !!typedOnly, needsFull: !!needsFull })),
     shuffleChoices: () => shuffleMoveDefs().map((def) => P.moves[def].name),
     turnButtons: () => [...P.turnButtons],
     notationRows: () => notationHelp(P).rows.map((row) => row.notation),
