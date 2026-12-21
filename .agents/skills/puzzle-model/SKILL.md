@@ -5,6 +5,11 @@ description: The facts the X-Cube engine relies on and the state code formats (X
 
 ## Facts the engine relies on (all tested in `test/puzzle.test.ts`)
 
+`PuzzleDef.holds` lists, in ascending order, the indices of cube rotations that map
+every slot onto a slot. `buildPuzzle` derives it; whole-puzzle comparisons use those
+holds. Piece orientations remain indices into all 24 rotations, even when a puzzle
+has fewer holds. Products and inverses of holds are holds.
+
 - **Outer turns never change the shape.**
 - **Outward-color rule:** an outer piece always shows the same color facing outward
   (away from the core). Inner turns carry it rigidly with the core piece it touches;
