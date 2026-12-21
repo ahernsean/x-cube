@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { gridOf } from "../src/core/grid.ts";
-import { isSolved } from "../src/core/analyze.ts";
+import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
@@ -177,12 +177,36 @@ test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, a
       turned.ori[slot] = a;
     }
     assert.ok(isSolved(turned));
+    assert.ok(isInShape(turned));
+    assert.ok(isHomeShape(turned), "every tetrahedral slot is occupied in this fixture");
   }
   const mixed = State.solved(TETRA);
   mixed.ori[0] = TETRA.holds.find((r) => matVec(ROTATIONS[r], [1, 0, 0])[0] !== 1)!;
   assert.equal(isSolved(mixed), false);
   for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.equal(puzzle.holds.length, 24);
   assert.deepEqual(TETRA.homeShapes, ["1".repeat(14)]);
+});
+
+test("puzzle: tetrahedral holds recognize a turned solved shape", () => {
+  const built = buildPuzzle({
+    id: "tetra-sparse", name: "tetra-sparse",
+    slots: tetraSlots.map((pos, s) => ({ pos, home: s === 0, kind: "piece", outward: null, name: String(s) })),
+    pieceFaces: () => [{ normal: [1, 0, 0], vertices: [[0, 0, 0], [0, 1, 0], [0, 0, 1]], sticker: { index: 0, color: "W" } }],
+    gridFaces: false, grid: null, interiorFaces: [], moves: [],
+  });
+  const puzzle: PuzzleDef = { ...TETRA, ...built };
+  let tipped = 0;
+  for (const r of puzzle.holds) {
+    const st = new State(undefined, undefined, puzzle);
+    const slot = puzzle.slotAt(matVec(ROTATIONS[r], puzzle.slotPos[0]));
+    st.occ[slot] = 0;
+    st.ori[slot] = r;
+    assert.ok(isSolved(st));
+    assert.ok(isInShape(st));
+    assert.equal(isHomeShape(st), slot === 0);
+    if (slot !== 0) tipped++;
+  }
+  assert.ok(tipped > 0);
 });
 
 /** Order of the group the permutations generate (Schreier-Sims, with base points 0, 1, 2, ...). */
