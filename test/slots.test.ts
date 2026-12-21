@@ -4,10 +4,12 @@ import { test } from "node:test";
 import { gridOf } from "../src/core/grid.ts";
 import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
-import { parseAlg } from "../src/core/notation.ts";
+import { centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
+import { formatAlg, parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, holdOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
+import { METHODS, planLessons } from "../src/core/solve.ts";
 
 /** The grid-only tables, wherever the definition keeps them. */
 const gridData = (P: PuzzleDef) => gridOf(P);
@@ -75,6 +77,16 @@ test("solve: grip candidates are limited to allowed holds", () => {
   assert.equal(motion.poseSlots[0].length, NUM_ROT);
 });
 
+test("solve: a grip is accepted by its final rotation", () => {
+  const turns = parseAlg("x2 y", CUBE3);
+  const rotation = holdOf(CUBE3, turns);
+  assert.equal(ROT_MUL[rotation * NUM_ROT + rotation], 0);
+  const puzzle = { ...CUBE3, holds: [0, rotation] };
+  assert.ok(!puzzle.holds.includes(holdOf(puzzle, turns.slice(0, 1))));
+  const grip = solveMotion(puzzle, FACE_EASE).grips.find((g) => g.rotation === rotation);
+  assert.deepEqual(grip?.turns, turns);
+});
+
 test("puzzle: indexed center frames use allowed holds", () => {
   const puzzle = { ...CUBE3, holds: [0] };
   const st = State.solved(puzzle);
@@ -136,6 +148,37 @@ const tetraSlots: Vec3[] = [
   [2, 0, 0], [-2, 0, 0], [0, 2, 0], [0, -2, 0], [0, 0, 2], [0, 0, -2],
 ];
 const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns, true), turnButtons: vertexTurns.map((m) => m.name) };
+
+test("lost: a tetrahedral hold is accepted even when its first turn is not a hold", () => {
+  const puzzle = { ...CUBE3, holds: TETRA.holds };
+  const turns = parseAlg("x y", puzzle);
+  assert.equal(holdOf(puzzle, []), 0);
+  assert.equal(holdOf(puzzle, turns), ROT_MUL[holdOf(puzzle, turns.slice(1)) * NUM_ROT + holdOf(puzzle, turns.slice(0, 1))]);
+  assert.ok(!puzzle.holds.includes(holdOf(puzzle, turns.slice(0, 1))));
+  assert.ok(puzzle.holds.includes(holdOf(puzzle, turns)));
+  const home = State.solved(puzzle);
+  const target = home.clone();
+  assert.ok(applyTurns(target, turns).ok);
+  const [found] = holdAs(slipCandidates(home, []), centerColor(target, 2)!, centerColor(target, 4)!);
+  assert.ok(found);
+  assert.deepEqual(found.grip, turns);
+  assert.equal(found.state.appearanceKey(), target.appearanceKey());
+});
+
+test("solve: regrips are shortened by their final hold", () => {
+  const puzzle = { ...CUBE3, holds: TETRA.holds };
+  const home = State.solved(puzzle);
+  METHODS.set(puzzle, {
+    questions: [], setup: () => ({}), centerName: () => "a center",
+    operations: (st) => st.equals(home) ? [() => ({ grip: parseAlg("x2 y z'", puzzle) })] : [],
+  });
+  try {
+    const [step] = planLessons(home);
+    assert.equal(formatAlg(step.turns, puzzle), "x y");
+  } finally {
+    METHODS.delete(puzzle);
+  }
+});
 
 test("puzzle: a puzzle on the Pyraminx's slots builds without a grid, its turns permute their layers and close in three", () => {
   assert.equal(TETRA.numSlots, 14);

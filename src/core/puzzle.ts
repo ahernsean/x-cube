@@ -289,6 +289,11 @@ export function turnTable(puzzle: PuzzleDef, turn: Turn): TurnTable {
   return puzzle.turnTables[turnTableIndex(puzzle, turn)];
 }
 
+/** Rotation of a sequence of whole-puzzle turns, applied in order. */
+export function holdOf(puzzle: PuzzleDef, turns: readonly Turn[]): number {
+  return turns.reduce((rotation, turn) => ROT_MUL[turnTable(puzzle, turn).rot * NUM_ROT + rotation], 0);
+}
+
 export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels" | "turnButtons"> {
   const slotPos = spec.slots.map((slot) => slot.pos);
   const numSlots = slotPos.length;

@@ -16,13 +16,13 @@ import { turnTable } from "./puzzle.ts";
 // piece, or whether a spot of an extension holds a piece at all. The question asked is
 // the one whose answers split the candidates left most evenly.
 
-import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { centerOnAxis } from "./center-faces.ts";
 import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
-import { State, applyTurn, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { State, applyTurn, holdOf, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 /** One way the turns may have gone. */
 export interface Candidate {
@@ -238,11 +238,7 @@ const UP = 2, FRONT = 4;
 /** Allowed holds as whole-puzzle turns from the way it is held now. */
 const holds = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
   const turns = parseAlg(`${a} ${b}`, P);
-  let rotation = 0;
-  const allowed = turns.every((turn) => {
-    rotation = ROT_MUL[turnTable(P, turn).rot * NUM_ROT + rotation];
-    return P.holds.includes(rotation);
-  });
+  const allowed = P.holds.includes(holdOf(P, turns));
   let upFrom = UP, frontFrom = FRONT;
   for (const { def, amount } of [...turns].reverse()) {
     const inv = ROT_INV[turnTable(P, { def, amount }).rot];

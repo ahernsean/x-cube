@@ -1,6 +1,6 @@
 import { matVec, NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { parseAlg } from "./notation.ts";
-import { turnTableIndex, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { holdOf, turnTableIndex, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 // Shared costs for hand movement, visibility and changing grip.
 export const FACE_EASE = { U: 4, R: 4, L: 5, F: 7, M: 4, D: 8, S: 12, E: 12, B: 16, x: 8, y: 8, z: 8 };
@@ -65,11 +65,8 @@ export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, num
   // Upright and flipped holds, in tie-breaking order.
   const grips = ["", "y", "y2", "y'", "x2", "x2 y", "x2 y2", "x2 y'"].map((alg, i) => {
     const turns = parseAlg(alg, puzzle);
-    let rotation = 0;
-    const allowed = turns.every((turn) => {
-      rotation = ROT_MUL[puzzle.turnTables[turnTableIndex(puzzle, turn)].rot * NUM_ROT + rotation];
-      return heldSlots.has(rotation);
-    });
+    const rotation = holdOf(puzzle, turns);
+    const allowed = heldSlots.has(rotation);
     return { turns, rotation, allowed, cost: cost(turns) + (i >= 4 ? FLIP_COST : 0), slots: heldSlots.get(rotation)! };
   }).filter(({ allowed }) => allowed);
   const visibility = Int8Array.from(puzzle.slotPos, ([, y, z]) => (y < 0 ? UNSEEN_DOWN : 0) + (z < 0 ? UNSEEN_BACK : 0));
