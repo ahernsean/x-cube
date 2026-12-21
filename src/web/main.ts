@@ -3,7 +3,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // three.js r128 is loaded as a global from cdnjs by the page.
 
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
-import { DIRS, axisRotation, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
+import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
@@ -985,11 +985,17 @@ interface TurnPose {
   before: State; // the position before the turn
 }
 
-/** Rotate v about axis (0 x, 1 y, 2 z) by angle (radians, CCW). */
-function rotAxis(axis: number, c: number, s: number, v: number[]): number[] {
+/** Rotate a vector about a unit axis by an angle (radians, CCW). */
+function rotAxis(axis: Vec3, c: number, s: number, v: number[]): number[] {
+  const cardinal = cubeAxisIndex(axis);
   const [x, y, z] = v;
-  if (axis === 0) return [x, c * y - s * z, s * y + c * z];
-  if (axis === 1) return [c * x + s * z, y, -s * x + c * z];
+  if (cardinal === null) {
+    const [a, b, d] = axis, projection = a*x + b*y + d*z;
+    return [c*x + s*(b*z-d*y) + (1-c)*projection*a, c*y + s*(d*x-a*z) + (1-c)*projection*b, c*z + s*(a*y-b*x) + (1-c)*projection*d];
+  }
+  const axisIndex = cardinal;
+  if (axisIndex === 0) return [x, c * y - s * z, s * y + c * z];
+  if (axisIndex === 1) return [c * x + s * z, y, -s * x + c * z];
   return [c * x - s * y, s * x + c * y, z];
 }
 
@@ -998,6 +1004,8 @@ function shadeFlatDuringTurn(pose: TurnPose) {
   if (!aoOn.flat) return;
   const d = P.moves[pose.def];
   const axis = d.axis;
+  const along = (p: readonly number[]) => p.reduce((sum, v, i) => sum + v * axis[i], 0);
+  const padding = axis.reduce((sum, v) => sum + Math.abs(v), 0);
   const c = Math.cos(pose.angle), sn = Math.sin(pose.angle);
   const st = pose.before;
   // Which pieces turn, and where their centers are right now.
@@ -1006,8 +1014,8 @@ function shadeFlatDuringTurn(pose: TurnPose) {
   let lo = 9, hi = -9;
   for (const sl of d.slots) {
     const pp = P.slotPos[sl];
-    lo = Math.min(lo, pp[axis] - 1);
-    hi = Math.max(hi, pp[axis] + 1);
+    lo = Math.min(lo, along(pp) - padding);
+    hi = Math.max(hi, along(pp) + padding);
     const id = st.occ[sl];
     if (id < 0) continue;
     isMovingId[id] = 1;
@@ -1051,10 +1059,7 @@ function shadeFlatDuringTurn(pose: TurnPose) {
       const dx = qx - mx[i], dy = qy - my[i], dz = qz - mz[i];
       if (dx * dx + dy * dy + dz * dz > REACH2) continue;
       // Distance measured in the turning frame (undo the turn's rotation).
-      let ex = dx, ey = dy, ez = dz;
-      if (axis === 0) { ey = c * dy + sn * dz; ez = -sn * dy + c * dz; }
-      else if (axis === 1) { ex = c * dx - sn * dz; ez = sn * dx + c * dz; }
-      else { ex = c * dx + sn * dy; ey = -sn * dx + c * dy; }
+      const [ex, ey, ez] = rotAxis(axis, c, -sn, [dx, dy, dz]);
       const f = fillAt(Math.max(Math.abs(ex), Math.abs(ey), Math.abs(ez)));
       if (f > best) { best = f; if (best >= 1) return 1; }
     }
@@ -1064,7 +1069,7 @@ function shadeFlatDuringTurn(pose: TurnPose) {
     const id = st.occ[slot];
     if (id < 0) continue;
     const p = P.slotPos[slot];
-    if (p[axis] < lo || p[axis] > hi) continue;
+    if (along(p) < lo || along(p) > hi) continue;
     const moving = isMovingId[id] === 1;
     const R = ROTATIONS[st.ori[slot]];
     const center = moving ? rotAxis(axis, c, sn, [p[0], p[1], p[2]]) : [p[0], p[1], p[2]];
@@ -2478,7 +2483,7 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
   }
   return {
     group,
-    axisVec: new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0),
+    axisVec: new THREE.Vector3(...P.moves[def].axis),
     def,
     sign,
     dirX,
@@ -2498,11 +2503,13 @@ function updateLiveTurn(l: Live, x: number, y: number) {
   drawDuringTurn({ def: l.def, angle: l.theta, before: app.current });
 }
 
-/** Finger lifted: settle to the nearest quarter turn (27 degrees is enough; a quick flick counts). */
+/** Finger lifted: a quarter turn needs 27 degrees, other turns half their angle
+ * (60 degrees for an order-3 move); a quick flick can also count. */
 function releaseLiveTurn(l: Live) {
-  const quarter = Math.PI / 2;
+  const quarter = 2 * Math.PI / P.moves[l.def].order;
   const turns = l.theta / quarter;
-  let q = Math.sign(turns) * Math.floor(Math.abs(turns) + 0.7);
+  const threshold = P.moves[l.def].order === 4 ? 0.7 : 0.5;
+  let q = Math.sign(turns) * Math.floor(Math.abs(turns) + threshold);
   const quick = performance.now() - l.t0 < 250;
   if (q === 0 && quick && Math.abs(turns) > 0.08) q = Math.sign(turns);
   const ms = reduceMotion ? 0 : Math.min(220, 60 + Math.abs(q * quarter - l.theta) * 160);
@@ -2518,15 +2525,16 @@ function tickSettle() {
   drawDuringTurn({ def: l.def, angle: from + (to - from) * e, before: app.current });
   if (t < 1) return;
   settle = null;
-  finishLiveTurn(l, Math.round(to / (Math.PI / 2)));
+  finishLiveTurn(l, Math.round(to / (2 * Math.PI / P.moves[l.def].order)));
 }
 
-/** Put the turned pieces back and record the turn (q = counterclockwise quarters about +axis). */
+/** Put the turned pieces back and record the turn (q = counterclockwise steps about the move axis). */
 function finishLiveTurn(l: Live, q: number) {
   for (const child of [...l.group.children]) pivot.attach(child);
   pivot.remove(l.group);
   if (live === l) live = null;
-  const amount = ((((q * P.moves[l.def].ccw) % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+  const move = P.moves[l.def];
+  const amount = ((q * move.ccw % move.order) + move.order) % move.order;
   if (amount) {
     app.history = app.history.slice(0, app.cursor);
     app.history.push({ def: l.def, amount });
@@ -2543,7 +2551,7 @@ function cancelLiveTurn() {
   if (settle) {
     const l = settle.live;
     settle = null;
-    finishLiveTurn(l, Math.round(l.theta / (Math.PI / 2)));
+    finishLiveTurn(l, Math.round(l.theta / (2 * Math.PI / P.moves[l.def].order)));
   }
   if (live) {
     const l = live;
@@ -2575,7 +2583,7 @@ function shuffle() {
   while (turns.length < SHUFFLE_TURNS && guard++ < 10000) {
     const def = moves[Math.floor(Math.random() * moves.length)];
     if (def === prevDef) continue;
-    const t: Turn = { def, amount: (1 + Math.floor(Math.random() * 3)) as 1 | 2 | 3 };
+    const t: Turn = { def, amount: 1 + Math.floor(Math.random() * (P.moves[def].order - 1)) };
     if (blockedReason(st, t)) continue;
     applyTurn(st, t);
     turns.push(t);
@@ -2923,16 +2931,16 @@ function startNext() {
   }
   const after = app.current;
   const d = P.moves[turn.def];
-  const amount = forward ? turn.amount : 4 - turn.amount;
+  const amount = forward ? turn.amount : d.order - turn.amount;
   // The timing audit plays its turns whatever the device asks, to time them.
-  const duration = reduceMotion && !auditing ? 0 : (shuffling ? SHUFFLE_MS : speedMs) * (amount === 2 ? 1.4 : 1);
+  const duration = reduceMotion && !auditing ? 0 : (shuffling ? SHUFFLE_MS : speedMs) * (amount * 2 === d.order ? 1.4 : 1);
   const group = new THREE.Group();
   pivot.add(group);
   for (const s of d.slots) {
     const id = before.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
-  const axis = new THREE.Vector3(d.axis === 0 ? 1 : 0, d.axis === 1 ? 1 : 0, d.axis === 2 ? 1 : 0);
+  const axis = new THREE.Vector3(...d.axis);
   const angle = forward ? turnAngle(turn) : -turnAngle(turn);
   anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before };
   render();
@@ -3864,7 +3872,8 @@ function render() {
     const blocked = blockedReason(st, { def, amount: 1 });
     b.classList.toggle("blocked", !!blocked);
     const held = b.classList.contains("inverted");
-    setText(b, b.dataset.move! + suffixFor(held ? invertAmount(app.modifier) : app.modifier));
+    const order = P.moves[def].order, amount = modifierAmount(app.modifier, order);
+    setText(b, b.dataset.move! + suffixFor(held ? invertAmount(amount, order) : amount, order));
   }
 
   // flat view
@@ -4036,13 +4045,17 @@ function renderNet(_st: State) {
     .join("");
 }
 
-const suffixFor = (a: 1 | 2 | 3) => (a === 1 ? "" : a === 2 ? "2" : "'");
-const invertAmount = (a: 1 | 2 | 3) => (4 - a) as 1 | 2 | 3;
+// This cube-oriented picker maps 2 to the prime on an order-3 move; a puzzle with
+// different orders needs a picker that offers its own amounts.
+const modifierAmount = (a: 1 | 2 | 3, order: number) => a === 3 ? order - 1 : Math.min(a, order - 1);
+const suffixFor = (a: number, order: number) => a === 1 ? "" : a === order - 1 ? "'" : String(a);
+const invertAmount = (a: number, order: number) => order - a;
 
 function pressMove(name: string, inverted: boolean) {
   const def = P.moveByName.get(name);
   if (def === undefined) return;
-  const amount = inverted ? invertAmount(app.modifier) : app.modifier;
+  const order = P.moves[def].order, selected = modifierAmount(app.modifier, order);
+  const amount = inverted ? invertAmount(selected, order) : selected;
   doTurn({ def, amount });
   if (app.modifier !== 1 && !($("sticky-mod") as HTMLInputElement).checked) app.modifier = 1;
   render();
@@ -4100,8 +4113,9 @@ function bindMoveButtons() {
     let refused = false; // the turn can't be made now (an outer turn on an incomplete extension): a press shows nothing
     const show = (inverted: boolean) => {
       if (refused) inverted = false;
-      const amount = inverted ? invertAmount(app.modifier) : app.modifier;
-      setText(b, name + suffixFor(amount));
+      const order = P.moves[P.moveByName.get(name)!].order, selected = modifierAmount(app.modifier, order);
+      const amount = inverted ? invertAmount(selected, order) : selected;
+      setText(b, name + suffixFor(amount, order));
       b.classList.toggle("inverted", inverted);
       // Under a finger the key is highlighted the whole time it is touched, as a phone keyboard's is.
       b.classList.toggle("pressed", touch && active !== null && !refused);
@@ -5271,7 +5285,8 @@ function buildMoveButtons() {
     button.className = `mv${kind === "outer" ? " outer" : ""}`;
     button.dataset.move = move.name;
     if (kind === "slice" || kind === "rotation") {
-      button.dataset.axis = String(move.axis);
+      const cubeAxis = cubeAxisIndex(move.axis);
+      if (cubeAxis !== null) button.dataset.axis = String(cubeAxis);
       button.dataset.kind = kind;
     }
     button.textContent = move.name;
@@ -7728,7 +7743,7 @@ function renderLost() {
 function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set<number> } {
   const after = st.clone();
   applyTurns(after, step.turns);
-  applyTurns(after, invertTurns(parseAlg(step.regrip, st.puzzle)));
+  applyTurns(after, invertTurns(parseAlg(step.regrip, st.puzzle), st.puzzle));
   const changed = (s: number) => st.occ[s] >= 0 && (after.occ[s] !== st.occ[s] || after.ori[s] !== st.ori[s]);
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
   // Reference centers need their own colors even when they stay in place.
@@ -10142,7 +10157,8 @@ function installProbe() {
     }),
     /** The turns of the last shuffle (the page doesn't show them). */
     shuffleTurns: () => shuffleAlg,
-    moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis, typedOnly: !!typedOnly, needsFull: !!needsFull })),
+    // The probe exposes the cube-only axis mark, as used by the turn buttons.
+    moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis: cubeAxisIndex(axis), typedOnly: !!typedOnly, needsFull: !!needsFull })),
     shuffleChoices: () => shuffleMoveDefs().map((def) => P.moves[def].name),
     turnButtons: () => [...P.turnButtons],
     notationRows: () => notationHelp(P).rows.map((row) => row.notation),
@@ -10658,7 +10674,7 @@ function installProbe() {
       const l = lost;
       if (!l) return null;
       const off = l.steps[l.steps.length - 1].start - l.start;
-      const turns = l.all.map((t, k) => (k === off + i ? { def: t.def, amount: (4 - t.amount) as 1 | 2 | 3 } : t)).filter((_, k) => k !== off + j);
+      const turns = l.all.map((t, k) => (k === off + i ? { def: t.def, amount: P.moves[t.def].order - t.amount } : t)).filter((_, k) => k !== off + j);
       const state = l.from.clone();
       const made = turns.filter((t) => applyTurn(state, t));
       lostTruth = { made, as: [], at: off + i, slip: "amount", state, grip: [], last: l.all.length - 1 };

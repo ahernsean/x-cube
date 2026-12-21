@@ -66,7 +66,7 @@ export function parseAlg(src: string, puzzle: PuzzleDef): Turn[] {
     let out = seq;
     if (peek() === "'" || peek() === "’" || peek() === "′") {
       i++;
-      out = invertTurns(out);
+      out = invertTurns(out, puzzle);
     }
     const save = i;
     skipWs(false);
@@ -116,8 +116,8 @@ export function parseAlg(src: string, puzzle: PuzzleDef): Turn[] {
         const b = parseSeq("]", false);
         if (peek() !== "]") throw new ParseError("missing ']'", start);
         i++;
-        const ai = invertTurns(a);
-        const expanded = sep === "," ? [...a, ...b, ...ai, ...invertTurns(b)] : [...a, ...b, ...ai];
+        const ai = invertTurns(a, puzzle);
+        const expanded = sep === "," ? [...a, ...b, ...ai, ...invertTurns(b, puzzle)] : [...a, ...b, ...ai];
         out.push(...groupSuffix(expanded));
       } else {
         const name = namesByLength(puzzle).find((n) => src.startsWith(n, i));
@@ -125,7 +125,8 @@ export function parseAlg(src: string, puzzle: PuzzleDef): Turn[] {
         const def = puzzle.moveByName.get(name)!;
         i += name.length;
         const n = readAmount();
-        const amount = (((n % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+        const order = puzzle.moves[def].order;
+        const amount = ((n % order) + order) % order;
         if (amount !== 0) out.push({ def, amount });
       }
     }
@@ -164,14 +165,14 @@ export function formatGrouped(turns: readonly Turn[], puzzle: PuzzleDef): string
 }
 
 /** Merge adjacent turns of the same move and drop the ones that cancel. */
-export function simplify(turns: readonly Turn[]): Turn[] {
+export function simplify(turns: readonly Turn[], puzzle: PuzzleDef): Turn[] {
   const out: Turn[] = [];
   for (const t of turns) {
     const last = out[out.length - 1];
     if (last && last.def === t.def) {
-      const a = (last.amount + t.amount) % 4;
+      const a = (last.amount + t.amount) % puzzle.moves[t.def].order;
       out.pop();
-      if (a !== 0) out.push({ def: t.def, amount: a as 1 | 2 | 3 });
+      if (a !== 0) out.push({ def: t.def, amount: a });
     } else out.push({ ...t });
   }
   return out;
@@ -193,7 +194,7 @@ export function turnsLike(puzzle: PuzzleDef, kind: "slice" | "rotation"): [strin
   const pairs: [string, string][] = [];
   for (const move of offered) {
     if (move.kind !== kind) continue;
-    const like = offered.find((m) => m.kind === "inner" && m.axis === move.axis && m.ccw === move.ccw);
+    const like = offered.find((m) => m.kind === "inner" && m.axis.every((v, i) => Math.abs(v * m.ccw - move.axis[i] * move.ccw) < 1e-9) && m.order === move.order);
     if (like) pairs.push([move.name, like.name]);
   }
   return pairs;

@@ -1,3 +1,4 @@
+import { turnTable } from "./puzzle.ts";
 // Stage operations for the X-Cube.
 //
 // The method (it is not the shortest; it is one a person can learn):
@@ -137,7 +138,7 @@ let shapeTables: ShapeTables | null = null;
 function buildShapeTables(): ShapeTables {
   const twist = new Uint16Array(N_TWIST * FACE_TURN_COUNT), flip = new Uint16Array(N_FLIP * FACE_TURN_COUNT), place = new Uint16Array(N_PLACE * FACE_TURN_COUNT);
   FACE_TURNS.forEach((t, m) => {
-    const { rot } = XCUBE.turnTables[t.def * 3 + t.amount - 1];
+    const { rot } = turnTable(XCUBE, t);
     const perm = slotPerm(t);
     const axisTo = [0, 1, 2].map((a) => ROT_DIR[rot * 6 + a * 2] >> 1);
     const cTo = CORNER_SLOTS.map((s) => CORNER_SLOTS.indexOf(perm[s]));
@@ -217,7 +218,7 @@ const moveMask = (mask: number, to: number[]) => to.reduce((out, t, i) => out | 
 function buildCoreTable(): Int8Array {
   const table = new Int8Array(256 * 256).fill(-2);
   const goal = upMask(CORNER_SLOTS) * 256 + upMask(SINGLE_SLOTS);
-  const inverse = KEEP_TURNS.map((t) => KEEP_TURNS.findIndex((u) => u.def === t.def && u.amount === 4 - t.amount));
+  const inverse = KEEP_TURNS.map((t) => KEEP_TURNS.findIndex((u) => u.def === t.def && u.amount === XCUBE.moves[t.def].order - t.amount));
   table[goal] = -1;
   const next = (state: number, move: number) =>
     moveMask(state >> 8, KEEP_PERMS[move].corners) * 256 + moveMask(state & 255, KEEP_PERMS[move].edges);
@@ -309,7 +310,7 @@ function buildLayerTables(): LayerTables {
     const step = new Uint8Array(FACE_TURN_COUNT * B);
     FACE_TURNS.forEach((turnDef, m) => {
       const d = MOVE_DEFS[turnDef.def];
-      const { rot } = XCUBE.turnTables[turnDef.def * 3 + turnDef.amount - 1];
+      const { rot } = turnTable(XCUBE, turnDef);
       const perm = slotPerm(turnDef);
       const axisTo = [0, 1, 2].map((a) => ROT_DIR[rot * 6 + a * 2] >> 1);
       t.slots.forEach((s, i) => {

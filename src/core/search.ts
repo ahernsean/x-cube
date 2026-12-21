@@ -12,8 +12,8 @@ import { State, applyTurn, blockedReason, type Turn } from "./puzzle.ts";
 export interface SearchOptions {
   /** Which moves to use. Defaults to the puzzle's offered turns in button order, excluding whole-puzzle rotations. */
   moves?: string[];
-  /** Amounts to allow per move (1 = clockwise, 2 = half, 3 = counterclockwise). */
-  amounts?: (1 | 2 | 3)[];
+  /** Amounts to allow per move, from 1 through that move's order minus one. */
+  amounts?: number[];
   maxDepth: number;
   /** Stop after this many solutions (default 1). Solutions are reported in order of length. */
   maxSolutions?: number;
@@ -36,17 +36,17 @@ export interface SearchResult {
 export function search(start: State, goal: (st: State) => boolean, opts: SearchOptions): SearchResult {
   const { moves: MOVE_DEFS, moveByName, turnButtons } = start.puzzle;
   const names = opts.moves ?? turnButtons.filter((name) => MOVE_DEFS[moveByName.get(name)!].kind !== "rotation");
-  const amounts = opts.amounts ?? [1, 2, 3];
+
   const turns: Turn[] = [];
   for (const n of names) {
     const def = moveByName.get(n);
     if (def === undefined) throw new Error(`unknown move ${n}`);
-    for (const a of amounts) turns.push({ def, amount: a });
+    for (const a of opts.amounts ?? Array.from({ length: MOVE_DEFS[def].order - 1 }, (_, i) => i + 1))
+      if (Number.isInteger(a) && a > 0 && a < MOVE_DEFS[def].order) turns.push({ def, amount: a });
   }
-  // Two consecutive turns of the same move can be merged into one only if every amount
-  // (quarter, half, inverse) is allowed; otherwise repeats must be searched (e.g. "R R"
-  // when only clockwise quarter turns are allowed).
-  const mergeRepeats = [1, 2, 3].every((a) => amounts.includes(a as 1 | 2 | 3));
+  // Two consecutive turns of one move merge only if every amount of that move is
+  // allowed; otherwise repeats must be searched (R R when only clockwise turns are allowed).
+  const mergeRepeats = (def: number) => !opts.amounts || Array.from({ length: MOVE_DEFS[def].order - 1 }, (_, i) => i + 1).every((a) => opts.amounts!.includes(a));
   const maxSolutions = opts.maxSolutions ?? 1;
   const nodeLimit = opts.nodeLimit ?? 2e8;
   const h = opts.heuristic ?? (() => 0);
@@ -72,8 +72,8 @@ export function search(start: State, goal: (st: State) => boolean, opts: SearchO
       const d = MOVE_DEFS[t.def];
       if (prev) {
         if (prev === d) {
-          if (mergeRepeats) continue;
-        } else if (prev.axis === d.axis && prev.layerOrder >= d.layerOrder) continue;
+          if (mergeRepeats(t.def)) continue;
+        } else if (Math.abs(prev.axis.reduce((sum, v, i) => sum + v * d.axis[i], 0)) > 1 - 1e-9 && prev.layerOrder >= d.layerOrder) continue;
       }
       if (blockedReason(st, t)) continue;
       const next = stack[depth + 1];

@@ -178,3 +178,19 @@ test("guide paths: the Axis Cube's tilted stickers leave and arrive nearly strai
   }
   assert.ok(["cubeTopEdges", "cubeTopCorners", "cubeSideEdges", "cubeCenters", "cubeFinalCenters"].every((s) => stages.has(s)), [...stages].join(", "));
 });
+
+test("guide paths: single-turn axes use the puzzle's exact move axes", () => {
+  const st = State.solved(CUBE3);
+  applyTurns(st, parseAlg("R U F' L2 D B R' U2 F D' L B2", st.puzzle));
+  let checked = 0;
+  for (const { from, step } of lessons(st)) {
+    if (step.stage === "regrip") continue;
+    for (const path of stickerPaths(from, step)) for (const spin of [path.spin, path.turn]) {
+      if (!spin) continue;
+      checked++;
+      assert.ok(st.puzzle.moves.some((move) => [1, -1].some((sign) => move.axis.every((v, i) => sign * v === spin.axis[i]))),
+        `${step.alg}: ${spin.axis} must exactly match a move axis`);
+    }
+  }
+  assert.ok(checked > 0, "the guide exposes single-turn spins");
+});

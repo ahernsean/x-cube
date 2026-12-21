@@ -29,11 +29,11 @@ export function taughtAlgorithms(motion: SolveMotion) {
     const original = parseAlg(algorithm, puzzle);
     const taught = new Set([0, flip].flatMap((rotation) => {
       const turns = rotate(original, rotation);
-      return [formatAlg(turns, puzzle), formatAlg(invertTurns(turns), puzzle)];
+      return [formatAlg(turns, puzzle), formatAlg(invertTurns(turns, puzzle), puzzle)];
     }));
     return [0, 1, 2, 3].flatMap((n) => {
       const turns = rotate(original, combine(axisRotation(1, n), upsideDown ? flip : 0));
-      return [{ turns, name, taught }, { turns: invertTurns(turns), name: inverseName, taught }];
+      return [{ turns, name, taught }, { turns: invertTurns(turns, puzzle), name: inverseName, taught }];
     });
   }
 
@@ -63,7 +63,7 @@ export function taughtAlgorithms(motion: SolveMotion) {
     const out: LessonAction[] = [];
     let held = rotation, setup: Turn[] = [];
     const flush = () => {
-      const turns = simplify(rotate(setup, held));
+      const turns = simplify(rotate(setup, held), puzzle);
       if (turns.length) out.push({ turns, effect: rotate(setup, rotation) });
       setup = [];
     };
@@ -94,7 +94,7 @@ export function taughtAlgorithms(motion: SolveMotion) {
 export function commutatorForms(motion: SolveMotion, setup: string, turn: string) {
   const { puzzle } = motion;
   const a = parseAlg(setup, puzzle), b = parseAlg(turn, puzzle);
-  const undoA = invertTurns(a), undoB = invertTurns(b);
+  const undoA = invertTurns(a, puzzle), undoB = invertTurns(b, puzzle);
   const [A, B, Au, Bu] = [a, b, undoA, undoB].map((turns) => formatAlg(turns, puzzle));
   return [
     { alg: `(${A}) ${B} (${Au}) ${Bu}`, turns: [...a, ...b, ...undoA, ...undoB] },

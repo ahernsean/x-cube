@@ -28,7 +28,7 @@ export function describeChanges(
 export function guideMotion(before: State, step: SolveStep) {
   const after = before.clone();
   applyTurns(after, step.turns);
-  if (step.regrip) applyTurns(after, invertTurns(parseAlg(step.regrip, before.puzzle)));
+  if (step.regrip) applyTurns(after, invertTurns(parseAlg(step.regrip, before.puzzle), before.puzzle));
   const positioning = step.stage === "shape" || step.stage.startsWith("core");
   const pieces = step.moved.flatMap(([from, named]) => {
     const id = before.occ[from];
