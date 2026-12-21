@@ -6,7 +6,7 @@ import { centerOnAxis } from "./center-faces.ts";
 import { centerStages } from "./solve-centers.ts";
 import { pieceStickerColors } from "./piece-faces.ts";
 import { isSolved } from "./analyze.ts";
-import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS } from "./geometry.ts";
+import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
 import { COLOR_NAME, applyTurns, type Color, type PuzzleDef, type State } from "./puzzle.ts";
 import { taughtAlgorithms, type SolveAction } from "./solve-algorithms.ts";
@@ -139,9 +139,10 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       }
     }
     const slotOf = puzzle.pieces.map(({ id }) => state.occ.indexOf(id));
-    const hold = ROTATIONS.findIndex((_, pose) => puzzle.pieces.every(({ id, kind }) =>
+    const hold = puzzle.holds.find((pose) => puzzle.pieces.every(({ id, kind }) =>
       kind !== "center" || POSE_SLOT[id][pose] === slotOf[id],
     ));
+    if (hold === undefined) throw new Error("The centers do not match an allowed hold");
     const localDown = ROT_DIR[ROT_INV[hold] * 6 + 3];
     const orientCenters = (lastDirection?: number) => {
       if (!options.centerAlgorithms) return null;

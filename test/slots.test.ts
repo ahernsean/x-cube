@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { gridOf } from "../src/core/grid.ts";
 import { isSolved } from "../src/core/analyze.ts";
+import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
 import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
@@ -27,6 +28,7 @@ function fingerprint(P: PuzzleDef): string {
     slotNeighbor: [...grid.slotNeighbor],
     interiorFaces: P.interiorFaces,
     homeShapes: P.homeShapes,
+    holds: P.holds,
     orientedAppearance: [...P.orientedAppearance],
     slotAt: P.slotPos.map((p) => P.slotAt(p)),
     gridFaces: P.gridFaces,
@@ -37,7 +39,7 @@ function fingerprint(P: PuzzleDef): string {
 test("puzzle: slots, pieces, turn tables and grid tables are unchanged for every puzzle", () => {
   assert.deepEqual(
     { xcube: fingerprint(XCUBE), cube3: fingerprint(CUBE3), axis: fingerprint(AXIS_CUBE) },
-    { xcube: "998ea3d3cb5dd5d4", cube3: "cdb073e3ade160a4", axis: "729b33b81f86aac7" },
+    { xcube: "4c7d931356b645b8", cube3: "5b949f6345fad5b7", axis: "b74e3273d550aa68" },
   );
 });
 
@@ -67,6 +69,21 @@ test("puzzle: state codes for fixed scrambles are unchanged", () => {
   );
 });
 
+test("solve: grip candidates are limited to allowed holds", () => {
+  const puzzle = { ...CUBE3, holds: [0] };
+  const motion = solveMotion(puzzle, FACE_EASE);
+  assert.deepEqual(motion.grips.map((grip) => grip.rotation), [0]);
+  assert.equal(motion.poseSlots[0].length, NUM_ROT);
+});
+
+test("puzzle: indexed center frames use allowed holds", () => {
+  const puzzle = { ...CUBE3, holds: [0] };
+  const st = State.solved(puzzle);
+  assert.ok(encodeState(st).startsWith("C2:"));
+  assert.ok(applyTurn(st, parseAlg("y", puzzle)[0]));
+  assert.ok(encodeState(st).startsWith("C1:"));
+});
+
 test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle has no flat view, grid faces or editable shape", () => {
   assert.throws(() => gridOf({ ...CUBE3, name: "Test puzzle", grid: null }), /Test puzzle has no grid/);
   for (const P of PUZZLES)
@@ -74,10 +91,10 @@ test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle 
 });
 
 /** A puzzle spec from bare positions, every slot filled, with placeholder faces. */
-const fromPositions = (id: string, positions: Vec3[], moves: MoveSpec[]) => buildPuzzle({
+const fromPositions = (id: string, positions: Vec3[], moves: MoveSpec[], marked = false) => buildPuzzle({
   id, name: id,
   slots: positions.map((pos) => ({ pos, home: true, kind: "piece", outward: null, name: pos.join(",") })),
-  pieceFaces: () => [],
+  pieceFaces: () => marked ? [{ normal: [1, 0, 0], vertices: [[0, 0, 0], [0, 1, 0], [0, 0, 1]], sticker: { index: 0, color: "W" } }] : [],
   gridFaces: false,
   grid: null,
   interiorFaces: [],
@@ -119,7 +136,7 @@ const tetraSlots: Vec3[] = [
   ...VERTICES,
   [2, 0, 0], [-2, 0, 0], [0, 2, 0], [0, -2, 0], [0, 0, 2], [0, 0, -2],
 ];
-const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns), turnButtons: vertexTurns.map((m) => m.name) };
+const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns, true), turnButtons: vertexTurns.map((m) => m.name) };
 
 test("puzzle: a puzzle on the Pyraminx's slots builds without a grid, its turns permute their layers and close in three", () => {
   assert.equal(TETRA.numSlots, 14);
@@ -145,9 +162,12 @@ test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, a
   const symmetries = ROTATIONS.filter((m) => tetraSlots.every((p) => TETRA.slotAt(matVec(m, p)) >= 0));
   assert.equal(symmetries.length, 12);
   assert.equal(TETRA.holds.length, 12);
+  const slotsByHold = rotatedSlots(TETRA);
+  assert.deepEqual([...slotsByHold.keys()], TETRA.holds);
   assert.ok(TETRA.holds.includes(0));
   for (const a of TETRA.holds) {
     assert.ok(tetraSlots.every((p) => TETRA.slotAt(matVec(ROTATIONS[a], p)) >= 0));
+    assert.deepEqual([...slotsByHold.get(a)!].sort((x, y) => x - y), tetraSlots.map((_, s) => s));
     assert.ok(TETRA.holds.includes(ROT_INV[a]));
     for (const b of TETRA.holds) assert.ok(TETRA.holds.includes(ROT_MUL[a * NUM_ROT + b]));
     const turned = new State(undefined, undefined, TETRA);
@@ -158,6 +178,9 @@ test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, a
     }
     assert.ok(isSolved(turned));
   }
+  const mixed = State.solved(TETRA);
+  mixed.ori[0] = TETRA.holds.find((r) => matVec(ROTATIONS[r], [1, 0, 0])[0] !== 1)!;
+  assert.equal(isSolved(mixed), false);
   for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.equal(puzzle.holds.length, 24);
   assert.deepEqual(TETRA.homeShapes, ["1".repeat(14)]);
 });

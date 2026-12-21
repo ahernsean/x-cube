@@ -16,6 +16,11 @@ export const CLASH_COST = 8;
 
 export const workingLayerCost = (below: boolean, turns: number) => below ? LAYER_DOWN * turns : 0;
 
+/** Slot permutations indexed by the puzzle's allowed rotation indices. */
+export function rotatedSlots(puzzle: PuzzleDef): ReadonlyMap<number, Int16Array> {
+  return new Map(puzzle.holds.map((r) => [r, Int16Array.from(puzzle.slotPos, (p) => puzzle.slotAt(matVec(ROTATIONS[r], p)))]));
+}
+
 /** Turn and slot transforms stay in the puzzle's own notation and geometry. */
 export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, number>>) {
   const turnCost = (turn: Turn) => {
@@ -32,8 +37,9 @@ export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, num
     return perm;
   });
   const perm = (turn: Turn) => perms[turnTableIndex(puzzle, turn)];
-  const rotatedSlots = ROTATIONS.map((r) => Int16Array.from(puzzle.slotPos, (p) => puzzle.slotAt(matVec(r, p))));
-  const poseSlots = puzzle.pieces.map(({ home }) => rotatedSlots.map((row) => row[home]));
+  const heldSlots = rotatedSlots(puzzle);
+  // Piece poses include all rotations, even those that cannot hold the whole puzzle.
+  const poseSlots = puzzle.pieces.map(({ home }) => ROTATIONS.map((r) => puzzle.slotAt(matVec(r, puzzle.slotPos[home]))));
   const turns = puzzle.moves.flatMap((move, def) => Array.from({ length: move.order - 1 }, (_, i) => ({ def, amount: i + 1 })));
   const signature = (kind: string, rot: number, layer: Iterable<number>) => `${kind}|${rot}|${[...layer].sort((a, b) => a - b).join()}`;
   const byLayer = new Map<string, Turn>();
@@ -42,14 +48,14 @@ export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, num
     const key = signature(puzzle.moves[turn.def].kind, rot, from);
     if (!byLayer.has(key)) byLayer.set(key, turn);
   }
-  const renamed = ROTATIONS.map(() => new Map<number, Turn>());
+  const renamed = new Map(puzzle.holds.map((r) => [r, new Map<number, Turn>()]));
   function asHeld(turn: Turn, rotation: number): Turn {
     if (!rotation) return turn;
-    const i = turnTableIndex(puzzle, turn), cache = renamed[rotation], saved = cache.get(i);
+    const i = turnTableIndex(puzzle, turn), cache = renamed.get(rotation)!, saved = cache.get(i);
     if (saved) return saved;
     const { from, rot } = puzzle.turnTables[i];
     const conjugate = ROT_MUL[ROT_MUL[rotation * NUM_ROT + rot] * NUM_ROT + ROT_INV[rotation]];
-    const key = signature(puzzle.moves[turn.def].kind, conjugate, from.map((slot) => rotatedSlots[rotation][slot]));
+    const key = signature(puzzle.moves[turn.def].kind, conjugate, from.map((slot) => heldSlots.get(rotation)![slot]));
     const result = byLayer.get(key);
     if (!result) throw new Error(`No equivalent ${puzzle.moves[turn.def].name} turn in this hold`);
     cache.set(i, result);
@@ -59,12 +65,15 @@ export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, num
   // Upright and flipped holds, in tie-breaking order.
   const grips = ["", "y", "y2", "y'", "x2", "x2 y", "x2 y2", "x2 y'"].map((alg, i) => {
     const turns = parseAlg(alg, puzzle);
-    const rotation = turns.reduce((r, turn) =>
-      ROT_MUL[puzzle.turnTables[turnTableIndex(puzzle, turn)].rot * NUM_ROT + r], 0);
-    return { turns, rotation, cost: cost(turns) + (i >= 4 ? FLIP_COST : 0), slots: rotatedSlots[rotation] };
-  });
+    let rotation = 0;
+    const allowed = turns.every((turn) => {
+      rotation = ROT_MUL[puzzle.turnTables[turnTableIndex(puzzle, turn)].rot * NUM_ROT + rotation];
+      return heldSlots.has(rotation);
+    });
+    return { turns, rotation, allowed, cost: cost(turns) + (i >= 4 ? FLIP_COST : 0), slots: heldSlots.get(rotation)! };
+  }).filter(({ allowed }) => allowed);
   const visibility = Int8Array.from(puzzle.slotPos, ([, y, z]) => (y < 0 ? UNSEEN_DOWN : 0) + (z < 0 ? UNSEEN_BACK : 0));
-  const visibilityAt = (slot: number, rotation = 0) => visibility[rotatedSlots[rotation][slot]];
+  const visibilityAt = (slot: number, rotation = 0) => visibility[heldSlots.get(rotation)![slot]];
   function visibilityAlong(at: readonly number[], perms: readonly Int16Array[], rotation = 0): number {
     let result = 0;
     for (let slot of at) {

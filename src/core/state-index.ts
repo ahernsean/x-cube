@@ -152,7 +152,7 @@ const CORE_POSITIONS = 24n * fact(8) * 3n ** 7n * (fact(12) / 2n) * 2n ** 11n * 
 function coreDigits(c: Core, st: State, slotOf: Int16Array): { out: Digits; parity: number } {
   const pos = c.puzzle.slotPos;
   const home = (id: number) => pos[c.puzzle.pieces[id].home];
-  const o = [...Array(NUM_ROT).keys()].find(
+  const o = st.puzzle.holds.find(
     (r) => same(rotate(r, [0, 1, 0]), pos[slotOf[c.up]]) && same(rotate(r, [0, 0, 1]), pos[slotOf[c.front]]),
   );
   if (o === undefined) throw new Error("the core centers are not in a turnable arrangement");
