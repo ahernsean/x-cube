@@ -17,11 +17,10 @@ turns them with the 24 rotations of a cube (`ROTATIONS` and `DIRS` in
 
 - **It fits** when the mechanism turns like a cube's: a shape mod or another sticker pattern
   of a 3x3x3 (as the Axis Cube is), or a bigger cube on the same kind of grid. Go on below.
-- **It doesn't fit** when the puzzle turns about other axes: a Pyraminx's four, a Megaminx's
-  six through its faces. The shared model has to be generalized first (each puzzle's own
-  rotation group, slot positions and turn axes), so that the X-Cube, the 3x3x3 and the Axis
-  Cube become instances of it with every existing test still passing. Propose that design
-  to the owner before writing the puzzle. Don't fork the model for one puzzle.
+- **It doesn't fit yet** when its slots or allowed holds do not match the cubic grid, as
+  with the Pyraminx. Moves can use arbitrary unit axes and orders, but their rotations must
+  be among the cube's 24. A Megaminx also needs its own rotation group. Generalize the
+  shared model for those differences before adding the puzzle; don't fork it for one puzzle.
 
 ## The definition (`src/core/puzzle.ts`)
 

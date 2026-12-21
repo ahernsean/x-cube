@@ -1,3 +1,4 @@
+import { turnTable } from "./puzzle.ts";
 // Search over the part of a position a stage needs. The method supplies its coordinates,
 // turns, and goals. Search order and effort tie-breaking live here.
 
@@ -158,7 +159,7 @@ export function shortestPoseRoute(
   const visibility = (id: number, pose: number) => motion.visibilityAt(motion.poseSlots[id][heldPose(pose)]);
   const moved = actions.map(({ turns, watch }) => {
     const layers = turns.map((turn) => {
-      const table = motion.puzzle.turnTables[turn.def * 3 + turn.amount - 1];
+      const table = turnTable(motion.puzzle, turn);
       return { slots: new Set(table.from), rot: table.rot };
     });
     return ids.map((id) => motion.poseSlots[id].map((_, pose) => {

@@ -177,7 +177,7 @@ test("shape: status lines and CLI encoding use the puzzle's shape rule", () => {
 });
 
 test("notation: simplify merges and cancels neighboring turns of the same move", () => {
-  const s = (alg: string) => formatAlg(simplify(parseAlg(alg, XCUBE)), XCUBE);
+  const s = (alg: string) => formatAlg(simplify(parseAlg(alg, XCUBE), XCUBE), XCUBE);
   assert.equal(s("R R"), "R2");
   assert.equal(s("R R R"), "R'");
   assert.equal(s("R R'"), "");

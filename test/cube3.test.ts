@@ -305,7 +305,7 @@ test("cube3 solver: all seven stages preserve earlier goals across regrips", () 
         completed = i;
       }
       checkState = st.clone();
-      applyTurns(checkState, invertTurns(regrips));
+      applyTurns(checkState, invertTurns(regrips, CUBE3));
       // A stage may take several steps (the first layer's edges, one at a time), so its goal
       // is checked from the first step of a later stage on.
       for (let earlier = 0; earlier < completed; earlier++)
@@ -409,7 +409,7 @@ test("cube3 solver: the puzzle is turned before a named algorithm so it is playe
   // Taught: as listed, inverted, or the same held the other way up (x2 swaps U and D, F and B).
   const flip = (alg: string) => alg.replace(/[UDFB]/g, (f) => ({ U: "D", D: "U", F: "B", B: "F" })[f]!);
   const taught = new Set(Object.values(CUBE3_ALGORITHMS).flatMap(({ alg }) => {
-    const inverse = formatAlg(invertTurns(parseAlg(alg, CUBE3)), CUBE3);
+    const inverse = formatAlg(invertTurns(parseAlg(alg, CUBE3), CUBE3), CUBE3);
     return [alg, inverse, flip(alg), flip(inverse)];
   }));
   let named = 0, turned = 0;

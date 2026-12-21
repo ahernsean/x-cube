@@ -170,8 +170,8 @@ function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
   const after = st.clone();
   applyTurns(after, grip);
   const up = method.centerName(after, 2), front = method.centerName(after, 4);
-  const tilt = grip.find((t) => st.puzzle.moves[t.def].axis !== 1);
-  const spin = grip.find((t) => st.puzzle.moves[t.def].axis === 1);
+  const tilt = grip.find((t) => Math.abs(st.puzzle.moves[t.def].axis[1]) < 1 - 1e-9);
+  const spin = grip.find((t) => Math.abs(st.puzzle.moves[t.def].axis[1]) > 1 - 1e-9);
   const goal = tilt && spin?.amount === 2
     ? `reorient the puzzle in your hand so that ${up} is up and ${front} is in front`
     : [
@@ -280,7 +280,7 @@ function shortestGrip(st: State, grip: readonly Turn[]): Turn[] {
     applyTurns(held, way);
     if (same(held)) return way;
   }
-  return simplify(grip);
+  return simplify(grip, st.puzzle);
 }
 
 function* lessonsApart(start: State, mode: Mode, top?: SolveAnchor): Generator<SolveStep, void, void> {

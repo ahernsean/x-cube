@@ -1,3 +1,4 @@
+import { turnTable } from "./puzzle.ts";
 // A center-only step keeps every piece in its slot. A center's spin is measured
 // clockwise from upright in the current hold, so a regrip just permutes the spins.
 import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL } from "./geometry.ts";
@@ -11,7 +12,7 @@ import type { SolveLesson, SolveStep } from "./solve.ts";
 export function centerStages(motion: SolveMotion, algorithms: readonly { alg: string }[], name: (st: State, dir: number) => string) {
   const { puzzle } = motion;
   const slots = DIRS.map((dir) => puzzle.slotAt(dir));
-  const spin = (turn: Turn) => puzzle.turnTables[turn.def * 3 + turn.amount - 1].rot;
+  const spin = (turn: Turn) => turnTable(puzzle, turn).rot;
   const rotations = [..."RLUDFB"].map((f) => ["", "2", "'"].map((suffix) => spin(parseAlg(f + suffix, puzzle)[0])));
   const read = (st: State, hold: number) => slots.map((slot, d) => {
     const turn = ROT_MUL[st.ori[slot] * NUM_ROT + ROT_INV[hold]];
@@ -74,7 +75,7 @@ export function centerStages(motion: SolveMotion, algorithms: readonly { alg: st
       }
     }
     const held = after.clone();
-    applyTurns(after, invertTurns(grips));
+    applyTurns(after, invertTurns(grips, puzzle));
     const effects = describeChanges(st, after, slots, () => true, (_, slot) => after.ori[slot] === hold);
     const stage: SolveStep["stage"] = lastDirection === undefined ? "cubeFinalCenters" : "cubeCenters";
     return { stage, label: lastDirection === undefined ? "Final centers" : "Centers",

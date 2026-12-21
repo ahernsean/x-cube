@@ -112,7 +112,7 @@ function practiceAlgorithm(puzzle: typeof CUBE3, id: string, name: string, situa
     id: `${puzzle.id}-${id}`, name, situation, alg, result: "solved",
     start: () => {
       const st = State.solved(puzzle);
-      applyTurns(st, invertTurns(parseAlg(alg, puzzle)));
+      applyTurns(st, invertTurns(parseAlg(alg, puzzle), puzzle));
       return st;
     },
   };

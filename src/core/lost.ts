@@ -1,3 +1,4 @@
+import { turnTable } from "./puzzle.ts";
 // "Lost?": finding the position a person reached when they followed turns on their own
 // puzzle and slipped once, by asking about a few stickers.
 //
@@ -21,7 +22,7 @@ import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
-import { State, applyTurn, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { State, applyTurn, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 /** One way the turns may have gone. */
 export interface Candidate {
@@ -65,13 +66,13 @@ function otherLayer(P: PuzzleDef, t: Turn): Turn | null {
   if (d.kind !== "inner" && d.kind !== "outer" && d.kind !== "wide") return null;
   const name = d.kind === "inner" ? d.name.toLowerCase() : d.name.toUpperCase();
   const def = P.moveByName.get(name);
-  return def === undefined ? null : { def, amount: t.amount };
+  return def === undefined || t.amount >= P.moves[def].order ? null : { def, amount: t.amount };
 }
 
 /** The other faces' inner turns, by the same amount (F for R): a turn made on the wrong face. Empty for any other kind of turn. */
 function otherFaces(P: PuzzleDef, t: Turn): Turn[] {
   if (P.moves[t.def].kind !== "inner") return [];
-  return P.moves.flatMap((d, def) => (d.kind === "inner" && def !== t.def ? [{ def, amount: t.amount }] : []));
+  return P.moves.flatMap((d, def) => (d.kind === "inner" && def !== t.def && t.amount < d.order ? [{ def, amount: t.amount }] : []));
 }
 
 /**
@@ -81,7 +82,7 @@ function otherFaces(P: PuzzleDef, t: Turn): Turn[] {
 /** Every way turn t can slip: what it is made as instead (nothing for left out). */
 function slipsOf(P: PuzzleDef, t: Turn): { slip: Exclude<Candidate["slip"], "none">; as: Turn[] }[] {
   const out: { slip: Exclude<Candidate["slip"], "none">; as: Turn[] }[] = [];
-  for (const a of [1, 2, 3] as const) if (a !== t.amount) out.push({ slip: "amount", as: [{ def: t.def, amount: a }] });
+  for (let a = 1; a < P.moves[t.def].order; a++) if (a !== t.amount) out.push({ slip: "amount", as: [{ def: t.def, amount: a }] });
   out.push({ slip: "skipped", as: [] });
   out.push({ slip: "twice", as: [t, t] });
   const o = otherLayer(P, t);
@@ -231,7 +232,7 @@ const holds = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => [
   const turns = parseAlg(`${a} ${b}`, P);
   let upFrom = UP, frontFrom = FRONT;
   for (const { def, amount } of [...turns].reverse()) {
-    const inv = ROT_INV[P.turnTables[def * 3 + amount - 1].rot];
+    const inv = ROT_INV[turnTable(P, { def, amount }).rot];
     upFrom = ROT_DIR[inv * 6 + upFrom];
     frontFrom = ROT_DIR[inv * 6 + frontFrom];
   }
@@ -243,7 +244,7 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
   const out: Candidate[] = [];
   const seen = new Set<string>();
   for (const c of cands) {
-    const from = c.grip.length ? run(c.state, invert(c.grip)) : c.state;
+    const from = c.grip.length ? run(c.state, invertTurns(c.grip, c.state.puzzle)) : c.state;
     const centers = DIRS.map((_, d) => centerColor(from, d));
     const hold = holds(from.puzzle).find(({ upFrom, frontFrom }) => centers[upFrom] === up && centers[frontFrom] === front);
     if (!hold) continue;
@@ -256,7 +257,6 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
   return out;
 }
 
-const invert = (turns: readonly Turn[]): Turn[] => [...turns].reverse().map((t) => ({ def: t.def, amount: (4 - t.amount) as 1 | 2 | 3 }));
 
 /** Pick the first axis in direction order when the normal points equally along two. */
 export function nearestSide(normal: Vec3): number {
@@ -458,5 +458,5 @@ export function narrow(cands: Candidate[], q: Question, a: Answer): Candidate[] 
  * its made turns from index `from` began (back to `start`, as it was held, by default).
  */
 export function wayBack(c: Candidate, from = 0): Turn[] {
-  return simplify(invert([...c.made.slice(from), ...c.grip]));
+  return simplify(invertTurns([...c.made.slice(from), ...c.grip], c.state.puzzle), c.state.puzzle);
 }

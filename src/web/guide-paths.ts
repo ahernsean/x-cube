@@ -16,7 +16,8 @@ import { centroid, dot, subtract } from "../core/polyhedron.ts";
  * animation and the step's arrows agree.
  */
 export function turnAngle(P: PuzzleDef, t: Turn): number {
-  return P.moves[t.def].ccw * (t.amount === 3 ? -1 : t.amount) * (Math.PI / 2);
+  const move = P.moves[t.def];
+  return move.ccw * (t.amount > move.order / 2 ? t.amount - move.order : t.amount) * (2 * Math.PI / move.order);
 }
 
 /** One sticker's path through a step: from a slot and the direction it faces there, to a slot and facing. */
@@ -103,7 +104,7 @@ export function guidePaths(THREE: typeof Three) {
 
   /**
    * For each piece whose move through a step, from where it starts to where it ends (the
-   * regrip undone), is one quarter or half turn about the x, y or z axis, that turn: a turn
+   * regrip undone), matches a turn about a move axis, that turn: a turn
    * of its layer would take it there, however many turns the step really makes.
    */
   function singleTurnSpins(st: State, step: SolveStep, after: State): Map<number, Spin> {
@@ -117,22 +118,24 @@ export function guidePaths(THREE: typeof Three) {
       const sin = v.length();
       if (sin < 1e-6) return;
       v.divideScalar(sin);
-      const k = [0, 1, 2].find((i) => Math.abs(v.getComponent(i)) > 0.999);
-      if (k === undefined) return;
-      let angle = 2 * Math.atan2(sin, q.w) * Math.sign(v.getComponent(k));
+      const k = [0, 1, 2].find((i) => Math.abs(v.getComponent(i)) > 1e-6)!;
+      if (v.getComponent(k) < 0) v.negate();
+      if (!P.moves.some((move) => Math.abs(new THREE.Vector3(...move.axis).dot(v)) > 1 - 1e-6)) return;
+      let angle = 2 * Math.atan2(sin, q.w) * Math.sign([q.x, q.y, q.z][k]);
       if (angle > Math.PI + 1e-6) angle -= 2 * Math.PI;
       if (angle < -Math.PI - 1e-6) angle += 2 * Math.PI;
-      // The step's first turn about that axis that moves this piece (in D F U2, the U2 that
-      // carries a top piece, not the D). A half turn goes the way it goes.
       const sim = st.clone();
       const turn = step.turns.find((x) => {
         const was = sim.occ.indexOf(id), wasOri = sim.ori[was];
         applyTurn(sim, x);
-        const now = sim.occ.indexOf(id);
-        return P.moves[x.def].kind !== "rotation" && P.moves[x.def].axis === k && (now !== was || sim.ori[now] !== wasOri);
+        const now = sim.occ.indexOf(id), axis = new THREE.Vector3(...P.moves[x.def].axis);
+        return P.moves[x.def].kind !== "rotation" && Math.abs(axis.dot(v)) > 1 - 1e-6 && (now !== was || sim.ori[now] !== wasOri);
       });
-      if (turn && Math.abs(Math.abs(angle) - Math.PI) < 1e-3) angle = Math.PI * Math.sign(turnAngle(P, turn));
-      spins.set(id, { axis: [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3, angle });
+      if (turn && Math.abs(Math.abs(angle) - Math.PI) < 1e-3) {
+        const move = P.moves[turn.def];
+        angle = Math.PI * Math.sign(turnAngle(P, turn) * v.dot(new THREE.Vector3(...move.axis)));
+      }
+      spins.set(id, { axis: v.toArray() as Vec3, angle });
     });
     return spins;
   }
@@ -450,21 +453,23 @@ export function guidePaths(THREE: typeof Three) {
     const P = st.puzzle;
     const def = P.moves[turn.def];
     const filled = def.slots.filter((s) => st.occ[s] >= 0);
-    const side = def.slots.reduce((sum, s) => sum + P.slotPos[s][def.axis], 0);
-    if (!side || !filled.length) return [];
+    const direction = new THREE.Vector3(...def.axis);
+    const coordinate = (s: number) => direction.dot(new THREE.Vector3(...P.slotPos[s]));
+    const side = def.slots.reduce((sum, s) => sum + coordinate(s), 0);
+    if (Math.abs(side) < 1e-9 || !filled.length) return [];
     const out = Math.sign(side);
-    const [u, v] = [0, 1, 2].filter((k) => k !== def.axis);
-    // The arc is level with the layer's pieces nearest the middle of the puzzle (an inner
-    // turn's layer also holds the extension beyond it) and just outside the farthest of them.
-    const level = Math.min(...filled.map((s) => P.slotPos[s][def.axis] * out)) * out;
-    const rim = Math.max(...filled.filter((s) => P.slotPos[s][def.axis] === level).map((s) => Math.hypot(Math.abs(P.slotPos[s][u]) + 0.5, Math.abs(P.slotPos[s][v]) + 0.5)));
-    const axis = new THREE.Vector3().setComponent(def.axis, out);
-    const whole = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().setComponent(def.axis, 1), turnAngle(P, turn));
+    const level = Math.min(...filled.map((s) => coordinate(s) * out)) * out;
+    const cardinal = def.axis.findIndex((v) => v === 1);
+    const rim = cardinal >= 0 ? (() => {
+      const [u, v] = [0, 1, 2].filter((k) => k !== cardinal);
+      return Math.max(...filled.filter((s) => Math.abs(coordinate(s) - level) < 1e-8).map((s) => Math.hypot(Math.abs(P.slotPos[s][u]) + 0.5, Math.abs(P.slotPos[s][v]) + 0.5)));
+    })() : Math.max(...filled.filter((s) => Math.abs(coordinate(s) - level) < 1e-8).map((s) => new THREE.Vector3(...P.slotPos[s]).projectOnPlane(direction).length() + Math.SQRT1_2));
+    const axis = direction.clone().multiplyScalar(out);
+    const whole = new THREE.Quaternion().setFromAxisAngle(direction, turnAngle(P, turn));
     const toward = new THREE.Vector3(1, 0.8, 1).projectOnPlane(axis).normalize().multiplyScalar(Math.min(rim + 0.25, 3.2));
     const start = toward.applyQuaternion(new THREE.Quaternion().slerp(whole, 0.5).invert());
     const curve = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, k) => start.clone().applyQuaternion(new THREE.Quaternion().slerp(whole, k / 16)).addScaledVector(axis, level * out)), false, "centripetal");
-    // Show turns the view by the path's ends: here the layer's middle, seen from outside.
-    const center = filled.find((s) => P.slotPos[s][u] === 0 && P.slotPos[s][v] === 0) ?? filled[0];
+    const center = filled.find((s) => new THREE.Vector3(...P.slotPos[s]).projectOnPlane(direction).length() < 1e-8) ?? filled[0];
     const face = { slot: center, point: P.slotPos[center], normal: axis.toArray() as Vec3 };
     return [{ from: center, startFace: face, to: center, endFace: face, face: -1, color: null, lands: false, dashed: false, layer: true, piece: -1, fromOri: 0, toOri: 0, curve, hits: 0, out: 0, turning: 0, bend: 0 }];
   }

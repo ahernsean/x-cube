@@ -175,7 +175,7 @@ test("solve: a twisting corner's guide path follows the working layer's sticker"
   const solution = "(R U R' U R U2 R')2";
   const turns = parseAlg(solution, CUBE3);
   const st = State.solved(CUBE3);
-  assert.ok(applyTurns(st, invertTurns(turns)).ok);
+  assert.ok(applyTurns(st, invertTurns(turns, st.puzzle)).ok);
   const corner = CUBE3.slotAt([1, 1, 1]);
   const step: SolveStep = {
     stage: "cubeBottomCornerOrientation", followColor: "W", goal: "Orient the white corners",

@@ -87,7 +87,7 @@ test("axis: turns match the 3x3x3, change the shape and undo exactly", () => {
   const axis = at(alg), cube3 = at(alg, CUBE3);
   assert.deepEqual(axis.occ, cube3.occ);
   assert.deepEqual(axis.ori, cube3.ori);
-  assert.ok(applyTurns(axis, invertTurns(parseAlg(alg, AXIS_CUBE))).ok);
+  assert.ok(applyTurns(axis, invertTurns(parseAlg(alg, AXIS_CUBE), AXIS_CUBE)).ok);
   assert.ok(axis.equals(home));
 });
 

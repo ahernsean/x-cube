@@ -81,7 +81,7 @@ function cycleSetups(
       if (known && known.cost <= visit.cost) continue;
       const path: Turn[] = [];
       for (let node = visit.via; node; node = node.from.via) path.push(moves[node.move]);
-      setups.set(at, { turns: invertTurns(path.reverse()), cost: visit.cost, inverse, clash });
+      setups.set(at, { turns: invertTurns(path.reverse(), motion.puzzle), cost: visit.cost, inverse, clash });
     }
   }
   return { setups, forms, perms: forms.map(({ turns }) => turns.map(motion.perm)), cost: motion.cost(forms[0].turns) };
@@ -127,7 +127,7 @@ export function cycleSearch(motion: SolveMotion, reference: State, setupTurns: r
               let cost = variant.cost + 2 * found.cost + layerCost(index, 2 * setup.length + form.turns.length) + (found.clash ? CLASH_COST : 0);
               if ((incumbent && cost + grip.cost >= incumbent.cost) || (route && cost >= route.cost)) continue;
               cost += motion.visibilityAlong(at, [
-                ...setup.map(motion.perm), ...variant.perms[+inverse], ...invertTurns(setup).map(motion.perm),
+                ...setup.map(motion.perm), ...variant.perms[+inverse], ...invertTurns(setup, motion.puzzle).map(motion.perm),
               ]);
               if (!route || cost < route.cost) route = { setup, form, moved, lands, cost };
               }
@@ -143,7 +143,7 @@ export function cycleSearch(motion: SolveMotion, reference: State, setupTurns: r
     const { turns: grip } = motion.grips[best.regrip];
     const regrip = formatAlg(grip, motion.puzzle);
     const alg = `${regrip} ${setup.length ? `[${formatAlg(setup, motion.puzzle)}: ${form.alg}]` : form.alg}`.trim();
-    const turns = [...grip, ...setup, ...form.turns, ...invertTurns(setup)];
+    const turns = [...grip, ...setup, ...form.turns, ...invertTurns(setup, motion.puzzle)];
     const parts = ([["regrip", grip.length], ["setup", setup.length], ["cycle", form.turns.length], ["undo", setup.length]] as const)
       .filter(([, n]) => n).map(([name, turns]) => ({ name, turns }));
     return { alg, turns, parts, moved, lands, regrip };

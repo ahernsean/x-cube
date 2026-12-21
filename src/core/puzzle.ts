@@ -2,7 +2,7 @@
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
-import { axisRotation, DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
@@ -63,8 +63,9 @@ export type MoveKind = "inner" | "outer" | "wide" | "slice" | "rotation";
 export interface MoveDef {
   name: string;
   kind: MoveKind;
-  axis: 0 | 1 | 2;
-  /** Counterclockwise quarter turns (about the +axis) for one clockwise turn of this move. */
+  axis: Vec3;
+  order: number;
+  /** Sense of a clockwise turn about the axis. */
   ccw: 1 | -1;
   /** Slots in the turning layer(s). */
   slots: readonly number[];
@@ -84,7 +85,8 @@ export interface MoveDef {
 export interface MoveSpec {
   name: string;
   kind: MoveKind;
-  axis: 0 | 1 | 2;
+  axis: Vec3;
+  order: number;
   ccw: 1 | -1;
   layer: (c: number) => boolean;
   layerOrder: number;
@@ -189,7 +191,8 @@ export interface PuzzleDef<K extends string = string> {
   /** The offered turns (every move but the typed-only ones) by name, in the order the Turn panel shows them. */
   turnButtons: readonly string[];
   moveByName: Map<string, number>;
-  /** turnTables[def * 3 + amount - 1] */
+  /** Turn tables in move order, with order - 1 entries for each move. */
+  turnOffsets: readonly number[];
   turnTables: readonly TurnTable[];
   /** Slot index at a position, or -1 if the position is not a slot. */
   slotAt(p: Vec3): number;
@@ -202,6 +205,25 @@ export interface PuzzleDef<K extends string = string> {
   orientedAppearance: Uint16Array;
   scratchOcc: Int16Array;
   scratchOri: Uint8Array;
+}
+
+/** Find the existing cube rotation for a right-handed axis-angle rotation. */
+export function rotationAbout(axis: Vec3, angle: number): number {
+  const [x, y, z] = axis, c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  const matrix = [t*x*x+c, t*x*y-s*z, t*x*z+s*y, t*x*y+s*z, t*y*y+c, t*y*z-s*x, t*x*z-s*y, t*y*z+s*x, t*z*z+c];
+  const index = ROTATIONS.findIndex((r) => r.every((v, i) => Math.abs(v - matrix[i]) < 1e-8));
+  if (index < 0) throw new Error(`Rotation about ${axis} by ${angle} is not in ROTATIONS`);
+  return index;
+}
+
+export function turnTableIndex(puzzle: PuzzleDef, turn: Turn): number {
+  const move = puzzle.moves[turn.def];
+  if (!move || !Number.isInteger(turn.amount) || turn.amount < 1 || turn.amount >= move.order) throw new Error("Invalid turn");
+  return puzzle.turnOffsets[turn.def] + turn.amount - 1;
+}
+
+export function turnTable(puzzle: PuzzleDef, turn: Turn): TurnTable {
+  return puzzle.turnTables[turnTableIndex(puzzle, turn)];
 }
 
 export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels" | "turnButtons"> {
@@ -243,24 +265,28 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
   }
 
   const moves: MoveDef[] = spec.moves.map((m) => {
+    if (!Number.isInteger(m.order) || m.order < 2 || !m.axis.every(Number.isFinite) || Math.abs(Math.hypot(...m.axis) - 1) > 1e-9) throw new Error(`${spec.id}: invalid move axis or order for ${m.name}`);
     const slots: number[] = [];
-    for (let s = 0; s < numSlots; s++) if (m.layer(slotPos[s][m.axis])) slots.push(s);
-    const def: MoveDef = { name: m.name, kind: m.kind, axis: m.axis, ccw: m.ccw, slots, layerOrder: m.layerOrder, description: m.description };
+    for (let s = 0; s < numSlots; s++) if (m.layer(slotPos[s].reduce((sum, x, i) => sum + x * m.axis[i], 0))) slots.push(s);
+    const def: MoveDef = { name: m.name, kind: m.kind, axis: m.axis, order: m.order, ccw: m.ccw, slots, layerOrder: m.layerOrder, description: m.description };
     if (m.needsFull) def.needsFull = m.needsFull;
     if (m.typedOnly) def.typedOnly = true;
     return def;
   });
 
   const turnTables: TurnTable[] = [];
-  for (const d of moves)
-    for (let a = 1; a <= 3; a++) {
-      const rot = axisRotation(d.axis, d.ccw * a);
+  const turnOffsets: number[] = [];
+  for (const d of moves) {
+    turnOffsets.push(turnTables.length);
+    for (let a = 1; a < d.order; a++) {
+      const rot = rotationAbout(d.axis, d.ccw * a * 2 * Math.PI / d.order);
       const m = ROTATIONS[rot];
       const from = Int16Array.from(d.slots);
       const to = Int16Array.from(d.slots.map((s) => slotAt(matVec(m, slotPos[s]))));
       if (to.some((t) => t < 0)) throw new Error(`${spec.id}: move ${d.name} maps outside the grid`);
       turnTables.push({ from, to, rot });
     }
+  }
 
   const homeShapes = [
     ...new Set(
@@ -290,6 +316,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     moves,
     moveByName: new Map(moves.map((d, i) => [d.name, i])),
     turnTables,
+    turnOffsets,
     slotAt,
     slotAtXYZ,
     slotName,
@@ -322,13 +349,14 @@ const FACE_AXES: [string, 0 | 1 | 2, 1 | -1][] = [
 const faceCcw = (sgn: 1 | -1) => (sgn > 0 ? -1 : 1) as 1 | -1;
 
 /** The slices and rotations every 3-layer puzzle here has. */
+const cubeAxis = (axis: number): Vec3 => [+(axis === 0), +(axis === 1), +(axis === 2)];
 const MIDDLE_AND_ROTATIONS: MoveSpec[] = [
-  { name: "M", kind: "slice", axis: 0, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "middle slice between L and R, turned like L" },
-  { name: "E", kind: "slice", axis: 1, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "horizontal middle slice, turned like D" },
-  { name: "S", kind: "slice", axis: 2, ccw: -1, layer: (c) => c === 0, layerOrder: 2, description: "middle slice between F and B, turned like F" },
-  { name: "x", kind: "rotation", axis: 0, ccw: -1, layer: () => true, layerOrder: 5, description: "whole puzzle, turned like R" },
-  { name: "y", kind: "rotation", axis: 1, ccw: -1, layer: () => true, layerOrder: 5, description: "whole puzzle, turned like U" },
-  { name: "z", kind: "rotation", axis: 2, ccw: -1, layer: () => true, layerOrder: 5, description: "whole puzzle, turned like F" },
+  { name: "M", kind: "slice", axis: cubeAxis(0), order: 4, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "middle slice between L and R, turned like L" },
+  { name: "E", kind: "slice", axis: cubeAxis(1), order: 4, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "horizontal middle slice, turned like D" },
+  { name: "S", kind: "slice", axis: cubeAxis(2), order: 4, ccw: -1, layer: (c) => c === 0, layerOrder: 2, description: "middle slice between F and B, turned like F" },
+  { name: "x", kind: "rotation", axis: cubeAxis(0), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: "whole puzzle, turned like R" },
+  { name: "y", kind: "rotation", axis: cubeAxis(1), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: "whole puzzle, turned like U" },
+  { name: "z", kind: "rotation", axis: cubeAxis(2), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: "whole puzzle, turned like F" },
 ];
 
 // ---------------------------------------------------------------- the X-Cube
@@ -394,11 +422,12 @@ const xCubeGrid = buildPuzzle<Kind>({
   },
   moves: [
     ...FACE_AXES.flatMap(([n, axis, sgn]): MoveSpec[] => [
-      { name: n, kind: "inner", axis, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 1, layerOrder: sgn > 0 ? 0 : 4, description: `${n} face layer plus its extension (inner turn)` },
+      { name: n, kind: "inner", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 1, layerOrder: sgn > 0 ? 0 : 4, description: `${n} face layer plus its extension (inner turn)` },
       {
         name: n.toLowerCase(),
         kind: "outer",
-        axis,
+        axis: cubeAxis(axis),
+        order: 4,
         ccw: faceCcw(sgn),
         layer: (c) => c * sgn === 2,
         layerOrder: sgn > 0 ? 1 : 3,
@@ -460,9 +489,9 @@ const cube3Grid = buildPuzzle<CubeKind>({
   slotName: ([x, y, z]) => facesName(x, y, z),
   moves: [
     ...FACE_AXES.flatMap(([n, axis, sgn]): MoveSpec[] => [
-      { name: n, kind: "inner", axis, ccw: faceCcw(sgn), layer: (c) => c * sgn === 1, layerOrder: sgn > 0 ? 0 : 4, description: `${n} face layer` },
-      { name: `${n}w`, kind: "wide", axis, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n} face layer and the middle slice with it (wide turn)`, typedOnly: true },
-      { name: `2${n}w`, kind: "wide", axis, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n}w by its other name: two layers, the face and the middle slice`, typedOnly: true },
+      { name: n, kind: "inner", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn === 1, layerOrder: sgn > 0 ? 0 : 4, description: `${n} face layer` },
+      { name: `${n}w`, kind: "wide", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n} face layer and the middle slice with it (wide turn)`, typedOnly: true },
+      { name: `2${n}w`, kind: "wide", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n}w by its other name: two layers, the face and the middle slice`, typedOnly: true },
     ]),
     ...MIDDLE_AND_ROTATIONS,
   ],
@@ -602,14 +631,15 @@ export class State {
 
 // ---------------------------------------------------------------- turns
 
-/** A single turn: a move definition (an index into its puzzle's moves) and an amount (1 = clockwise, 2 = half, 3 = counterclockwise). */
+/** A single turn: a move index and an amount from 1 through the move order minus one. */
 export interface Turn {
   def: number;
-  amount: 1 | 2 | 3;
+  amount: number;
 }
 
 export function turnName(t: Turn, puzzle: PuzzleDef = XCUBE): string {
-  return puzzle.moves[t.def].name + (t.amount === 1 ? "" : t.amount === 2 ? "2" : "'");
+  const move = puzzle.moves[t.def];
+  return move.name + (t.amount === 1 ? "" : t.amount === move.order - 1 ? "'" : String(t.amount));
 }
 
 /** Why a turn is not allowed in this state, or null if it is allowed. */
@@ -628,7 +658,7 @@ export function applyTurn(st: State, t: Turn): boolean {
   if (d.needsFull) {
     for (const s of d.slots) if (st.occ[s] < 0) return false;
   }
-  const tt = P.turnTables[t.def * 3 + t.amount - 1];
+  const tt = turnTable(P, t);
   const n = tt.from.length;
   const scratchOcc = P.scratchOcc, scratchOri = P.scratchOri;
   for (let i = 0; i < n; i++) {
@@ -660,11 +690,11 @@ export function applyTurns(st: State, turns: readonly Turn[]): ApplyResult {
   return { ok: true, applied: turns.length };
 }
 
-export function invertTurns(turns: readonly Turn[]): Turn[] {
+export function invertTurns(turns: readonly Turn[], puzzle: PuzzleDef): Turn[] {
   return turns
     .slice()
     .reverse()
-    .map((t) => ({ def: t.def, amount: (4 - t.amount) as 1 | 2 | 3 }));
+    .map((t) => ({ def: t.def, amount: puzzle.moves[t.def].order - t.amount }));
 }
 
 export { FACE_NAMES, ROT_DIR, ROT_INV };

@@ -1,3 +1,4 @@
+import { turnTable } from "./puzzle.ts";
 // A layer-by-layer solve anchored on the starting center. Each search follows only
 // the four pieces of its stage, using turn sequences that preserve earlier goals.
 import { CUBE3_ALGORITHMS } from "./algorithms.ts";
@@ -150,7 +151,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
     };
     // The first layer's frames: as solved, and with the whole layer turned a quarter, a half
     // and three quarters about its axis.
-    const uTurn = puzzle.turnTables[parseAlg("U", puzzle)[0].def * 3].rot;
+    const uTurn = turnTable(puzzle, parseAlg("U", puzzle)[0]).rot;
     const frames = [hold];
     for (let k = 1; k < 4; k++) frames.push(ROT_MUL[uTurn * NUM_ROT + frames[k - 1]]);
     const goal = (stage: LayerStage) => {
