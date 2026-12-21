@@ -27,6 +27,8 @@ test("lost: centers and questions follow the puzzle's faces", () => {
 test("lost: matching a hold uses only the puzzle's allowed holds", () => {
   const puzzle = { ...XCUBE, holds: [0] };
   const home = State.solved(puzzle);
+  assert.deepEqual(centerChoices(puzzle), ["W"]);
+  assert.deepEqual(centerChoices(puzzle, "W"), ["G"]);
   const candidate = slipCandidates(home, [])[0];
   const turned = home.clone();
   assert.ok(applyTurn(turned, parseAlg("y", puzzle)[0]));

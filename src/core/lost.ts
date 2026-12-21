@@ -215,10 +215,18 @@ export const centerColor = (st: State, d: number): string | null => centerOnAxis
 
 /** Names to offer for the hold, excluding the up center and its opposite once known. */
 export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
-  if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color]);
   const names = homeCenterNames(P);
+  const knownUp = up && names.includes(up) ? up : null;
+  const allowed = new Set(P.holds.flatMap((r) => {
+    const inverse = ROT_INV[r];
+    const heldUp = names[ROT_DIR[inverse * 6 + UP]];
+    if (knownUp && heldUp !== knownUp) return [];
+    const name = names[ROT_DIR[inverse * 6 + (knownUp ? FRONT : UP)]];
+    return name === null ? [] : [name];
+  }));
+  if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color] && allowed.has(c));
   const axis = names.indexOf(up ?? null);
-  return names.filter((c, d): c is string => c !== null && (axis < 0 || (d >> 1) !== (axis >> 1)));
+  return names.filter((c, d): c is string => c !== null && allowed.has(c) && (axis < 0 || (d >> 1) !== (axis >> 1)));
 }
 
 const homeCenterNames = perPuzzle((P) => {
