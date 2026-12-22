@@ -2,12 +2,11 @@
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
 import { formatAlg, formatGrouped, parseAlg, simplify } from "./notation.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, centerOnAxis, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
 import { centerLayerWords, colorLayerWords, layerMethod } from "./solve-cube3.ts";
 import { CENTER_ALGORITHMS } from "./algorithms.ts";
-import { centerOnAxis } from "./center-faces.ts";
 import { xcubeMethod } from "./solve-xcube.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */

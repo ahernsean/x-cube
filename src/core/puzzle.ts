@@ -30,14 +30,21 @@ export const COLOR_NAME = Object.fromEntries(
   Object.entries(COLORS).map(([color, value]) => [color, value.name]),
 ) as Record<Color, string>;
 
+/** Slot rays depend on the definition, not the state or which pieces occupy its slots. */
+const centerRays = new WeakMap<PuzzleDef, number[][]>();
+
 /** Stickers that name the center on a mechanism axis, outermost center first. */
 export function centerOnAxis(st: State, direction: number) {
   const { puzzle } = st;
-  const [x, y, z] = DIRS[direction];
-  const ray = puzzle.slotPos.map(([a, b, c], slot) => ({ slot, k: a * x + b * y + c * z }))
-    .filter(({ slot, k }) => k > 0 && puzzle.slotPos[slot].every((v, i) => v === k * DIRS[direction][i]))
-    .sort((a, b) => b.k - a.k);
-  for (const { slot } of ray) {
+  let rays = centerRays.get(puzzle);
+  if (!rays) {
+    rays = DIRS.map(([x, y, z], d) => puzzle.slotPos.map(([a, b, c], slot) => ({ slot, k: a * x + b * y + c * z }))
+      .filter(({ slot, k }) => k > 0 && puzzle.slotPos[slot].every((v, i) => v === k * DIRS[d][i]))
+      .sort((a, b) => b.k - a.k)
+      .map(({ slot }) => slot));
+    centerRays.set(puzzle, rays);
+  }
+  for (const slot of rays[direction]) {
     const piece = puzzle.pieces[st.occ[slot]];
     if (!piece) continue;
     const colors = pieceStickerColors(piece);

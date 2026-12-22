@@ -1,14 +1,12 @@
-import { turnTable } from "./puzzle.ts";
 // A layer-by-layer solve anchored on the starting center. Each search follows only
 // the four pieces of its stage, using turn sequences that preserve earlier goals.
 import { CUBE3_ALGORITHMS } from "./algorithms.ts";
-import { centerOnAxis } from "./center-faces.ts";
 import { centerStages } from "./solve-centers.ts";
 import { pieceStickerColors } from "./piece-faces.ts";
 import { isSolved } from "./analyze.ts";
 import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
-import { COLOR_NAME, applyTurns, type Color, type PuzzleDef, type State } from "./puzzle.ts";
+import { COLOR_NAME, applyTurns, centerOnAxis, turnTable, type Color, type PuzzleDef, type State } from "./puzzle.ts";
 import { taughtAlgorithms, type SolveAction } from "./solve-algorithms.ts";
 import { bestSolveGrip, CLASH_COST, FACE_EASE, solveMotion, workingLayerCost } from "./solve-ease.ts";
 import { describeChanges } from "./solve-effects.ts";

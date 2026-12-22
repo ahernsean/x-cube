@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { centerOnAxis } from "../src/core/center-faces.ts";
 import { DIRS } from "../src/core/geometry.ts";
 import { pieceStickerColors } from "../src/core/piece-faces.ts";
-import { COLOR_NAME } from "../src/core/puzzle.ts";
 import { gridOf } from "../src/core/grid.ts";
 import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
 import { centerChoices, centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
 import { formatAlg, parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, centerOnAxis, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
 import { METHODS, planLessons } from "../src/core/solve.ts";
 
