@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { gridOf } from "../src/core/grid.ts";
-import { parseAlg } from "../src/core/notation.ts";
-import { NUM_ROT, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
+import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
+import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
+import { centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
+import { formatAlg, parseAlg } from "../src/core/notation.ts";
+import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
+import { METHODS, planLessons } from "../src/core/solve.ts";
 
 /** The grid-only tables, wherever the definition keeps them. */
 const gridData = (P: PuzzleDef) => gridOf(P);
@@ -66,6 +70,31 @@ test("puzzle: state codes for fixed scrambles are unchanged", () => {
   );
 });
 
+test("solve: grip candidates are limited to slot symmetries", () => {
+  const puzzle = { ...CUBE3, symmetries: [0] };
+  const motion = solveMotion(puzzle, FACE_EASE);
+  assert.deepEqual(motion.grips.map((grip) => grip.rotation), [0]);
+  assert.equal(motion.poseSlots[0].length, NUM_ROT);
+});
+
+test("solve: a grip is accepted by its final rotation", () => {
+  const turns = parseAlg("x2 y", CUBE3);
+  const rotation = rotationOf(CUBE3, turns);
+  assert.equal(ROT_MUL[rotation * NUM_ROT + rotation], 0);
+  const puzzle = { ...CUBE3, symmetries: [0, rotation] };
+  assert.ok(!puzzle.symmetries.includes(rotationOf(puzzle, turns.slice(0, 1))));
+  const grip = solveMotion(puzzle, FACE_EASE).grips.find((g) => g.rotation === rotation);
+  assert.deepEqual(grip?.turns, turns);
+});
+
+test("puzzle: indexed center frames use slot symmetries", () => {
+  const puzzle = { ...CUBE3, symmetries: [0] };
+  const st = State.solved(puzzle);
+  assert.ok(encodeState(st).startsWith("C2:"));
+  assert.ok(applyTurn(st, parseAlg("y", puzzle)[0]));
+  assert.ok(encodeState(st).startsWith("C1:"));
+});
+
 test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle has no flat view, grid faces or editable shape", () => {
   assert.throws(() => gridOf({ ...CUBE3, name: "Test puzzle", grid: null }), /Test puzzle has no grid/);
   for (const P of PUZZLES)
@@ -73,10 +102,10 @@ test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle 
 });
 
 /** A puzzle spec from bare positions, every slot filled, with placeholder faces. */
-const fromPositions = (id: string, positions: Vec3[], moves: MoveSpec[]) => buildPuzzle({
+const fromPositions = (id: string, positions: Vec3[], moves: MoveSpec[], marked = false) => buildPuzzle({
   id, name: id,
   slots: positions.map((pos) => ({ pos, home: true, kind: "piece", outward: null, name: pos.join(",") })),
-  pieceFaces: () => [],
+  pieceFaces: () => marked ? [{ normal: [1, 0, 0], vertices: [[0, 0, 0], [0, 1, 0], [0, 0, 1]], sticker: { index: 0, color: "W" } }] : [],
   gridFaces: false,
   grid: null,
   interiorFaces: [],
@@ -118,7 +147,38 @@ const tetraSlots: Vec3[] = [
   ...VERTICES,
   [2, 0, 0], [-2, 0, 0], [0, 2, 0], [0, -2, 0], [0, 0, 2], [0, 0, -2],
 ];
-const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns), turnButtons: vertexTurns.map((m) => m.name) };
+const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns, true), turnButtons: vertexTurns.map((m) => m.name) };
+
+test("lost: a tetrahedral symmetry is accepted even when its first turn is not a symmetry", () => {
+  const puzzle = { ...CUBE3, symmetries: TETRA.symmetries };
+  const turns = parseAlg("x y", puzzle);
+  assert.equal(rotationOf(puzzle, []), 0);
+  assert.equal(rotationOf(puzzle, turns), ROT_MUL[rotationOf(puzzle, turns.slice(1)) * NUM_ROT + rotationOf(puzzle, turns.slice(0, 1))]);
+  assert.ok(!puzzle.symmetries.includes(rotationOf(puzzle, turns.slice(0, 1))));
+  assert.ok(puzzle.symmetries.includes(rotationOf(puzzle, turns)));
+  const home = State.solved(puzzle);
+  const target = home.clone();
+  assert.ok(applyTurns(target, turns).ok);
+  const [found] = holdAs(slipCandidates(home, []), centerColor(target, 2)!, centerColor(target, 4)!);
+  assert.ok(found);
+  assert.deepEqual(found.grip, turns);
+  assert.equal(found.state.appearanceKey(), target.appearanceKey());
+});
+
+test("solve: regrips are shortened by their final hold", () => {
+  const puzzle = { ...CUBE3, symmetries: TETRA.symmetries };
+  const home = State.solved(puzzle);
+  METHODS.set(puzzle, {
+    questions: [], setup: () => ({}), centerName: () => "a center",
+    operations: (st) => st.equals(home) ? [() => ({ grip: parseAlg("x2 y z'", puzzle) })] : [],
+  });
+  try {
+    const [step] = planLessons(home);
+    assert.equal(formatAlg(step.turns, puzzle), "x y");
+  } finally {
+    METHODS.delete(puzzle);
+  }
+});
 
 test("puzzle: a puzzle on the Pyraminx's slots builds without a grid, its turns permute their layers and close in three", () => {
   assert.equal(TETRA.numSlots, 14);
@@ -140,10 +200,55 @@ test("puzzle: a puzzle on the Pyraminx's slots builds without a grid, its turns 
   }
 });
 
-test("puzzle: 12 of the 24 rotations map the Pyraminx's slots onto themselves, and homeShapes uses only those", () => {
+test("puzzle: tetrahedral symmetries form a group and turn solved positions to solved positions", () => {
   const symmetries = ROTATIONS.filter((m) => tetraSlots.every((p) => TETRA.slotAt(matVec(m, p)) >= 0));
   assert.equal(symmetries.length, 12);
+  assert.equal(TETRA.symmetries.length, 12);
+  const slotsBySymmetry = rotatedSlots(TETRA);
+  assert.deepEqual([...slotsBySymmetry.keys()], TETRA.symmetries);
+  assert.ok(TETRA.symmetries.includes(0));
+  for (const a of TETRA.symmetries) {
+    assert.ok(tetraSlots.every((p) => TETRA.slotAt(matVec(ROTATIONS[a], p)) >= 0));
+    assert.deepEqual([...slotsBySymmetry.get(a)!].sort((x, y) => x - y), tetraSlots.map((_, s) => s));
+    assert.ok(TETRA.symmetries.includes(ROT_INV[a]));
+    for (const b of TETRA.symmetries) assert.ok(TETRA.symmetries.includes(ROT_MUL[a * NUM_ROT + b]));
+    const turned = new State(undefined, undefined, TETRA);
+    for (const { id, home } of TETRA.pieces) {
+      const slot = TETRA.slotAt(matVec(ROTATIONS[a], TETRA.slotPos[home]));
+      turned.occ[slot] = id;
+      turned.ori[slot] = a;
+    }
+    assert.ok(isSolved(turned));
+    assert.ok(isInShape(turned));
+    assert.ok(isHomeShape(turned), "every tetrahedral slot is occupied in this fixture");
+  }
+  const mixed = State.solved(TETRA);
+  mixed.ori[0] = TETRA.symmetries.find((r) => matVec(ROTATIONS[r], [1, 0, 0])[0] !== 1)!;
+  assert.equal(isSolved(mixed), false);
+  for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) assert.deepEqual(puzzle.symmetries, [...Array(NUM_ROT).keys()]);
   assert.deepEqual(TETRA.homeShapes, ["1".repeat(14)]);
+});
+
+test("puzzle: tetrahedral symmetries recognize a turned solved shape", () => {
+  const built = buildPuzzle({
+    id: "tetra-sparse", name: "tetra-sparse",
+    slots: tetraSlots.map((pos, s) => ({ pos, home: s === 0, kind: "piece", outward: null, name: String(s) })),
+    pieceFaces: () => [{ normal: [1, 0, 0], vertices: [[0, 0, 0], [0, 1, 0], [0, 0, 1]], sticker: { index: 0, color: "W" } }],
+    gridFaces: false, grid: null, interiorFaces: [], moves: [],
+  });
+  const puzzle: PuzzleDef = { ...TETRA, ...built };
+  let tipped = 0;
+  for (const r of puzzle.symmetries) {
+    const st = new State(undefined, undefined, puzzle);
+    const slot = puzzle.slotAt(matVec(ROTATIONS[r], puzzle.slotPos[0]));
+    st.occ[slot] = 0;
+    st.ori[slot] = r;
+    assert.ok(isSolved(st));
+    assert.ok(isInShape(st));
+    assert.equal(isHomeShape(st), slot === 0);
+    if (slot !== 0) tipped++;
+  }
+  assert.ok(tipped > 0);
 });
 
 /** Order of the group the permutations generate (Schreier-Sims, with base points 0, 1, 2, ...). */

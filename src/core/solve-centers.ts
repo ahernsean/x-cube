@@ -30,6 +30,7 @@ export function centerStages(motion: SolveMotion, algorithms: readonly { alg: st
   for (const alg of ["y", "y'", "y2", "x", "x'", "x2", "z", "z'"]) {
     const turns = parseAlg(alg, puzzle);
     const rotation = spin(turns[0]);
+    if (!puzzle.symmetries.includes(rotation)) continue;
     actions.push({ turns, alg, grip: true, cost: motion.cost(turns) + (alg === "x2" ? 16 : 0),
       previous: (key) => pack(slots.map((_, d) => digit(key, ROT_DIR[rotation * 6 + d]))) });
   }

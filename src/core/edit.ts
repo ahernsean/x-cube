@@ -357,9 +357,9 @@ function bits(n: number): number {
 }
 
 /** What's wrong with the center arrangement, using the slots that show the centers' colors. */
-function centerProblem(home: number[], spot: (d: number) => number, allows: (home: number, dir: number) => boolean): Problem | null {
-  if (ALL_ROTS.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) return null;
-  const hint = centerHint(home, allows, spot);
+function centerProblem(puzzle: PuzzleDef, home: number[], spot: (d: number) => number, allows: (home: number, dir: number) => boolean): Problem | null {
+  if (puzzle.symmetries.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) return null;
+  const hint = centerHint(puzzle, home, allows, spot);
   const apart = [0, 2, 4].filter((d) => (home[d] ^ 1) !== home[d + 1]);
   if (apart.length) {
     const pairs = [0, 4, 2].map((h) => `${COLOR_NAME[FACE_COLOR[h]]} and ${COLOR_NAME[FACE_COLOR[h + 1]]}`);
@@ -377,7 +377,7 @@ function xCenterProblem(st: State): Problem | null {
     const out = SLOT_NEIGHBOR[CENTER_SLOTS[d] * 6 + d];
     return out >= 0 && st.occ[out] >= 0 ? out : CENTER_SLOTS[d];
   };
-  return centerProblem(home, spot, (h, d) => (h === 2 || h === 3) === (spot(d) === CENTER_SLOTS[d]));
+  return centerProblem(st.puzzle, home, spot, (h, d) => (h === 2 || h === 3) === (spot(d) === CENTER_SLOTS[d]));
 }
 
 /**
@@ -387,11 +387,11 @@ function xCenterProblem(st: State): Problem | null {
  * center should probably be blue", "The red and orange centers should probably trade
  * places"). A center has one sticker, so up to three ways, as for one-sticker hints; else none.
  */
-function centerHint(home: number[], allows: (home: number, dir: number) => boolean, spot: (d: number) => number): Hint | null {
+function centerHint(puzzle: PuzzleDef, home: number[], allows: (home: number, dir: number) => boolean, spot: (d: number) => number): Hint | null {
   const name = (h: number) => COLOR_NAME[FACE_COLOR[h]];
   let best = Infinity;
   let ways: [number, number, number][][] = []; // per rotation: (direction, color now, color then)
-  for (let r = 0; r < NUM_ROT; r++) {
+  for (const r of puzzle.symmetries) {
     const want = [0, 1, 2, 3, 4, 5].map((d) => [0, 1, 2, 3, 4, 5].find((h) => ROT_DIR[r * 6 + h] === d)!);
     if (want.some((h, d) => !allows(h, d))) continue;
     const changes = [0, 1, 2, 3, 4, 5].filter((d) => want[d] !== home[d]).map((d): [number, number, number] => [d, home[d], want[d]]);
@@ -965,7 +965,7 @@ function reachablePlacements(st: State): Problem | null {
   const centers = DIRS.map((d) => st.puzzle.slotAt(d));
   const home = centers.map((s) => centers.indexOf(st.puzzle.pieces[st.occ[s]].home));
   // The centers move together as a frame. Their orientation in their spots is checked below.
-  if (!ALL_ROTS.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) {
+  if (!st.puzzle.symmetries.some((r) => home.every((h, d) => ROT_DIR[r * 6 + h] === d))) {
     const apart = [0, 2, 4].find((d) => (home[d] ^ 1) !== home[d + 1]);
     if (apart !== undefined) {
       const opposite = home.indexOf(home[apart] ^ 1);
@@ -982,7 +982,7 @@ function reachablePlacements(st: State): Problem | null {
 function reachableCube3(_shape: State, _colors: FaceColors, fit: MatchedFit): ReachableFit {
   const st = fit.state;
   const home = cube3Centers.map((s) => cube3Centers.indexOf(CUBE3.pieces[st.occ[s]].home));
-  const centers = centerProblem(home, (d) => cube3Centers[d], () => true);
+  const centers = centerProblem(st.puzzle, home, (d) => cube3Centers[d], () => true);
   if (centers) return { state: null, problem: centers };
   const reason = cube3Reachability(st);
   if (!reason) return { state: st };

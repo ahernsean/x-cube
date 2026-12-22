@@ -22,9 +22,10 @@ as shared changes, before adding a puzzle without a grid.
 
 - **It fits** when the mechanism turns like a cube's: a shape mod or another sticker pattern
   of a 3x3x3 (as the Axis Cube is), or a bigger cube on the same kind of grid. Go on below.
-- **It doesn't fit yet** when its allowed holds are not the cube's 24, as with the
-  Pyraminx's 12. Slots can be any integer positions and moves can use arbitrary unit axes
-  and orders, but their rotations must be among the cube's 24. A Megaminx also needs its own rotation group. Generalize the
+- `buildPuzzle` derives `symmetries` from the rotations mapping every slot onto a slot. A
+  puzzle may have fewer than 24 symmetries, as on the Pyraminx's slots. Piece orientations
+  still use all 24. Slots can be any integer positions and moves can use arbitrary unit axes
+  and orders, but their rotations must be among the cube's 24. A Megaminx needs its own rotation group. Generalize the
   shared model for those differences before adding the puzzle; don't fork it for one puzzle.
 
 ## The definition (`src/core/puzzle.ts`)

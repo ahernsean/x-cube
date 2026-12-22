@@ -5,7 +5,8 @@ description: Where each part of the code lives and what it does, module by modul
 
 ## Code map
 
-- `src/core/geometry.ts`: rotations, directions.
+- `src/core/geometry.ts`: rotations, directions. `PuzzleDef.symmetries` in `puzzle.ts` selects
+  the rotations that preserve a puzzle's slots; piece orientations use all 24.
 - `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a list of
   slots, which `gridSlots` makes for a cubic grid, and the moves), states, applying turns. `XCUBE` is the
   X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s

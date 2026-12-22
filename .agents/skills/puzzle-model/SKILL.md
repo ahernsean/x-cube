@@ -5,6 +5,11 @@ description: The facts the X-Cube engine relies on and the state code formats (X
 
 ## Facts the engine relies on (all tested in `test/puzzle.test.ts`)
 
+`PuzzleDef.symmetries` lists, in ascending order, the indices of cube rotations that map
+every slot onto a slot. `buildPuzzle` derives it; whole-puzzle comparisons use those
+symmetries. Piece orientations remain indices into all 24 rotations, even when a puzzle
+has fewer symmetries. Products and inverses of symmetries are symmetries.
+
 - **Outer turns never change the shape.**
 - **Outward-color rule:** an outer piece always shows the same color facing outward
   (away from the core). Inner turns carry it rigidly with the core piece it touches;

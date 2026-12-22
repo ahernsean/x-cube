@@ -2,7 +2,7 @@
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
 import { formatAlg, formatGrouped, parseAlg, simplify } from "./notation.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
 import { centerLayerWords, colorLayerWords, layerMethod } from "./solve-cube3.ts";
@@ -274,6 +274,7 @@ function shortestGrip(st: State, grip: readonly Turn[]): Turn[] {
   applyTurns(target, grip);
   const same = (s: State) => s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
   const ways = GRIP_TILTS.flatMap((tilt) => GRIP_SPINS.map((spin) => parseAlg(`${tilt} ${spin}`, st.puzzle)))
+    .filter((turns) => st.puzzle.symmetries.includes(rotationOf(st.puzzle, turns)))
     .sort((a, b) => a.length - b.length);
   for (const way of ways) {
     const held = st.clone();
