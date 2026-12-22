@@ -8,7 +8,7 @@ import { COLOR_NAME } from "../src/core/puzzle.ts";
 import { gridOf } from "../src/core/grid.ts";
 import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
-import { centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
+import { centerChoices, centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
 import { formatAlg, parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
 import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
@@ -372,4 +372,14 @@ test("lost: a half-turn hold uses z2", () => {
   assert.ok(applyTurns(turned, parseAlg("z2", CUBE3)).ok);
   const [held] = holdAs([{ made: [], as: [], at: -1, slip: "none", state: home, grip: [], last: -1 }], centerColor(turned, 2)!, centerColor(turned, 4)!);
   assert.equal(formatAlg(held.grip, CUBE3), "z2");
+});
+
+test("lost: a four-direction landmark offers every valid second direction", () => {
+  const colors = ["W", "Y", "G", "B"] as const;
+  const P: PuzzleDef = {
+    ...TETRA, landmarkDirs: VERTICES, centerLabels: "two-color",
+    grips: [{ directions: [0, 1], words: ["bottom", "front"] }],
+    landmark: (st, i) => ({ slot: 0, piece: st.puzzle.pieces[0], colors: [colors[i]] }),
+  };
+  assert.deepEqual(new Set(centerChoices(P, "W")), new Set(["Y", "G", "B"]));
 });
