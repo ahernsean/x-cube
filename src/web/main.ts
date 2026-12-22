@@ -1440,6 +1440,8 @@ function resize() {
   const focal = halfHeight / Math.tan((camera.fov * Math.PI) / 360);
   const halfAngle = Math.atan((Math.min(w, h) / 2 - 20) / focal);
   camera.position.set(0, 0, radius / Math.sin(halfAngle));
+  // Projections used before the next frame need the fitted camera's inverse now.
+  camera.updateMatrixWorld();
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.

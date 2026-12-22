@@ -851,6 +851,24 @@ labTest("drawing: the 3D view draws every sticker in place and in the model's co
   check(aimed.length === 0, `sticker positions point at their stickers${aimed.length ? ": " + aimed.join("; ") : ""}`);
 });
 
+labTest("drawing: a resized view projects stickers with the fitted camera before rendering", async ({ page, check }) => {
+  const result = await page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const distanceBefore = p.cameraDistance();
+    document.querySelector("#scene").style.setProperty("height", "300px", "important");
+    window.dispatchEvent(new Event("resize"));
+    const distanceAfter = p.cameraDistance();
+    const before = p.sticker("Lx.UF", "U");
+    p.reflectionFrame(2, 64, 64);
+    const after = p.sticker("Lx.UF", "U");
+    return { distanceBefore, distanceAfter, before, after };
+  });
+  check(Math.abs(result.distanceAfter - result.distanceBefore) > 0.1,
+    `resizing fits the camera again (${result.distanceBefore} → ${result.distanceAfter})`);
+  check(Math.hypot(result.after.x - result.before.x, result.after.y - result.before.y) < 0.1,
+    `the sticker projects to the same spot before and after the next draw (${JSON.stringify(result.before)} → ${JSON.stringify(result.after)})`);
+}, { context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
+
 labTest("drawing: every puzzle in the picker draws its pieces in place", async ({ page, check, settle, sweep3d, play }) => {
   const puzzles = await page.locator("#puzzle-picker option").evaluateAll((options) => options.map((o) => o.value));
   for (const id of puzzles) {
@@ -3998,25 +4016,34 @@ labTest("reflections: the orange seam softens during a tilt and is sharp with th
     const x = Math.floor(width * (center.x - rect.left) / rect.width) + 10;
     const y = Math.floor(height * (center.y - rect.top) / rect.height) - 4;
     const pixels = p.reflectionFrame(2, width, height);
+    const after = p.sticker("Lx.UF", "U");
+    const afterX = Math.floor(width * (after.x - rect.left) / rect.width) + 10;
+    const afterY = Math.floor(height * (after.y - rect.top) / rect.height) - 4;
     const i = 4 * ((height - 1 - y) * width + x);
-    return pixels[i] - pixels[i + 1];
+    return {
+      x, y, afterX, afterY,
+      color: pixels[i] - pixels[i + 1],
+    };
   });
   await probe("restoreDebug", JSON.stringify(debug));
   await settle();
-  const atEdge = await sample();
+  const atEdgeSample = await sample();
+  check(atEdgeSample.x === atEdgeSample.afterX && atEdgeSample.y === atEdgeSample.afterY,
+    `the sticker probe uses the current camera before the first render (${atEdgeSample.x},${atEdgeSample.y} → ${atEdgeSample.afterX},${atEdgeSample.afterY})`);
   // A 0.02-radian turn of the view moves the orange sticker across the reflected sample.
   const [x, y, z, w] = debug.view, sin = Math.sin(0.01), cos = Math.cos(0.01);
   const tilted = [cos * x + sin * z, cos * y + sin * w, cos * z - sin * x, cos * w - sin * y];
   await probe("restoreDebug", JSON.stringify({ ...debug, view: tilted }));
   await settle();
-  const pastEdge = await sample();
+  const pastEdgeSample = await sample();
+  const atEdge = atEdgeSample.color, pastEdge = pastEdgeSample.color;
   check(atEdge > 25 && atEdge < 95 && pastEdge < atEdge && atEdge - pastEdge < 65,
     `the orange blends into the adjoining reflection over the tilt (${atEdge} → ${pastEdge})`);
 
   await probe("restoreDebug", JSON.stringify(debug));
   await flip("bump-map", false);
   await settle();
-  const mirror = await sample();
+  const mirror = (await sample()).color;
   check(mirror > 105 && mirror > atEdge + 25, `the same point shows the sharp orange reflection with Bump map off (${mirror})`);
 }, { url: hostedUrl, expand: false, context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
 
