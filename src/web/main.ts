@@ -1440,6 +1440,8 @@ function resize() {
   const focal = halfHeight / Math.tan((camera.fov * Math.PI) / 360);
   const halfAngle = Math.atan((Math.min(w, h) / 2 - 20) / focal);
   camera.position.set(0, 0, radius / Math.sin(halfAngle));
+  // Projections used before the next frame need the fitted camera's inverse now.
+  camera.updateMatrixWorld();
 }
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
@@ -10100,9 +10102,6 @@ function probeFacePose(st: State, s: number, face: ShapeFace) {
 }
 
 function probeScreen(point: any, r: DOMRect) {
-  // A probe can project before the next frame after resize moved the camera.
-  // Rendering updates this inverse too; keep both measurements on the same view.
-  camera.updateWorldMatrix(true, false);
   const p = point.project(camera);
   return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
 }

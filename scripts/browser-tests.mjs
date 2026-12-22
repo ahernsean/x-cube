@@ -851,6 +851,24 @@ labTest("drawing: the 3D view draws every sticker in place and in the model's co
   check(aimed.length === 0, `sticker positions point at their stickers${aimed.length ? ": " + aimed.join("; ") : ""}`);
 });
 
+labTest("drawing: a resized view projects stickers with the fitted camera before rendering", async ({ page, check }) => {
+  const result = await page.evaluate(() => {
+    const p = window.xcubeProbe;
+    const distanceBefore = p.cameraDistance();
+    document.querySelector("#scene").style.setProperty("height", "300px", "important");
+    window.dispatchEvent(new Event("resize"));
+    const distanceAfter = p.cameraDistance();
+    const before = p.sticker("Lx.UF", "U");
+    p.reflectionFrame(2, 64, 64);
+    const after = p.sticker("Lx.UF", "U");
+    return { distanceBefore, distanceAfter, before, after };
+  });
+  check(Math.abs(result.distanceAfter - result.distanceBefore) > 0.1,
+    `resizing fits the camera again (${result.distanceBefore} → ${result.distanceAfter})`);
+  check(Math.hypot(result.after.x - result.before.x, result.after.y - result.before.y) < 0.1,
+    `the sticker projects to the same spot before and after the next draw (${JSON.stringify(result.before)} → ${JSON.stringify(result.after)})`);
+}, { context: { ...labContext(), viewport: { width: 1366, height: 886 } } });
+
 labTest("drawing: every puzzle in the picker draws its pieces in place", async ({ page, check, settle, sweep3d, play }) => {
   const puzzles = await page.locator("#puzzle-picker option").evaluateAll((options) => options.map((o) => o.value));
   for (const id of puzzles) {
