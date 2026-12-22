@@ -4,7 +4,7 @@
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
-import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
+import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
@@ -29,6 +29,29 @@ export const COLORS: Record<Color, { name: string; screen: number }> = {
 export const COLOR_NAME = Object.fromEntries(
   Object.entries(COLORS).map(([color, value]) => [color, value.name]),
 ) as Record<Color, string>;
+
+/** Slot rays depend on the definition, not the state or which pieces occupy its slots. */
+const centerRays = new WeakMap<PuzzleDef, number[][]>();
+
+/** Stickers that name the center on a mechanism axis, outermost center first. */
+export function centerOnAxis(st: State, direction: number) {
+  const { puzzle } = st;
+  let rays = centerRays.get(puzzle);
+  if (!rays) {
+    rays = DIRS.map(([x, y, z], d) => puzzle.slotPos.map(([a, b, c], slot) => ({ slot, k: a * x + b * y + c * z }))
+      .filter(({ slot, k }) => k > 0 && puzzle.slotPos[slot].every((v, i) => v === k * DIRS[d][i]))
+      .sort((a, b) => b.k - a.k)
+      .map(({ slot }) => slot));
+    centerRays.set(puzzle, rays);
+  }
+  for (const slot of rays[direction]) {
+    const piece = puzzle.pieces[st.occ[slot]];
+    if (!piece) continue;
+    const colors = pieceStickerColors(piece);
+    if (colors.length) return { slot, piece, colors: colors.sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) };
+  }
+  return undefined;
+}
 
 /**
  * The X-Cube's piece kinds, by connectivity in the solved puzzle (Baum's grouping):
@@ -224,6 +247,20 @@ export interface PieceLook {
   volumeShadeStrength?: number;
 }
 
+export interface GripDirection {
+  direction: number;
+  word: string;
+}
+
+export interface GripQuestion extends GripDirection {
+  /** Words after "Which center color" in Lost?. */
+  question: string;
+  /** Where the marked piece sits, in Lost?'s picture question. */
+  position: string;
+  /** Camera direction for the marked piece. */
+  view: Vec3;
+}
+
 export interface PuzzleDef<K extends string = string> {
   id: string;
   name: string;
@@ -239,6 +276,10 @@ export interface PuzzleDef<K extends string = string> {
   /** Spots where an extension may be absent, and the face that points away from the core. */
   extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
+  landmarkDirs: readonly Vec3[];
+  /** Hold labels, with the first two directions used for Lost?'s questions. */
+  grips: readonly { directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]] }[];
+  landmark(st: State, i: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
   numSlots: number;
   /** The cubic grid the slots are on, or null; grid-only code reads it through gridOf (grid.ts). */
@@ -262,6 +303,8 @@ export interface PuzzleDef<K extends string = string> {
   slotName(s: number): string;
   /** Indices of rotations that map all slots onto slots, in ascending order. */
   symmetries: readonly number[];
+  /** Preferred whole-puzzle turn sequence for each slot symmetry. */
+  symmetryTurns: readonly { rotation: number; turns: readonly Turn[] }[];
   /** The solved occupancy keys (State.shapeKey) in each orientation, regardless of piece geometry. */
   homeShapes: readonly string[];
   /** orientedAppearance[id * NUM_ROT + r] is shared by all pieces and rotations with coincident faces. */
@@ -378,6 +421,13 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     id: spec.id,
     name: spec.name,
     slotPos,
+    landmarkDirs: DIRS,
+    grips: [{ directions: [
+      { direction: 2, word: "up", question: "is on top", position: "on top", view: [0.28, 2, 0.7] },
+      { direction: 4, word: "front", question: "faces you", position: "in front", view: [0.3, 0.4, 2] },
+      { direction: 0, word: "right" },
+    ] }],
+    landmark: centerOnAxis,
     numSlots,
     grid: spec.grid,
     pieces,
@@ -392,12 +442,32 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     slotAtXYZ,
     slotName,
     symmetries,
+    symmetryTurns: cubeSymmetryTurns(moves, turnOffsets, turnTables, symmetries),
     homeShapes,
     gridFaces: spec.gridFaces,
     orientedAppearance: buildAppearances(pieces),
     scratchOcc: new Int16Array(numSlots),
     scratchOri: new Uint8Array(numSlots),
   };
+}
+
+/** First shortest whole-puzzle turns in tilt then spin order. */
+function cubeSymmetryTurns(moves: readonly MoveDef[], offsets: readonly number[], tables: readonly TurnTable[], symmetries: readonly number[]) {
+  const tilts = ["", "x2", "x", "x'", "z", "z'", "z2"];
+  const spins = ["", "y", "y'", "y2"];
+  const named = (name: string): Turn[] => {
+    if (!name) return [];
+    const def = moves.findIndex((m) => m.name === name[0]);
+    if (def < 0) return [];
+    return [{ def, amount: name.endsWith("2") ? 2 : name.endsWith("'") ? 3 : 1 }];
+  };
+  const seen = new Set<number>();
+  return tilts.flatMap((tilt) => spins.map((spin) => [...named(tilt), ...named(spin)]))
+    .filter((turns) => turns.every((t) => moves[t.def]?.kind === "rotation"))
+    .map((turns) => ({ turns, rotation: turns.reduce((r, t) => ROT_MUL[tables[offsets[t.def] + t.amount - 1].rot * NUM_ROT + r], 0) }))
+    .filter(({ rotation }) => symmetries.includes(rotation))
+    .sort((a, b) => a.turns.length - b.turns.length)
+    .filter(({ rotation }) => { if (seen.has(rotation)) return false; seen.add(rotation); return true; });
 }
 
 /** Name of a cube position by the faces it is on (UFR, UF, U), the standard cubie names. */

@@ -17,8 +17,11 @@ description: Where each part of the code lives and what it does, module by modul
   definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
   codes can switch it.
   Each definition supplies its colors, opposite colors, center-label wording, flat
-  view availability, and whether its shape can be edited. The X-Cube also supplies its
+  view availability, and whether its shape can be edited. It also supplies
+  `landmarkDirs` and `landmark` for naming directions, `grips` for Hold and Lost?, and
+  `symmetryTurns` for Lost? and guide regrips. The X-Cube also supplies its
   extension spots and their away-facing directions for Lost? (`extensionFaces`).
+  `centerOnAxis` caches each slot ray per puzzle for the cube methods' center lookup.
   `COLORS` holds the
   shared names and screen values. The editor and solve method registries determine
   whether their controls are offered.

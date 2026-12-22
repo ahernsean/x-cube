@@ -3326,12 +3326,18 @@ labTest("playback: ◀ plays the turns backward to the start and keeps them list
   );
 }, { motion: true });
 
-labTest("hold line: names the centers up, toward you and on your right, as they are now", async ({ check, hold, play }) => {
+labTest("hold line: names the centers up, toward you and on your right, as they are now", async ({ page, check, hold, play, settle }) => {
   // The E slice carries the side centers around.
   const holdSolved = await hold();
   await play("E'");
   const holdAfterH = await hold();
   check(holdSolved === "Hold: white up, green front, red right" && holdAfterH === "Hold: white up, red front, blue right", `the hold line follows the centers ("${holdSolved}", then after E' "${holdAfterH}")`);
+  await page.selectOption("#puzzle-picker", "cube3");
+  await settle();
+  check(await hold() === "Hold: white up, green front, red right", "the 3x3x3's Hold line keeps all three directions");
+  await page.selectOption("#puzzle-picker", "axis");
+  await settle();
+  check(await hold() === "Hold: purple and white up, green and white front, green and purple right", "the Axis Cube's Hold line keeps all three directions");
 });
 
 // ---- Algorithms, the turn field, Clear and state codes.

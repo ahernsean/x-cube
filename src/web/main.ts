@@ -10,7 +10,6 @@ import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedRea
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
-import { centerOnAxis } from "../core/center-faces.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
@@ -1546,7 +1545,7 @@ function updateCompass() {
   // Center assignments can change in the draft while the turn list is idle.
   const draft = edit?.placement;
   const key = draft
-    ? `${P.id}|edit|${DIRS.map((_, d) => matchedCenter(draft, d)).join()}`
+    ? `${P.id}|edit|${P.landmarkDirs.map((_, d) => matchedCenter(draft, d)).join()}`
     : `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
   const refreshText = key !== compassKey;
   compassKey = key;
@@ -1657,12 +1656,12 @@ function updateCompass() {
 
 /** The colors of the center on a turn axis, in the order used to name it. */
 function centerColors(st: State, d: number): Color[] {
-  return centerOnAxis(st, d)?.colors ?? [];
+  return st.puzzle.landmark(st, d)?.colors ?? [];
 }
 
 function matchedCenter(draft: PlacementDraft, d: number): number | undefined {
-  const s = draft.position.puzzle.slotAt(DIRS[d]);
-  return draft.matched.has(s) ? draft.position.occ[s] : undefined;
+  const s = draft.position.puzzle.landmark(draft.position, d)?.slot;
+  return s !== undefined && draft.matched.has(s) ? draft.position.occ[s] : undefined;
 }
 
 /** Only confirmed centers can name an axis while choosing placements. */
@@ -1674,7 +1673,8 @@ function shownCenterColors(st: State, d: number): Color[] {
 
 function renderHold(st: State) {
   const centerName = (d: number) => shownCenterColors(st, d).map((c) => COLOR_NAME[c]).join(" and ") || "?";
-  setHtml($("hold-sides"), `<span>${centerName(2)} up,</span> <span>${centerName(4)} front,</span> <span>${centerName(0)} right</span>`);
+  const directions = P.grips[0].directions;
+  setHtml($("hold-sides"), directions.map(({ direction, word }, i) => `<span>${centerName(direction)} ${word}${i < directions.length - 1 ? "," : ""}</span>`).join(" "));
 }
 
 let view3dSection: HTMLElement | null = null;
@@ -7100,8 +7100,8 @@ function showCandidate(c: Candidate) {
 const LOST_ANSWER_NAME: Record<string, string> = { ...Object.fromEntries(Object.entries(COLORS).map(([c, v]) => [c, v.name[0].toUpperCase() + v.name.slice(1)])), black: "No sticker", yes: "Yes", no: "No, it's empty" };
 
 function lostCenterSide(l: Lost): number | null {
-  if (l.phase === "up-orientation") return 2;
-  if (l.phase === "front-orientation") return 4;
+  if (l.phase === "up-orientation") return P.grips[0].directions[0].direction;
+  if (l.phase === "front-orientation") return P.grips[0].directions[1].direction;
   return null;
 }
 
@@ -7113,10 +7113,12 @@ function lostCenterChoices(slot: number) {
 }
 
 function askLostCenter(l: Lost, side: number) {
-  const center = centerOnAxis(app.current, side)!;
-  l.phase = side === 2 ? "up-orientation" : "front-orientation";
+  const center = P.landmark(app.current, side)!;
+  l.phase = side === P.grips[0].directions[0].direction ? "up-orientation" : "front-orientation";
   l.question = { kind: "shape", slot: center.slot, side };
-  const view = lookFrom(new THREE.Vector3(...(side === 2 ? [0.28, 2, 0.7] : [0.3, 0.4, 2])));
+  const label = P.grips[0].directions.find((entry) => entry.direction === side);
+  if (!label || !("view" in label)) throw new Error(`No Lost? view for landmark ${side}`);
+  const view = lookFrom(new THREE.Vector3(...label.view));
   goToView([view.x, view.y, view.z, view.w], LOST_VIEW_MS_PER_QUARTER);
   placeLostMarker();
 }
@@ -7172,7 +7174,7 @@ function answerLost(a: string) {
       showCandidate(held);
     }
     if (l.orientCenters && l.cands.length) {
-      askLostCenter(l, 2);
+      askLostCenter(l, P.grips[0].directions[0].direction);
     } else nextLostQuestion();
   } else if (lostCenterSide(l) !== null && l.question) {
     const slot = l.question.slot;
@@ -7184,7 +7186,7 @@ function answerLost(a: string) {
     showCandidate(matching[0]);
     if (l.phase === "up-orientation") {
       l.upOrientation = placement.ori;
-      askLostCenter(l, 4);
+      askLostCenter(l, P.grips[0].directions[1].direction);
     } else {
       l.frontOrientation = placement.ori;
       l.near = l.question;
@@ -7279,8 +7281,8 @@ function lostCenterLandmark(q: Question, view: any): string {
   const spot = project(centroid(visible.map((f) => f.center)));
 
   let best: { name: string; dx: number; dy: number; distance: number } | null = null;
-  for (let d = 0; d < DIRS.length; d++) {
-    const center = centerOnAxis(app.current, d);
+  for (let d = 0; d < P.landmarkDirs.length; d++) {
+    const center = P.landmark(app.current, d);
     if (!center || center.slot === q.slot || known.get(center.piece.id)?.size !== center.colors.length) continue;
     const faces = visibleStickers(center.slot);
     if (!faces.length) continue;
@@ -7510,7 +7512,7 @@ function lostToEdit(c: Candidate | null) {
 /** Done in Edit puzzle from Lost?: the person's puzzle is known exactly, so look for the way that gives it. */
 function lostFromEdit(l: Lost, target: State) {
   lostEdit = null;
-  const up = centerColor(target, 2), front = centerColor(target, 4);
+  const up = centerColor(target, P.grips[0].directions[0].direction), front = centerColor(target, P.grips[0].directions[1].direction);
   const key = target.appearanceKey();
   // Known exactly, every last turn from a few before the one named to the end is cheap to try.
   const ends = [...l.all.keys()].filter((j) => j >= l.last - 6).sort((a, b) => Math.abs(a - l.last) - Math.abs(b - l.last));
@@ -7671,14 +7673,14 @@ function renderLost() {
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
-    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center${paired ? "" : " color"} is on top?`;
+    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center${paired ? "" : " color"} ${P.grips[0].directions[0].question}?`;
     answers = centerChoices(P);
   } else if (l.phase === "front") {
-    text = `Which center${paired ? "" : " color"} faces you?`;
+    text = `Which center${paired ? "" : " color"} ${P.grips[0].directions[1].question}?`;
     answers = centerChoices(P, l.up);
   } else if (centerPictures && l.question) {
-    const name = (centerSide === 2 ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
-    const side = centerSide === 2 ? "on top" : "in front";
+    const name = (centerSide === P.grips[0].directions[0].direction ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
+    const side = centerSide === P.grips[0].directions[0].direction ? P.grips[0].directions[0].position : P.grips[0].directions[1].position;
     text = `Keep holding your puzzle the same way. Which picture matches how the ${name} center sits ${side}?`;
     answers = [...centerPictures.keys()];
   } else if (l.phase === "ask") {
@@ -7751,8 +7753,8 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
   // Reference centers need their own colors even when they stay in place.
   for (const id of step.referenceCenterPieces ?? []) focus.add(id);
-  for (let d = 0; d < DIRS.length; d++) {
-    const center = centerOnAxis(st, d);
+  for (let d = 0; d < st.puzzle.landmarkDirs.length; d++) {
+    const center = st.puzzle.landmark(st, d);
     if (center?.colors.some((color) => step.referenceCenters?.includes(color))) focus.add(center.piece.id);
   }
   const free = new Set([...Array(P.numSlots).keys()].filter(changed).map((s) => st.occ[s]).filter((id) => !focus.has(id)));
@@ -8162,9 +8164,9 @@ function lostKnown() {
     if (!faces) out.set(piece, faces = new Map());
     faces.set(face, color);
   };
-  for (const [dir, label, orientation] of [[2, l.up, l.upOrientation], [4, l.front, l.frontOrientation]] as const) {
+  for (const [dir, label, orientation] of [[P.grips[0].directions[0].direction, l.up, l.upOrientation], [P.grips[0].directions[1].direction, l.front, l.frontOrientation]] as const) {
     if (!label || l.orientCenters && orientation === null) continue;
-    const center = centerOnAxis(st, dir);
+    const center = st.puzzle.landmark(st, dir);
     if (!center || l.orientCenters && st.ori[center.slot] !== orientation) continue;
     const order = [...label] as Color[];
     center.piece.faces.forEach(({ sticker }, face) => {
@@ -10720,8 +10722,8 @@ function installProbe() {
       const l = lost;
       if (!l || !lostTruth) return null;
       if (l.phase === "last") return `t:${l.all.length - 1}`;
-      if (l.phase === "up") return centerColor(lostTruth.state, 2);
-      if (l.phase === "front") return centerColor(lostTruth.state, 4);
+      if (l.phase === "up") return centerColor(lostTruth.state, P.grips[0].directions[0].direction);
+      if (l.phase === "front") return centerColor(lostTruth.state, P.grips[0].directions[1].direction);
       const held = holdAs([lostTruth], l.up!, l.front!)[0].state;
       if (lostCenterSide(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
       if (l.phase === "ask") {

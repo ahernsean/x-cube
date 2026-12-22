@@ -1,4 +1,3 @@
-import { turnTable } from "./puzzle.ts";
 // "Lost?": finding the position a person reached when they followed turns on their own
 // puzzle and slipped once, by asking about a few stickers.
 //
@@ -16,13 +15,12 @@ import { turnTable } from "./puzzle.ts";
 // piece, or whether a spot of an extension holds a piece at all. The question asked is
 // the one whose answers split the candidates left most evenly.
 
-import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
-import { centerOnAxis } from "./center-faces.ts";
+import { DIRS, NUM_ROT, ROT_INV, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
-import { State, applyTurn, rotationOf, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { State, applyTurn, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 /** One way the turns may have gone. */
 export interface Candidate {
@@ -158,7 +156,9 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
  * target is (by its up and front centers): one search, without turning every candidate.
  */
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
-  const up = centerColor(target, UP), front = centerColor(target, FRONT);
+  const [upGrip, frontGrip] = target.puzzle.grips[0].directions;
+  const upDir = upGrip.direction, frontDir = frontGrip.direction;
+  const up = centerColor(target, upDir), front = centerColor(target, frontDir);
   if (!up || !front) return undefined;
   const held = symmetryTurns(target.puzzle).map(({ turns }) => run(target, turns));
   // A cheap first look (the colors facing away on the extension spots) before the full one.
@@ -211,7 +211,7 @@ export function endCandidates(start: State, turns: readonly Turn[], ends: readon
 }
 
 /** The center's name as a key, with its colors in Hold line order. */
-export const centerColor = (st: State, d: number): string | null => centerOnAxis(st, d)?.colors.join("") ?? null;
+export const centerColor = (st: State, d: number): string | null => st.puzzle.landmark(st, d)?.colors.join("") ?? null;
 
 /** Names to offer for the hold, excluding the up center and its opposite once known. */
 export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
@@ -219,34 +219,35 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
   const knownUp = up && names.includes(up) ? up : null;
   const allowed = new Set(P.symmetries.flatMap((r) => {
     const inverse = ROT_INV[r];
-    const heldUp = names[ROT_DIR[inverse * 6 + UP]];
+    const [up, front] = P.grips[0].directions;
+    const upDir = up.direction, frontDir = front.direction;
+    const heldUp = names[rotatedLandmark(P, inverse, upDir)];
     if (knownUp && heldUp !== knownUp) return [];
-    const name = names[ROT_DIR[inverse * 6 + (knownUp ? FRONT : UP)]];
+    const name = names[rotatedLandmark(P, inverse, knownUp ? frontDir : upDir)];
     return name === null ? [] : [name];
   }));
   if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color] && allowed.has(c));
-  const axis = names.indexOf(up ?? null);
-  return names.filter((c, d): c is string => c !== null && allowed.has(c) && (axis < 0 || (d >> 1) !== (axis >> 1)));
+  return names.filter((c): c is string => c !== null && allowed.has(c));
 }
 
 const homeCenterNames = perPuzzle((P) => {
   const st = State.solved(P);
-  return DIRS.map((_, d) => centerColor(st, d));
+  return P.landmarkDirs.map((_, d) => centerColor(st, d));
 });
 
-const UP = 2, FRONT = 4;
+/** The named direction reached by a slot symmetry. */
+function rotatedLandmark(P: PuzzleDef, r: number, d: number): number {
+  const v = matVec(ROTATIONS[r], P.landmarkDirs[d]);
+  const index = P.landmarkDirs.findIndex((w) => w.every((c, i) => c === v[i]));
+  if (index < 0) throw new Error(`${P.name}: rotation ${r} takes landmark ${d} outside landmarkDirs`);
+  return index;
+}
 /** Slot symmetries as whole-puzzle turns from the way it is held now. */
-const symmetryTurns = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
-  const turns = parseAlg(`${a} ${b}`, P);
-  const allowed = P.symmetries.includes(rotationOf(P, turns));
-  let upFrom = UP, frontFrom = FRONT;
-  for (const { def, amount } of [...turns].reverse()) {
-    const inv = ROT_INV[turnTable(P, { def, amount }).rot];
-    upFrom = ROT_DIR[inv * 6 + upFrom];
-    frontFrom = ROT_DIR[inv * 6 + frontFrom];
-  }
-  return { turns, upFrom, frontFrom, allowed };
-})).filter(({ allowed }) => allowed));
+const symmetryTurns = perPuzzle((P) => P.symmetryTurns.filter(({ rotation }) => P.symmetries.includes(rotation)).map(({ turns, rotation }) => {
+  const inv = ROT_INV[rotation];
+  const [up, front] = P.grips[0].directions;
+  return { turns, upFrom: rotatedLandmark(P, inv, up.direction), frontFrom: rotatedLandmark(P, inv, front.direction) };
+}));
 
 /** Turns each candidate whole so the given centers are up and in front, as the person holds it. */
 export function holdAs(cands: Candidate[], up: string, front: string): Candidate[] {
@@ -254,13 +255,13 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
   const seen = new Set<string>();
   for (const c of cands) {
     const from = c.grip.length ? run(c.state, invertTurns(c.grip, c.state.puzzle)) : c.state;
-    const centers = DIRS.map((_, d) => centerColor(from, d));
+    const centers = from.puzzle.landmarkDirs.map((_, d) => centerColor(from, d));
     const hold = symmetryTurns(from.puzzle).find(({ upFrom, frontFrom }) => centers[upFrom] === up && centers[frontFrom] === front);
     if (!hold) continue;
     const st = run(from, hold.turns);
     // Held alike, candidates that differ only by a whole rotation look the same.
     const key = st.appearanceKey();
-    if (!seen.has(key)) out.push({ ...c, state: st, grip: hold.turns });
+    if (!seen.has(key)) out.push({ ...c, state: st, grip: [...hold.turns] });
     seen.add(key);
   }
   return out;

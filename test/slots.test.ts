@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { DIRS } from "../src/core/geometry.ts";
+import { pieceStickerColors } from "../src/core/piece-faces.ts";
 import { gridOf } from "../src/core/grid.ts";
 import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
-import { centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
+import { centerChoices, centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
 import { formatAlg, parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, centerOnAxis, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
 import { METHODS, planLessons } from "../src/core/solve.ts";
 
@@ -306,4 +308,93 @@ test("puzzle: the Pyraminx's turns reach 75,582,720 positions", () => {
   // 4 tips and 4 axials with 3 orientations each, and 6 edges with 6 places and 2 flips each.
   assert.equal(points.length, 4 * 3 + 4 * 3 + 6 * 12);
   assert.equal(groupOrder(gens), 75_582_720n);
+});
+
+
+test("centers: slot rays match a grid walk through turns on every cube puzzle", () => {
+  for (const P of PUZZLES) {
+    const st = State.solved(P);
+    const walk = (d: number) => {
+      const [x, y, z] = DIRS[d];
+      const { range, step } = gridOf(P);
+      for (let k = range; k >= 1; k -= step) {
+        const slot = P.slotAtXYZ(x * k, y * k, z * k);
+        const piece = P.pieces[st.occ[slot]];
+        if (!piece) continue;
+        const colors = pieceStickerColors(piece).sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b]));
+        if (colors.length) return { slot, piece, colors };
+      }
+      return undefined;
+    };
+    const turns = parseAlg("R U F D L B x y z R' U2 F'", P);
+    for (let i = 0; i < 400; i++) {
+      for (let d = 0; d < 6; d++) assert.deepEqual(centerOnAxis(st, d), walk(d), `${P.id} position ${i} direction ${d}`);
+      assert.ok(applyTurn(st, turns[i % turns.length]));
+    }
+  }
+});
+
+test("centers: a slot ray works without a cubic grid", () => {
+  const st = State.solved(TETRA);
+  assert.equal(TETRA.grid, null);
+  assert.doesNotThrow(() => centerOnAxis(st, 0));
+});
+
+
+test("puzzle: a gridless puzzle supplies its own landmark", () => {
+  const P = { ...TETRA, landmarkDirs: [[1, 1, 1]] as Vec3[], landmark: (st: State, i: number) => ({ slot: 0, piece: st.puzzle.pieces[st.occ[0]], colors: ["W" as const] }) };
+  assert.deepEqual(P.landmark(State.solved(P), 0)?.colors, ["W"]);
+});
+
+
+test("puzzle: cube grips name up, front and right for every current puzzle", () => {
+  for (const P of PUZZLES) {
+    assert.deepEqual(P.grips[0].directions.map(({ direction, word }) => [direction, word]), [[2, "up"], [4, "front"], [0, "right"]]);
+    assert.deepEqual(P.grips[0].directions[0].question, "is on top");
+    assert.deepEqual(P.grips[0].directions[0].position, "on top");
+    assert.deepEqual(P.grips[0].directions[1].question, "faces you");
+    assert.deepEqual(P.grips[0].directions[1].position, "in front");
+  }
+});
+
+test("puzzle: rotation turns cover each symmetry once, including tetrahedral slots", () => {
+  for (const P of PUZZLES) {
+    assert.deepEqual(new Set(P.symmetryTurns.map(({ rotation }) => rotation)), new Set(P.symmetries));
+    assert.equal(P.symmetryTurns.length, P.symmetries.length);
+    for (const { rotation, turns } of P.symmetryTurns) assert.equal(rotationOf(P, turns), rotation);
+  }
+  const tetraTurns = CUBE3.symmetryTurns.filter(({ rotation }) => TETRA.symmetries.includes(rotation));
+  const tetraRotationPuzzle = { ...TETRA, moves: CUBE3.moves, turnOffsets: CUBE3.turnOffsets, turnTables: CUBE3.turnTables, symmetryTurns: tetraTurns };
+  assert.equal(tetraTurns.length, 12);
+  assert.deepEqual(new Set(tetraTurns.map(({ rotation }) => rotation)), new Set(TETRA.symmetries));
+  for (const { rotation, turns } of tetraRotationPuzzle.symmetryTurns) assert.equal(rotationOf(tetraRotationPuzzle, turns), rotation);
+});
+
+test("lost: a half-turn hold uses z2", () => {
+  const home = State.solved(CUBE3);
+  const turned = home.clone();
+  assert.ok(applyTurns(turned, parseAlg("z2", CUBE3)).ok);
+  const [held] = holdAs([{ made: [], as: [], at: -1, slip: "none", state: home, grip: [], last: -1 }], centerColor(turned, 2)!, centerColor(turned, 4)!);
+  assert.equal(formatAlg(held.grip, CUBE3), "z2");
+});
+
+test("lost: a four-direction landmark offers every valid second direction", () => {
+  const colors = ["W", "Y", "G", "B"] as const;
+  const P: PuzzleDef = {
+    ...TETRA, landmarkDirs: VERTICES, centerLabels: "two-color",
+    grips: [{ directions: [
+      { direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: [0, -2, 1] },
+      { direction: 1, word: "front", question: "faces you", position: "in front", view: [0, 0, 2] },
+    ] }],
+    landmark: (st, i) => ({ slot: 0, piece: st.puzzle.pieces[0], colors: [colors[i]] }),
+  };
+  assert.deepEqual(new Set(centerChoices(P, "W")), new Set(["Y", "G", "B"]));
+});
+
+test("lost: a landmark direction outside the symmetry set is rejected", () => {
+  const P: PuzzleDef = { ...CUBE3, landmarkDirs: [DIRS[2]], grips: [{ directions: [
+    { direction: 0, word: "up", question: "is on top", position: "on top", view: [0, 2, 1] },
+    { direction: 0, word: "front", question: "faces you", position: "in front", view: [0, 0, 2] },
+  ] }] };
+  assert.throws(() => centerChoices(P), /rotation .* takes landmark 0 outside landmarkDirs/);
 });

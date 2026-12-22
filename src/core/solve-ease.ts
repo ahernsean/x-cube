@@ -62,7 +62,7 @@ export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, num
     return result;
   }
 
-  // Upright and flipped holds, in tie-breaking order.
+  // The cube methods use these holds to break route ties by hand movement and visibility.
   const grips = ["", "y", "y2", "y'", "x2", "x2 y", "x2 y2", "x2 y'"].map((alg, i) => {
     const turns = parseAlg(alg, puzzle);
     const rotation = rotationOf(puzzle, turns);
