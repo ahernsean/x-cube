@@ -16,8 +16,7 @@ import { turnTable } from "./puzzle.ts";
 // piece, or whether a spot of an extension holds a piece at all. The question asked is
 // the one whose answers split the candidates left most evenly.
 
-import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
-import { centerOnAxis } from "./center-faces.ts";
+import { DIRS, NUM_ROT, ROT_INV, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
@@ -211,7 +210,7 @@ export function endCandidates(start: State, turns: readonly Turn[], ends: readon
 }
 
 /** The center's name as a key, with its colors in Hold line order. */
-export const centerColor = (st: State, d: number): string | null => centerOnAxis(st, d)?.colors.join("") ?? null;
+export const centerColor = (st: State, d: number): string | null => st.puzzle.landmark(st, d)?.colors.join("") ?? null;
 
 /** Names to offer for the hold, excluding the up center and its opposite once known. */
 export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
@@ -219,9 +218,9 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
   const knownUp = up && names.includes(up) ? up : null;
   const allowed = new Set(P.symmetries.flatMap((r) => {
     const inverse = ROT_INV[r];
-    const heldUp = names[ROT_DIR[inverse * 6 + UP]];
+    const heldUp = names[rotatedLandmark(P, inverse, UP)];
     if (knownUp && heldUp !== knownUp) return [];
-    const name = names[ROT_DIR[inverse * 6 + (knownUp ? FRONT : UP)]];
+    const name = names[rotatedLandmark(P, inverse, knownUp ? FRONT : UP)];
     return name === null ? [] : [name];
   }));
   if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color] && allowed.has(c));
@@ -231,10 +230,15 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
 
 const homeCenterNames = perPuzzle((P) => {
   const st = State.solved(P);
-  return DIRS.map((_, d) => centerColor(st, d));
+  return P.landmarkDirs.map((_, d) => centerColor(st, d));
 });
 
 const UP = 2, FRONT = 4;
+/** The named direction reached by a slot symmetry. */
+function rotatedLandmark(P: PuzzleDef, r: number, d: number): number {
+  const v = matVec(ROTATIONS[r], P.landmarkDirs[d]);
+  return P.landmarkDirs.findIndex((w) => w.every((c, i) => c === v[i]));
+}
 /** Slot symmetries as whole-puzzle turns from the way it is held now. */
 const symmetryTurns = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
   const turns = parseAlg(`${a} ${b}`, P);
@@ -242,8 +246,8 @@ const symmetryTurns = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap(
   let upFrom = UP, frontFrom = FRONT;
   for (const { def, amount } of [...turns].reverse()) {
     const inv = ROT_INV[turnTable(P, { def, amount }).rot];
-    upFrom = ROT_DIR[inv * 6 + upFrom];
-    frontFrom = ROT_DIR[inv * 6 + frontFrom];
+    upFrom = rotatedLandmark(P, inv, upFrom);
+    frontFrom = rotatedLandmark(P, inv, frontFrom);
   }
   return { turns, upFrom, frontFrom, allowed };
 })).filter(({ allowed }) => allowed));
@@ -254,7 +258,7 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
   const seen = new Set<string>();
   for (const c of cands) {
     const from = c.grip.length ? run(c.state, invertTurns(c.grip, c.state.puzzle)) : c.state;
-    const centers = DIRS.map((_, d) => centerColor(from, d));
+    const centers = from.puzzle.landmarkDirs.map((_, d) => centerColor(from, d));
     const hold = symmetryTurns(from.puzzle).find(({ upFrom, frontFrom }) => centers[upFrom] === up && centers[frontFrom] === front);
     if (!hold) continue;
     const st = run(from, hold.turns);

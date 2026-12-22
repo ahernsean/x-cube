@@ -341,3 +341,9 @@ test("centers: a slot ray works without a cubic grid", () => {
   assert.equal(TETRA.grid, null);
   assert.doesNotThrow(() => centerOnAxis(st, 0));
 });
+
+
+test("puzzle: a gridless puzzle supplies its own landmark", () => {
+  const P = { ...TETRA, landmarkDirs: [[1, 1, 1]] as Vec3[], landmark: (st: State, i: number) => ({ slot: 0, piece: st.puzzle.pieces[st.occ[0]], colors: ["W" as const] }) };
+  assert.deepEqual(P.landmark(State.solved(P), 0)?.colors, ["W"]);
+});

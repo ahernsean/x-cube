@@ -10,7 +10,6 @@ import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedRea
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
-import { centerOnAxis } from "../core/center-faces.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
@@ -1657,7 +1656,7 @@ function updateCompass() {
 
 /** The colors of the center on a turn axis, in the order used to name it. */
 function centerColors(st: State, d: number): Color[] {
-  return centerOnAxis(st, d)?.colors ?? [];
+  return st.puzzle.landmark(st, d)?.colors ?? [];
 }
 
 function matchedCenter(draft: PlacementDraft, d: number): number | undefined {
@@ -7113,7 +7112,7 @@ function lostCenterChoices(slot: number) {
 }
 
 function askLostCenter(l: Lost, side: number) {
-  const center = centerOnAxis(app.current, side)!;
+  const center = P.landmark(app.current, side)!;
   l.phase = side === 2 ? "up-orientation" : "front-orientation";
   l.question = { kind: "shape", slot: center.slot, side };
   const view = lookFrom(new THREE.Vector3(...(side === 2 ? [0.28, 2, 0.7] : [0.3, 0.4, 2])));
@@ -7279,8 +7278,8 @@ function lostCenterLandmark(q: Question, view: any): string {
   const spot = project(centroid(visible.map((f) => f.center)));
 
   let best: { name: string; dx: number; dy: number; distance: number } | null = null;
-  for (let d = 0; d < DIRS.length; d++) {
-    const center = centerOnAxis(app.current, d);
+  for (let d = 0; d < P.landmarkDirs.length; d++) {
+    const center = P.landmark(app.current, d);
     if (!center || center.slot === q.slot || known.get(center.piece.id)?.size !== center.colors.length) continue;
     const faces = visibleStickers(center.slot);
     if (!faces.length) continue;
@@ -7751,8 +7750,8 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
   // Reference centers need their own colors even when they stay in place.
   for (const id of step.referenceCenterPieces ?? []) focus.add(id);
-  for (let d = 0; d < DIRS.length; d++) {
-    const center = centerOnAxis(st, d);
+  for (let d = 0; d < st.puzzle.landmarkDirs.length; d++) {
+    const center = st.puzzle.landmark(st, d);
     if (center?.colors.some((color) => step.referenceCenters?.includes(color))) focus.add(center.piece.id);
   }
   const free = new Set([...Array(P.numSlots).keys()].filter(changed).map((s) => st.occ[s]).filter((id) => !focus.has(id)));
@@ -8164,7 +8163,7 @@ function lostKnown() {
   };
   for (const [dir, label, orientation] of [[2, l.up, l.upOrientation], [4, l.front, l.frontOrientation]] as const) {
     if (!label || l.orientCenters && orientation === null) continue;
-    const center = centerOnAxis(st, dir);
+    const center = st.puzzle.landmark(st, dir);
     if (!center || l.orientCenters && st.ori[center.slot] !== orientation) continue;
     const order = [...label] as Color[];
     center.piece.faces.forEach(({ sticker }, face) => {

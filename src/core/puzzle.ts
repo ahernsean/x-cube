@@ -1,6 +1,7 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
+import { centerOnAxis } from "./center-faces.ts";
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
@@ -239,6 +240,8 @@ export interface PuzzleDef<K extends string = string> {
   /** Spots where an extension may be absent, and the face that points away from the core. */
   extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
+  landmarkDirs: readonly Vec3[];
+  landmark(st: State, i: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
   numSlots: number;
   /** The cubic grid the slots are on, or null; grid-only code reads it through gridOf (grid.ts). */
@@ -378,6 +381,8 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     id: spec.id,
     name: spec.name,
     slotPos,
+    landmarkDirs: DIRS,
+    landmark: centerOnAxis,
     numSlots,
     grid: spec.grid,
     pieces,
