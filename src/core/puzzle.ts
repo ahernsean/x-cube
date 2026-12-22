@@ -267,6 +267,8 @@ export interface PuzzleDef<K extends string = string> {
   slotName(s: number): string;
   /** Indices of rotations that map all slots onto slots, in ascending order. */
   symmetries: readonly number[];
+  /** Preferred whole-puzzle turn sequence for each slot symmetry. */
+  symmetryTurns: readonly { rotation: number; turns: readonly Turn[] }[];
   /** The solved occupancy keys (State.shapeKey) in each orientation, regardless of piece geometry. */
   homeShapes: readonly string[];
   /** orientedAppearance[id * NUM_ROT + r] is shared by all pieces and rotations with coincident faces. */
@@ -400,12 +402,32 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     slotAtXYZ,
     slotName,
     symmetries,
+    symmetryTurns: cubeSymmetryTurns(moves, turnOffsets, turnTables, symmetries),
     homeShapes,
     gridFaces: spec.gridFaces,
     orientedAppearance: buildAppearances(pieces),
     scratchOcc: new Int16Array(numSlots),
     scratchOri: new Uint8Array(numSlots),
   };
+}
+
+/** First shortest whole-puzzle turns in tilt then spin order. */
+function cubeSymmetryTurns(moves: readonly MoveDef[], offsets: readonly number[], tables: readonly TurnTable[], symmetries: readonly number[]) {
+  const tilts = ["", "x2", "x", "x'", "z", "z'", "z2"];
+  const spins = ["", "y", "y'", "y2"];
+  const named = (name: string): Turn[] => {
+    if (!name) return [];
+    const def = moves.findIndex((m) => m.name === name[0]);
+    if (def < 0) return [];
+    return [{ def, amount: name.endsWith("2") ? 2 : name.endsWith("'") ? 3 : 1 }];
+  };
+  const seen = new Set<number>();
+  return tilts.flatMap((tilt) => spins.map((spin) => [...named(tilt), ...named(spin)]))
+    .filter((turns) => turns.every((t) => moves[t.def]?.kind === "rotation"))
+    .map((turns) => ({ turns, rotation: turns.reduce((r, t) => ROT_MUL[tables[offsets[t.def] + t.amount - 1].rot * NUM_ROT + r], 0) }))
+    .filter(({ rotation }) => symmetries.includes(rotation))
+    .sort((a, b) => a.turns.length - b.turns.length)
+    .filter(({ rotation }) => { if (seen.has(rotation)) return false; seen.add(rotation); return true; });
 }
 
 /** Name of a cube position by the faces it is on (UFR, UF, U), the standard cubie names. */

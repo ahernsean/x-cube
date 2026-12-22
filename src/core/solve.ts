@@ -262,24 +262,18 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: SolveAnch
   if (grip.length) yield regripStep(st, METHODS.get(st.puzzle)!, grip);
 }
 
-/** Tilts, then spins: every way of holding a puzzle is one of each at most. */
-const GRIP_TILTS = ["", "x2", "x", "x'", "z", "z'", "z2"], GRIP_SPINS = ["", "y", "y'", "y2"];
-
 /**
- * The fewest turns of the whole puzzle with the same effect as grip, x before z and a
- * tilt before a spin on a tie (the owner flips with x2 more often than z2).
+ * The preferred shortest whole-puzzle turns with the same effect as grip.
  */
 function shortestGrip(st: State, grip: readonly Turn[]): Turn[] {
   const target = st.clone();
   applyTurns(target, grip);
   const same = (s: State) => s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
-  const ways = GRIP_TILTS.flatMap((tilt) => GRIP_SPINS.map((spin) => parseAlg(`${tilt} ${spin}`, st.puzzle)))
-    .filter((turns) => st.puzzle.symmetries.includes(rotationOf(st.puzzle, turns)))
-    .sort((a, b) => a.length - b.length);
+  const ways = st.puzzle.symmetryTurns.filter(({ rotation }) => st.puzzle.symmetries.includes(rotation)).map(({ turns }) => turns);
   for (const way of ways) {
     const held = st.clone();
     applyTurns(held, way);
-    if (same(held)) return way;
+    if (same(held)) return [...way];
   }
   return simplify(grip, st.puzzle);
 }

@@ -352,3 +352,24 @@ test("puzzle: a gridless puzzle supplies its own landmark", () => {
 test("puzzle: cube grips name up and front for every current puzzle", () => {
   for (const P of PUZZLES) assert.deepEqual(P.grips, [{ directions: [2, 4], words: ["up", "front"] }]);
 });
+
+test("puzzle: rotation turns cover each symmetry once, including tetrahedral slots", () => {
+  for (const P of PUZZLES) {
+    assert.deepEqual(new Set(P.symmetryTurns.map(({ rotation }) => rotation)), new Set(P.symmetries));
+    assert.equal(P.symmetryTurns.length, P.symmetries.length);
+    for (const { rotation, turns } of P.symmetryTurns) assert.equal(rotationOf(P, turns), rotation);
+  }
+  const tetraTurns = CUBE3.symmetryTurns.filter(({ rotation }) => TETRA.symmetries.includes(rotation));
+  const tetraRotationPuzzle = { ...TETRA, moves: CUBE3.moves, turnOffsets: CUBE3.turnOffsets, turnTables: CUBE3.turnTables, symmetryTurns: tetraTurns };
+  assert.equal(tetraTurns.length, 12);
+  assert.deepEqual(new Set(tetraTurns.map(({ rotation }) => rotation)), new Set(TETRA.symmetries));
+  for (const { rotation, turns } of tetraRotationPuzzle.symmetryTurns) assert.equal(rotationOf(tetraRotationPuzzle, turns), rotation);
+});
+
+test("lost: a half-turn hold uses z2", () => {
+  const home = State.solved(CUBE3);
+  const turned = home.clone();
+  assert.ok(applyTurns(turned, parseAlg("z2", CUBE3)).ok);
+  const [held] = holdAs([{ made: [], as: [], at: -1, slip: "none", state: home, grip: [], last: -1 }], centerColor(turned, 2)!, centerColor(turned, 4)!);
+  assert.equal(formatAlg(held.grip, CUBE3), "z2");
+});

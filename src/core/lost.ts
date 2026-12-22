@@ -1,4 +1,3 @@
-import { turnTable } from "./puzzle.ts";
 // "Lost?": finding the position a person reached when they followed turns on their own
 // puzzle and slipped once, by asking about a few stickers.
 //
@@ -21,7 +20,7 @@ import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
-import { State, applyTurn, rotationOf, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { State, applyTurn, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 /** One way the turns may have gone. */
 export interface Candidate {
@@ -241,17 +240,11 @@ function rotatedLandmark(P: PuzzleDef, r: number, d: number): number {
   return P.landmarkDirs.findIndex((w) => w.every((c, i) => c === v[i]));
 }
 /** Slot symmetries as whole-puzzle turns from the way it is held now. */
-const symmetryTurns = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
-  const turns = parseAlg(`${a} ${b}`, P);
-  const allowed = P.symmetries.includes(rotationOf(P, turns));
-  let [upFrom, frontFrom] = P.grips[0].directions;
-  for (const { def, amount } of [...turns].reverse()) {
-    const inv = ROT_INV[turnTable(P, { def, amount }).rot];
-    upFrom = rotatedLandmark(P, inv, upFrom);
-    frontFrom = rotatedLandmark(P, inv, frontFrom);
-  }
-  return { turns, upFrom, frontFrom, allowed };
-})).filter(({ allowed }) => allowed));
+const symmetryTurns = perPuzzle((P) => P.symmetryTurns.filter(({ rotation }) => P.symmetries.includes(rotation)).map(({ turns, rotation }) => {
+  const inv = ROT_INV[rotation];
+  const [up, front] = P.grips[0].directions;
+  return { turns, upFrom: rotatedLandmark(P, inv, up), frontFrom: rotatedLandmark(P, inv, front) };
+}));
 
 /** Turns each candidate whole so the given centers are up and in front, as the person holds it. */
 export function holdAs(cands: Candidate[], up: string, front: string): Candidate[] {
@@ -265,7 +258,7 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
     const st = run(from, hold.turns);
     // Held alike, candidates that differ only by a whole rotation look the same.
     const key = st.appearanceKey();
-    if (!seen.has(key)) out.push({ ...c, state: st, grip: hold.turns });
+    if (!seen.has(key)) out.push({ ...c, state: st, grip: [...hold.turns] });
     seen.add(key);
   }
   return out;
