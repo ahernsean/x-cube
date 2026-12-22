@@ -1673,7 +1673,8 @@ function shownCenterColors(st: State, d: number): Color[] {
 
 function renderHold(st: State) {
   const centerName = (d: number) => shownCenterColors(st, d).map((c) => COLOR_NAME[c]).join(" and ") || "?";
-  setHtml($("hold-sides"), `<span>${centerName(2)} up,</span> <span>${centerName(4)} front,</span> <span>${centerName(0)} right</span>`);
+  const { directions: [first, second], words: [firstWord, secondWord] } = P.grips[0];
+  setHtml($("hold-sides"), `<span>${centerName(first)} ${firstWord},</span> <span>${centerName(second)} ${secondWord},</span> <span>${centerName(0)} right</span>`);
 }
 
 let view3dSection: HTMLElement | null = null;
@@ -7099,8 +7100,8 @@ function showCandidate(c: Candidate) {
 const LOST_ANSWER_NAME: Record<string, string> = { ...Object.fromEntries(Object.entries(COLORS).map(([c, v]) => [c, v.name[0].toUpperCase() + v.name.slice(1)])), black: "No sticker", yes: "Yes", no: "No, it's empty" };
 
 function lostCenterSide(l: Lost): number | null {
-  if (l.phase === "up-orientation") return 2;
-  if (l.phase === "front-orientation") return 4;
+  if (l.phase === "up-orientation") return P.grips[0].directions[0];
+  if (l.phase === "front-orientation") return P.grips[0].directions[1];
   return null;
 }
 
@@ -7113,7 +7114,7 @@ function lostCenterChoices(slot: number) {
 
 function askLostCenter(l: Lost, side: number) {
   const center = P.landmark(app.current, side)!;
-  l.phase = side === 2 ? "up-orientation" : "front-orientation";
+  l.phase = side === P.grips[0].directions[0] ? "up-orientation" : "front-orientation";
   l.question = { kind: "shape", slot: center.slot, side };
   const view = lookFrom(new THREE.Vector3(...(side === 2 ? [0.28, 2, 0.7] : [0.3, 0.4, 2])));
   goToView([view.x, view.y, view.z, view.w], LOST_VIEW_MS_PER_QUARTER);
@@ -7171,7 +7172,7 @@ function answerLost(a: string) {
       showCandidate(held);
     }
     if (l.orientCenters && l.cands.length) {
-      askLostCenter(l, 2);
+      askLostCenter(l, P.grips[0].directions[0]);
     } else nextLostQuestion();
   } else if (lostCenterSide(l) !== null && l.question) {
     const slot = l.question.slot;
@@ -7183,7 +7184,7 @@ function answerLost(a: string) {
     showCandidate(matching[0]);
     if (l.phase === "up-orientation") {
       l.upOrientation = placement.ori;
-      askLostCenter(l, 4);
+      askLostCenter(l, P.grips[0].directions[1]);
     } else {
       l.frontOrientation = placement.ori;
       l.near = l.question;
@@ -7509,7 +7510,7 @@ function lostToEdit(c: Candidate | null) {
 /** Done in Edit puzzle from Lost?: the person's puzzle is known exactly, so look for the way that gives it. */
 function lostFromEdit(l: Lost, target: State) {
   lostEdit = null;
-  const up = centerColor(target, 2), front = centerColor(target, 4);
+  const up = centerColor(target, P.grips[0].directions[0]), front = centerColor(target, P.grips[0].directions[1]);
   const key = target.appearanceKey();
   // Known exactly, every last turn from a few before the one named to the end is cheap to try.
   const ends = [...l.all.keys()].filter((j) => j >= l.last - 6).sort((a, b) => Math.abs(a - l.last) - Math.abs(b - l.last));
@@ -7670,14 +7671,14 @@ function renderLost() {
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
-    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center${paired ? "" : " color"} is on top?`;
+    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center${paired ? "" : " color"} is ${P.grips[0].words[0] === "up" ? "on top" : `on the ${P.grips[0].words[0]}`}?`;
     answers = centerChoices(P);
   } else if (l.phase === "front") {
-    text = `Which center${paired ? "" : " color"} faces you?`;
+    text = `Which center${paired ? "" : " color"} ${P.grips[0].words[1] === "front" ? "faces you" : `is at the ${P.grips[0].words[1]}`}?`;
     answers = centerChoices(P, l.up);
   } else if (centerPictures && l.question) {
-    const name = (centerSide === 2 ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
-    const side = centerSide === 2 ? "on top" : "in front";
+    const name = (centerSide === P.grips[0].directions[0] ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
+    const side = centerSide === P.grips[0].directions[0] ? "on top" : "in front";
     text = `Keep holding your puzzle the same way. Which picture matches how the ${name} center sits ${side}?`;
     answers = [...centerPictures.keys()];
   } else if (l.phase === "ask") {
@@ -8161,7 +8162,7 @@ function lostKnown() {
     if (!faces) out.set(piece, faces = new Map());
     faces.set(face, color);
   };
-  for (const [dir, label, orientation] of [[2, l.up, l.upOrientation], [4, l.front, l.frontOrientation]] as const) {
+  for (const [dir, label, orientation] of [[P.grips[0].directions[0], l.up, l.upOrientation], [P.grips[0].directions[1], l.front, l.frontOrientation]] as const) {
     if (!label || l.orientCenters && orientation === null) continue;
     const center = st.puzzle.landmark(st, dir);
     if (!center || l.orientCenters && st.ori[center.slot] !== orientation) continue;
@@ -10719,8 +10720,8 @@ function installProbe() {
       const l = lost;
       if (!l || !lostTruth) return null;
       if (l.phase === "last") return `t:${l.all.length - 1}`;
-      if (l.phase === "up") return centerColor(lostTruth.state, 2);
-      if (l.phase === "front") return centerColor(lostTruth.state, 4);
+      if (l.phase === "up") return centerColor(lostTruth.state, P.grips[0].directions[0]);
+      if (l.phase === "front") return centerColor(lostTruth.state, P.grips[0].directions[1]);
       const held = holdAs([lostTruth], l.up!, l.front!)[0].state;
       if (lostCenterSide(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
       if (l.phase === "ask") {

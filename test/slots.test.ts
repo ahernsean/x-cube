@@ -347,3 +347,8 @@ test("puzzle: a gridless puzzle supplies its own landmark", () => {
   const P = { ...TETRA, landmarkDirs: [[1, 1, 1]] as Vec3[], landmark: (st: State, i: number) => ({ slot: 0, piece: st.puzzle.pieces[st.occ[0]], colors: ["W" as const] }) };
   assert.deepEqual(P.landmark(State.solved(P), 0)?.colors, ["W"]);
 });
+
+
+test("puzzle: cube grips name up and front for every current puzzle", () => {
+  for (const P of PUZZLES) assert.deepEqual(P.grips, [{ directions: [2, 4], words: ["up", "front"] }]);
+});

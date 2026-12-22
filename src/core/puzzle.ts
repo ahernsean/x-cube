@@ -241,6 +241,8 @@ export interface PuzzleDef<K extends string = string> {
   extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
   landmarkDirs: readonly Vec3[];
+  /** The two named directions of each supported hold. */
+  grips: readonly { directions: readonly [number, number]; words: readonly [string, string] }[];
   landmark(st: State, i: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
   numSlots: number;
@@ -382,6 +384,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     name: spec.name,
     slotPos,
     landmarkDirs: DIRS,
+    grips: [{ directions: [2, 4], words: ["up", "front"] }],
     landmark: centerOnAxis,
     numSlots,
     grid: spec.grid,

@@ -157,7 +157,8 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
  * target is (by its up and front centers): one search, without turning every candidate.
  */
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
-  const up = centerColor(target, UP), front = centerColor(target, FRONT);
+  const [upDir, frontDir] = target.puzzle.grips[0].directions;
+  const up = centerColor(target, upDir), front = centerColor(target, frontDir);
   if (!up || !front) return undefined;
   const held = symmetryTurns(target.puzzle).map(({ turns }) => run(target, turns));
   // A cheap first look (the colors facing away on the extension spots) before the full one.
@@ -218,9 +219,10 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
   const knownUp = up && names.includes(up) ? up : null;
   const allowed = new Set(P.symmetries.flatMap((r) => {
     const inverse = ROT_INV[r];
-    const heldUp = names[rotatedLandmark(P, inverse, UP)];
+    const [upDir, frontDir] = P.grips[0].directions;
+    const heldUp = names[rotatedLandmark(P, inverse, upDir)];
     if (knownUp && heldUp !== knownUp) return [];
-    const name = names[rotatedLandmark(P, inverse, knownUp ? FRONT : UP)];
+    const name = names[rotatedLandmark(P, inverse, knownUp ? frontDir : upDir)];
     return name === null ? [] : [name];
   }));
   if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color] && allowed.has(c));
@@ -233,7 +235,6 @@ const homeCenterNames = perPuzzle((P) => {
   return P.landmarkDirs.map((_, d) => centerColor(st, d));
 });
 
-const UP = 2, FRONT = 4;
 /** The named direction reached by a slot symmetry. */
 function rotatedLandmark(P: PuzzleDef, r: number, d: number): number {
   const v = matVec(ROTATIONS[r], P.landmarkDirs[d]);
@@ -243,7 +244,7 @@ function rotatedLandmark(P: PuzzleDef, r: number, d: number): number {
 const symmetryTurns = perPuzzle((P) => ["", "x", "x2", "x'", "z", "z'"].flatMap((a) => ["", "y", "y2", "y'"].map((b) => {
   const turns = parseAlg(`${a} ${b}`, P);
   const allowed = P.symmetries.includes(rotationOf(P, turns));
-  let upFrom = UP, frontFrom = FRONT;
+  let [upFrom, frontFrom] = P.grips[0].directions;
   for (const { def, amount } of [...turns].reverse()) {
     const inv = ROT_INV[turnTable(P, { def, amount }).rot];
     upFrom = rotatedLandmark(P, inv, upFrom);
