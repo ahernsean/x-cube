@@ -15,10 +15,9 @@ closest example: its own shape and colors on the 3x3x3's mechanism.
 rotations of a cube (`ROTATIONS` and `DIRS` in `src/core/geometry.ts`). Every puzzle today
 makes that list with `gridSlots`, from a cubic grid, which also gives it unit-cube piece
 faces and a `grid` record. A puzzle without a grid sets `grid` to null and
-`flatView`, `gridFaces` and `editableShape` to false. That is not all it loses: the Hold line, edge
-labels, Lost?, the step guide and the editor's views still read the grid (the callers
-listed at `gridOf` in `src/core/grid.ts`) and throw without one. Generalize them first,
-as shared changes, before adding a puzzle without a grid.
+`flatView`, `gridFaces` and `editableShape` to false, and uses a placement editor.
+Shared holding, Lost? and guide regrips read puzzle data without a grid. The grid-only
+callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
 
 - **It fits** when the mechanism turns like a cube's: a shape mod or another sticker pattern
   of a 3x3x3 (as the Axis Cube is), or a bigger cube on the same kind of grid. Go on below.
@@ -35,7 +34,10 @@ as shared changes, before adding a puzzle without a grid.
    `AXIS_CUBE` spreads `CUBE3`.
 2. Fill in what is the puzzle's own: `id`, `name`, `colors`, `opposites`, `faceColor`,
    `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView`,
-   `editableShape`, `centerLabels` and `turnButtons`. Pieces cut from a solid get their
+   `editableShape`, `centerLabels` and `turnButtons`. Supply `landmarkDirs` and
+   `landmark(st, i)` for the parts naming each direction, `grips` for the two named
+   directions and their words, and `symmetryTurns` for one preferred sequence of its
+   own rotation moves per slot symmetry. Pieces cut from a solid get their
    faces from `src/core/polyhedron.ts`, as the Axis Cube's come from `axisPieceFaces`.
 3. Add it to `PUZZLES`. The picker, the CLI's `--puzzle`, the state-code reader, the timing
    audit and the tests that loop over every puzzle pick it up from there.

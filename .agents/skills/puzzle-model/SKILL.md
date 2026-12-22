@@ -9,6 +9,11 @@ description: The facts the X-Cube engine relies on and the state code formats (X
 every slot onto a slot. `buildPuzzle` derives it; whole-puzzle comparisons use those
 symmetries. Piece orientations remain indices into all 24 rotations, even when a puzzle
 has fewer symmetries. Products and inverses of symmetries are symmetries.
+`PuzzleDef.symmetryTurns` names every slot symmetry once with whole-puzzle moves in
+preference order. `landmarkDirs` and `landmark(st, i)` name directions by pieces and
+their ordered colors; `grips` names the two directions and words for a hold. The three
+cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid
+supplies its own landmarks, grip and rotation moves.
 
 - **Outer turns never change the shape.**
 - **Outward-color rule:** an outer piece always shows the same color facing outward
