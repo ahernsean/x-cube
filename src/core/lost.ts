@@ -156,7 +156,8 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
  * target is (by its up and front centers): one search, without turning every candidate.
  */
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
-  const [upDir, frontDir] = target.puzzle.grips[0].directions;
+  const [upGrip, frontGrip] = target.puzzle.grips[0].directions;
+  const upDir = upGrip.direction, frontDir = frontGrip.direction;
   const up = centerColor(target, upDir), front = centerColor(target, frontDir);
   if (!up || !front) return undefined;
   const held = symmetryTurns(target.puzzle).map(({ turns }) => run(target, turns));
@@ -218,7 +219,8 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
   const knownUp = up && names.includes(up) ? up : null;
   const allowed = new Set(P.symmetries.flatMap((r) => {
     const inverse = ROT_INV[r];
-    const [upDir, frontDir] = P.grips[0].directions;
+    const [up, front] = P.grips[0].directions;
+    const upDir = up.direction, frontDir = front.direction;
     const heldUp = names[rotatedLandmark(P, inverse, upDir)];
     if (knownUp && heldUp !== knownUp) return [];
     const name = names[rotatedLandmark(P, inverse, knownUp ? frontDir : upDir)];
@@ -236,13 +238,15 @@ const homeCenterNames = perPuzzle((P) => {
 /** The named direction reached by a slot symmetry. */
 function rotatedLandmark(P: PuzzleDef, r: number, d: number): number {
   const v = matVec(ROTATIONS[r], P.landmarkDirs[d]);
-  return P.landmarkDirs.findIndex((w) => w.every((c, i) => c === v[i]));
+  const index = P.landmarkDirs.findIndex((w) => w.every((c, i) => c === v[i]));
+  if (index < 0) throw new Error(`${P.name}: rotation ${r} takes landmark ${d} outside landmarkDirs`);
+  return index;
 }
 /** Slot symmetries as whole-puzzle turns from the way it is held now. */
 const symmetryTurns = perPuzzle((P) => P.symmetryTurns.filter(({ rotation }) => P.symmetries.includes(rotation)).map(({ turns, rotation }) => {
   const inv = ROT_INV[rotation];
   const [up, front] = P.grips[0].directions;
-  return { turns, upFrom: rotatedLandmark(P, inv, up), frontFrom: rotatedLandmark(P, inv, front) };
+  return { turns, upFrom: rotatedLandmark(P, inv, up.direction), frontFrom: rotatedLandmark(P, inv, front.direction) };
 }));
 
 /** Turns each candidate whole so the given centers are up and in front, as the person holds it. */

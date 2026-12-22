@@ -1,11 +1,10 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
-import { centerOnAxis } from "./center-faces.ts";
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
-import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, type ShapeFace } from "./piece-faces.ts";
+import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
@@ -30,6 +29,22 @@ export const COLORS: Record<Color, { name: string; screen: number }> = {
 export const COLOR_NAME = Object.fromEntries(
   Object.entries(COLORS).map(([color, value]) => [color, value.name]),
 ) as Record<Color, string>;
+
+/** Stickers that name the center on a mechanism axis, outermost center first. */
+export function centerOnAxis(st: State, direction: number) {
+  const { puzzle } = st;
+  const [x, y, z] = DIRS[direction];
+  const ray = puzzle.slotPos.map(([a, b, c], slot) => ({ slot, k: a * x + b * y + c * z }))
+    .filter(({ slot, k }) => k > 0 && puzzle.slotPos[slot].every((v, i) => v === k * DIRS[direction][i]))
+    .sort((a, b) => b.k - a.k);
+  for (const { slot } of ray) {
+    const piece = puzzle.pieces[st.occ[slot]];
+    if (!piece) continue;
+    const colors = pieceStickerColors(piece);
+    if (colors.length) return { slot, piece, colors: colors.sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b])) };
+  }
+  return undefined;
+}
 
 /**
  * The X-Cube's piece kinds, by connectivity in the solved puzzle (Baum's grouping):
@@ -225,6 +240,20 @@ export interface PieceLook {
   volumeShadeStrength?: number;
 }
 
+export interface GripDirection {
+  direction: number;
+  word: string;
+}
+
+export interface GripQuestion extends GripDirection {
+  /** Words after "Which center color" in Lost?. */
+  question: string;
+  /** Where the marked piece sits, in Lost?'s picture question. */
+  position: string;
+  /** Camera direction for the marked piece. */
+  view: Vec3;
+}
+
 export interface PuzzleDef<K extends string = string> {
   id: string;
   name: string;
@@ -241,8 +270,8 @@ export interface PuzzleDef<K extends string = string> {
   extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
   landmarkDirs: readonly Vec3[];
-  /** The two named directions of each supported hold. */
-  grips: readonly { directions: readonly [number, number]; words: readonly [string, string] }[];
+  /** Hold labels, with the first two directions used for Lost?'s questions. */
+  grips: readonly { directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]] }[];
   landmark(st: State, i: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
   numSlots: number;
@@ -386,7 +415,11 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     name: spec.name,
     slotPos,
     landmarkDirs: DIRS,
-    grips: [{ directions: [2, 4], words: ["up", "front"] }],
+    grips: [{ directions: [
+      { direction: 2, word: "up", question: "is on top", position: "on top", view: [0.28, 2, 0.7] },
+      { direction: 4, word: "front", question: "faces you", position: "in front", view: [0.3, 0.4, 2] },
+      { direction: 0, word: "right" },
+    ] }],
     landmark: centerOnAxis,
     numSlots,
     grid: spec.grid,

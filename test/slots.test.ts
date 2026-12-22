@@ -349,8 +349,14 @@ test("puzzle: a gridless puzzle supplies its own landmark", () => {
 });
 
 
-test("puzzle: cube grips name up and front for every current puzzle", () => {
-  for (const P of PUZZLES) assert.deepEqual(P.grips, [{ directions: [2, 4], words: ["up", "front"] }]);
+test("puzzle: cube grips name up, front and right for every current puzzle", () => {
+  for (const P of PUZZLES) {
+    assert.deepEqual(P.grips[0].directions.map(({ direction, word }) => [direction, word]), [[2, "up"], [4, "front"], [0, "right"]]);
+    assert.deepEqual(P.grips[0].directions[0].question, "is on top");
+    assert.deepEqual(P.grips[0].directions[0].position, "on top");
+    assert.deepEqual(P.grips[0].directions[1].question, "faces you");
+    assert.deepEqual(P.grips[0].directions[1].position, "in front");
+  }
 });
 
 test("puzzle: rotation turns cover each symmetry once, including tetrahedral slots", () => {
@@ -378,8 +384,19 @@ test("lost: a four-direction landmark offers every valid second direction", () =
   const colors = ["W", "Y", "G", "B"] as const;
   const P: PuzzleDef = {
     ...TETRA, landmarkDirs: VERTICES, centerLabels: "two-color",
-    grips: [{ directions: [0, 1], words: ["bottom", "front"] }],
+    grips: [{ directions: [
+      { direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: [0, -2, 1] },
+      { direction: 1, word: "front", question: "faces you", position: "in front", view: [0, 0, 2] },
+    ] }],
     landmark: (st, i) => ({ slot: 0, piece: st.puzzle.pieces[0], colors: [colors[i]] }),
   };
   assert.deepEqual(new Set(centerChoices(P, "W")), new Set(["Y", "G", "B"]));
+});
+
+test("lost: a landmark direction outside the symmetry set is rejected", () => {
+  const P: PuzzleDef = { ...CUBE3, landmarkDirs: [DIRS[2]], grips: [{ directions: [
+    { direction: 0, word: "up", question: "is on top", position: "on top", view: [0, 2, 1] },
+    { direction: 0, word: "front", question: "faces you", position: "in front", view: [0, 0, 2] },
+  ] }] };
+  assert.throws(() => centerChoices(P), /rotation .* takes landmark 0 outside landmarkDirs/);
 });

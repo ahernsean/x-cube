@@ -35,8 +35,9 @@ callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
 2. Fill in what is the puzzle's own: `id`, `name`, `colors`, `opposites`, `faceColor`,
    `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView`,
    `editableShape`, `centerLabels` and `turnButtons`. Supply `landmarkDirs` and
-   `landmark(st, i)` for the parts naming each direction, `grips` for the two named
-   directions and their words, and `symmetryTurns` for one preferred sequence of its
+   `landmark(st, i)` for the parts naming each direction, `grips` for every Hold line
+   direction and its word (the first two also give Lost?'s question and camera view),
+   and `symmetryTurns` for one preferred sequence of its
    own rotation moves per slot symmetry. Pieces cut from a solid get their
    faces from `src/core/polyhedron.ts`, as the Axis Cube's come from `axisPieceFaces`.
 3. Add it to `PUZZLES`. The picker, the CLI's `--puzzle`, the state-code reader, the timing

@@ -27,8 +27,8 @@ description: Where each part of the code lives and what it does, module by modul
 - `src/core/grid.ts`: the tables only a puzzle on a cubic grid has (`range`, `step`,
   `slotNeighbor`), kept in `PuzzleDef.grid`. Grid-only code reads them
   through `gridOf`, which refuses a puzzle without a grid.
-- `src/core/center-faces.ts`: finds a center on a direction's slot ray for the cube
-  puzzles, without requiring a cubic grid.
+- `src/core/center-faces.ts`: exports the cube puzzles' default slot-ray landmark from
+  `puzzle.ts` for their solve methods and tests, without requiring a cubic grid.
 - `src/core/piece-faces.ts`: faces in each piece's solved frame, unit-cube grid faces,
   and the precomputed appearance of the faces under each rotation.
 - `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
