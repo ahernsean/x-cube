@@ -10100,6 +10100,9 @@ function probeFacePose(st: State, s: number, face: ShapeFace) {
 }
 
 function probeScreen(point: any, r: DOMRect) {
+  // A probe can project before the next frame after resize moved the camera.
+  // Rendering updates this inverse too; keep both measurements on the same view.
+  camera.updateWorldMatrix(true, false);
   const p = point.project(camera);
   return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
 }
