@@ -3998,12 +3998,15 @@ labTest("reflections: the orange seam softens during a tilt and is sharp with th
     const x = Math.floor(width * (center.x - rect.left) / rect.width) + 10;
     const y = Math.floor(height * (center.y - rect.top) / rect.height) - 4;
     const pixels = p.reflectionFrame(2, width, height);
+    const after = p.sticker("Lx.UF", "U");
+    const afterX = Math.floor(width * (after.x - rect.left) / rect.width) + 10;
+    const afterY = Math.floor(height * (after.y - rect.top) / rect.height) - 4;
     const difference = (dx, dy) => {
       const i = 4 * ((height - 1 - y - dy) * width + x + dx);
       return pixels[i] - pixels[i + 1];
     };
     return {
-      x, y,
+      x, y, afterX, afterY,
       center: difference(0, 0),
       neighbors: [-2, -1, 0, 1, 2].map((dy) => [-2, -1, 0, 1, 2].map((dx) => difference(dx, dy))),
     };
