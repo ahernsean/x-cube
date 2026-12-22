@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { centerOnAxis } from "../src/core/center-faces.ts";
+import { DIRS } from "../src/core/geometry.ts";
+import { pieceStickerColors } from "../src/core/piece-faces.ts";
+import { COLOR_NAME } from "../src/core/puzzle.ts";
 import { gridOf } from "../src/core/grid.ts";
 import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
@@ -306,4 +310,34 @@ test("puzzle: the Pyraminx's turns reach 75,582,720 positions", () => {
   // 4 tips and 4 axials with 3 orientations each, and 6 edges with 6 places and 2 flips each.
   assert.equal(points.length, 4 * 3 + 4 * 3 + 6 * 12);
   assert.equal(groupOrder(gens), 75_582_720n);
+});
+
+
+test("centers: slot rays match a grid walk through turns on every cube puzzle", () => {
+  for (const P of PUZZLES) {
+    const st = State.solved(P);
+    const walk = (d: number) => {
+      const [x, y, z] = DIRS[d];
+      const { range, step } = gridOf(P);
+      for (let k = range; k >= 1; k -= step) {
+        const slot = P.slotAtXYZ(x * k, y * k, z * k);
+        const piece = P.pieces[st.occ[slot]];
+        if (!piece) continue;
+        const colors = pieceStickerColors(piece).sort((a, b) => COLOR_NAME[a].localeCompare(COLOR_NAME[b]));
+        if (colors.length) return { slot, piece, colors };
+      }
+      return undefined;
+    };
+    const turns = parseAlg("R U F D L B x y z R' U2 F'", P);
+    for (let i = 0; i < 400; i++) {
+      for (let d = 0; d < 6; d++) assert.deepEqual(centerOnAxis(st, d), walk(d), `${P.id} position ${i} direction ${d}`);
+      assert.ok(applyTurn(st, turns[i % turns.length]));
+    }
+  }
+});
+
+test("centers: a slot ray works without a cubic grid", () => {
+  const st = State.solved(TETRA);
+  assert.equal(TETRA.grid, null);
+  assert.doesNotThrow(() => centerOnAxis(st, 0));
 });
