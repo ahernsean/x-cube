@@ -313,10 +313,14 @@ function faceToward(st: State, q: Extract<Question, { kind: "color" }>): HeldFac
   return face && matches(face) ? face : faces.find(matches);
 }
 
-/** The held direction of the face, piece or extension spot being asked about. */
+/** The held direction of the face, piece or extension spot as a unit vector. */
 export function questionDirection(P: PuzzleDef, q: Question): Vec3 {
   if (q.kind === "color") return q.normal;
-  if (q.kind === "shape") return q.direction;
+  if (q.kind === "shape") {
+    const [x, y, z] = q.direction;
+    const length = Math.hypot(x, y, z);
+    return [x / length, y / length, z / length];
+  }
   return DIRS[P.extensionFaces!.get(q.slot)!];
 }
 

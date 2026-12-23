@@ -4,7 +4,7 @@ import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } fro
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
@@ -66,6 +66,13 @@ test("lost: reordering landmarks keeps the interview questions and their center 
   }
 
   assert.deepEqual(interview(reordered), interview(XCUBE));
+});
+
+test("lost: a shape question uses a unit direction even for a non-unit landmark", () => {
+  const puzzle: typeof XCUBE = { ...XCUBE, landmarkDirs: [[1, 1, 1], [0, 2, 0]] };
+  const diagonal = questionDirection(puzzle, { kind: "shape", slot: 0, direction: puzzle.landmarkDirs[0] });
+  assert.ok(diagonal.every((component) => Math.abs(component - 1 / Math.sqrt(3)) < 1e-8));
+  assert.deepEqual(questionDirection(puzzle, { kind: "shape", slot: 0, direction: puzzle.landmarkDirs[1] }), DIRS[2]);
 });
 
 test("lost: matching a hold uses only the puzzle's symmetries", () => {
