@@ -7,7 +7,7 @@ import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
-import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns } from "../core/puzzle.ts";
+import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns, landmarkIndexForDirection } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -28,7 +28,7 @@ import { GUIDE_PATHS, guidePaths, turnAngle as turnAngleOf, type GuideFace, type
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, questionFace, questionSide, samePieceShape, shapeChoices, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -1546,7 +1546,7 @@ function updateCompass() {
   // Center assignments can change in the draft while the turn list is idle.
   const draft = edit?.placement;
   const key = draft
-    ? `${P.id}|edit|${P.landmarkDirs.map((_, d) => matchedCenter(draft, d)).join()}`
+    ? `${P.id}|edit|${P.landmarkDirs.map((_, landmarkIndex) => matchedCenter(draft, landmarkIndex)).join()}`
     : `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
   const refreshText = key !== compassKey;
   compassKey = key;
@@ -1565,7 +1565,8 @@ function updateCompass() {
     if (!el) continue;
     if (refreshText) {
       const axis = P.centerLabels === "two-color";
-      const [a, b] = shownCenterColors(app.current, d);
+      const landmarkIndex = landmarkIndexForDirection(P, DIRS[d]);
+      const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
       const fill = a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
       const gradient = b
         ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
@@ -1655,25 +1656,25 @@ function updateCompass() {
   }
 }
 
-/** The colors of the center on a turn axis, in the order used to name it. */
-function centerColors(st: State, d: number): Color[] {
-  return st.puzzle.landmark(st, d)?.colors ?? [];
+/** The landmark's colors in the order used to name it. */
+function centerColors(st: State, landmarkIndex: number): Color[] {
+  return st.puzzle.landmark(st, landmarkIndex)?.colors ?? [];
 }
 
-function matchedCenter(draft: PlacementDraft, d: number): number | undefined {
-  const s = draft.position.puzzle.landmark(draft.position, d)?.slot;
+function matchedCenter(draft: PlacementDraft, landmarkIndex: number): number | undefined {
+  const s = draft.position.puzzle.landmark(draft.position, landmarkIndex)?.slot;
   return s !== undefined && draft.matched.has(s) ? draft.position.occ[s] : undefined;
 }
 
 /** Only confirmed centers can name an axis while choosing placements. */
-function shownCenterColors(st: State, d: number): Color[] {
+function shownCenterColors(st: State, landmarkIndex: number): Color[] {
   const draft = edit?.placement;
-  if (draft && matchedCenter(draft, d) === undefined) return [];
-  return centerColors(draft?.position ?? st, d);
+  if (draft && matchedCenter(draft, landmarkIndex) === undefined) return [];
+  return centerColors(draft?.position ?? st, landmarkIndex);
 }
 
 function renderHold(st: State) {
-  const centerName = (d: number) => shownCenterColors(st, d).map((c) => COLOR_NAME[c]).join(" and ") || "?";
+  const centerName = (landmarkIndex: number) => shownCenterColors(st, landmarkIndex).map((c) => COLOR_NAME[c]).join(" and ") || "?";
   const directions = P.grips[0].directions;
   setHtml($("hold-sides"), directions.map(({ direction, word }, i) => `<span>${centerName(direction)} ${word}${i < directions.length - 1 ? "," : ""}</span>`).join(" "));
 }
@@ -5849,7 +5850,7 @@ function renderPlacementPicker() {
 
 function drawPieceCards() {
   const shapeQuestion = lost?.phase === "ask" && lost.question?.kind === "shape";
-  const picker = shapeQuestion || (lost && lostCenterSide(lost) !== null) ? $("lost-opts") : edit?.placement?.selected != null ? $("placement-list") : null;
+  const picker = shapeQuestion || (lost && lostCenterLandmarkIndex(lost) !== null) ? $("lost-opts") : edit?.placement?.selected != null ? $("placement-list") : null;
   if (!picker) return;
   const axis = pivot.quaternion;
   const q = [axis.x, axis.y, axis.z, axis.w].map((v) => v.toFixed(3)).join(",");
@@ -7101,7 +7102,7 @@ function showCandidate(c: Candidate) {
 
 const LOST_ANSWER_NAME: Record<string, string> = { ...Object.fromEntries(Object.entries(COLORS).map(([c, v]) => [c, v.name[0].toUpperCase() + v.name.slice(1)])), black: "No sticker", yes: "Yes", no: "No, it's empty" };
 
-function lostCenterSide(l: Lost): number | null {
+function lostCenterLandmarkIndex(l: Lost): number | null {
   if (l.phase === "up-orientation") return P.grips[0].directions[0].direction;
   if (l.phase === "front-orientation") return P.grips[0].directions[1].direction;
   return null;
@@ -7114,12 +7115,12 @@ function lostCenterChoices(slot: number) {
   return new Map(available.filter((p) => p.id === id).map((p) => [`o:${p.ori}`, p]));
 }
 
-function askLostCenter(l: Lost, side: number) {
-  const center = P.landmark(app.current, side)!;
-  l.phase = side === P.grips[0].directions[0].direction ? "up-orientation" : "front-orientation";
-  l.question = { kind: "shape", slot: center.slot, side };
-  const label = P.grips[0].directions.find((entry) => entry.direction === side);
-  if (!label || !("view" in label)) throw new Error(`No Lost? view for landmark ${side}`);
+function askLostCenter(l: Lost, landmarkIndex: number) {
+  const center = P.landmark(app.current, landmarkIndex)!;
+  l.phase = landmarkIndex === P.grips[0].directions[0].direction ? "up-orientation" : "front-orientation";
+  l.question = { kind: "shape", slot: center.slot, direction: P.landmarkDirs[landmarkIndex] };
+  const label = P.grips[0].directions.find((entry) => entry.direction === landmarkIndex);
+  if (!label || !("view" in label)) throw new Error(`No Lost? view for landmark ${landmarkIndex}`);
   const view = lookFrom(new THREE.Vector3(...label.view));
   goToView([view.x, view.y, view.z, view.w], LOST_VIEW_MS_PER_QUARTER);
   placeLostMarker();
@@ -7150,7 +7151,7 @@ function answerLost(a: string) {
   if (a === "different-shape" && l.phase === "ask" && l.question?.kind === "color") {
     const q = l.question;
     if (shapeChoices(l.cands, q.slot).size < 2) return giveUpLost("The piece on your puzzle has a different shape there.");
-    showLostQuestion(l, { kind: "shape", slot: q.slot, side: questionSide(P, q) });
+    showLostQuestion(l, pieceShapeQuestion(q));
     return render();
   }
   if (a === "empty") return giveUpLost("Your puzzle has no piece there, and every way I looked at has one.");
@@ -7178,7 +7179,7 @@ function answerLost(a: string) {
     if (l.orientCenters && l.cands.length) {
       askLostCenter(l, P.grips[0].directions[0].direction);
     } else nextLostQuestion();
-  } else if (lostCenterSide(l) !== null && l.question) {
+  } else if (lostCenterLandmarkIndex(l) !== null && l.question) {
     const slot = l.question.slot;
     const placement = lostCenterChoices(slot).get(a);
     if (!placement) return;
@@ -7259,9 +7260,9 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
   return [g, k - (g.start - l.start)];
 }
 
-/** Each direction's side of the puzzle as the person holds it (DIRS order: right, left, up, down, front, back). */
 /** Lost?'s turns of the view to each spot asked about: the slowest turn speed (the speed slider's slow end). */
 const LOST_VIEW_MS_PER_QUARTER = 1600;
+/** Side names indexed in DIRS order. */
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
 
 /** The closest colored center to the mark in the view used for this question. */
@@ -7283,8 +7284,8 @@ function lostCenterLandmark(q: Question, view: any): string {
   const spot = project(centroid(visible.map((f) => f.center)));
 
   let best: { name: string; dx: number; dy: number; distance: number } | null = null;
-  for (let d = 0; d < P.landmarkDirs.length; d++) {
-    const center = P.landmark(app.current, d);
+  for (let landmarkIndex = 0; landmarkIndex < P.landmarkDirs.length; landmarkIndex++) {
+    const center = P.landmark(app.current, landmarkIndex);
     if (!center || center.slot === q.slot || known.get(center.piece.id)?.size !== center.colors.length) continue;
     const faces = visibleStickers(center.slot);
     if (!faces.length) continue;
@@ -7321,13 +7322,13 @@ function lostQuestionWords(q: Question): string {
     const ask = "What color is the sticker at the circled spot on your puzzle?";
     return landmark ? `In this view, the ring is ${landmark}. ${ask}` : ask;
   }
-  const d = questionSide(P, q);
-  const colors = centerColors(app.current, d);
+  const cubeSide = questionSide(P, q);
+  const colors = sideCenterColors(app.current, cubeSide);
   const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
   if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
   const article = colors.length > 1 ? "the" : "a";
-  return `Look at your puzzle, not the screen. ${LOST_SIDES[d]}, the one with ${article} ${name} center, ${ask}`;
+  return `Look at your puzzle, not the screen. ${LOST_SIDES[cubeSide]}, the one with ${article} ${name} center, ${ask}`;
 }
 
 /** What a candidate's slip was, in words. */
@@ -7549,7 +7550,7 @@ function lostEditCancel(l: Lost) {
 
 /** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right. */
 function lookAtSpot(q: Question) {
-  const out = q.kind === "color" ? q.normal : DIRS[questionSide(P, q)];
+  const out = questionDirection(P, q);
   const v = new THREE.Vector3(...out).multiplyScalar(2).add(new THREE.Vector3(0.35, 0.45, 0.35));
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
   let q4 = lookFrom(v);
@@ -7583,7 +7584,7 @@ function placeLostMarker() {
     disposeTree(lostMarker);
     lostMarker = null;
   }
-  const q = lost && (lost.phase === "ask" || lostCenterSide(lost) !== null) ? lost.question : null;
+  const q = lost && (lost.phase === "ask" || lostCenterLandmarkIndex(lost) !== null) ? lost.question : null;
   if (!q) return;
   const group = new THREE.Group();
   const p = new THREE.Vector3(...P.slotPos[q.slot]);
@@ -7666,8 +7667,8 @@ function renderLost() {
   let text = "";
   let answers: string[] = [];
   const paired = P.centerLabels === "two-color";
-  const centerSide = lostCenterSide(l);
-  const centerPictures = centerSide !== null && l.question ? lostCenterChoices(l.question.slot) : null;
+  const centerLandmarkIndex = lostCenterLandmarkIndex(l);
+  const centerPictures = centerLandmarkIndex !== null && l.question ? lostCenterChoices(l.question.slot) : null;
   if (l.phase === "last") {
     const g = l.steps[l.steps.length - 1];
     text = `Let's find where your puzzle went another way. Which turn of step ${g.index} did you make last? If you made them all, it's the last one.`;
@@ -7681,8 +7682,8 @@ function renderLost() {
     text = `Which center${paired ? "" : " color"} ${P.grips[0].directions[1].question}?`;
     answers = centerChoices(P, l.up);
   } else if (centerPictures && l.question) {
-    const name = (centerSide === P.grips[0].directions[0].direction ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
-    const side = centerSide === P.grips[0].directions[0].direction ? P.grips[0].directions[0].position : P.grips[0].directions[1].position;
+    const name = (centerLandmarkIndex === P.grips[0].directions[0].direction ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
+    const side = centerLandmarkIndex === P.grips[0].directions[0].direction ? P.grips[0].directions[0].position : P.grips[0].directions[1].position;
     text = `Keep holding your puzzle the same way. Which picture matches how the ${name} center sits ${side}?`;
     answers = [...centerPictures.keys()];
   } else if (l.phase === "ask") {
@@ -7755,8 +7756,8 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
   // Reference centers need their own colors even when they stay in place.
   for (const id of step.referenceCenterPieces ?? []) focus.add(id);
-  for (let d = 0; d < st.puzzle.landmarkDirs.length; d++) {
-    const center = st.puzzle.landmark(st, d);
+  for (let landmarkIndex = 0; landmarkIndex < st.puzzle.landmarkDirs.length; landmarkIndex++) {
+    const center = st.puzzle.landmark(st, landmarkIndex);
     if (center?.colors.some((color) => step.referenceCenters?.includes(color))) focus.add(center.piece.id);
   }
   const free = new Set([...Array(P.numSlots).keys()].filter(changed).map((s) => st.occ[s]).filter((id) => !focus.has(id)));
@@ -8166,9 +8167,9 @@ function lostKnown() {
     if (!faces) out.set(piece, faces = new Map());
     faces.set(face, color);
   };
-  for (const [dir, label, orientation] of [[P.grips[0].directions[0].direction, l.up, l.upOrientation], [P.grips[0].directions[1].direction, l.front, l.frontOrientation]] as const) {
+  for (const [landmarkIndex, label, orientation] of [[P.grips[0].directions[0].direction, l.up, l.upOrientation], [P.grips[0].directions[1].direction, l.front, l.frontOrientation]] as const) {
     if (!label || l.orientCenters && orientation === null) continue;
-    const center = st.puzzle.landmark(st, dir);
+    const center = st.puzzle.landmark(st, landmarkIndex);
     if (!center || l.orientCenters && st.ori[center.slot] !== orientation) continue;
     const order = [...label] as Color[];
     center.piece.faces.forEach(({ sticker }, face) => {
@@ -8817,7 +8818,7 @@ function haloMesh(kind: "glow") {
 
 /** What Lost?'s "Is there a piece here?" outlines: the piece in that spot, or the glass box in it. */
 function lostOutlined(): any {
-  const q = lost && (lost.phase === "ask" || lostCenterSide(lost) !== null) ? lost.question : null;
+  const q = lost && (lost.phase === "ask" || lostCenterLandmarkIndex(lost) !== null) ? lost.question : null;
   if (!q || q.kind === "color" || !lostMarker) return null;
   const id = app.current.occ[q.slot];
   return id >= 0 ? meshes[id] : (lostMarker.children[0] ?? null);
@@ -10727,7 +10728,7 @@ function installProbe() {
       if (l.phase === "up") return centerColor(lostTruth.state, P.grips[0].directions[0].direction);
       if (l.phase === "front") return centerColor(lostTruth.state, P.grips[0].directions[1].direction);
       const held = holdAs([lostTruth], l.up!, l.front!)[0].state;
-      if (lostCenterSide(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
+      if (lostCenterLandmarkIndex(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
       if (l.phase === "ask") {
         const answer = answerOf(held, l.question!);
         if (answer === "black" && isTiltedQuestion(l.question)) return "different-shape";

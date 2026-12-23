@@ -20,7 +20,7 @@ import { buildAppearances } from "./piece-faces.ts";
 import { dot } from "./polyhedron.ts";
 import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
-import { State, applyTurn, invertTurns, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { State, applyTurn, invertTurns, landmarkIndexForDirection, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 /** One way the turns may have gone. */
 export interface Candidate {
@@ -46,7 +46,7 @@ export interface Candidate {
 export type Question =
   | { kind: "color"; slot: number; face: number; normal: Vec3 }
   | { kind: "filled"; slot: number }
-  | { kind: "shape"; slot: number; side: number };
+  | { kind: "shape"; slot: number; direction: Vec3 };
 
 /** What a candidate shows at a question's spot: a color, "black" for a face without a sticker, or "yes"/"no". */
 type ShapeAnswer = `shape:${number}`;
@@ -157,8 +157,7 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
  */
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
   const [upGrip, frontGrip] = target.puzzle.grips[0].directions;
-  const upDir = upGrip.direction, frontDir = frontGrip.direction;
-  const up = centerColor(target, upDir), front = centerColor(target, frontDir);
+  const up = centerColor(target, upGrip.direction), front = centerColor(target, frontGrip.direction);
   if (!up || !front) return undefined;
   const held = symmetryTurns(target.puzzle).map(({ turns }) => run(target, turns));
   // A cheap first look (the colors facing away on the extension spots) before the full one.
@@ -211,7 +210,15 @@ export function endCandidates(start: State, turns: readonly Turn[], ends: readon
 }
 
 /** The center's name as a key, with its colors in Hold line order. */
-export const centerColor = (st: State, d: number): string | null => st.puzzle.landmark(st, d)?.colors.join("") ?? null;
+export function centerColor(st: State, landmarkIndex: number): string | null {
+  return st.puzzle.landmark(st, landmarkIndex)?.colors.join("") ?? null;
+}
+
+/** Landmark colors for a cube side, when the puzzle has a landmark on that axis. */
+export function sideCenterColors(st: State, cubeSide: number): Color[] {
+  const landmarkIndex = landmarkIndexForDirection(st.puzzle, DIRS[cubeSide]);
+  return landmarkIndex < 0 ? [] : st.puzzle.landmark(st, landmarkIndex)?.colors ?? [];
+}
 
 /** Names to offer for the hold, excluding the up center and its opposite once known. */
 export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
@@ -220,10 +227,10 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
   const allowed = new Set(P.symmetries.flatMap((r) => {
     const inverse = ROT_INV[r];
     const [up, front] = P.grips[0].directions;
-    const upDir = up.direction, frontDir = front.direction;
-    const heldUp = names[rotatedLandmark(P, inverse, upDir)];
+    const upLandmark = up.direction, frontLandmark = front.direction;
+    const heldUp = names[rotatedLandmark(P, inverse, upLandmark)];
     if (knownUp && heldUp !== knownUp) return [];
-    const name = names[rotatedLandmark(P, inverse, knownUp ? frontDir : upDir)];
+    const name = names[rotatedLandmark(P, inverse, knownUp ? frontLandmark : upLandmark)];
     return name === null ? [] : [name];
   }));
   if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color] && allowed.has(c));
@@ -232,14 +239,14 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
 
 const homeCenterNames = perPuzzle((P) => {
   const st = State.solved(P);
-  return P.landmarkDirs.map((_, d) => centerColor(st, d));
+  return P.landmarkDirs.map((_, landmarkIndex) => centerColor(st, landmarkIndex));
 });
 
 /** The named direction reached by a slot symmetry. */
-function rotatedLandmark(P: PuzzleDef, r: number, d: number): number {
-  const v = matVec(ROTATIONS[r], P.landmarkDirs[d]);
-  const index = P.landmarkDirs.findIndex((w) => w.every((c, i) => c === v[i]));
-  if (index < 0) throw new Error(`${P.name}: rotation ${r} takes landmark ${d} outside landmarkDirs`);
+function rotatedLandmark(P: PuzzleDef, r: number, landmarkIndex: number): number {
+  const v = matVec(ROTATIONS[r], P.landmarkDirs[landmarkIndex]);
+  const index = landmarkIndexForDirection(P, v);
+  if (index < 0) throw new Error(`${P.name}: rotation ${r} takes landmark ${landmarkIndex} outside landmarkDirs`);
   return index;
 }
 /** Slot symmetries as whole-puzzle turns from the way it is held now. */
@@ -255,7 +262,7 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
   const seen = new Set<string>();
   for (const c of cands) {
     const from = c.grip.length ? run(c.state, invertTurns(c.grip, c.state.puzzle)) : c.state;
-    const centers = from.puzzle.landmarkDirs.map((_, d) => centerColor(from, d));
+    const centers = from.puzzle.landmarkDirs.map((_, landmarkIndex) => centerColor(from, landmarkIndex));
     const hold = symmetryTurns(from.puzzle).find(({ upFrom, frontFrom }) => centers[upFrom] === up && centers[frontFrom] === front);
     if (!hold) continue;
     const st = run(from, hold.turns);
@@ -306,10 +313,25 @@ function faceToward(st: State, q: Extract<Question, { kind: "color" }>): HeldFac
   return face && matches(face) ? face : faces.find(matches);
 }
 
+/** The held direction of the face, piece or extension spot as a unit vector. */
+export function questionDirection(P: PuzzleDef, q: Question): Vec3 {
+  if (q.kind === "color") return q.normal;
+  if (q.kind === "shape") {
+    const [x, y, z] = q.direction;
+    const length = Math.hypot(x, y, z);
+    return [x / length, y / length, z / length];
+  }
+  return DIRS[P.extensionFaces!.get(q.slot)!];
+}
+
+/** The nearest cube side, indexed into DIRS. */
 export function questionSide(P: PuzzleDef, q: Question): number {
-  if (q.kind === "color") return nearestSide(q.normal);
-  if (q.kind === "shape") return q.side;
-  return P.extensionFaces!.get(q.slot)!;
+  return nearestSide(questionDirection(P, q));
+}
+
+/** For a whole-piece question, use the nearest axis of the face being compared. */
+export function pieceShapeQuestion(q: Extract<Question, { kind: "color" }>): Extract<Question, { kind: "shape" }> {
+  return { kind: "shape", slot: q.slot, direction: DIRS[nearestSide(q.normal)] };
 }
 
 /** The face on the shown piece that the question points to, if present. */
@@ -421,7 +443,7 @@ export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole
       }
       const shapeWorst = shapeSplits.get(q.slot)!;
       if (shapeWorst < cands.length) {
-        question = { kind: "shape", slot: q.slot, side: questionSide(reference.puzzle, q) };
+        question = pieceShapeQuestion(q);
         worst = shapeWorst;
       }
     }
@@ -433,13 +455,12 @@ export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole
   // Prefer looking near the last spot among questions with a comparable split.
   const limit = bestWorst + Math.floor(cands.length / 10);
   const P = reference.puzzle, origin = P.slotPos[previous.slot];
-  const normal = (q: Question) => q.kind === "color" ? q.normal : DIRS[questionSide(P, q)];
-  const from = normal(previous);
+  const from = questionDirection(P, previous);
   let closest = Infinity, easiest = Infinity, split = Infinity;
   for (const { question, worst, cost } of nearby) {
     if (worst > limit) continue;
     const p = P.slotPos[question.slot];
-    const distance = Math.hypot(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]) + 2 * (1 - dot(normal(question), from));
+    const distance = Math.hypot(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]) + 2 * (1 - dot(questionDirection(P, question), from));
     if (distance < closest || distance === closest && (worst < split || worst === split && cost < easiest)) {
       best = question;
       closest = distance;
