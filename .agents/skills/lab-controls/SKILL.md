@@ -197,6 +197,11 @@ every operation, on every puzzle and device, including work that blocks the page
   fits inside the solved shell. The CLI status line reports the shape name,
   adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
   The CLI's `encode` command reports whether the puzzle is in its home shape.
+- The **view buttons** show Home and the selected puzzle's named presets
+  (`PuzzleDef.views`). They rebuild when the puzzle changes and wrap on wide screens
+  if the row fills.
+  On phones Home stays beside the hold line and the face presets are reached through
+  the edge labels.
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
   landmark colors up, toward you and on your right as they are now (slice turns move the side
   centers). The six edge labels appear when the definition enables `edgeLabels`. Tell the owner how to hold the cube from it, never from the solved colors.

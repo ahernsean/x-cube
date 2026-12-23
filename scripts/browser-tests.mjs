@@ -1508,6 +1508,26 @@ labTest("axis: arrow keys keep the selected tab among visible panels", async ({ 
 // Local sticker indices on the Axis Cube's solved shell.
 const AXIS_GREEN = 4, AXIS_PURPLE = 0;
 
+labTest("views: each puzzle's named buttons and Home select the defined views", async ({ page, check, probe, settle }) => {
+  const sameView = (actual, expected) =>
+    Math.abs(actual.reduce((dot, v, i) => dot + v * expected[i], 0)) > 1 - 1e-8;
+  check(sameView(await probe("view"), PUZZLES[0].views.home), "the default puzzle starts in Home");
+  for (const puzzle of PUZZLES) {
+    await page.selectOption("#puzzle-picker", puzzle.id);
+    await settle();
+    const buttons = [{ id: "home", label: "Home", orientation: puzzle.views.home }, ...puzzle.views.buttons];
+    const visible = await page.locator("#views button:visible").evaluateAll((els) =>
+      els.map((el) => [el.dataset.view, el.textContent, el.scrollWidth <= el.clientWidth]));
+    check(JSON.stringify(visible) === JSON.stringify(buttons.map(({ id, label }) => [id, label, true])),
+      `${puzzle.id}: the defined buttons appear in order with room for their labels`);
+    for (const { id, orientation } of [...puzzle.views.buttons, buttons[0]]) {
+      await page.locator(`#views [data-view="${id}"]`).click();
+      await settle();
+      check(sameView(await probe("view"), orientation), `${puzzle.id}: ${id} selects its defined orientation`);
+    }
+  }
+}, { context: { viewport: { width: 900, height: 900 } } });
+
 labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async ({ page, check, probe, play, settle, hold, counter, gesture }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
   const tab = (name) => page.locator(`[data-tab="${name}"]`).click();

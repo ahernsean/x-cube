@@ -89,6 +89,12 @@ export const GUIDE_PATHS = { circleLift: 0.4, arrowDepth: 0.2 };
 
 /** The path functions, made with three.js's math: the page's copy, or the package in the tests. */
 export function guidePaths(THREE: typeof Three) {
+  /** Face normals whose direction points toward the fixed camera in Home. */
+  function homeFacingFaces(P: PuzzleDef): Vec3[] {
+    const home = new THREE.Quaternion(...P.views.home);
+    return P.views.faceDirs.filter((normal) => new THREE.Vector3(...normal).applyQuaternion(home).z > 1e-6);
+  }
+
   /**
    * The way a plain circle lifts off its sticker: the sticker's facing, square to the turn's
    * axis, so the whole circle stays in one plane across the axis, in its layer (a tipped Axis
@@ -539,7 +545,7 @@ export function guidePaths(THREE: typeof Three) {
   /**
    * One path per piece a step moves, following the same face as the piece changes pose: of
    * its stickers, the one whose route clears the puzzle with the shortest path, favoring a
-   * little one that starts and ends on the faces the Home view shows (up, front, right).
+   * little one that starts and ends on the faces the puzzle's Home view shows.
    */
   function stickerPaths(st: State, step: SolveStep): StickerPath[] {
     const P = st.puzzle;
@@ -547,7 +553,7 @@ export function guidePaths(THREE: typeof Three) {
     // Each turn has one neutral arrow instead, around the face of the layer it turns.
     if (step.stage === "parity") return step.turns.flatMap((turn) => layerArrow(st, turn));
     const { after, pieces } = guideMotion(st, step);
-    const shown = [DIRS[2], DIRS[4], DIRS[0]];
+    const shown = homeFacingFaces(P);
     const solids = P.gridFaces ? undefined : guideSolids(st);
     const homeWeight = (normal: Vec3) => Math.max(0, ...shown.map((v) => dot(v, normal)));
     const out: StickerPath[] = [];
@@ -610,5 +616,5 @@ export function guidePaths(THREE: typeof Three) {
     return out;
   }
 
-  return { attached, circleLift, guideFace, guideSolids, oriQuaternion, singleTurnSpins, stickerFace, stickerPaths };
+  return { attached, circleLift, guideFace, guideSolids, homeFacingFaces, oriQuaternion, singleTurnSpins, stickerFace, stickerPaths };
 }

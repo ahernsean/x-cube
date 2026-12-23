@@ -28,6 +28,7 @@ import { GUIDE_PATHS, guidePaths, turnAngle as turnAngleOf, type GuideFace, type
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
+import { axisQuat, type ViewOrientation as Quat } from "../core/views.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
@@ -112,31 +113,15 @@ function prepareVolumePieces() {
 }
 
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
-// Preset views are orientations of the pivot. "Home" is the three-quarter view.
-type Quat = [number, number, number, number]; // x, y, z, w
-const axisQuat = (ax: number, ay: number, az: number, angle: number): Quat => {
-  const s = Math.sin(angle / 2);
-  return [ax * s, ay * s, az * s, Math.cos(angle / 2)];
-};
-const qmul = (a: Quat, b: Quat): Quat => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-];
-const HALF = Math.PI / 2;
-// Side views tip the top toward you by 16.6 degrees (from the owner's saved "Front" view).
-const SIDE_TILT = 0.29;
-const tilted = (yaw: number): Quat => qmul(axisQuat(1, 0, 0, SIDE_TILT), axisQuat(0, 1, 0, yaw));
-export const VIEWS: Record<string, Quat> = {
-  home: qmul(axisQuat(1, 0, 0, 0.5), axisQuat(0, 1, 0, -0.62)),
-  front: tilted(0),
-  back: tilted(Math.PI),
-  left: tilted(HALF),
-  right: tilted(-HALF),
-  top: axisQuat(1, 0, 0, HALF),
-  bottom: axisQuat(1, 0, 0, -HALF),
-};
+function presetQuaternions() {
+  return [P.views.home, ...P.views.buttons.map((view) => view.orientation)].map((q) => new THREE.Quaternion(...q));
+}
+
+function lookAtFace(direction: Vec3) {
+  const view = P.views.buttons.find(({ face }) => face && dot(face, direction) > 1 - 1e-6);
+  if (view) goToView(view.orientation);
+}
+
 /** The view turning: to `to`, or, with `spin`, that many radians about the screen's vertical axis and back where it began. */
 let tween: { from: any; to: any; start: number; ms: number; spin?: number } | null = null;
 
@@ -388,8 +373,7 @@ function initScene(canvas: HTMLCanvasElement) {
   scene.add(key);
   keyLight = key;
   pivot = new THREE.Group();
-  const h = VIEWS.home;
-  pivot.quaternion.set(h[0], h[1], h[2], h[3]);
+  pivot.quaternion.set(...P.views.home);
   scene.add(pivot);
   camera.position.set(0, 0, 13.5);
   camera.lookAt(0, 0, 0);
@@ -1447,7 +1431,6 @@ function resize() {
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
 const COMPASS_FACES = ["R", "L", "U", "D", "F", "B"];
 const COMPASS_NAMES = ["Right", "Left", "Up", "Down", "Front", "Back"];
-const FACE_VIEW = ["right", "left", "top", "bottom", "front", "back"];
 
 /**
  * The edge labels spell out their faces' names ("Back" for B) once the puzzle has gone
@@ -2009,8 +1992,8 @@ function auditTurns(plan: AuditPlan) {
 
 /** Screen-vertical sweeps for the drawing audit, starting and ending at Home. */
 function auditRocking(plan: AuditPlan) {
-  const home = new THREE.Quaternion(...VIEWS.home);
-  const turned = (angle: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle).multiply(home);
+  const home = new THREE.Quaternion(...P.views.home);
+  const turned = (angle: number) => new THREE.Quaternion().setFromAxisAngle(SCREEN_UP, angle).multiply(home);
   const sweeps = Array.from({ length: plan.rocks }, (_, i) => turned(i % 2 ? -AUDIT_ROCK : AUDIT_ROCK)).concat(home);
   let next = 0;
   // A sweep that ends starts the next one in the same frame, so the view never rests.
@@ -2086,7 +2069,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       applyTurns(position, parseAlg(AUDIT_SCRAMBLE, puzzle));
       setBase(position, "Timing audit");
       tween = zoomTween = null;
-      pivot.quaternion.set(...VIEWS.home);
+      pivot.quaternion.set(...P.views.home);
       setViewZoom(AUDIT_ZOOM);
       // The first drawing of a puzzle prepares its materials: frame() draws it, under the busy notice.
       while (busy) await nextFrame();
@@ -2806,7 +2789,7 @@ function bindOrbit(el: HTMLElement) {
         tap && tap.ok && e.type === "pointerup" && now - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < SWIPE_PX;
       if (isTap && label) {
         const d = Number(label.id.replace("compass-", ""));
-        if (Number.isInteger(d)) goToView(VIEWS[FACE_VIEW[d]]);
+        if (DIRS[d]) lookAtFace(DIRS[d]);
         lastTap = null;
       } else if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
       else if (isTap && edit) {
@@ -5337,7 +5320,23 @@ function buildMoveButtons() {
   centerAxisLetters();
 }
 
+function buildViewButtons() {
+  const makeButton = (id: string, label: string, orientation: Quat) => {
+    const button = document.createElement("button");
+    button.className = "btn small";
+    button.dataset.view = id;
+    button.textContent = label;
+    button.addEventListener("click", () => goToView(orientation));
+    return button;
+  };
+  $("views").replaceChildren(
+    makeButton("home", "Home", P.views.home),
+    ...P.views.buttons.map(({ id, label, orientation }) => makeButton(id, label, orientation)),
+  );
+}
+
 function updatePuzzleControls() {
+  buildViewButtons();
   buildMoveButtons();
   const outer = P.moves.some((move) => move.needsFull);
   const palette = document.querySelector<HTMLElement>(".palette")!;
@@ -5440,7 +5439,7 @@ function bindUI() {
   document.fonts?.ready.then(() => centerAxisLetters());
   document.fonts?.addEventListener?.("loadingdone", () => centerAxisLetters());
   $("zoom-reset").addEventListener("click", () => resetViewZoom());
-  $("guide-show").addEventListener("click", () => ($("guide-show").textContent === "Home" ? goToView(VIEWS.home) : showGuide()));
+  $("guide-show").addEventListener("click", () => ($("guide-show").textContent === "Home" ? goToView(P.views.home) : showGuide()));
   bindViewTools();
   recordTaps();
   $("edit-start").addEventListener("click", () => endingSolve(() => startEdit()));
@@ -5608,18 +5607,12 @@ function bindUI() {
   // for an alert): the dialog gives a small shake, to show where the answer goes.
   $("modal-backdrop").addEventListener("click", nudgeDialog);
   $("alg").addEventListener("input", () => render());
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]"))
-    b.addEventListener("click", () => {
-      const name = b.dataset.view!;
-      const q = VIEWS[name];
-      if (q) goToView(q);
-    });
   // Keyboard activation turns the view; pointer taps and drags are handled by bindOrbit.
   for (const el of document.querySelectorAll<HTMLElement>(".cmp"))
     el.addEventListener("click", (e) => {
       if (e.detail !== 0) return;
       const d = Number(el.id.replace("compass-", ""));
-      if (Number.isInteger(d)) goToView(VIEWS[FACE_VIEW[d]]);
+      if (DIRS[d]) lookAtFace(DIRS[d]);
     });
   $("speed").addEventListener("input", (e) => {
     speedMs = speedFromSlider(Number((e.target as HTMLInputElement).value));
@@ -6133,7 +6126,7 @@ function nextPlacementSpot() {
 function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = [], solids = placedFaces): any {
   const faces = slots.flatMap((s) => solids[s].filter((f, i) => f.sticker &&
     (!marks.length || marks.some((m) => m.slot === s && m.face === i))).map((f) => [s, f] as const));
-  const views = [pivot.quaternion.clone(), ...Object.values(VIEWS).map((q) => new THREE.Quaternion(...q))];
+  const views = [pivot.quaternion.clone(), ...presetQuaternions()];
   for (const s of slots) views.push(lookFrom(new THREE.Vector3(...P.slotPos[s])));
   for (const [, f] of faces) views.push(lookFrom(new THREE.Vector3(...f.normal)));
   let best = views[0], highest = -1;
@@ -7248,7 +7241,7 @@ function nextLostQuestion() {
     l.phase = "confirm";
     showCandidate(l.cands[0]);
     resetViewZoom();
-    goToView(VIEWS.home); // the whole puzzle, to compare with theirs
+    goToView(P.views.home); // the whole puzzle, to compare with theirs
   }
   placeLostMarker();
 }
@@ -7851,8 +7844,7 @@ function updateShowTarget() {
 function updateShowButton() {
   const btn = $("guide-show") as HTMLButtonElement;
   const there = showStepIdle();
-  const h = VIEWS.home;
-  const homeIsIt = !!showTarget && Math.abs(showTarget.dot(new THREE.Quaternion(h[0], h[1], h[2], h[3]))) > 0.9999;
+  const homeIsIt = !!showTarget && Math.abs(showTarget.dot(new THREE.Quaternion(...P.views.home))) > 0.9999;
   const label = there && !homeIsIt ? "Home" : "Show step";
   if (btn.textContent !== label) btn.textContent = label;
   btn.title = label === "Home" ? "Rotate the view back to Home" : "Rotate the view to where this step's paths begin and end";
@@ -9776,7 +9768,7 @@ function bestView(st: State, faces: [number, number][], sides = false): any {
 
 function bestFaceView(normals: Vec3[], score: () => number) {
   const dirs = [...new Map(normals.map((v) => [v.map((n) => Math.round(n * 1e8)).join(), v])).values()];
-  const candidates: any[] = Object.values(VIEWS).map((q) => new THREE.Quaternion(q[0], q[1], q[2], q[3]));
+  const candidates = presetQuaternions();
   const add = (v: any) => { if (v.lengthSq() > 1e-6) candidates.push(lookFrom(v)); };
   // Try all combinations for a small set of sides. For more directions try pairs
   // and the overall direction, so the work stays bounded.
@@ -10584,7 +10576,7 @@ function installProbe() {
     faultTwist(slot: string, face: string) {
       const g = meshes[app.current.occ[slotByName(slot)]];
       const a = DIRS[COMPASS_FACES.indexOf(face)];
-      g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(a[0], a[1], a[2]), HALF));
+      g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(a[0], a[1], a[2]), Math.PI / 2));
     },
     resync: () => syncMeshes(app.current),
     /** Milliseconds per quarter turn, as the speed slider sets it. */

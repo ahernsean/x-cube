@@ -20,16 +20,22 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   After the first frame and a quiet spell, shader warm-up prepares one material per idle
   slice using the same mesh factories and output targets as the views. Input and motion
   postpone the next slice. Flat opens its WebGL renderer on demand or during warm-up.
-- **Views:** Home (three-quarter), Front, Back, Left, Right, Up, Down. The side views tip
-  the top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
-  Home aligns with the turn axes, so the purple and white center is up when solved.
+- **Views** come from `PuzzleDef.views`, which supplies Home, the ordered presets, and the face
+  directions in the puzzle's frame. The guide favors paths that begin and end on faces
+  whose directions point toward the camera in Home. The cubes share Home (three-quarter),
+  Front, Back, Left, Right, Up and Down (`src/core/views.ts`). Their side views tip the
+  top 16.6 degrees toward the viewer (from the owner's saved view). On the Axis Cube,
+  the view directions follow the turn axes, so the purple and white center is up when
+  solved. The solve celebration and the timing audit's rocking sweep about the screen's
+  vertical axis.
   Camera distance fits a sphere around the solved pieces in every view, leaving 20 CSS
   pixels for glow. Labels and corner controls can overlap the puzzle. Pinch changes
   `camera.zoom` from 0.5 to 6 without moving the camera (6 so the owner can look closely at the drawing); Home and edge labels keep it.
   Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
 - **Edge labels:** the six face letters, each placed where that face's axis, as projected on
-  screen, meets the edge of the 3D view; tapping one turns the view to that face, and
-  dragging from one follows the same swipe and tumble gestures as the view. Their
+  screen, meets the edge of the 3D view. Tapping one uses the puzzle's preset for
+  that face direction, and dragging from one follows the same swipe and tumble
+  gestures as the view. Their
   translucent pills blur the backdrop where supported; labels pointing away are fainter. Beside
   each letter, an arrow in the color of that face's center points the way the face's axis
   points on screen, shorter as the axis turns toward or away from the viewer, and drawn in
