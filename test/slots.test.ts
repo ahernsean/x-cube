@@ -7,7 +7,7 @@ import { gridOf } from "../src/core/grid.ts";
 import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts";
 import { centerChoices, centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
-import { formatAlg, parseAlg } from "../src/core/notation.ts";
+import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
 import { AXIS_CUBE, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, centerOnAxis, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
@@ -23,7 +23,7 @@ function fingerprint(P: PuzzleDef): string {
     slotPos: P.slotPos,
     names: P.slotPos.map((_, s) => P.slotName(s)),
     pieces: P.pieces.map((c) => ({ id: c.id, home: c.home, kind: c.kind, outward: c.outward, name: c.name, faces: c.faces, stickers: c.stickers })),
-    moves: P.moves,
+    moves: P.moves.map(({ description, notationOrder, turnPadGroup, ...move }) => move),
     turnTables: P.turnTables.map((t) => ({ from: [...t.from], to: [...t.to], rot: t.rot })),
     turnOffsets: P.turnOffsets,
     moveByName: [...P.moveByName],
@@ -42,7 +42,7 @@ function fingerprint(P: PuzzleDef): string {
 test("puzzle: slots, pieces, turn tables and grid tables are unchanged for every puzzle", () => {
   assert.deepEqual(
     { xcube: fingerprint(XCUBE), cube3: fingerprint(CUBE3), axis: fingerprint(AXIS_CUBE) },
-    { xcube: "998ea3d3cb5dd5d4", cube3: "cdb073e3ade160a4", axis: "729b33b81f86aac7" },
+    { xcube: "67f812500beda92c", cube3: "12564c7d49b35796", axis: "ae0090b1720a02f1" },
   );
 });
 
@@ -124,7 +124,7 @@ test("puzzle: a slot list builds with slotAt over its bounding box, and refuses 
 });
 
 test("puzzle: a turn that takes a slot where there is none names the move and the position", () => {
-  const turn: MoveSpec = { name: "T", kind: "inner", axis: [0, 0, 1], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" };
+  const turn: MoveSpec = { name: "T", kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis: [0, 0, 1], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" };
   assert.throws(() => fromPositions("lopsided", [[1, 0, 0], [0, 1, 0], [-1, 0, 0]], [turn]), /lopsided: move T takes slot -1,0,0 to \(0, -1, 0\), which is not a slot/);
 });
 
@@ -140,8 +140,8 @@ const vertexTurns = VERTICES.flatMap((v, i): MoveSpec[] => {
   // The layer tests read the dot product with the vertex itself: sqrt(3) times c along it.
   const alongVertex = (c: number) => sign * c * Math.sqrt(3);
   return [
-    { name: `V${i}`, kind: "inner", axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 0, layerOrder: 0, description: "vertex layer" },
-    { name: `T${i}`, kind: "outer", axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 5, layerOrder: 1, description: "tip" },
+    { name: `V${i}`, kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 0, layerOrder: 0, description: "vertex layer" },
+    { name: `T${i}`, kind: "outer", turnPadGroup: { id: "tip", label: "Tips" }, axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 5, layerOrder: 1, description: "tip" },
   ];
 });
 const tetraSlots: Vec3[] = [
@@ -150,6 +150,22 @@ const tetraSlots: Vec3[] = [
   [2, 0, 0], [-2, 0, 0], [0, 2, 0], [0, -2, 0], [0, 0, 2], [0, 0, -2],
 ];
 const TETRA: PuzzleDef = { ...CUBE3, ...fromPositions("tetra", tetraSlots, vertexTurns, true), turnButtons: vertexTurns.map((m) => m.name) };
+
+test("notation: order-three moves supply the help rows without a half turn", () => {
+  const puzzle = {
+    ...TETRA,
+    moves: TETRA.moves.map((move) => ({ ...move, description: move.kind === "inner" ? "A layer." : "A tip." })),
+    notationNote: "This puzzle uses turns of 120 degrees.",
+  };
+  const { rows, note } = notationHelp(puzzle);
+  assert.deepEqual(rows.slice(0, 2), [
+    { notation: puzzle.moves.filter((move) => move.kind === "inner").map((move) => move.name).join(" "), meaning: "A layer." },
+    { notation: puzzle.moves.filter((move) => move.kind !== "inner").map((move) => move.name).join(" "), meaning: "A tip." },
+  ]);
+  assert.equal(rows[2].meaning, "′ is counterclockwise.");
+  assert.doesNotMatch(rows.map((row) => row.meaning).join(" "), /half turn/);
+  assert.equal(note, puzzle.notationNote);
+});
 
 test("lost: a tetrahedral symmetry is accepted even when its first turn is not a symmetry", () => {
   const puzzle = { ...CUBE3, symmetries: TETRA.symmetries };
@@ -310,7 +326,6 @@ test("puzzle: the Pyraminx's turns reach 75,582,720 positions", () => {
   assert.equal(groupOrder(gens), 75_582_720n);
 });
 
-
 test("centers: slot rays match a grid walk through turns on every cube puzzle", () => {
   for (const P of PUZZLES) {
     const st = State.solved(P);
@@ -340,12 +355,10 @@ test("centers: a slot ray works without a cubic grid", () => {
   assert.doesNotThrow(() => centerOnAxis(st, 0));
 });
 
-
 test("puzzle: a gridless puzzle supplies its own landmark", () => {
   const P = { ...TETRA, landmarkDirs: [[1, 1, 1]] as Vec3[], landmark: (st: State, i: number) => ({ slot: 0, piece: st.puzzle.pieces[st.occ[0]], colors: ["W" as const] }) };
   assert.deepEqual(P.landmark(State.solved(P), 0)?.colors, ["W"]);
 });
-
 
 test("puzzle: cube grips name up, front and right for every current puzzle", () => {
   for (const P of PUZZLES) {
@@ -381,7 +394,7 @@ test("lost: a half-turn hold uses z2", () => {
 test("lost: a four-direction landmark offers every valid second direction", () => {
   const colors = ["W", "Y", "G", "B"] as const;
   const P: PuzzleDef = {
-    ...TETRA, landmarkDirs: VERTICES, centerLabels: "two-color",
+    ...TETRA, landmarkDirs: VERTICES, landmarkColors: "two-color",
     grips: [{ directions: [
       { direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: [0, -2, 1] },
       { direction: 1, word: "front", question: "faces you", position: "in front", view: [0, 0, 2] },

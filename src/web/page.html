@@ -357,8 +357,7 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .mods button { font: 600 15px var(--f-mono); padding: 6px 14px; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; min-height: 38px; }
 .mods button.sel { background: var(--accent); color: var(--accent-ink); }
 .pad { display: grid; gap: 10px; margin-top: 10px; }
-#outer-turns[hidden], #outer-grid[hidden], #shape-chip[hidden] { display: none; }
-.pad-group[hidden] { display: none; }
+#outer-grid[hidden], #shape-chip[hidden] { display: none; }
 .pad-group { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; }
 .pad-label { font-family: var(--f-display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 13px; color: var(--muted); }
 .pad-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -668,7 +667,7 @@ details[open] summary { margin-bottom: 8px; }
         <label class="keep" for="bump-map"><input type="checkbox" id="bump-map"> Bump map</label>
         <label class="keep" for="local-reflections"><input type="checkbox" id="local-reflections"> Reflections</label>
       </div>
-      <div class="compass" role="group" aria-label="Look at a face">
+      <div class="compass" id="compass" role="group" aria-label="Look at a face">
         <button class="cmp" id="compass-0"></button>
         <button class="cmp" id="compass-1"></button>
         <button class="cmp" id="compass-2"></button>
@@ -773,16 +772,7 @@ details[open] summary { margin-bottom: 8px; }
           </div>
         </div>
       </div>
-      <div class="pad">
-        <div class="pad-group" id="face-turns"><span class="pad-label" id="face-turn-label">Inner</span><div class="pad-keys" id="face-keys"></div></div>
-        <div class="pad-group" id="outer-turns"><span class="pad-label">Outer</span><div class="pad-keys" id="outer-keys"></div></div>
-        <div class="pad-group" id="slice-turns"><span class="pad-label">Slices</span><div class="pad-keys" id="slice-keys">
-          <span class="pad-note" id="slice-note"></span>
-        </div></div>
-        <div class="pad-group" id="rotation-turns"><span class="pad-label">Rotate</span><div class="pad-keys" id="rotation-keys">
-          <span class="pad-note" id="rotate-note"></span>
-        </div></div>
-      </div>
+      <div class="pad" id="turn-pad"></div>
       <div class="alg-row add-turns">
         <span class="field"><input type="text" id="alg" placeholder="(R U2)5 or [R, U]" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Turns to add"><button class="field-clear" type="button" aria-label="Clear the turns typed">×</button></span>
         <button class="btn primary" id="load" title="Add the turns at the current step, then play them with ▶ or step through them">Load</button>

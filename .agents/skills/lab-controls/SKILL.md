@@ -143,10 +143,12 @@ every operation, on every puzzle and device, including work that blocks the page
   list says "Shuffling…" while they play), which would give the way back away (the probe's
   `shuffleTurns` has them for the tests).
 - **Turn buttons:** built from the selected puzzle's `turnButtons` (its offered turns, in
-  the order shown), grouped into face or inner, outer, slices and rotations, and rebuilt when
-  the puzzle changes. Slice and rotation marks use each turn's axis, and the notes beside
-  them ("M turns like L") name the inner turn with the same axis and direction (`turnsLike`). Tap for the shown turn; long press flips it to the inverse (U to U');
-  slide off to cancel. A finger hides the button it holds, so while a finger (not a mouse)
+  order), and each move's `turnPadGroup`. Groups appear in the order their first buttons
+  occur. The group supplies its label, dashed styling for turns that can be refused, and
+  any axis mark. The notes beside marked groups ("M turns like L") name the inner turn
+  with the same axis and direction (`turnsLike`). The pad is rebuilt when the puzzle changes.
+  Tap for the shown turn. Long press flips it to the inverse (U to U'), and sliding off
+  cancels the turn. A finger hides the button it holds, so while a finger (not a mouse)
   holds one, a **press tip** above it shows the turn a release will make, in the highlight
   once flipped (`pressTip`), as a phone keyboard shows the key under the thumb (the owner
   couldn't see the flip on a phone). As on that keyboard, the key itself is highlighted
@@ -194,13 +196,14 @@ every operation, on every puzzle and device, including work that blocks the page
   adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
   The CLI's `encode` command reports whether the puzzle is in its home shape.
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
-  center colors up, toward you and on your right as they are now (slice turns move the side
-  centers). Tell the owner how to hold the cube from it, never from the solved colors.
+  landmark colors up, toward you and on your right as they are now (slice turns move the side
+  centers). The six edge labels appear when the definition enables `edgeLabels`. Tell the owner how to hold the cube from it, never from the solved colors.
   The Axis Cube names both colors of each center, as in "Hold: purple and white up,
   green and white front, green and purple right". These names can wrap on narrow screens.
 - **Notation help:** the Turn panel's ⓘ, beside its heading, opens a panel over the turn
-  buttons with how turns are written on the puzzle shown (`notationHelp`), and which of it
-  is the WCA's standard notation and which isn't.
+  buttons with rows from the offered moves' names and descriptions (`notationHelp`). Moves
+  of one kind with the same description share a row. The definition supplies the standards
+  note, and the half-turn example appears when an offered move has order four.
 - **Turn field:** in the Turn panel, under the turn buttons. Load adds the typed turns at
   the current step (replacing any after it) and empties the field, so the turn list is the
   one record of the turns. Edit puts the whole turn list in the field and Load reads Update:

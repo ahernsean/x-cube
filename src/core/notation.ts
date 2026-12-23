@@ -14,7 +14,7 @@
 // 3x3x3 has no r, and writes a wide turn Rw or 2Rw. A name is matched longest first, so Rw
 // is one turn. A name may start with a digit (2Rw): a count is read only right after a turn.
 
-import { invertTurns, turnName, type PuzzleDef, type Turn } from "./puzzle.ts";
+import { invertTurns, turnName, type MoveDef, type PuzzleDef, type Turn } from "./puzzle.ts";
 
 export class ParseError extends Error {
   pos: number;
@@ -185,47 +185,50 @@ export interface NotationRow {
 }
 
 /**
- * For each offered turn of a kind (slices, rotations), in the Turn panel's order, the
+ * For each offered turn in a turn pad group, in the Turn panel's order, the
  * offered inner turn it turns like: the same axis, the same way. Turns with no such inner
  * turn are left out.
  */
-export function turnsLike(puzzle: PuzzleDef, kind: "slice" | "rotation"): [string, string][] {
+export function turnsLike(puzzle: PuzzleDef, group: string): [string, string][] {
   const offered = puzzle.turnButtons.map((name) => puzzle.moves[puzzle.moveByName.get(name)!]);
   const pairs: [string, string][] = [];
   for (const move of offered) {
-    if (move.kind !== kind) continue;
+    if (move.turnPadGroup.id !== group) continue;
     const like = offered.find((m) => m.kind === "inner" && m.axis.every((v, i) => Math.abs(v * m.ccw - move.axis[i] * move.ccw) < 1e-9) && m.order === move.order);
     if (like) pairs.push([move.name, like.name]);
   }
   return pairs;
 }
 
-/**
- * The notation a puzzle offers, for the Lab's help (moves read only when typed, as the
- * 3x3x3's wide turns, are left out) (user-facing wording, WORDING.md), and a
- * note on which of it is the WCA's standard (WCA Regulations, Article 12) and which isn't.
- */
+/** The notation the puzzle offers, with examples and its own notation note. */
 export function notationHelp(puzzle: PuzzleDef): { rows: NotationRow[]; note: string } {
-  const has = (n: string) => puzzle.moveByName.has(n);
-  const rows: NotationRow[] = [];
-  if (has("r") && puzzle.moves[puzzle.moveByName.get("r")!].kind === "outer") {
-    rows.push({ notation: "R L U D F B", meaning: "A side's layer of the 3x3x3 inside, with everything beyond it on that side. Clockwise, looking at that side." });
-    rows.push({ notation: "r l u d f b", meaning: "An extension alone. Only when it has all 9 pieces." });
-  } else if (puzzle.centerLabels === "two-color") {
-    rows.push({ notation: "R L U D F B", meaning: "One layer, named for its two-color center. Clockwise, looking along that center's turn axis." });
-  } else {
-    rows.push({ notation: "R L U D F B", meaning: "One side's layer, clockwise, looking at that side." });
+  const offered = puzzle.moves.filter((move) => !move.typedOnly);
+  const byKind = new Map<MoveDef["kind"], MoveDef[]>();
+  for (const move of offered) {
+    if (!byKind.has(move.kind)) byKind.set(move.kind, []);
+    byKind.get(move.kind)!.push(move);
   }
-  if (has("E")) rows.push({ notation: "E", meaning: "The horizontal middle slice, turned like D." });
-  if (has("M")) rows.push({ notation: "M", meaning: "The middle slice between L and R, turned like L." });
-  if (has("S")) rows.push({ notation: "S", meaning: "The middle slice between F and B, turned like F." });
-  rows.push({ notation: "x y z", meaning: "The whole puzzle, rotated like R, U and F." });
-  rows.push({ notation: "R′  R2", meaning: "′ is counterclockwise, 2 a half turn." });
-  rows.push({ notation: "(R U)3  (R U)′", meaning: "A group repeated, or undone: its turns in reverse order, each the other way." });
+  const rows: NotationRow[] = [];
+  for (const moves of byKind.values()) {
+    moves.sort((a, b) => (a.notationOrder ?? 0) - (b.notationOrder ?? 0));
+    const byDescription = new Map<string, string[]>();
+    for (const move of moves) {
+      if (!byDescription.has(move.description)) byDescription.set(move.description, []);
+      byDescription.get(move.description)!.push(move.name);
+    }
+    for (const [meaning, names] of byDescription) rows.push({ notation: names.join(" "), meaning });
+  }
+
+  const [firstMove, nextMove] = offered;
+  const first = firstMove?.name ?? "A";
+  const half = offered.find((move) => move.order === 4);
+  rows.push(half
+    ? { notation: `${first}′  ${half.name}2`, meaning: "′ is counterclockwise, 2 a half turn." }
+    : { notation: `${first}′`, meaning: "′ is counterclockwise." });
+  const groupSecond = offered.find((move) => move.kind === firstMove.kind &&
+    move.axis.some((component, axis) => component !== firstMove.axis[axis]))?.name ?? nextMove?.name ?? first;
+  const example = `(${first} ${groupSecond})`;
+  rows.push({ notation: `${example}3  ${example}′`, meaning: "A group repeated, or undone: its turns in reverse order, each the other way." });
   rows.push({ notation: "[A, B]  [A: B]", meaning: "A B A′ B′, and A B A′." });
-  const outer = puzzle.moves.some((m) => m.needsFull);
-  const wca =
-    "R L U D F B, x y z, ′ and 2 are the WCA's notation (WCA Regulations, Article 12). M, E and S are not in the Regulations; they are the usual names for the middle slices." +
-    (outer ? " No standard covers the X-Cube's extensions, so r l u d f b are the Lab's own." : "");
-  return { rows, note: wca };
+  return { rows, note: puzzle.notationNote ?? "" };
 }

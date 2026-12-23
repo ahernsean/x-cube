@@ -11,10 +11,14 @@ symmetries. Piece orientations remain indices into all 24 rotations, even when a
 has fewer symmetries. Products and inverses of symmetries are symmetries.
 `PuzzleDef.symmetryTurns` names every slot symmetry once with whole-puzzle moves in
 preference order. `landmarkDirs` and `landmark(st, i)` name directions by pieces and
-their ordered colors; `grips` lists every Hold line direction and word, with Lost?'s
+their ordered colors. `landmarkNoun` names the reference piece in Lost?, and
+`landmarkColors` distinguishes single-color landmarks from landmarks that use a pair of
+colors. `edgeLabels` enables the six cube-direction labels. `grips` lists every Hold line
+direction and word, with Lost?'s
 question wording, picture position and view for the first two. The three
 cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid
-supplies its own landmarks, grip and rotation moves.
+supplies its own landmarks, grip and rotation moves. Each move's `turnPadGroup` gives
+its row in the Lab, with its own label and styling.
 
 - **Outer turns never change the shape.**
 - **Outward-color rule:** an outer piece always shows the same color facing outward

@@ -34,12 +34,16 @@ callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
    `AXIS_CUBE` spreads `CUBE3`.
 2. Fill in what is the puzzle's own: `id`, `name`, `colors`, `opposites`, `faceColor`,
    `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView`,
-   `editableShape`, `centerLabels` and `turnButtons`. Supply `landmarkDirs` and
+   `editableShape`, `edgeLabels` and `turnButtons`. Set `landmarkNoun` to the word used in
+   Lost? and `landmarkColors` to the landmark color style. Supply `landmarkDirs` and
    `landmark(st, i)` for the parts naming each direction, `grips` for every Hold line
    direction and its word (the first two also give Lost?'s question and camera view),
    and `symmetryTurns` for one preferred sequence of its
    own rotation moves per slot symmetry. Pieces cut from a solid get their
    faces from `src/core/polyhedron.ts`, as the Axis Cube's come from `axisPieceFaces`.
+   Give each move a `turnPadGroup` with a shared id and label for the moves in one row.
+   The pad follows first appearance in `turnButtons`; the group supplies any dashed border
+   or axis marks.
 3. Add it to `PUZZLES`. The picker, the CLI's `--puzzle`, the state-code reader, the timing
    audit and the tests that loop over every puzzle pick it up from there.
 4. Add any new color to `COLORS` (`COLOR_NAME` follows from it).
@@ -65,8 +69,8 @@ puzzle, so a puzzle can arrive before all of them.
   reachability from `fixedOrbitReachability` (`src/core/edit-reachability.ts`) for a
   fixed-grid puzzle.
 - **Notation help:** `notationHelp` in `src/core/notation.ts` chooses its rows from the
-  puzzle's moves and traits. Make sure the puzzle's turns are described, in WCA terms where
-  the WCA has them: Article 12 of the [WCA Regulations](https://www.worldcubeassociation.org/regulations/full)
+  offered moves. Give moves of the same kind a shared `description` when they belong on
+  one row. Write the standards note in `notationNote`, in WCA terms where the WCA has them: Article 12 of the [WCA Regulations](https://www.worldcubeassociation.org/regulations/full)
   gives the notation for each event's puzzle (12e for the Pyraminx), and Article 4 how each
   is held to scramble. The website is hard for a fetching tool to read; the same text is in
   the [regulations' source](https://raw.githubusercontent.com/thewca/wca-regulations/official/wca-regulations.md).
