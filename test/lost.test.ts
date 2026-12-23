@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
-import { ROTATIONS, matVec } from "../src/core/geometry.ts";
+import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, shapeChoices, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
@@ -22,6 +22,50 @@ test("lost: centers and questions follow the puzzle's faces", () => {
     assert.equal(puzzle.slotPos.some((_, s) => canBeEmpty(puzzle, s)), puzzle.moves.some((m) => !!m.needsFull));
   }
   assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
+});
+
+test("lost: reordering landmarks keeps the interview questions and their center colors", () => {
+  const order = [4, 2, 5, 0, 3, 1];
+  const reordered: typeof XCUBE = {
+    ...XCUBE,
+    landmarkDirs: order.map((side) => DIRS[side]),
+    landmark: (st, landmarkIndex) => XCUBE.landmark(st, order[landmarkIndex]),
+    grips: XCUBE.grips.map(({ directions: [up, front, ...rest] }) => ({
+      directions: [
+        { ...up, direction: order.indexOf(up.direction) },
+        { ...front, direction: order.indexOf(front.direction) },
+        ...rest.map((grip) => ({ ...grip, direction: order.indexOf(grip.direction) })),
+      ],
+    })),
+  };
+
+  function interview(puzzle: typeof XCUBE) {
+    const all = slipCandidates(State.solved(puzzle), parseAlg("R U F", puzzle));
+    const truth = all.find((candidate) => candidate.at === 2 && candidate.slip === "skipped")!;
+    const [upGrip, frontGrip] = puzzle.grips[0].directions;
+    const up = centerColor(truth.state, upGrip.direction)!;
+    const front = centerColor(truth.state, frontGrip.direction)!;
+    const expected = holdAs([all[0]], up, front)[0].state;
+    let candidates = holdAs(all, up, front);
+    let previous = null;
+    const questions = [];
+    while (candidates.length > 1) {
+      const question = bestQuestion(candidates, "whole-piece", previous);
+      assert.ok(question);
+      const side = questionSide(puzzle, question);
+      const colors = sideCenterColors(expected, side);
+      const answer = answerOf(truth.state, question)!;
+      assert.ok(colors.length, "the question names the center on its side");
+      questions.push({ question, side, colors, answer });
+      candidates = narrow(candidates, question, answer);
+      previous = question;
+    }
+    assert.equal(candidates[0].state.appearanceKey(), truth.state.appearanceKey());
+    assert.ok(questions.length > 0);
+    return { up, front, choices: [centerChoices(puzzle), centerChoices(puzzle, up)], questions };
+  }
+
+  assert.deepEqual(interview(reordered), interview(XCUBE));
 });
 
 test("lost: matching a hold uses only the puzzle's symmetries", () => {
@@ -69,7 +113,7 @@ test("lost: a nearby spot wins when its question splits the candidates as well",
     return { ...candidate, state };
   }));
   assert.equal(bestQuestion(cands)?.slot, far);
-  const q = bestQuestion(cands, "whole-piece", { kind: "shape", slot: nearby, side: 3 });
+  const q = bestQuestion(cands, "whole-piece", { kind: "shape", slot: nearby, direction: DIRS[3] });
   assert.ok(q);
   assert.equal(q.slot, nearby);
   assert.equal(narrow(cands, q, answerOf(start, q)!).length, 2);

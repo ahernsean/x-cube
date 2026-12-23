@@ -248,6 +248,7 @@ export interface PieceLook {
 }
 
 export interface GripDirection {
+  /** Index into the puzzle's landmarkDirs. */
   direction: number;
   word: string;
 }
@@ -273,13 +274,14 @@ export interface PuzzleDef<K extends string = string> {
   /** Unit-cube grid cells with axis-aligned faces, for direction-indexed helpers. */
   gridFaces: boolean;
   editableShape: boolean;
-  /** Spots where an extension may be absent, and the face that points away from the core. */
+  /** Spots where an extension may be absent, mapped to the outward face index in DIRS. */
   extensionFaces?: ReadonlyMap<number, number>;
   centerLabels: "face" | "two-color";
   landmarkDirs: readonly Vec3[];
   /** Hold labels, with the first two directions used for Lost?'s questions. */
   grips: readonly { directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]] }[];
-  landmark(st: State, i: number): ReturnType<typeof centerOnAxis>;
+  /** Look up the landmark at an index into landmarkDirs. */
+  landmark(st: State, landmarkIndex: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
   numSlots: number;
   /** The cubic grid the slots are on, or null; grid-only code reads it through gridOf (grid.ts). */
@@ -311,6 +313,11 @@ export interface PuzzleDef<K extends string = string> {
   orientedAppearance: Uint16Array;
   scratchOcc: Int16Array;
   scratchOri: Uint8Array;
+}
+
+/** Find the landmark on this direction, or -1 when the puzzle has none there. */
+export function landmarkIndexForDirection(P: PuzzleDef, direction: Vec3): number {
+  return P.landmarkDirs.findIndex((v) => v.every((c, i) => c === direction[i]));
 }
 
 /** Find the existing cube rotation for a right-handed axis-angle rotation. */
