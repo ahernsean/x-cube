@@ -194,8 +194,8 @@ every operation, on every puzzle and device, including work that blocks the page
   adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
   The CLI's `encode` command reports whether the puzzle is in its home shape.
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
-  center colors up, toward you and on your right as they are now (slice turns move the side
-  centers). Tell the owner how to hold the cube from it, never from the solved colors.
+  landmark colors up, toward you and on your right as they are now (slice turns move the side
+  centers). The six edge labels appear when the definition enables `edgeLabels`. Tell the owner how to hold the cube from it, never from the solved colors.
   The Axis Cube names both colors of each center, as in "Hold: purple and white up,
   green and white front, green and purple right". These names can wrap on narrow screens.
 - **Notation help:** the Turn panel's ⓘ, beside its heading, opens a panel over the turn

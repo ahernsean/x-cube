@@ -3106,6 +3106,24 @@ labTest("edge labels: one per face, inside the 3D view; tapping one turns that f
   check(!moved(frontView, labelView) && fxHit?.slot === "Fx", "tapping the F label turns to the Front view, front center in sight");
 });
 
+labTest("edge labels: each listed puzzle keeps its labels and a definition can hide them", async ({ page, probe, settle }) => {
+  const labels = page.locator(".compass .cmp:visible");
+  for (const id of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Right", "Left", "Up", "Down", "Front", "Back"]);
+    const names = await labels.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
+    for (const [i, face] of [..."RLUDFB"].entries()) {
+      if (id === "axis") assert.match(names[i], new RegExp(`^Look along the ${face} axis, \\w+ and \\w+ center$`));
+      else assert.equal(names[i], `Look at the ${face} face`);
+    }
+  }
+  await probe("setLandmarkPresentation", { edgeLabels: false });
+  assert.equal(await labels.count(), 0);
+  await probe("setLandmarkPresentation", { edgeLabels: true });
+  assert.equal(await labels.count(), 6);
+});
+
 /** Wait for the final width and the draw that places the labels at that width. */
 async function waitForCompassWords(page, spelled) {
   await page.waitForFunction((spelled) => {
@@ -6460,6 +6478,14 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
   check(!(await page.$eval("#guide-colors", (b) => b.classList.contains("sel"))), "a second tap turns it off");
 });
 
+async function checkLostLandmarkNoun(probe, text) {
+  assert.match(text, /\bcenter\b/);
+  await probe("setLandmarkPresentation", { landmarkNoun: "axial" });
+  assert.equal((await probe("lost")).text, text.replace(/\bcenter\b/g, "axial"));
+  await probe("setLandmarkPresentation", { landmarkNoun: "center" });
+  assert.equal((await probe("lost")).text, text);
+}
+
 labTest("lost: grid interviews keep their questions, answers and wording", async ({ page, probe, settle, play }) => {
   const expected = { xcube: "28957cff285bf4036bce390fa8bd8d763ca376be77734b41f58f0281bcd0e557", cube3: "b93f7866e38d5e868f9cb3c25fd29e255b3d5a81e374ff6855dbc23787afeafb" };
   for (const puzzle of Object.keys(expected)) {
@@ -6473,6 +6499,7 @@ labTest("lost: grid interviews keep their questions, answers and wording", async
     await settle();
     await page.waitForFunction(() => !document.getElementById("lost").disabled);
     const transcript = [];
+    const checkedWording = new Set();
     for (const pick of [1, 3, 5]) {
       await page.click("#lost");
       await settle();
@@ -6485,6 +6512,10 @@ labTest("lost: grid interviews keep their questions, answers and wording", async
         const { phase, question, answers, text } = await probe("lost");
         const answer = await probe("lostAnswer");
         transcript.push({ phase, question, answers, text, answer });
+        if (/\bcenter\b/.test(text) && !checkedWording.has(phase)) {
+          await checkLostLandmarkNoun(probe, text);
+          checkedWording.add(phase);
+        }
         if (phase === "confirm") break;
         assert.ok(answers.includes(answer), JSON.stringify({ phase, question, answers, text, answer }));
         await page.locator(`#lost-opts [data-lost="${answer}"]`).click();
@@ -6494,6 +6525,7 @@ labTest("lost: grid interviews keep their questions, answers and wording", async
       await page.click(".lost-cancel");
       await settle();
     }
+    assert.deepEqual([...checkedWording].sort(), ["ask", "front", "up"]);
     const digest = createHash("sha256").update(JSON.stringify(transcript)).digest("hex");
     assert.equal(digest, expected[puzzle], puzzle);
   }
@@ -6588,6 +6620,7 @@ labTest("lost: the Axis Cube describes the ring using a visible colored center",
   assert.equal(q.phase, "ask");
   assert.equal((await probe("lostRing"))?.slot, "DB");
   assert.match(q.text, /below the red and yellow center/, "a colored center is used even with a closer gray center");
+  await checkLostLandmarkNoun(probe, q.text);
   await page.click('[data-view="home"]');
   await settle();
   assert.doesNotMatch((await probe("lost")).text, /center/, "the question uses the ring alone when it has no visible colored landmark");
@@ -6626,6 +6659,8 @@ labTest("lost: the Axis Cube names two-color centers and finds a slip from the m
   await reply();
   const top = await probe("lost");
   assert.equal(top.phase, "up-orientation");
+  assert.match(top.text, /^Keep holding your puzzle the same way\. Which picture matches how the \w+ and \w+ center sits on top\?$/);
+  await checkLostLandmarkNoun(probe, top.text);
   assert.ok(top.outlined);
   const canvases = page.locator("#lost-opts .lost-shape canvas");
   assert.equal(await canvases.count(), 4);
@@ -6693,6 +6728,7 @@ labTest("lost: the Axis Cube offers pictures when a slip leaves a center turned"
   const center = await probe("lost");
   assert.equal(center.question, "R?", "the right center itself is marked");
   assert.match(center.text, /Which picture shows how the green and purple center sits/);
+  await checkLostLandmarkNoun(probe, center.text);
   assert.ok(center.outlined);
   const label = page.locator("#lost-center-label");
   assert.ok(await label.isVisible(), "the marked center has a color label while its orientation is unknown");

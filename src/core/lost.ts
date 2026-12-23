@@ -233,7 +233,7 @@ export function centerChoices(P: PuzzleDef, up?: string | null): string[] {
     const name = names[rotatedLandmark(P, inverse, knownUp ? frontLandmark : upLandmark)];
     return name === null ? [] : [name];
   }));
-  if (P.centerLabels === "face") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color] && allowed.has(c));
+  if (P.landmarkColors === "single") return P.colors.filter((c) => c !== up && c !== P.opposites[up as Color] && allowed.has(c));
   return names.filter((c): c is string => c !== null && allowed.has(c));
 }
 

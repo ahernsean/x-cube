@@ -34,7 +34,8 @@ callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
    `AXIS_CUBE` spreads `CUBE3`.
 2. Fill in what is the puzzle's own: `id`, `name`, `colors`, `opposites`, `faceColor`,
    `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView`,
-   `editableShape`, `centerLabels` and `turnButtons`. Supply `landmarkDirs` and
+   `editableShape`, `edgeLabels` and `turnButtons`. Set `landmarkNoun` to the word used in
+   Lost? and `landmarkColors` to the landmark color style. Supply `landmarkDirs` and
    `landmark(st, i)` for the parts naming each direction, `grips` for every Hold line
    direction and its word (the first two also give Lost?'s question and camera view),
    and `symmetryTurns` for one preferred sequence of its

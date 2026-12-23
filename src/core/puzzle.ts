@@ -258,7 +258,7 @@ export interface GripDirection {
 }
 
 export interface GripQuestion extends GripDirection {
-  /** Words after "Which center color" in Lost?. */
+  /** Words after the landmark name or its color in Lost? (for example, "is on top"). */
   question: string;
   /** Where the marked piece sits, in Lost?'s picture question. */
   position: string;
@@ -280,7 +280,13 @@ export interface PuzzleDef<K extends string = string> {
   editableShape: boolean;
   /** Spots where an extension may be absent, mapped to the outward face index in DIRS. */
   extensionFaces?: ReadonlyMap<number, number>;
-  centerLabels: "face" | "two-color";
+  /** Whether the 3D view shows the six edge labels for the cube directions. */
+  edgeLabels: boolean;
+  /** Singular name of a piece that identifies a direction, used in Lost?'s questions. */
+  landmarkNoun: string;
+  /** How Hold and Lost? present landmarks and whether Lost? asks for their orientation. */
+  landmarkColors: "single" | "two-color";
+  /** Directions identified by landmarks, indexed by grips and landmark(). */
   landmarkDirs: readonly Vec3[];
   /** Hold labels, with the first two directions used for Lost?'s questions. */
   grips: readonly { directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]] }[];
@@ -350,7 +356,7 @@ export function rotationOf(puzzle: PuzzleDef, turns: readonly Turn[]): number {
   return turns.reduce((rotation, turn) => ROT_MUL[turnTable(puzzle, turn).rot * NUM_ROT + rotation], 0);
 }
 
-export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "centerLabels" | "turnButtons"> {
+export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "edgeLabels" | "landmarkNoun" | "landmarkColors" | "turnButtons"> {
   const slotPos = spec.slots.map((slot) => slot.pos);
   const numSlots = slotPos.length;
   const slotName = (s: number) => spec.slots[s].name;
@@ -616,7 +622,9 @@ export const XCUBE: PuzzleDef<Kind> = {
     const axis = p.findIndex((c) => Math.abs(c) === gridOf(xCubeGrid).range);
     return axis < 0 ? [] : [[slot, axis * 2 + (p[axis] < 0 ? 1 : 0)]];
   })),
-  centerLabels: "face",
+  edgeLabels: true,
+  landmarkNoun: "center",
+  landmarkColors: "single",
   notationNote: CUBE_NOTATION_NOTE + " No standard covers the X-Cube's extensions, so r l u d f b are the Lab's own.",
   turnButtons: ["U", "D", "F", "B", "L", "R", "f", "b", "l", "r", "u", "d", "M", "E", "S", "x", "y", "z"],
   stateCode: {
@@ -670,7 +678,9 @@ export const CUBE3: PuzzleDef<CubeKind> = {
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
   flatView: true,
   editableShape: false,
-  centerLabels: "face",
+  edgeLabels: true,
+  landmarkNoun: "center",
+  landmarkColors: "single",
   notationNote: CUBE_NOTATION_NOTE,
   turnButtons: ["U", "D", "F", "B", "L", "R", "M", "E", "S", "x", "y", "z"],
   stateCode: {
@@ -700,7 +710,7 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "P", P: "R" },
   flatView: false,
   gridFaces: false,
-  centerLabels: "two-color",
+  landmarkColors: "two-color",
   stateCode: {
     ranking: cube3Ranking,
     // A different remainder distinguishes A2 from C2 even if the prefix is lost.

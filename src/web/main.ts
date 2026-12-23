@@ -1540,6 +1540,7 @@ const COMPASS_HEAD_ON = 0.26; // about 15 degrees from straight at you or away
  * nearly head-on it is a dot in a disc (toward you) or a cross (away), as on a diagram.
  */
 function updateCompass() {
+  if (!P.edgeLabels) return;
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
@@ -1564,7 +1565,7 @@ function updateCompass() {
     const el = document.getElementById(`compass-${d}`);
     if (!el) continue;
     if (refreshText) {
-      const axis = P.centerLabels === "two-color";
+      const axis = P.landmarkColors === "two-color";
       const landmarkIndex = landmarkIndexForDirection(P, DIRS[d]);
       const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
       const fill = a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
@@ -1573,8 +1574,8 @@ function updateCompass() {
         : "";
       el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg><span class="cmp-word"><span class="cmp-key">${COMPASS_FACES[d]}</span><span class="cmp-rest">${COMPASS_NAMES[d].slice(1)}</span></span>`;
       const look = axis ? `Look along the ${COMPASS_FACES[d]} axis` : `Look at the ${COMPASS_FACES[d]} face`;
-      const center = axis && a && b ? `, ${COLOR_NAME[a]} and ${COLOR_NAME[b]} center`
-        : draft && !a ? ", center still needs matching" : "";
+      const center = axis && a && b ? `, ${COLOR_NAME[a]} and ${COLOR_NAME[b]} ${P.landmarkNoun}`
+        : draft && !a ? `, ${P.landmarkNoun} still needs matching` : "";
       el.setAttribute("aria-label", look + center);
     }
     const dir = new THREE.Vector3(DIRS[d][0], DIRS[d][1], DIRS[d][2]).applyQuaternion(pivot.quaternion); // world
@@ -4573,15 +4574,15 @@ function infoHelp(): string[] {
   const gestures = solving
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view and pinch to zoom."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin and pinch to zoom. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
-  const labels = P.centerLabels === "two-color"
-    ? "The labels point along the turn axes and show the two colors of each center. Tap a label to look along that axis."
+  const labels = P.landmarkColors === "two-color"
+    ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun}. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
-  if (!solving) return [gestures, labels];
+  const controls = P.edgeLabels ? [gestures, labels] : [gestures];
+  if (!solving) return controls;
   return [
-    gestures,
-    labels,
+    ...controls,
     "<strong>During a solve step</strong>, only the pieces the step applies to keep their colors; gray ones end the step just as they started, and dark gray ones may end up anywhere. Each colored piece has a path from one of its stickers, in that sticker's color, to where that sticker will be, and a small copy of the piece flies along it. A solid path that ends in a ring: the piece ends up solved. A dashed path: it is passing through and moves again later. A solid path with no ring: a shape or core step moves it, and it is solved later.",
-    'If your puzzle goes another way, tap <span class="ui-name">Lost?</span>. Name the centers on top and facing you, then check the stickers marked by the ring. If pictures appear, choose the one that matches the piece marked by the halo. <span class="ui-name">Undo</span> goes back one answer. <span class="ui-name">Yes</span> loads the turns to get back on track when the puzzles match.',
+    `If your puzzle goes another way, tap <span class="ui-name">Lost?</span>. Name the ${P.landmarkNoun}s on top and facing you, then check the stickers marked by the ring. If pictures appear, choose the one that matches the piece marked by the halo. <span class="ui-name">Undo</span> goes back one answer. <span class="ui-name">Yes</span> loads the turns to get back on track when the puzzles match.`,
   ];
 }
 let infoKey = "";
@@ -5341,7 +5342,8 @@ function updatePuzzleControls() {
     button.addEventListener("click", pick);
     palette.insertBefore(button, shapeTool);
   }
-  $("hold").classList.toggle("axis-hold", P.centerLabels === "two-color");
+  $("compass").hidden = !P.edgeLabels;
+  $("hold").classList.toggle("axis-hold", P.landmarkColors === "two-color");
   $("edit-start").hidden = !EDITOR_RULES.has(P);
   keepPanelInView(() => {
     for (const id of ["guide", "panel-flat"]) {
@@ -5859,7 +5861,7 @@ function drawPieceCards() {
   for (const card of picker.querySelectorAll<HTMLButtonElement>(".placement-card")) {
     const piece = P.pieces[Number(card.dataset.piece)];
     const faces = piece.faces;
-    const gray = shapeQuestion && !(P.centerLabels === "two-color" && piece.kind === "center");
+    const gray = shapeQuestion && !(P.landmarkColors === "two-color" && piece.kind === "center");
     const ori = ROTATIONS[Number(card.dataset.orientation)];
     const rotate = (p: Vec3) => new THREE.Vector3(...matVec(ori, p)).applyQuaternion(axis);
     const image = card.querySelector("canvas")!;
@@ -7020,7 +7022,7 @@ function runLostSearch(work: () => void) {
   if (!busyWork) showBusy("Looking for your puzzle…", work);
 }
 
-function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters = P.centerLabels === "two-color") {
+function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters = P.landmarkColors === "two-color") {
   const g = lostStep();
   if (!g) return;
   resetViewZoom();
@@ -7184,7 +7186,7 @@ function answerLost(a: string) {
     const placement = lostCenterChoices(slot).get(a);
     if (!placement) return;
     const matching = l.cands.filter(({ state }) => state.ori[slot] === placement.ori);
-    if (!matching.length) return giveUpLost("The marked center sits differently in every position I found.");
+    if (!matching.length) return giveUpLost(`The marked ${P.landmarkNoun} sits differently in every position I found.`);
     l.cands = matching;
     showCandidate(matching[0]);
     if (l.phase === "up-orientation") {
@@ -7205,7 +7207,7 @@ function answerLost(a: string) {
       if (!app.current.equals(l.cands[0].state)) showCandidate(l.cands[0]);
       const { slot } = q;
       const id = app.current.occ[slot], ori = app.current.ori[slot];
-      if (P.centerLabels === "two-color" && P.pieces[id]?.kind === "center" &&
+      if (P.landmarkColors === "two-color" && P.pieces[id]?.kind === "center" &&
           l.cands.every(({ state }) => state.occ[slot] === id && state.ori[slot] === ori)) {
         l.centers = [...l.centers, { slot, id, ori }];
       }
@@ -7265,7 +7267,7 @@ const LOST_VIEW_MS_PER_QUARTER = 1600;
 /** Side names indexed in DIRS order. */
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
 
-/** The closest colored center to the mark in the view used for this question. */
+/** The closest colored landmark to the mark in the view used for this question. */
 function lostCenterLandmark(q: Question, view: any): string {
   const known = lostKnown();
   const solids = placedFacesIn(app.current);
@@ -7305,20 +7307,20 @@ function lostCenterLandmark(q: Question, view: any): string {
     : horizontal < 0.65 * vertical ? height
     : vertical < 0.65 * horizontal ? sideways
     : `${height} and ${sideways}`;
-  return `${where} the ${name} center`;
+  return `${where} the ${name} ${P.landmarkNoun}`;
 }
 
 function lostQuestionWords(q: Question): string {
-  if (q.kind === "shape" || P.centerLabels === "two-color" && q.kind === "color") {
+  if (q.kind === "shape" || P.landmarkColors === "two-color" && q.kind === "color") {
     const piece = P.pieces[app.current.occ[q.slot]];
     const name = piece?.kind === "center" ? pieceStickerColors(piece).map((c) => COLOR_NAME[c]).sort().join(" and ") : "";
     const landmark = name ? "" : lostCenterLandmark(q, tween?.to ?? pivot.quaternion);
     if (q.kind === "shape") {
-      if (name) return `Which picture shows how the ${name} center sits on your puzzle?`;
+      if (name) return `Which picture shows how the ${name} ${P.landmarkNoun} sits on your puzzle?`;
       const ask = "Which picture shows how the marked piece sits on your puzzle?";
       return landmark ? `In this view, the halo is ${landmark}. ${ask}` : ask;
     }
-    if (name) return `On your ${name} center, what color is the sticker shown in the ring?`;
+    if (name) return `On your ${name} ${P.landmarkNoun}, what color is the sticker shown in the ring?`;
     const ask = "What color is the sticker at the circled spot on your puzzle?";
     return landmark ? `In this view, the ring is ${landmark}. ${ask}` : ask;
   }
@@ -7328,7 +7330,7 @@ function lostQuestionWords(q: Question): string {
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
   if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
   const article = colors.length > 1 ? "the" : "a";
-  return `Look at your puzzle, not the screen. ${LOST_SIDES[cubeSide]}, the one with ${article} ${name} center, ${ask}`;
+  return `Look at your puzzle, not the screen. ${LOST_SIDES[cubeSide]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
 }
 
 /** What a candidate's slip was, in words. */
@@ -7612,7 +7614,7 @@ function placeLostMarker() {
     group.position.copy(p);
   }
   group.userData.question = q;
-  if (q.kind === "shape" && P.centerLabels === "two-color" && P.pieces[app.current.occ[q.slot]]?.kind === "center") {
+  if (q.kind === "shape" && P.landmarkColors === "two-color" && P.pieces[app.current.occ[q.slot]]?.kind === "center") {
     group.userData.centerSolids = placedFacesIn(app.current);
   }
   lostMarker = group;
@@ -7646,7 +7648,7 @@ function drawLostCenterLabel(canvas: HTMLCanvasElement) {
 
 /** Keep the landmark tied to the view once the person has finished moving it. */
 function updateLostLandmark(view: string) {
-  if (P.centerLabels !== "two-color" || lost?.phase !== "ask" || !lost.question ||
+  if (P.landmarkColors !== "two-color" || lost?.phase !== "ask" || !lost.question ||
       tween || drawingPointers.size || lostLandmarkView === view) return;
   lostLandmarkView = view;
   setText($("lost-q"), lostQuestionWords(lost.question));
@@ -7666,7 +7668,7 @@ function renderLost() {
   lostLandmarkView = "";
   let text = "";
   let answers: string[] = [];
-  const paired = P.centerLabels === "two-color";
+  const paired = P.landmarkColors === "two-color";
   const centerLandmarkIndex = lostCenterLandmarkIndex(l);
   const centerPictures = centerLandmarkIndex !== null && l.question ? lostCenterChoices(l.question.slot) : null;
   if (l.phase === "last") {
@@ -7676,15 +7678,15 @@ function renderLost() {
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
-    text = `${intro}Hold your puzzle as you have been, without turning anything. Which center${paired ? "" : " color"} ${P.grips[0].directions[0].question}?`;
+    text = `${intro}Hold your puzzle as you have been, without turning anything. Which ${P.landmarkNoun}${paired ? "" : " color"} ${P.grips[0].directions[0].question}?`;
     answers = centerChoices(P);
   } else if (l.phase === "front") {
-    text = `Which center${paired ? "" : " color"} ${P.grips[0].directions[1].question}?`;
+    text = `Which ${P.landmarkNoun}${paired ? "" : " color"} ${P.grips[0].directions[1].question}?`;
     answers = centerChoices(P, l.up);
   } else if (centerPictures && l.question) {
     const name = (centerLandmarkIndex === P.grips[0].directions[0].direction ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
     const side = centerLandmarkIndex === P.grips[0].directions[0].direction ? P.grips[0].directions[0].position : P.grips[0].directions[1].position;
-    text = `Keep holding your puzzle the same way. Which picture matches how the ${name} center sits ${side}?`;
+    text = `Keep holding your puzzle the same way. Which picture matches how the ${name} ${P.landmarkNoun} sits ${side}?`;
     answers = [...centerPictures.keys()];
   } else if (l.phase === "ask") {
     const q = l.question!;
@@ -10129,6 +10131,15 @@ function installProbe() {
         else outside++;
       }
       return { inside, outside };
+    },
+    /** Change presentation data on the selected definition for browser tests. */
+    setLandmarkPresentation: (data: Partial<Pick<PuzzleDef, "edgeLabels" | "landmarkNoun">>) => {
+      Object.assign(P, data);
+      $("compass").hidden = !P.edgeLabels;
+      compassKey = "";
+      updateCompass();
+      lostKey = "";
+      renderLost();
     },
     /** Where the step guide's plan is made ("worker" or "page"), and making it on the page from now on. */
     planWhere: () => planner.where,

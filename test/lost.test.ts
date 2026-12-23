@@ -18,7 +18,7 @@ test("lost: centers and questions follow the puzzle's faces", () => {
     assert.equal(answerOf(st, { kind: "color", slot, face, normal: f.normal }), f.sticker!.color);
     assert.equal(centerChoices(puzzle).length, 6, puzzle.name);
     assert.equal(centerChoices(puzzle, centerColor(st, UP)).length, 4, puzzle.name);
-    assert.equal(centerColor(st, UP), puzzle.centerLabels === "two-color" ? "PW" : "W", puzzle.name);
+    assert.equal(centerColor(st, UP), puzzle.landmarkColors === "two-color" ? "PW" : "W", puzzle.name);
     assert.equal(puzzle.slotPos.some((_, s) => canBeEmpty(puzzle, s)), puzzle.moves.some((m) => !!m.needsFull));
   }
   assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");

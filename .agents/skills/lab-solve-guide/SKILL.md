@@ -240,9 +240,10 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   right one is found every time in 5.2 questions on average and 6 at most (12 cases),
   besides the centers; 941 candidates for 20 steps take under 0.1 s. With the last turn
   really up to two either side of the one named, 5.3 on average and 9 at most (12 cases);
-  a slip's words then also say which turn was made last. It asks which center is on top
+  a slip's words then also say which turn was made last. It asks which landmark is on top
   and which faces the person, using the names from the Hold line, and rotates every
-  candidate and the puzzle shown so those centers are there. The Axis Cube names both
+  candidate and the puzzle shown to match. The definition's `landmarkNoun` supplies the
+  name in the grip, sticker and picture questions. The Axis Cube names both
   colors of each center. After both names, it asks how the top center sits and then
   how the front center sits, showing all four legal orientations in color. Each answer
   narrows the candidates and colors that center on the puzzle in the selected orientation.

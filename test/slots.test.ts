@@ -394,7 +394,7 @@ test("lost: a half-turn hold uses z2", () => {
 test("lost: a four-direction landmark offers every valid second direction", () => {
   const colors = ["W", "Y", "G", "B"] as const;
   const P: PuzzleDef = {
-    ...TETRA, landmarkDirs: VERTICES, centerLabels: "two-color",
+    ...TETRA, landmarkDirs: VERTICES, landmarkColors: "two-color",
     grips: [{ directions: [
       { direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: [0, -2, 1] },
       { direction: 1, word: "front", question: "faces you", position: "in front", view: [0, 0, 2] },
