@@ -98,6 +98,35 @@ test("cube3: the notation help says what is the WCA's and what isn't, and offers
   assert.ok(after("R′ U2").equals(after("R' U2")));
 });
 
+test("notation: every listed puzzle keeps its exact help text", () => {
+  const common = [
+    { notation: "E", meaning: "The horizontal middle slice, turned like D." },
+    { notation: "M", meaning: "The middle slice between L and R, turned like L." },
+    { notation: "S", meaning: "The middle slice between F and B, turned like F." },
+    { notation: "x y z", meaning: "The whole puzzle, rotated like R, U and F." },
+    { notation: "R′  R2", meaning: "′ is counterclockwise, 2 a half turn." },
+    { notation: "(R U)3  (R U)′", meaning: "A group repeated, or undone: its turns in reverse order, each the other way." },
+    { notation: "[A, B]  [A: B]", meaning: "A B A′ B′, and A B A′." },
+  ];
+  const note = "R L U D F B, x y z, ′ and 2 are the WCA's notation (WCA Regulations, Article 12). M, E and S are not in the Regulations; they are the usual names for the middle slices.";
+  assert.deepEqual(notationHelp(XCUBE), {
+    rows: [
+      { notation: "R L U D F B", meaning: "A side's layer of the 3x3x3 inside, with everything beyond it on that side. Clockwise, looking at that side." },
+      { notation: "r l u d f b", meaning: "An extension alone. Only when it has all 9 pieces." },
+      ...common,
+    ],
+    note: note + " No standard covers the X-Cube's extensions, so r l u d f b are the Lab's own.",
+  });
+  assert.deepEqual(notationHelp(CUBE3), {
+    rows: [{ notation: "R L U D F B", meaning: "One side's layer, clockwise, looking at that side." }, ...common],
+    note,
+  });
+  assert.deepEqual(notationHelp(AXIS_CUBE), {
+    rows: [{ notation: "R L U D F B", meaning: "One layer, named for its two-color center. Clockwise, looking along that center's turn axis." }, ...common],
+    note,
+  });
+});
+
 test("cube3: face views are 3 by 3", () => {
   assert.deepEqual(faceView(after("R"), 4), ["GGY", "GGY", "GGY"]);
   assert.equal(netView(solved).split("\n").length, 3 * 3 + 3);

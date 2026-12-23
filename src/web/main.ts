@@ -5193,7 +5193,7 @@ function fillNotationHelp() {
   $("turn-info-pop").innerHTML =
     `<p class="hint">How turns are written in the turn list, the turn field and algorithms.</p>` +
     `<dl>${rows.map((r) => `<dt>${esc(r.notation)}</dt><dd>${esc(r.meaning)}</dd>`).join("")}</dl>` +
-    `<p class="hint">${esc(note)}</p>`;
+    (note ? `<p class="hint">${esc(note)}</p>` : "");
 }
 
 /**

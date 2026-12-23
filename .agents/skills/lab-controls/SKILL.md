@@ -199,8 +199,9 @@ every operation, on every puzzle and device, including work that blocks the page
   The Axis Cube names both colors of each center, as in "Hold: purple and white up,
   green and white front, green and purple right". These names can wrap on narrow screens.
 - **Notation help:** the Turn panel's ⓘ, beside its heading, opens a panel over the turn
-  buttons with how turns are written on the puzzle shown (`notationHelp`), and which of it
-  is the WCA's standard notation and which isn't.
+  buttons with rows from the offered moves' names and descriptions (`notationHelp`). Moves
+  of one kind with the same description share a row. The definition supplies the standards
+  note, and the half-turn example appears when an offered move has order four.
 - **Turn field:** in the Turn panel, under the turn buttons. Load adds the typed turns at
   the current step (replacing any after it) and empties the field, so the turn list is the
   one record of the turns. Edit puts the whole turn list in the field and Load reads Update:
