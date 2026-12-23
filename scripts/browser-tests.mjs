@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
 import { placementChoices, placementDraft } from "../src/core/edit.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
@@ -2704,19 +2704,21 @@ labTest("gestures: a layer swipe stops a view turn and turns the intended layer"
   }
 }, { motion: true });
 
+// A point on the 3D view with nothing drawn and no edge label over it.
+const backgroundPoint = (page) => page.evaluate(() => {
+  const c = document.getElementById("scene");
+  const r = c.getBoundingClientRect();
+  for (let y = r.top + 20; y < r.bottom - 60; y += 10)
+    for (let x = r.left + 20; x < r.left + r.width / 3; x += 10)
+      if (!window.xcubeProbe.at3d(x, y) && document.elementFromPoint(x, y) === c) return { x, y };
+  return null;
+});
+
 labTest("gestures: dragging the background, or holding on the cube and then dragging, tumbles the view", async ({ page, check, probe, startFresh, gesture, swipe }) => {
   for (const puzzle of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", puzzle);
     await startFresh();
-    // A point on the 3D view with nothing drawn and no edge label over it.
-    const empty = await page.evaluate(() => {
-      const c = document.getElementById("scene");
-      const r = c.getBoundingClientRect();
-      for (let y = r.top + 20; y < r.bottom - 60; y += 10)
-        for (let x = r.left + 20; x < r.left + r.width / 3; x += 10)
-          if (!window.xcubeProbe.at3d(x, y) && document.elementFromPoint(x, y) === c) return { x, y };
-      return null;
-    });
+    const empty = await backgroundPoint(page);
     const before = await probe("view");
     await swipe(empty, 60, 30);
     check(moved(before, await probe("view")) && await probe("turns") === "", `${puzzle}: dragging the background tumbles the view without turning`);
@@ -2726,6 +2728,20 @@ labTest("gestures: dragging the background, or holding on the cube and then drag
     const [down, ...rest] = drag(holdAt, 60, 0);
     await gesture([down, 600, ...rest]);
     check(moved(before, await probe("view")) && await probe("turns") === "", `${puzzle}: holding on a sticker, then dragging, tumbles the view without turning`);
+  }
+});
+
+labTest("gestures: a sideways background drag keeps the puzzle's up direction fixed on screen", async ({ page, check, probe, startFresh, swipe }) => {
+  for (const puzzle of PUZZLES) {
+    await page.selectOption("#puzzle-picker", puzzle.id);
+    await startFresh();
+    const up = puzzle.landmarkDirs[puzzle.grips[0].directions[0].direction];
+    const before = await probe("screenPoint", up);
+    const view = await probe("view");
+    await swipe(await backgroundPoint(page), 60, 0);
+    const after = await probe("screenPoint", up);
+    check(moved(view, await probe("view")), `${puzzle.id}: the sideways drag changes the view`);
+    check(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.01, `${puzzle.id}: the up landmark stays fixed on screen`);
   }
 });
 

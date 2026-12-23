@@ -42,7 +42,9 @@ every operation, on every puzzle and device, including work that blocks the page
   nearest quarter turn on release. On every puzzle, starting a layer turn stops any view
   rotation in progress. If the system cancels the touch, the layer returns to where it
   started and no turn is recorded. Long press then drag, or drag the background, to
-  tumble the view. Two fingers spin and pinch to zoom together; lifting one cannot make
+  tumble the view. A sideways drag spins about the up landmark of the puzzle's first
+  grip (`landmarkDirs[grips[0].directions[0].direction]`). A vertical drag tilts about
+  the screen's horizontal axis. Two fingers spin and pinch to zoom together; lifting one cannot make
   a layer turn or a tap. A double tap on the cube or background
   undoes the last turn. The Lab compares the swipe with the on-screen motion of the
   touched point around each turn axis, kept to the touched face's plane (a swipe drags

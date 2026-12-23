@@ -2007,7 +2007,7 @@ function auditTurns(plan: AuditPlan) {
   }, () => !!(anim || queue.length));
 }
 
-/** The view rocking back and forth about its vertical axis, as a hand tumbling it does, and back home. */
+/** Screen-vertical sweeps for the drawing audit, starting and ending at Home. */
 function auditRocking(plan: AuditPlan) {
   const home = new THREE.Quaternion(...VIEWS.home);
   const turned = (angle: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle).multiply(home);
@@ -2226,7 +2226,7 @@ async function copyAudit() {
   status.textContent = copied ? "Results copied." : "The browser won't copy them: they are selected below, to copy by hand.";
 }
 
-const SPIN_AXIS = new THREE.Vector3(0, 1, 0);
+const SCREEN_UP = new THREE.Vector3(0, 1, 0);
 function frame(now?: number) {
   // The busy notice's fade is handed to the browser when a frame is painted, so the first
   // animation frame after showBusy draws nothing and the slow drawing comes one frame later.
@@ -2249,7 +2249,7 @@ function frame(now?: number) {
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     if (tween.spin === undefined) pivot.quaternion.copy(tween.from).slerp(tween.to, e);
     else if (t >= 1) pivot.quaternion.copy(tween.from);
-    else pivot.quaternion.setFromAxisAngle(SPIN_AXIS, tween.spin * e).multiply(tween.from);
+    else pivot.quaternion.setFromAxisAngle(SCREEN_UP, tween.spin * e).multiply(tween.from);
     if (t >= 1) tween = null;
   }
   if (zoomTween) {
@@ -2756,8 +2756,9 @@ function bindOrbit(el: HTMLElement) {
     if (ignore || live) return;
     if (pts.size === 1) {
       tween = null;
-      const yaw = axisQuat(0, 1, 0, dx * 0.01);
-      pivot.quaternion.multiply(new THREE.Quaternion(yaw[0], yaw[1], yaw[2], yaw[3]));
+      const up = P.landmarkDirs[P.grips[0].directions[0].direction];
+      const axis = new THREE.Vector3(...up).normalize();
+      pivot.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis, dx * 0.01));
       spin(axisQuat(1, 0, 0, dy * 0.01));
     } else if (pts.size === 2 && twist !== null) {
       const a = angleOf(), distance = distanceOf();
@@ -10532,6 +10533,8 @@ function installProbe() {
       };
     },
     view: () => pivot.quaternion.toArray(),
+    /** Client coordinates of a point in the puzzle's frame. */
+    screenPoint: (point: Vec3) => toScreen(canvas(), new THREE.Vector3(...point)),
     cameraDistance: () => camera.position.z,
     /** Whether the 3D piece or glow pass reaches the edge of its viewport. */
     pieceAtViewportEdge(includeGlow = false) {
