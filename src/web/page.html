@@ -69,9 +69,9 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .stack { display: grid; gap: 14px; min-width: 0; }
 .stage { position: relative; background: var(--stage); border-radius: 10px; border: 1px solid var(--line); overflow: hidden; }
 #scene { display: block; width: 100%; height: min(58vh, 520px); touch-action: none; cursor: grab; }
-/* Seven view buttons share one row, even on a phone. */
-.views { display: flex; gap: 3px; margin-top: 8px; }
-.views > .btn.small { flex: 1 1 auto; min-width: 0; padding: 4px 3px; font-size: 13px; letter-spacing: -0.01em; white-space: nowrap; }
+/* On wide screens, presets share a row when they fit and wrap when needed. */
+.views { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
+.views > .btn.small { flex: 1 1 auto; max-width: 100%; padding: 4px 3px; font-size: 13px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 @media (max-width: 440px) { .views > .btn.small { font-size: 12px; padding: 4px 4px; } }
 @media (max-width: 380px) { .views { gap: 2px; } .views > .btn.small { padding: 4px 2px; letter-spacing: -0.02em; } }
 .hold-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-width: 0; }
@@ -676,15 +676,7 @@ details[open] summary { margin-bottom: 8px; }
         <button class="cmp" id="compass-5"></button>
       </div>
     </div>
-    <div class="views" role="group" aria-label="Views">
-      <button class="btn small" data-view="home">Home</button>
-      <button class="btn small" data-view="front">Front</button>
-      <button class="btn small" data-view="back">Back</button>
-      <button class="btn small" data-view="left">Left</button>
-      <button class="btn small" data-view="right">Right</button>
-      <button class="btn small" data-view="top">Up</button>
-      <button class="btn small" data-view="bottom">Down</button>
-    </div>
+    <div class="views" id="views" role="group" aria-label="Views"></div>
     <div class="hold-row">
       <p class="hold" id="hold" aria-live="polite" title="Up, toward you, and on your right, by the center colors as they are now"><span class="hold-pre">Hold:</span> <span id="hold-sides"></span></p>
       <label class="puzzle-choice" title="Choose puzzle">

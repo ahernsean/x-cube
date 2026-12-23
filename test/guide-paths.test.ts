@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { DIRS, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
+import { axisQuat } from "../src/core/views.ts";
 import { decodeState } from "../src/core/serialize.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { planLessons, readSolveAnswers, solveContext, type SolveStep } from "../src/core/solve.ts";
@@ -12,8 +13,23 @@ import { guidePaths, type StickerPath } from "../src/web/guide-paths.ts";
 // (stickerPaths), from the same steps the Lab's plan gives (planLessons). The browser tests
 // check that they are drawn, and the flying pieces on them.
 
-const { stickerPaths } = guidePaths(THREE);
+const { homeFacingFaces, stickerPaths } = guidePaths(THREE);
 const FACE_NAMES = ["R", "L", "U", "D", "F", "B"];
+
+test("guide paths: the cubes' Home view favors up, front and right", () => {
+  for (const puzzle of PUZZLES)
+    assert.deepEqual(new Set(homeFacingFaces(puzzle)), new Set([DIRS[2], DIRS[4], DIRS[0]]), puzzle.name);
+});
+
+test("guide paths: the preferred faces follow the Home orientation and face normals", () => {
+  const diagonal = Math.SQRT1_2;
+  const normal: Vec3 = [diagonal, 0, -diagonal];
+  const puzzle = {
+    ...CUBE3,
+    views: { ...CUBE3.views, home: axisQuat(0, 1, 0, Math.PI), faceDirs: [normal, DIRS[0], DIRS[4]] },
+  };
+  assert.deepEqual(homeFacingFaces(puzzle), [normal]);
+});
 
 /** The Lab's steps from st, in order, with the position each starts from. */
 function* lessons(st: State, answers: Record<string, string> = {}): Generator<{ from: State; step: SolveStep }> {

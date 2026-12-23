@@ -6,6 +6,7 @@ import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
+import { CUBE_VIEWS, type PuzzleViews } from "./views.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
 
@@ -295,6 +296,7 @@ export interface PuzzleDef<K extends string = string> {
   editableShape: boolean;
   /** Spots where an extension may be absent, mapped to the outward face index in DIRS. */
   extensionFaces?: ReadonlyMap<number, number>;
+  views: PuzzleViews;
   /** Whether the 3D view shows the six edge labels for the cube directions. */
   edgeLabels: boolean;
   /** Singular name of a piece that identifies a direction, used in Lost?'s questions. */
@@ -374,7 +376,7 @@ export function rotationOf(puzzle: PuzzleDef, turns: readonly Turn[]): number {
   return turns.reduce((rotation, turn) => ROT_MUL[turnTable(puzzle, turn).rot * NUM_ROT + rotation], 0);
 }
 
-export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "edgeLabels" | "landmarkNoun" | "landmarkColors" | "turnButtons"> {
+export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleDef<K>, "pieceLook" | "stateCode" | "shape" | "colors" | "opposites" | "flatView" | "editableShape" | "edgeLabels" | "landmarkNoun" | "landmarkColors" | "turnButtons" | "views"> {
   const slotPos = spec.slots.map((slot) => slot.pos);
   const numSlots = slotPos.length;
   const slotName = (s: number) => spec.slots[s].name;
@@ -636,6 +638,7 @@ const gridPieceLook: PieceLook = {
 };
 export const XCUBE: PuzzleDef<Kind> = {
   ...xCubeGrid,
+  views: CUBE_VIEWS,
   pieceLook: gridPieceLook,
   shape: { changes: true, name: "X shape", test: matchesSolvedOccupancy },
   colors: ["W", "Y", "G", "B", "R", "O"],
@@ -695,6 +698,7 @@ const cube3Grid = buildPuzzle<CubeKind>({
 export const cube3Ranking = buildFixedCoreRanking(cube3Grid);
 export const CUBE3: PuzzleDef<CubeKind> = {
   ...cube3Grid,
+  views: CUBE_VIEWS,
   // The shallow seams need a smaller lighting drop than a recess between extensions.
   pieceLook: { ...gridPieceLook, volumeShadeStrength: 0.60 },
   shape: { changes: false, test: matchesSolvedOccupancy },
