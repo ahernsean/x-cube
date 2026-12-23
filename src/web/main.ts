@@ -2,6 +2,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
+import { swipeLayers } from "./swipe.ts";
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
@@ -2361,12 +2362,6 @@ function frame(now?: number) {
 // - Two fingers: twist around the axis pointing out of the screen and pinch to zoom.
 const SWIPE_PX = 10;
 const HOLD_TO_TUMBLE_MS = 350;
-const LAYER_MOVE: Record<number, Record<number, string>> = {
-  0: { 2: "r", 1: "R", 0: "M", [-1]: "L", [-2]: "l" },
-  1: { 2: "u", 1: "U", 0: "E", [-1]: "D", [-2]: "d" },
-  2: { 2: "f", 1: "F", 0: "S", [-1]: "B", [-2]: "b" },
-};
-
 interface CubeHit {
   point: any; // hit point, puzzle frame
   normal: Vec3; // surface normal in the puzzle frame
@@ -2429,7 +2424,7 @@ let live: Live | null = null;
 let settle: { live: Live; from: number; to: number; start: number; ms: number } | null = null;
 
 interface SwipeTurn {
-  axis: number;
+  def: number;
   sign: number;
   dirX: number;
   dirY: number;
@@ -2445,8 +2440,9 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
   const minSpeed = el.clientHeight * 0.1;
   let best: SwipeTurn | null = null;
   let bestScore = 0;
-  for (const axis of [0, 1, 2]) {
-    const tangent = new THREE.Vector3().setComponent(axis, 1).cross(hit.point);
+  for (const def of swipeLayers(P, P.slotAt(hit.cell))) {
+    const axis = P.moves[def].axis;
+    const tangent = new THREE.Vector3(...axis).cross(hit.point);
     const [ex, ey] = toScreen(el, hit.point.clone().addScaledVector(tangent, step));
     const vx = ex - sx, vy = ey - sy;
     const distance = Math.hypot(vx, vy);
@@ -2455,12 +2451,12 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
     const dot = dx * vx + dy * vy;
     // Similar screen directions can turn different layers near a corner or a
     // foreshortened face. Favor axes that lie along the touched surface.
-    const alongSurface = Math.sqrt(Math.max(0, 1 - hit.normal[axis] ** 2));
+    const alongSurface = Math.sqrt(Math.max(0, 1 - (hit.normal[0] * axis[0] + hit.normal[1] * axis[1] + hit.normal[2] * axis[2]) ** 2));
     const score = Math.abs(dot) / (step * speed) * alongSurface;
     if (score <= bestScore) continue;
     bestScore = score;
     const sign = Math.sign(dot);
-    best = { axis, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: speed };
+    best = { def, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: speed };
   }
   return best;
 }
@@ -2468,9 +2464,7 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
 function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx: number, dy: number): Live | null {
   const swipe = projectedSwipeTurn(el, hit, dx, dy);
   if (!swipe) return null;
-  const { axis, sign, dirX, dirY, pxPerRadian } = swipe;
-  const def = P.moveByName.get(LAYER_MOVE[axis][hit.cell[axis]]);
-  if (def === undefined) return null;
+  const { def, sign, dirX, dirY, pxPerRadian } = swipe;
   const turn: Turn = { def, amount: 1 };
   const why = blockedReason(app.current, turn);
   if (why) {
