@@ -2,7 +2,7 @@ import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
-import { swipeLayers } from "./swipe.ts";
+import { surfaceTangent, swipeLayers } from "./swipe.ts";
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
@@ -2431,32 +2431,40 @@ interface SwipeTurn {
   pxPerRadian: number;
 }
 
-/** Match the swipe against the initial screen motion of the touched point for each turn axis. */
+/**
+ * Match the swipe against how the touched point starts to move along its face, for each
+ * turn axis. The layer turns as far as the finger goes along that direction, at the rate
+ * of the point's circle seen face-on: a swipe as long as the arc on screen turns the layer
+ * by that arc, wherever on the layer it starts and however slanted its face.
+ */
 function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: number): SwipeTurn | null {
   const [sx, sy] = toScreen(el, hit.point);
   const step = 0.01;
-  // A nearly stationary screen projection gives little evidence for a turn and must
-  // not turn a tiny drag into several quarters.
+  // A point near the turn axis barely moves and must not turn a tiny drag into several quarters.
   const minSpeed = el.clientHeight * 0.1;
+  // Screen pixels per unit across the line of sight, at the touched point.
+  const across = new THREE.Vector3(1, 0, 0).applyQuaternion(pivot.quaternion.clone().invert());
+  const [ax, ay] = toScreen(el, hit.point.clone().addScaledVector(across, step));
+  const pxPerUnit = Math.hypot(ax - sx, ay - sy) / step;
   let best: SwipeTurn | null = null;
   let bestScore = 0;
   for (const def of swipeLayers(P, P.slotAt(hit.cell))) {
     const axis = P.moves[def].axis;
-    const tangent = new THREE.Vector3(...axis).cross(hit.point);
+    const tangent = new THREE.Vector3(...surfaceTangent(axis, hit.point.toArray(), hit.normal));
     const [ex, ey] = toScreen(el, hit.point.clone().addScaledVector(tangent, step));
     const vx = ex - sx, vy = ey - sy;
     const distance = Math.hypot(vx, vy);
     if (distance < 1e-6) continue;
-    const speed = Math.max(minSpeed, distance / step);
     const dot = dx * vx + dy * vy;
     // Similar screen directions can turn different layers near a corner or a
     // foreshortened face. Favor axes that lie along the touched surface.
     const alongSurface = Math.sqrt(Math.max(0, 1 - (hit.normal[0] * axis[0] + hit.normal[1] * axis[1] + hit.normal[2] * axis[2]) ** 2));
-    const score = Math.abs(dot) / (step * speed) * alongSurface;
+    const score = Math.abs(dot) / (step * Math.max(minSpeed, distance / step)) * alongSurface;
     if (score <= bestScore) continue;
     bestScore = score;
     const sign = Math.sign(dot);
-    best = { def, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: speed };
+    const radius = new THREE.Vector3(...axis).cross(hit.point).length();
+    best = { def, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: Math.max(minSpeed, radius * pxPerUnit) };
   }
   return best;
 }

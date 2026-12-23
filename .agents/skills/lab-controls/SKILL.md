@@ -45,9 +45,13 @@ every operation, on every puzzle and device, including work that blocks the page
   tumble the view. Two fingers spin and pinch to zoom together; lifting one cannot make
   a layer turn or a tap. A double tap on the cube or background
   undoes the last turn. The Lab compares the swipe with the on-screen motion of the
-  touched point around each turn axis, favoring axes that lie along the touched
-  surface. The touched piece's current spot along the chosen axis determines the
-  layer, including X-Cube extensions and their usual checks for a complete layer.
+  touched point around each turn axis, kept to the touched face's plane (a swipe drags
+  the surface it starts on; near the back of a slanted face, motion out of the face would
+  point the other way), favoring axes that lie along the touched surface. The layer turns
+  at the rate of the point's circle seen face-on, the same from the back of a face as the
+  front. The layer is the smallest offered one on the chosen axis that holds the touched
+  piece's spot (`swipeLayers`), including X-Cube extensions and their usual checks for a
+  complete layer.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
   goes on from there. While paused, ■ lets the current turn finish and then stops playback.
