@@ -3141,11 +3141,12 @@ labTest("edge labels: one per face, inside the 3D view; tapping one turns that f
   check(!moved(frontView, labelView) && fxHit?.slot === "Fx", "tapping the F label turns to the Front view, front center in sight");
 });
 
-labTest("edge labels: each listed puzzle keeps its labels and a definition can hide them", async ({ page, probe, settle }) => {
+labTest("edge labels: each listed puzzle keeps its labels and a definition can hide them", async ({ page, probe }) => {
   const labels = page.locator(".compass .cmp:visible");
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
-    await settle();
+    // The first draw for the selected puzzle updates the labels and clears the busy notice.
+    await page.locator("#busy").waitFor({ state: "hidden" });
     assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Right", "Left", "Up", "Down", "Front", "Back"]);
     const names = await labels.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     for (const [i, face] of [..."RLUDFB"].entries()) {
