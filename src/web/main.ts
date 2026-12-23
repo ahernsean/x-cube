@@ -1,8 +1,8 @@
-import { swipeLayers } from "./swipe.ts";
 import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../core/edit-shape.ts";
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
+import { swipeLayers } from "./swipe.ts";
 import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "../core/analyze.ts";
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
