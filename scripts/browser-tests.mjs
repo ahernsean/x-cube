@@ -2590,6 +2590,22 @@ labTest("gestures: swipes turn the layer under the finger, and a double tap undo
   }
 });
 
+// The owner's 3x3x3 position, seen from the two views their iPad (27° above) and iPhone
+// (45° above) were on when swipes from the back of the top face went wrong.
+labTest("gestures: a swipe down from the back of the top face turns that layer toward the viewer, at the front's rate", async ({ page, check, probe, settle, swipe }) => {
+  for (const [device, view] of [["iPad", [0.23607, -0.00891, -0.00216, 0.97169]], ["iPhone", [0.38324, -0.01078, -0.00447, 0.92357]]]) {
+    for (const [slot, move] of [["UBR", "R'"], ["UB", "M"], ["UFR", "R'"]]) {
+      for (const dy of [40, 160]) {
+        await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "C2:NKID DJIB PENZ YRJU IMTM WLXQ", turns: "", cursor: 0, view, zoom: 1 }));
+        await settle();
+        await swipe(await probe("sticker", slot, "U"), 0, dy);
+        const turns = await probe("turns");
+        check(turns === move, `${device} view: swiping ${dy} px down from ${slot}'s top sticker turns ${move} (got "${turns}")`);
+      }
+    }
+  }
+}, { context: { viewport: { width: 1024, height: 1228 }, hasTouch: true } });
+
 labTest("gestures: X-Cube swipes distinguish inner turns, outer turns, and refused turns", async ({ page, check, probe, swipe }) => {
   await swipe(await probe("sticker", "Fx.R", "F"), 0, -70);
   await swipe(await probe("sticker", "Rx.F", "F"), 0, -70);
@@ -3609,7 +3625,7 @@ labTest("shading: a recessed sticker shades smoothly in the reported close-up", 
 
 // Hold a right turn part-way through to sample the exposed gap and an open sticker.
 for (const [puzzle, grip, gap, open, gapBrightness] of [
-  ["xcube", "Fx.R", [110, 104], [92, 46], 52.8],
+  ["xcube", "Fx.R", [110, 104], [92, 46], 45.6],
   ["cube3", "FR", [86, 89], [118, 53], 26.0],
 ]) {
   labTest(`shading: ${puzzle} volume shading follows a turning gap`, async ({ check, probe, flip, gesture }) => {

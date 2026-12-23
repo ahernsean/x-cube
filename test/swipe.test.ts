@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AXIS_CUBE, CUBE3, XCUBE } from "../src/core/puzzle.ts";
-import { swipeLayers } from "../src/web/swipe.ts";
+import { surfaceTangent, swipeLayers } from "../src/web/swipe.ts";
 
 const table: Record<number, Record<number, string>> = {
   0: { 2: "r", 1: "R", 0: "M", [-1]: "L", [-2]: "l" },
@@ -43,4 +43,18 @@ test("swipe: diagonal axes select the smallest offered layer and ties use puzzle
   assert.deepEqual(swipeLayers(puzzle, 0), [1]);
   assert.deepEqual(swipeLayers(puzzle, 1), [0]);
   assert.deepEqual(swipeLayers(puzzle, -1), []);
+});
+
+test("swipe: a point at the back of the top face starts to move along the face, toward the front", () => {
+  // The back right corner sticker of a 3x3x3's top face, turning counterclockwise about +x (R′).
+  // Its circle is past its highest point, so it first rises: the part along the top
+  // face is all that says which way a swipe down the screen goes.
+  const [x, y, z] = surfaceTangent([1, 0, 0], [1, 1.5, -1], [0, 1, 0]);
+  assert.deepEqual([x, y, z].map((v) => v + 0), [0, 0, 1.5]);
+});
+
+test("swipe: on a tilted face the motion stays in the face's plane", () => {
+  const n = [0, Math.SQRT1_2, Math.SQRT1_2];
+  const t = surfaceTangent([1, 0, 0], [0.3, 1.2, 0.4], n);
+  assert.ok(Math.abs(t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) < 1e-12);
 });
