@@ -17,7 +17,8 @@ colors. `edgeLabels` enables the six cube-direction labels. `grips` lists every 
 direction and word, with Lost?'s
 question wording, picture position and view for the first two. The three
 cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid
-supplies its own landmarks, grip and rotation moves.
+supplies its own landmarks, grip and rotation moves. Each move's `turnPadGroup` gives
+its row in the Lab, with its own label and styling.
 
 - **Outer turns never change the shape.**
 - **Outward-color rule:** an outer piece always shows the same color facing outward

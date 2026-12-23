@@ -23,7 +23,7 @@ function fingerprint(P: PuzzleDef): string {
     slotPos: P.slotPos,
     names: P.slotPos.map((_, s) => P.slotName(s)),
     pieces: P.pieces.map((c) => ({ id: c.id, home: c.home, kind: c.kind, outward: c.outward, name: c.name, faces: c.faces, stickers: c.stickers })),
-    moves: P.moves.map(({ description, notationOrder, ...move }) => move),
+    moves: P.moves.map(({ description, notationOrder, turnPadGroup, ...move }) => move),
     turnTables: P.turnTables.map((t) => ({ from: [...t.from], to: [...t.to], rot: t.rot })),
     turnOffsets: P.turnOffsets,
     moveByName: [...P.moveByName],
@@ -124,7 +124,7 @@ test("puzzle: a slot list builds with slotAt over its bounding box, and refuses 
 });
 
 test("puzzle: a turn that takes a slot where there is none names the move and the position", () => {
-  const turn: MoveSpec = { name: "T", kind: "inner", axis: [0, 0, 1], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" };
+  const turn: MoveSpec = { name: "T", kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis: [0, 0, 1], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" };
   assert.throws(() => fromPositions("lopsided", [[1, 0, 0], [0, 1, 0], [-1, 0, 0]], [turn]), /lopsided: move T takes slot -1,0,0 to \(0, -1, 0\), which is not a slot/);
 });
 
@@ -140,8 +140,8 @@ const vertexTurns = VERTICES.flatMap((v, i): MoveSpec[] => {
   // The layer tests read the dot product with the vertex itself: sqrt(3) times c along it.
   const alongVertex = (c: number) => sign * c * Math.sqrt(3);
   return [
-    { name: `V${i}`, kind: "inner", axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 0, layerOrder: 0, description: "vertex layer" },
-    { name: `T${i}`, kind: "outer", axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 5, layerOrder: 1, description: "tip" },
+    { name: `V${i}`, kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 0, layerOrder: 0, description: "vertex layer" },
+    { name: `T${i}`, kind: "outer", turnPadGroup: { id: "tip", label: "Tips" }, axis, order: 3, ccw: sign, layer: (c) => alongVertex(c) > 5, layerOrder: 1, description: "tip" },
   ];
 });
 const tetraSlots: Vec3[] = [

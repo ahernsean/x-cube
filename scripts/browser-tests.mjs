@@ -524,9 +524,10 @@ labTest(
     check((await page.$eval("[data-sec=turn] h2", (h) => h.textContent)) === "Turn the puzzle", 'the turn buttons\' panel is "Turn the puzzle"');
     // The slice and rotate notes sit to the right of their buttons, on the same row, no taller than it.
     const notes = await page.evaluate(() =>
-      ["slice-note", "rotate-note"].map((id) => {
-        const note = document.getElementById(id).getBoundingClientRect();
-        const keys = [...document.getElementById(id).parentElement.querySelectorAll(".mv")].map((b) => b.getBoundingClientRect());
+      ["#slice-turns .pad-note", "#rotation-turns .pad-note"].map((selector) => {
+        const element = document.querySelector(selector);
+        const note = element.getBoundingClientRect();
+        const keys = [...element.parentElement.querySelectorAll(".mv")].map((b) => b.getBoundingClientRect());
         const last = keys.at(-1);
         return note.left >= last.right && note.top >= last.top - 1 && note.bottom <= last.bottom + 1;
       }),
@@ -2145,7 +2146,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
         edit: visible("edit-start"),
         solve: visible("guide"),
         flat: visible("panel-flat"),
-        outer: visible("outer-turns") && visible("outer-grid"),
+        outer: !!document.getElementById("outer-turns") && visible("outer-grid"),
         shape: visible("shape-tool"),
         fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       };
@@ -2728,6 +2729,14 @@ labTest("gestures: dragging the background, or holding on the cube and then drag
   }
 });
 
+async function readTurnPad(page) {
+  return page.locator("#turn-pad .pad-group").evaluateAll((rows) => rows.map((row) => [
+    row.querySelector(".pad-label").textContent,
+    [...row.querySelectorAll("[data-move]")].map((button) => button.dataset.move).join(" "),
+    [...row.querySelectorAll(".mv.outer")].map((button) => button.dataset.move).join(" "),
+  ]));
+}
+
 labTest("turn buttons: every puzzle offers and turns exactly its defined moves", async ({ page, check, probe, settle }) => {
   const sort = (items) => [...items].sort().join(" ");
   for (const id of await puzzleIds(page)) {
@@ -2743,7 +2752,13 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     const shuffle = await probe("shuffleChoices");
     check(sort(actual) === sort(expected), `${id}: buttons are exactly the offered turns (${actual.join(" ")})`);
     check(actual.join(" ") === (await probe("turnButtons")).join(" "), `${id}: buttons are in the definition's order (${actual.join(" ")})`);
-    const notes = await page.$$eval("#slice-note, #rotate-note", (els) => els.map((e) => (e.hidden ? "" : e.textContent)));
+    const groups = await readTurnPad(page);
+    const expectedGroups = id === "xcube"
+      ? [["Inner", "U D F B L R", ""], ["Outer", "f b l r u d", "f b l r u d"]]
+      : [["Faces", "U D F B L R", ""]];
+    expectedGroups.push(["Slices", "M E S", ""], ["Rotate", "x y z", ""]);
+    assert.deepEqual(groups, expectedGroups, `${id}: rows, buttons and dashed borders`);
+    const notes = await page.$$eval("#slice-turns .pad-note, #rotation-turns .pad-note", (els) => els.map((e) => e.textContent));
     check(notes[0] === "M turns like L, E like D, S like F" && notes[1] === "x like R, y like U, z like F", `${id}: the notes say what each slice and rotation turns like (${notes.join(" / ")})`);
     check(sort(new Set(help)) === sort(expected), `${id}: notation help names the same offered turns`);
     check(sort(shuffle) === sort(offered.filter((move) => move.kind !== "rotation").map((move) => move.name)), `${id}: shuffle chooses the same offered layers, excluding rotations`);
@@ -2778,6 +2793,26 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     check(shuffled.length === 30 && shuffled.every((turn) => shuffle.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
   }
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("turn buttons: named groups appear in order with their own styling", async ({ page, probe, settle }) => {
+  await page.click('[data-tab="turn"]');
+  const extra = { id: "extra", label: "Extra" };
+  await probe("setTurnPadGroup", "U", extra);
+  await probe("setTurnPadGroup", "M", extra);
+  await probe("setTurnPadGroup", "f", extra);
+  assert.deepEqual(await readTurnPad(page), [
+    ["Extra", "U f M", ""],
+    ["Inner", "D F B L R", ""],
+    ["Outer", "b l r u d", "b l r u d"],
+    ["Slices", "E S", ""],
+    ["Rotate", "x y z", ""],
+  ]);
+  assert.equal(await page.locator("#extra-turns [data-axis]").count(), 0);
+  assert.equal(await page.locator('#slice-turns [data-move="E"]').getAttribute("data-axis"), "1");
+  await page.locator('#extra-turns [data-move="U"]').click();
+  await settle();
+  assert.equal(await probe("turns"), "U");
+});
 
 labTest("turn buttons: a tap turns, a long press turns the inverse", async ({ page, check, probe, settle }) => {
   const uButton = page.locator('[data-move="U"]');

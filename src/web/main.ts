@@ -7,7 +7,7 @@ import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
-import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, applyTurns, invertTurns, landmarkIndexForDirection } from "../core/puzzle.ts";
+import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, applyTurns, invertTurns, landmarkIndexForDirection } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -5281,40 +5281,57 @@ function bindViewTools() {
   $("message").addEventListener("click", dismissMessage);
 }
 
-/** Build the keys from the offered turns, in the definition's order, with notes on what the slices and rotations turn like. */
+/** Build the pad rows in the order their first offered buttons appear. */
 function buildMoveButtons() {
-  const groups = { face: $("face-keys"), outer: $("outer-keys"), slice: $("slice-keys"), rotation: $("rotation-keys") };
-  for (const group of Object.values(groups)) for (const button of group.querySelectorAll("[data-move]")) button.remove();
+  const pad = $("turn-pad");
+  pad.replaceChildren();
+  const groups = new Map<string, { keys: HTMLElement; style: TurnPadGroup }>();
   for (const name of P.turnButtons) {
     const move = P.moves[P.moveByName.get(name)!];
-    const kind = move.kind === "slice" || move.kind === "rotation" ? move.kind : move.kind === "outer" || move.needsFull ? "outer" : "face";
+    const { id, label } = move.turnPadGroup;
+    let group = groups.get(id);
+    if (!group) {
+      const row = document.createElement("div");
+      row.className = "pad-group";
+      row.id = `${id}-turns`;
+      const title = document.createElement("span");
+      title.className = "pad-label";
+      title.textContent = label;
+      const keys = document.createElement("div");
+      keys.className = "pad-keys";
+      row.append(title, keys);
+      pad.append(row);
+      group = { keys, style: move.turnPadGroup };
+      groups.set(id, group);
+    }
     const button = document.createElement("button");
-    button.className = `mv${kind === "outer" ? " outer" : ""}`;
+    const { refusable, axisMark } = group.style;
+    button.className = refusable ? "mv outer" : "mv";
     button.dataset.move = move.name;
-    if (kind === "slice" || kind === "rotation") {
-      const cubeAxis = cubeAxisIndex(move.axis);
-      if (cubeAxis !== null) button.dataset.axis = String(cubeAxis);
-      button.dataset.kind = kind;
+    if (axisMark) {
+      const axis = cubeAxisIndex(move.axis);
+      if (axis !== null) button.dataset.axis = String(axis);
+      button.dataset.kind = axisMark;
     }
     button.textContent = move.name;
-    groups[kind].insertBefore(button, groups[kind].querySelector(".pad-note"));
+    group.keys.append(button);
   }
   // "M turns like L, E like D, S like F": each part kept whole when the note wraps.
-  for (const [id, kind] of [["slice-note", "slice"], ["rotate-note", "rotation"]] as const) {
-    const pairs = turnsLike(P, kind);
-    const note = $(id);
-    note.replaceChildren();
+  for (const [id, { keys, style: { axisMark } }] of groups) {
+    if (!axisMark) continue;
+    const pairs = turnsLike(P, id);
+    if (!pairs.length) continue;
+    const note = document.createElement("span");
+    note.className = "pad-note";
     pairs.forEach(([name, like], i) => {
       const part = document.createElement("span");
       const code = (text: string) => Object.assign(document.createElement("code"), { textContent: text });
-      part.append(code(name), kind === "slice" && i === 0 ? " turns like " : " like ", code(like), i < pairs.length - 1 ? "," : "");
+      part.append(code(name), axisMark === "slice" && i === 0 ? " turns like " : " like ", code(like), i < pairs.length - 1 ? "," : "");
       if (i > 0) note.append(" ");
       note.append(part);
     });
-    note.hidden = !pairs.length;
+    keys.append(note);
   }
-  for (const kind of ["face", "slice", "rotation"] as const)
-    $(`${kind}-turns`).hidden = !groups[kind].querySelector("[data-move]");
   bindMoveButtons();
   centerAxisLetters();
 }
@@ -5322,7 +5339,6 @@ function buildMoveButtons() {
 function updatePuzzleControls() {
   buildMoveButtons();
   const outer = P.moves.some((move) => move.needsFull);
-  const outerTurns = P.moves.some((move) => !move.typedOnly && (move.kind === "outer" || !!move.needsFull));
   const palette = document.querySelector<HTMLElement>(".palette")!;
   for (const old of palette.querySelectorAll('[data-paint]:not([data-paint="shape"])')) old.remove();
   const shapeTool = $("shape-tool");
@@ -5355,8 +5371,6 @@ function updatePuzzleControls() {
   $("render-pop").title = P.flatView ? "Applies to the 3D view and the flat view" : "Applies to the 3D view";
   ($("puzzle-picker") as HTMLSelectElement).value = P.id;
   $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
-  $("face-turn-label").textContent = outerTurns ? "Inner" : "Faces";
-  $("outer-turns").hidden = !outerTurns;
   $("outer-grid").hidden = !outer;
   $("shape-tool").hidden = !P.editableShape;
   $("edit-start").title = EDITOR_RULES.get(P)?.tool === "placements"
@@ -10178,6 +10192,11 @@ function installProbe() {
     shuffleTurns: () => shuffleAlg,
     // The probe exposes the cube-only axis mark, as used by the turn buttons.
     moveDefinitions: () => P.moves.map(({ name, kind, axis, typedOnly, needsFull }) => ({ name, kind, axis: cubeAxisIndex(axis), typedOnly: !!typedOnly, needsFull: !!needsFull })),
+    /** Assign a turn to another group to exercise the generated turn pad. */
+    setTurnPadGroup: (name: string, group: TurnPadGroup) => {
+      P.moves[P.moveByName.get(name)!].turnPadGroup = group;
+      buildMoveButtons();
+    },
     shuffleChoices: () => shuffleMoveDefs().map((def) => P.moves[def].name),
     turnButtons: () => [...P.turnButtons],
     notationRows: () => notationHelp(P).rows.map((row) => row.notation),

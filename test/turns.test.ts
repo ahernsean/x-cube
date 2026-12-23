@@ -39,7 +39,7 @@ const grid = buildPuzzle({
     isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
     isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
   }),
-  moves: [{ name: "T", kind: "inner", axis: [u, u, u], order: 3, ccw: 1, layer: (c) => c > 1e-8, layerOrder: 0, description: "test" }],
+  moves: [{ name: "T", kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis: [u, u, u], order: 3, ccw: 1, layer: (c) => c > 1e-8, layerOrder: 0, description: "test" }],
 });
 const synthetic: PuzzleDef = { ...CUBE3, ...grid, turnButtons: ["T"] };
 
@@ -76,7 +76,7 @@ test("turns: a move outside the cube rotation group fails at build time", () => 
       isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
       isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
     }),
-    moves: [{ name: "T", kind: "inner", axis: [u, u, u], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" }],
+    moves: [{ name: "T", kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis: [u, u, u], order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" }],
   }), /not in ROTATIONS/);
 });
 
@@ -89,7 +89,7 @@ test("turns: guide spins use the exact diagonal move axis in either direction", 
       isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
       isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
     }),
-    moves: [{ name: "T", kind: "inner", axis: [u, u, u], order: 3, ccw: -1, layer: (c) => c > 1e-8, layerOrder: 0, description: "test" }],
+    moves: [{ name: "T", kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis: [u, u, u], order: 3, ccw: -1, layer: (c) => c > 1e-8, layerOrder: 0, description: "test" }],
   });
   const reversed: PuzzleDef = { ...CUBE3, ...reverseGrid, turnButtons: ["T"] };
   for (const [puzzle, amount] of [[synthetic, 1], [reversed, 2]] as const) {
@@ -115,7 +115,7 @@ test("turns: move axes must have their first nonzero component positive", () => 
         isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
         isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
       }),
-      moves: [{ name: "T", kind: "inner", axis, order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" }],
+      moves: [{ name: "T", kind: "inner", turnPadGroup: { id: "face", label: "Faces" }, axis, order: 4, ccw: 1, layer: () => true, layerOrder: 0, description: "test" }],
     }), /first nonzero component.*positive/);
   }
 });
@@ -134,7 +134,7 @@ test("turns: all four canonical body-diagonal axes build", () => {
       isSlot: (p) => p.some(Boolean), isInterior: (p) => p.every((v) => v === 0),
       isHome: () => true, kindOf: () => "piece", slotName: (p) => p.join(","),
     }),
-    moves: axes.map((axis, i) => ({ name: `T${i}`, kind: "inner" as const, axis, order: 3, ccw: 1 as const, layer: () => true, layerOrder: 0, description: "test" })),
+    moves: axes.map((axis, i) => ({ name: `T${i}`, kind: "inner" as const, turnPadGroup: { id: "face", label: "Faces" }, axis, order: 3, ccw: 1 as const, layer: () => true, layerOrder: 0, description: "test" })),
   });
   assert.deepEqual(puzzle.moves.map((move) => move.axis), axes);
 });

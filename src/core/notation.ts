@@ -185,15 +185,15 @@ export interface NotationRow {
 }
 
 /**
- * For each offered turn of a kind (slices, rotations), in the Turn panel's order, the
+ * For each offered turn in a turn pad group, in the Turn panel's order, the
  * offered inner turn it turns like: the same axis, the same way. Turns with no such inner
  * turn are left out.
  */
-export function turnsLike(puzzle: PuzzleDef, kind: "slice" | "rotation"): [string, string][] {
+export function turnsLike(puzzle: PuzzleDef, group: string): [string, string][] {
   const offered = puzzle.turnButtons.map((name) => puzzle.moves[puzzle.moveByName.get(name)!]);
   const pairs: [string, string][] = [];
   for (const move of offered) {
-    if (move.kind !== kind) continue;
+    if (move.turnPadGroup.id !== group) continue;
     const like = offered.find((m) => m.kind === "inner" && m.axis.every((v, i) => Math.abs(v * m.ccw - move.axis[i] * move.ccw) < 1e-9) && m.order === move.order);
     if (like) pairs.push([move.name, like.name]);
   }

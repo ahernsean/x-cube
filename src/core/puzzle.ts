@@ -84,9 +84,22 @@ export interface Piece<K extends string = string> {
 
 export type MoveKind = "inner" | "outer" | "wide" | "slice" | "rotation";
 
+/** A turn pad row, displayed when at least one offered move names it. */
+export interface TurnPadGroup {
+  /** Shared by the moves in one row. */
+  id: string;
+  label: string;
+  /** Give the keys the dashed border used for turns that can be refused. */
+  refusable?: boolean;
+  /** Mark each key's axis and show which inner turn it turns like. */
+  axisMark?: "slice" | "rotation";
+}
+
 export interface MoveDef {
   name: string;
   kind: MoveKind;
+  /** Row for this move. Groups appear in the order first used by turnButtons. */
+  turnPadGroup: TurnPadGroup;
   /** Unit axis with its first nonzero component positive; ccw supplies the turn sense. */
   axis: Vec3;
   order: number;
@@ -113,6 +126,8 @@ export interface MoveDef {
 export interface MoveSpec {
   name: string;
   kind: MoveKind;
+  /** Row for this move. Groups appear in the order first used by turnButtons. */
+  turnPadGroup: TurnPadGroup;
   axis: Vec3;
   order: number;
   ccw: 1 | -1;
@@ -304,7 +319,10 @@ export interface PuzzleDef<K extends string = string> {
   moves: readonly MoveDef[];
   /** The note below the notation help rows, such as the puzzle's WCA notation citation. */
   notationNote?: string;
-  /** The offered turns (every move but the typed-only ones) by name, in the order the Turn panel shows them. */
+  /**
+   * The offered turns by name (every move but the typed-only ones). This order
+   * determines where each turn pad group first appears and the order of its buttons.
+   */
   turnButtons: readonly string[];
   moveByName: Map<string, number>;
   /** Turn tables in move order, with order - 1 entries for each move. */
@@ -395,7 +413,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     if (m.axis.find((v) => v !== 0)! < 0) throw new Error(`${spec.id}: move ${m.name} axis first nonzero component must be positive`);
     const slots: number[] = [];
     for (let s = 0; s < numSlots; s++) if (m.layer(slotPos[s].reduce((sum, x, i) => sum + x * m.axis[i], 0))) slots.push(s);
-    const def: MoveDef = { name: m.name, kind: m.kind, axis: m.axis, order: m.order, ccw: m.ccw, slots, layerOrder: m.layerOrder, description: m.description };
+    const def: MoveDef = { name: m.name, kind: m.kind, turnPadGroup: m.turnPadGroup, axis: m.axis, order: m.order, ccw: m.ccw, slots, layerOrder: m.layerOrder, description: m.description };
     if (m.notationOrder !== undefined) def.notationOrder = m.notationOrder;
     if (m.needsFull) def.needsFull = m.needsFull;
     if (m.typedOnly) def.typedOnly = true;
@@ -514,13 +532,18 @@ const faceCcw = (sgn: 1 | -1) => (sgn > 0 ? -1 : 1) as 1 | -1;
 const cubeAxis = (axis: number): Vec3 => [+(axis === 0), +(axis === 1), +(axis === 2)];
 const CUBE_ROTATION_DESCRIPTION = "The whole puzzle, rotated like R, U and F.";
 const CUBE_NOTATION_NOTE = "R L U D F B, x y z, ′ and 2 are the WCA's notation (WCA Regulations, Article 12). M, E and S are not in the Regulations; they are the usual names for the middle slices.";
+const FACE_TURNS: TurnPadGroup = { id: "face", label: "Faces" };
+const INNER_TURNS: TurnPadGroup = { id: "face", label: "Inner" };
+const OUTER_TURNS: TurnPadGroup = { id: "outer", label: "Outer", refusable: true };
+const SLICE_TURNS: TurnPadGroup = { id: "slice", label: "Slices", axisMark: "slice" };
+const ROTATION_TURNS: TurnPadGroup = { id: "rotation", label: "Rotate", axisMark: "rotation" };
 const MIDDLE_AND_ROTATIONS: MoveSpec[] = [
-  { name: "M", kind: "slice", axis: cubeAxis(0), order: 4, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "The middle slice between L and R, turned like L." },
-  { name: "E", kind: "slice", axis: cubeAxis(1), order: 4, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "The horizontal middle slice, turned like D.", notationOrder: -1 },
-  { name: "S", kind: "slice", axis: cubeAxis(2), order: 4, ccw: -1, layer: (c) => c === 0, layerOrder: 2, description: "The middle slice between F and B, turned like F." },
-  { name: "x", kind: "rotation", axis: cubeAxis(0), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: CUBE_ROTATION_DESCRIPTION },
-  { name: "y", kind: "rotation", axis: cubeAxis(1), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: CUBE_ROTATION_DESCRIPTION },
-  { name: "z", kind: "rotation", axis: cubeAxis(2), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: CUBE_ROTATION_DESCRIPTION },
+  { name: "M", kind: "slice", turnPadGroup: SLICE_TURNS, axis: cubeAxis(0), order: 4, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "The middle slice between L and R, turned like L." },
+  { name: "E", kind: "slice", turnPadGroup: SLICE_TURNS, axis: cubeAxis(1), order: 4, ccw: 1, layer: (c) => c === 0, layerOrder: 2, description: "The horizontal middle slice, turned like D.", notationOrder: -1 },
+  { name: "S", kind: "slice", turnPadGroup: SLICE_TURNS, axis: cubeAxis(2), order: 4, ccw: -1, layer: (c) => c === 0, layerOrder: 2, description: "The middle slice between F and B, turned like F." },
+  { name: "x", kind: "rotation", turnPadGroup: ROTATION_TURNS, axis: cubeAxis(0), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: CUBE_ROTATION_DESCRIPTION },
+  { name: "y", kind: "rotation", turnPadGroup: ROTATION_TURNS, axis: cubeAxis(1), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: CUBE_ROTATION_DESCRIPTION },
+  { name: "z", kind: "rotation", turnPadGroup: ROTATION_TURNS, axis: cubeAxis(2), order: 4, ccw: -1, layer: () => true, layerOrder: 5, description: CUBE_ROTATION_DESCRIPTION },
 ];
 
 // ---------------------------------------------------------------- the X-Cube
@@ -588,10 +611,11 @@ const xCubeGrid = buildPuzzle<Kind>({
   }),
   moves: [
     ...FACE_AXES.flatMap(([n, axis, sgn]): MoveSpec[] => [
-      { name: n, kind: "inner", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 1, layerOrder: sgn > 0 ? 0 : 4, description: "A side's layer of the 3x3x3 inside, with everything beyond it on that side. Clockwise, looking at that side." },
+      { name: n, kind: "inner", turnPadGroup: INNER_TURNS, axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 1, layerOrder: sgn > 0 ? 0 : 4, description: "A side's layer of the 3x3x3 inside, with everything beyond it on that side. Clockwise, looking at that side." },
       {
         name: n.toLowerCase(),
         kind: "outer",
+        turnPadGroup: OUTER_TURNS,
         axis: cubeAxis(axis),
         order: 4,
         ccw: faceCcw(sgn),
@@ -660,9 +684,9 @@ const cube3Grid = buildPuzzle<CubeKind>({
   }),
   moves: [
     ...FACE_AXES.flatMap(([n, axis, sgn]): MoveSpec[] => [
-      { name: n, kind: "inner", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn === 1, layerOrder: sgn > 0 ? 0 : 4, description: "One side's layer, clockwise, looking at that side." },
-      { name: `${n}w`, kind: "wide", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n} face layer and the middle slice with it (wide turn)`, typedOnly: true },
-      { name: `2${n}w`, kind: "wide", axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n}w by its other name: two layers, the face and the middle slice`, typedOnly: true },
+      { name: n, kind: "inner", turnPadGroup: FACE_TURNS, axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn === 1, layerOrder: sgn > 0 ? 0 : 4, description: "One side's layer, clockwise, looking at that side." },
+      { name: `${n}w`, kind: "wide", turnPadGroup: FACE_TURNS, axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n} face layer and the middle slice with it (wide turn)`, typedOnly: true },
+      { name: `2${n}w`, kind: "wide", turnPadGroup: FACE_TURNS, axis: cubeAxis(axis), order: 4, ccw: faceCcw(sgn), layer: (c) => c * sgn >= 0, layerOrder: sgn > 0 ? 1 : 3, description: `${n}w by its other name: two layers, the face and the middle slice`, typedOnly: true },
     ]),
     ...MIDDLE_AND_ROTATIONS,
   ],
