@@ -205,14 +205,14 @@ bottom, green front. U is the top vertex, L and R are the front-left and front-r
 vertices, and B is the back vertex. `U L R B` turn the two layers at a vertex; lowercase
 `u l r b` turn only the tip. Each turn is 120° clockwise looking at its vertex; a prime
 reverses it (WCA Regulations 12e2 and 12e3). Colors are placeholders pending a check
-against the physical puzzle.
+against the physical puzzle. `Uv Lv Rv Bv` rotate the whole puzzle like the named
+vertex; they are not WCA notation.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
-`P2:` codes hold reachable positions in 12 letters; `P1:` codes hold slot-by-slot
+`P2:` codes hold reachable positions, including the hold, in 13 letters; `P1:` codes hold slot-by-slot
 positions that turns cannot reach. The placement editor lets you choose pieces and their
-orientations. The guide, Lost?, Flat view, puzzle rotations and stickerless appearance
-are not yet available.
+orientations. The guide, Lost?, Flat view and stickerless appearance are not yet available.
 
 The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).
 
