@@ -100,7 +100,7 @@ let volumePiecesReady = false;
 function prepareVolumePieces() {
   const volume = volumeOcclusion;
   if (!volumePiecesReady) {
-    volume.configure(P.gridFaces, P.pieceLook.volumeShadeStrength);
+    volume.configure(P);
     for (const piece of P.pieces) {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
     }
