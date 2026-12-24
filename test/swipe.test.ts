@@ -58,3 +58,16 @@ test("swipe: on a tilted face the motion stays in the face's plane", () => {
   const t = surfaceTangent([1, 0, 0], [0.3, 1.2, 0.4], n);
   assert.ok(Math.abs(t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) < 1e-12);
 });
+
+test("swipe: an axis without the touched slot uses the nearest offered layer", () => {
+  const base = XCUBE.moves.find(m => m.kind === "inner")!;
+  const axis: [number, number, number] = [1, 0, 0];
+  const puzzle = { ...XCUBE, slotPos: [[0,0,0], [1,0,0], [2,0,0], [3,0,0]] as const,
+    moves: [
+      { ...base, axis, slots: [3] },
+      { ...base, axis, slots: [1,2] },
+    ],
+  };
+  assert.deepEqual(swipeLayers(puzzle, 0), [1]);
+  assert.deepEqual(swipeLayers(puzzle, 3), [0]);
+});

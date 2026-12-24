@@ -2144,7 +2144,7 @@ const homeSwipes = {
     ["UFL", "F", 40, 0, "U'"],
     ["F", "F", -40, 0, "E'"],
   ],
-  pyraminx: [["UL", 1, 60, 0, "U'"], ["U.tip", 1, 60, 0, "u'"]],
+  pyraminx: [["UL", 1, 60, 0, "U'"]],
   axis: [
     ["F", AXIS_GREEN, 5, 32, "M"],
     ["UFR", AXIS_PURPLE, 19, 26, "F"],
@@ -2620,6 +2620,22 @@ labTest("gestures: swipes turn the layer under the finger, and a double tap undo
     }
   }
 });
+
+labTest("gestures: three directions from one tip turn its tip or adjacent layers", async ({ page, check, probe, startFresh, swipe }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  for (const [dx, dy, move] of [[-60, 16, "u"], [60, 31, "L"], [-32, 54, "R'"]]) {
+    await startFresh();
+    const before = decodeState(await probe("state"));
+    const at = await probe("sticker", "U.tip", 1);
+    const hit = await probe("at3d", at.x, at.y);
+    check(hit?.slot === "U.tip" && hit.sticker === 1, `${move}: the swipe starts on the same tip sticker`);
+    await swipe(at, dx, dy);
+    const actual = decodeState(await probe("state"));
+    applyTurns(before, parseAlg(move, before.puzzle));
+    const turns = await probe("turns");
+    check(turns === move && actual.equals(before), `the tip swipe turns exactly ${move} (got "${turns}")`);
+  }
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 // The owner's 3x3x3 position, seen from the two views their iPad (27° above) and iPhone
 // (45° above) were on when swipes from the back of the top face went wrong.

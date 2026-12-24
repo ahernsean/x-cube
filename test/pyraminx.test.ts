@@ -60,9 +60,9 @@ test("pyraminx: state indexes and codes round trip sampled positions", () => {
 
 test("pyraminx: swipe layers choose tips and vertex layers", () => {
   const slot = (name: string) => P.pieces.find(p => p.name === name)!.home;
-  assert.deepEqual(swipeLayers(P,slot("U.tip")).map(i=>P.moves[i].name), ["u"]);
-  assert.deepEqual(swipeLayers(P,slot("U.axial")).map(i=>P.moves[i].name), ["U"]);
-  assert.deepEqual(new Set(swipeLayers(P,slot("UL")).map(i=>P.moves[i].name)), new Set(["U","L"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("U.tip")).map(i=>P.moves[i].name)), new Set(["u", "L", "R", "B"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("U.axial")).map(i=>P.moves[i].name)), new Set(["U", "L", "R", "B"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("UL")).map(i=>P.moves[i].name)), new Set(["U", "L", "R", "B"]));
 });
 
 test("pyraminx: placement choices keep fixed vertex pieces in place", () => {
