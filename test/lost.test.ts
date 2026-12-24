@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PYRAMINX, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
@@ -10,14 +10,24 @@ const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12
 const UP = 2, FRONT = 4;
 
 test("lost: landmarks and questions follow the puzzle's faces", () => {
+  const cube = { first: "W", all: ["W", "Y", "G", "B", "R", "O"], next: ["G", "B", "R", "O"] };
+  const expected = new Map([
+    [XCUBE, cube], [CUBE3, cube],
+    [AXIS_CUBE, { first: "PW", all: ["GP", "BR", "PW", "RY", "GW", "BY"], next: ["GP", "BR", "GW", "BY"] }],
+    [PYRAMINX, { first: "Y", all: ["Y", "G", "R", "B"], next: ["G", "R", "B"] }],
+  ]);
   for (const puzzle of PUZZLES) {
+    const want = expected.get(puzzle);
+    assert.ok(want, `${puzzle.name}: add its expected landmark choices`);
     const st = State.solved(puzzle);
     const landmark = puzzle.landmark(st, puzzle.grips[0].directions[0].direction)!;
     const slot = landmark.slot;
     const face = landmark.piece.faces.findIndex(f => f.sticker);
     const f = landmark.piece.faces[face];
     assert.equal(answerOf(st, { kind: "color", slot, face, normal: f.normal }), f.sticker!.color);
-    assert.ok(centerChoices(puzzle).includes(centerColor(st, puzzle.grips[0].directions[0].direction)!));
+    assert.equal(centerColor(st, puzzle.grips[0].directions[0].direction), want.first, puzzle.name);
+    assert.deepEqual(centerChoices(puzzle), want.all, puzzle.name);
+    assert.deepEqual(centerChoices(puzzle, want.first), want.next, puzzle.name);
     assert.equal(puzzle.slotPos.some((_, s) => canBeEmpty(puzzle, s)), puzzle.moves.some((m) => !!m.needsFull));
   }
   assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
