@@ -881,7 +881,9 @@ labTest("drawing: every puzzle in the picker draws its pieces in place", async (
     await play("R");
     drawn = await sweep3d();
     check(drawn.stickers > 0 && drawn.wrong.length === 0, `${id}: turned pieces match the model (${drawn.wrong.slice(0, 3).join("; ")})`);
-    await page.evaluate(() => window.xcubeProbe.faultSwap("UFR", "UFL"));
+    const visible = await page.evaluate(() => [...new Set(window.xcubeProbe.scan3d(6).map(hit => hit.slot))]);
+    assert.ok(visible.length >= 2, `${id}: at least two visible pieces can be swapped`);
+    await page.evaluate(([a, b]) => window.xcubeProbe.faultSwap(a, b), visible.slice(0, 2));
     const faulty = await sweep3d();
     check(faulty.wrong.length > 0, `${id}: the probe catches swapped pieces`);
     await page.evaluate(() => window.xcubeProbe.resync());
