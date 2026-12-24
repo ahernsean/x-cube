@@ -2142,6 +2142,7 @@ const homeSwipes = {
     ["UFL", "F", 40, 0, "U'"],
     ["F", "F", -40, 0, "E'"],
   ],
+  pyraminx: [["U.tip", 1, 60, 0, "u"], ["UL", 1, 60, 0, "L'"]],
   axis: [
     ["F", AXIS_GREEN, 5, 32, "M"],
     ["UFR", AXIS_PURPLE, 19, 26, "F"],
@@ -2155,6 +2156,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
+    pyraminx: { palette: "Y G R B", edit: true, solve: false, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -2180,7 +2182,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     const previous = id === "xcube" ? Math.max(12.5, priorRadius / Math.sin(halfAngle)) : priorRadius / Math.sin(halfAngle);
     const distance = await probe("cameraDistance");
     check(Number.isFinite(distance) && distance > 0, `${id}: camera distance ${distance.toFixed(2)}, previously ${previous.toFixed(2)}`);
-    for (const view of ["home", "front", "back", "left", "right", "top", "bottom"]) {
+    for (const view of ["home", ...PUZZLES.find(p => p.id === id).views.buttons.map(button => button.id)]) {
       await page.evaluate((name) => document.querySelector(`[data-view="${name}"]`).click(), view);
       await settle();
       check(!(await probe("pieceAtViewportEdge")), `${id}: the ${view} view fits inside the viewport`);
@@ -2205,7 +2207,8 @@ labTest("framing: corner-on pieces and glow fit at phone and wide sizes", async 
       check(!(await probe("pieceAtViewportEdge")), `${id}: corner-on pieces fit at ${viewport.width}px`);
       check(!(await probe("pieceAtViewportEdge", true)), `${id}: corner-on glow fits at ${viewport.width}px`);
       const size = await page.locator("#scene").evaluate((c) => ({ w: c.clientWidth, h: c.clientHeight }));
-      const radius = id === "xcube" ? Math.sqrt(10.75) : Math.sqrt(6.75);
+      const definition = PUZZLES.find(p => p.id === id);
+      const radius = Math.max(...definition.pieces.flatMap(piece => piece.faces.flatMap(face => face.vertices.map(v => Math.hypot(...v.map((x,i) => x + definition.slotPos[piece.home][i]))))));
       const focal = size.h / 2 / Math.tan(35 * Math.PI / 360);
       const expected = radius / Math.sin(Math.atan((Math.min(size.w, size.h) / 2 - 20) / focal));
       const actual = await probe("cameraDistance");
@@ -2285,7 +2288,7 @@ labTest("gestures: edge labels tap to look and pass drags to the puzzle", async 
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("busy: a puzzle switch shows a notice that waits before showing and goes once drawn", async ({ page, check, settle }) => {
-  for (const id of ["axis", "cube3", "xcube"]) {
+  for (const id of ["axis", "cube3", "xcube", "pyraminx"]) {
     const at = await page.evaluate((id) => {
       const picker = document.getElementById("puzzle-picker");
       picker.value = id;
@@ -2294,7 +2297,7 @@ labTest("busy: a puzzle switch shows a notice that waits before showing and goes
       const style = getComputedStyle(pill);
       return { on: pill.classList.contains("on") && !pill.hidden, text: pill.textContent, opacity: style.opacity, delay: style.transitionDelay };
     }, id);
-    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube" }[id];
+    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube", pyraminx: "Pyraminx" }[id];
     check(at.on && at.text === `Loading the ${name}…`, `${id}: the notice is on while the switch is drawn ("${at.text}")`);
     check(at.opacity === "0" && at.delay === "0.25s", `${id}: it starts transparent and fades in only after 250 ms (opacity ${at.opacity}, delay ${at.delay})`);
     await settle();
@@ -2480,16 +2483,19 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id); await settle();
     const distance = await probe("cameraDistance"), startView = await probe("view"), state = await probe("state");
-    const flat = await probe("flatFace", "U");
+    const hasFlat = PUZZLES.find(p => p.id === id).flatView;
+    const flat = hasFlat ? await probe("flatFace", "U") : null;
     await zoomGesture(page, [[-20, 0], [20, 0]], [[0, -40], [0, 40]], true); await settle();
     check(Math.abs(await probe("viewZoom") - 2) < 0.02 && moved(startView, await probe("view")), `${id}: one gesture spins and zooms`);
     check(await probe("turns") === "" && await probe("state") === state && await probe("cameraDistance") === distance, `${id}: lifting one finger makes no turn and leaves camera distance alone`);
-    check(JSON.stringify(await probe("flatFace", "U")) === JSON.stringify(flat), `${id}: zoom leaves the flat view unchanged`);
+    if (hasFlat) check(JSON.stringify(await probe("flatFace", "U")) === JSON.stringify(flat), `${id}: zoom leaves the flat view unchanged`);
     check(!(await page.$eval("#zoom-reset", e => e.hidden)), `${id}: reset appears when zoomed`);
     await page.evaluate(() => document.querySelector('[data-view="home"]').click()); await settle();
     check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: Home keeps zoom`);
-    await page.evaluate(() => document.getElementById("compass-4").click()); await settle();
-    check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: an edge label keeps zoom`);
+    if (PUZZLES.find(p => p.id === id).edgeLabels) {
+      await page.evaluate(() => document.getElementById("compass-4").click()); await settle();
+      check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: an edge label keeps zoom`);
+    }
     const saved = await probe("debugInfo");
     await page.click("#zoom-reset"); await settle();
     check(await probe("viewZoom") === 1 && await page.$eval("#zoom-reset", e => e.hidden), `${id}: reset returns to the fit and hides`);
@@ -2707,7 +2713,7 @@ labTest("gestures: a layer swipe stops a view turn and turns the intended layer"
     // the sticker under the touch before the pointer events reach it.
     const { turning, stopped, view } = await page.evaluate(([slot, face, dx, dy]) => {
       const p = window.xcubeProbe;
-      document.getElementById("compass-4").click();
+      document.querySelector('[data-view="front"]').click();
       const turning = p.viewTurn();
       const view = p.view();
       const at = p.sticker(slot, face);
@@ -2789,13 +2795,18 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     check(sort(actual) === sort(expected), `${id}: buttons are exactly the offered turns (${actual.join(" ")})`);
     check(actual.join(" ") === (await probe("turnButtons")).join(" "), `${id}: buttons are in the definition's order (${actual.join(" ")})`);
     const groups = await readTurnPad(page);
-    const expectedGroups = id === "xcube"
-      ? [["Inner", "U D F B L R", ""], ["Outer", "f b l r u d", "f b l r u d"]]
-      : [["Faces", "U D F B L R", ""]];
-    expectedGroups.push(["Slices", "M E S", ""], ["Rotate", "x y z", ""]);
-    assert.deepEqual(groups, expectedGroups, `${id}: rows, buttons and dashed borders`);
+    const definition = PUZZLES.find(p => p.id === id);
+    const expectedGroups = [];
+    for (const name of definition.turnButtons) {
+      const move = definition.moves.find(m => m.name === name), group = move.turnPadGroup;
+      let row = expectedGroups.find(r => r.id === group.id);
+      if (!row) expectedGroups.push(row = {id: group.id, label: group.label, names: [], dashed: []});
+      row.names.push(name); if (group.refusable) row.dashed.push(name);
+    }
+    const expectedRows = expectedGroups.map(r => [r.label, r.names.join(" "), r.dashed.join(" ")]);
+    assert.deepEqual(groups, expectedRows, `${id}: rows, buttons and dashed borders`);
     const notes = await page.$$eval("#slice-turns .pad-note, #rotation-turns .pad-note", (els) => els.map((e) => e.textContent));
-    check(notes[0] === "M turns like L, E like D, S like F" && notes[1] === "x like R, y like U, z like F", `${id}: the notes say what each slice and rotation turns like (${notes.join(" / ")})`);
+    check(!definition.moves.some(m => m.kind === "rotation") ? notes.length === 0 : notes[0] === "M turns like L, E like D, S like F" && notes[1] === "x like R, y like U, z like F", `${id}: the notes say what each slice and rotation turns like (${notes.join(" / ")})`);
     check(sort(new Set(help)) === sort(expected), `${id}: notation help names the same offered turns`);
     check(sort(shuffle) === sort(offered.filter((move) => move.kind !== "rotation").map((move) => move.name)), `${id}: shuffle chooses the same offered layers, excluding rotations`);
     const marks = await page.$$eval("[data-move]", (buttons) => buttons.map((b) => ({ name: b.dataset.move, axis: b.dataset.axis, kind: b.dataset.kind })));
@@ -3183,6 +3194,7 @@ labTest("edge labels: each listed puzzle keeps its labels and a definition can h
     await page.selectOption("#puzzle-picker", id);
     // The first draw for the selected puzzle updates the labels and clears the busy notice.
     await page.locator("#busy").waitFor({ state: "hidden" });
+    if (!PUZZLES.find(p => p.id === id).edgeLabels) { assert.equal(await labels.count(), 0); continue; }
     assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Right", "Left", "Up", "Down", "Front", "Back"]);
     const names = await labels.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     for (const [i, face] of [..."RLUDFB"].entries()) {
@@ -6101,7 +6113,7 @@ labTest("status chip: shows solved, in shape, tipped and out of shape for the pu
       solved: s.dataset.solved === "true",
     };
   });
-  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape" };
+  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape", pyraminx: null };
   for (const puzzle of await puzzleIds(page)) {
     const name = shapes[puzzle];
     await page.selectOption("#puzzle-picker", puzzle);
@@ -6124,7 +6136,8 @@ labTest("status chip: shows solved, in shape, tipped and out of shape for the pu
       ? home.label === name && home.title === `In the ${name}` && home.good && home.shape === "in"
       : home.label === null && home.shape === undefined), `${puzzle}: an unsolved puzzle in its home orientation shows its shape only if it can change`);
 
-    await play("x");
+    const rotation = PUZZLES.find(p => p.id === puzzle).moves.find(m => m.kind === "rotation");
+    if (rotation) await play(rotation.name);
     const tipped = await chip();
     check(!tipped.solved && (name
       ? tipped.label === name && tipped.title === `In the ${name}, tipped` && tipped.good && tipped.shape === "tipped"
