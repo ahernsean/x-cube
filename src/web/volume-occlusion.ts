@@ -1,12 +1,50 @@
 import type * as Three from "three";
 import type { Plane } from "../core/polyhedron.ts";
 import type { ShapeFace } from "../core/piece-faces.ts";
+import { matVec, ROTATIONS } from "../core/geometry.ts";
+import type { PuzzleDef } from "../core/puzzle.ts";
 
 // Keep the original field for tilted pieces. Grid pieces can extend to 2.5 units
 // at rest and sweep up to hypot(2.5, 1.5) in a layer turn. The 80-cell field
 // leaves empty space beyond that sweep and resolves the sides of the notches.
 const POLYGON_FIELD = { size: 56, half: 2.72 };
 const GRID_FIELD = { size: 80, half: 3.2 };
+
+// A piece can occupy any slot reached by rotating its home position. During a
+// turn its points sweep circles about that move's axis; bound those circles so
+// the volume contains the entire piece even halfway through the turn.
+const volumeSpecs = new WeakMap<PuzzleDef, {size: number; half: number}>();
+export function volumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
+  const cached = volumeSpecs.get(puzzle);
+  if (cached) return cached;
+  const base = puzzle.gridFaces ? GRID_FIELD : POLYGON_FIELD;
+  const points = new Map<string, [number, number, number]>();
+  for (const piece of puzzle.pieces) for (const face of piece.faces) for (const vertex of face.vertices) {
+    const origin = puzzle.slotPos[piece.home];
+    const p = vertex.map((n, i) => n + origin[i]) as [number, number, number];
+    points.set(p.map(n => Math.round(n * 1e8)).join(","), p);
+  }
+  const axes = [...new Map(puzzle.moves.map(move => [move.axis.join(","), move.axis])).values()];
+  let extent = 0;
+  // Include every rotation and every axis: this bounds all turnable poses and
+  // avoids revisiting coincident vertices shared by neighboring pieces.
+  for (const point of points.values()) for (const rotation of ROTATIONS) {
+    const p = matVec(rotation, point);
+    extent = Math.max(extent, ...p.map(Math.abs));
+    for (const a of axes) {
+      const d = a[0]*p[0] + a[1]*p[1] + a[2]*p[2];
+      const cross = [a[1]*p[2] - a[2]*p[1], a[2]*p[0] - a[0]*p[2], a[0]*p[1] - a[1]*p[0]];
+      for (let i = 0; i < 3; i++) extent = Math.max(extent, Math.abs(d*a[i]) + Math.hypot(p[i] - d*a[i], cross[i]));
+    }
+  }
+  // Keep the established field when it already contains the sweep. Otherwise
+  // leave empty cells beyond the surface for filtered samples and mipmaps.
+  const half = extent + 0.15 <= base.half ? base.half : Math.ceil((extent + 0.5) * 10) / 10;
+  const size = half === base.half ? base.size : Math.ceil((base.size * half / base.half) / 8) * 8;
+  const spec = {size, half};
+  volumeSpecs.set(puzzle, spec);
+  return spec;
+}
 
 const RING_RAYS = 6;
 // Steep rays see close corners. Shallow rays reach along a face to the next wall.
@@ -95,10 +133,10 @@ export class VolumeOcclusion {
     this.bounds = new three.Box3();
   }
 
-  configure(grid: boolean, strength = 1) {
-    this.rayStrength.value = DEFAULT_RAY_STRENGTH * strength;
-    const spec = grid ? GRID_FIELD : POLYGON_FIELD;
-    if (spec !== this.boundsSpec) {
+  configure(puzzle: PuzzleDef) {
+    this.rayStrength.value = DEFAULT_RAY_STRENGTH * (puzzle.pieceLook.volumeShadeStrength ?? 1);
+    const spec = volumeSpec(puzzle);
+    if (spec.size !== this.boundsSpec.size || spec.half !== this.boundsSpec.half) {
       this.texture.dispose();
       this.boundsSpec = spec;
       this.width.value = 2 * spec.half;
