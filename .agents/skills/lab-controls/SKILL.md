@@ -225,3 +225,5 @@ every operation, on every puzzle and device, including work that blocks the page
   position by `test/algorithms.test.ts` and described in `ALGORITHMS.md`.
 - **Saved states:** stored in the artifact's shared database, collection `states`, with
   fields `name`, `code` (a state code), `note`, `savedAt`, `source` (`page` or `claude`).
+
+The Pyraminx has Layers and Tips turn-pad rows; a tip swipe chooses its tip turn and an axial or edge swipe chooses a vertex layer.

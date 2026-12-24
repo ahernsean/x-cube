@@ -197,6 +197,23 @@ Shuffle, Undo, playback and saved positions work as on the other puzzles. Axis C
 codes use a required `A2:` prefix and 24 letters, and keep each center's orientation.
 
 
+### Pyraminx
+
+Choose **Pyraminx** in the puzzle picker. Hold it with a vertex up, a face flat on the
+bottom and a face toward you. With the placeholder colors, the Hold line reads yellow
+bottom, green front. U is the top vertex, L and R are the front-left and front-right
+vertices, and B is the back vertex. `U L R B` turn the two layers at a vertex; lowercase
+`u l r b` turn only the tip. Each turn is 120° clockwise looking at its vertex; a prime
+reverses it (WCA Regulations 12e2 and 12e3). Colors are placeholders pending a check
+against the physical puzzle.
+
+Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
+`UL` is the edge between U and L. Cycle output follows pieces between those names.
+`P2:` codes hold reachable positions in 12 letters; `P1:` codes hold slot-by-slot
+positions that turns cannot reach. The placement editor lets you choose pieces and their
+orientations. The guide, Lost?, Flat view, puzzle rotations and stickerless appearance
+are not yet available.
+
 The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).
 
 ## Search

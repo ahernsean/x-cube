@@ -222,3 +222,5 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
 
 Tried and removed: screen-space ambient occlusion (SAO, then GTAO). Both showed artifacts
 on this scene.
+
+The Pyraminx uses tetrahedral piece faces, no edge labels, and Home plus Bottom, Front, Left and Right views.
