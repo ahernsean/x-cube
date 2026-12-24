@@ -56,6 +56,16 @@ test("pyraminx: state indexes and codes round trip sampled positions", () => {
     ranking.unrank(index,st); assert.equal(ranking.rank(st), index);
     assert.ok(decodeState(encodeState(st)).equals(st)); assert.ok(decodeState(encodeSlots(st)).equals(st));
   }
+  const mixed = State.solved(P);
+  let seed = 19;
+  for (let i = 0; i < 300; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const def = seed % P.moves.length, amount = 1 + ((seed >>> 16) % 2);
+    assert.ok(applyTurn(mixed, {def, amount}));
+    const code = encodeState(mixed);
+    assert.match(code, /^P2:/, `turn ${i} remains reachable`);
+    assert.ok(decodeState(code).equals(mixed), `turn ${i} round trips`);
+  }
 });
 
 
