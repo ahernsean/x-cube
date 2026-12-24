@@ -63,8 +63,8 @@ function faceView(face: Vec3, up: Vec3): ViewOrientation {
 }
 
 export function tetrahedronViews(faces: readonly Vec3[], vertex: Vec3): PuzzleViews {
-  const front = faceView(faces[1], vertex);
-  const home = multiply(axisQuat(1,0,0,0.16), multiply(axisQuat(0,1,0,0.28), front));
+  const toward: Vec3 = [0, 1, 2].map(i => faces[1][i] + 0.55 * faces[3][i]) as unknown as Vec3;
+  const home = faceView(toward, vertex);
   return { home, faceDirs: faces, buttons: faces.map((face, i) => ({
     id: ["bottom", "front", "right", "left"][i], label: ["Bottom", "Front", "Right", "Left"][i], face,
     orientation: faceView(face, i === 0 ? faces[1] : vertex),
