@@ -7,7 +7,7 @@ import { readFileSync, realpathSync, lstatSync } from "node:fs";
 import { effect, faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
-import { PIECES, NUM_SLOTS, PUZZLES, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { PIECES, NUM_SLOTS, PUZZLES, XCUBE, CUBE3, AXIS_CUBE, PYRAMINX, State, applyTurns } from "../src/core/puzzle.ts";
 import { METHODS } from "../src/core/solve.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
@@ -25,10 +25,13 @@ const xc = (...args: string[]) => {
 };
 
 test("effect: a center spin counts only when the turned faces look different", () => {
+  const expected = new Map([[XCUBE, []], [CUBE3, []], [AXIS_CUBE, ["U"]], [PYRAMINX, ["U.tip", "U.axial"]]]);
   for (const puzzle of PUZZLES) {
+    assert.ok(expected.has(puzzle), `${puzzle.name}: add its expected twists`);
     const solved = State.solved(puzzle);
     const turned = after("U", solved);
-    assert.deepEqual(effect(solved, turned).twisted, effect(turned, solved).twisted, puzzle.name);
+    assert.deepEqual(effect(solved, turned).twisted, expected.get(puzzle), puzzle.name);
+    assert.deepEqual(effect(turned, solved).twisted, expected.get(puzzle), puzzle.name);
   }
 });
 
