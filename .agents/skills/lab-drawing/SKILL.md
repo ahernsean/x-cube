@@ -152,7 +152,9 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   placement editor only confirmed pieces have a light, a copy of a piece used in two spots
   its own (`lightFrom`), and gray pieces none.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
-  The volume follows the pieces during turns and scales the diffuse light on plastic and
+  The field bounds are computed from the pieces and their possible turn sweeps; existing
+  fields stay at their established sizes when they contain those sweeps. The volume follows
+  the pieces during turns and scales the diffuse light on plastic and
   stickers, including the key light. Shallow rays and wider samples let a wall's shadow
   fade across a neighboring face. The 3x3x3 takes a smaller lighting drop in its shallow
   seams. The flat view shades each tile from its neighbors in the view: each neighbor standing
@@ -223,4 +225,4 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
 Tried and removed: screen-space ambient occlusion (SAO, then GTAO). Both showed artifacts
 on this scene.
 
-The Pyraminx uses tetrahedral piece faces, no edge labels, and Home plus Bottom, Front, Left and Right views.
+The Pyraminx uses tetrahedral piece faces, no edge labels, and Home plus Bottom, Front, Left and Right views. Its slot coordinates are turn references, not a measure of its drawn size: the shell has three one-unit triangles along an edge.
