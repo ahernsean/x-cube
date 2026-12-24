@@ -782,10 +782,22 @@ const tetraMoves = [0, 2, 3, 1].flatMap((i): MoveSpec[] => {
   return [
     {name: vertexNames[i], kind: "inner", turnPadGroup: layerGroup, axis, order: 3, ccw: -sign as 1 | -1, layer: c => c * sign > 0.5, layerOrder: 0, description: "The two layers at a vertex, clockwise looking at that vertex."},
     {name: vertexNames[i].toLowerCase(), kind: "outer", turnPadGroup: tipGroup, axis, order: 3, ccw: -sign as 1 | -1, layer: c => c * sign > 3, layerOrder: 1, description: "A tip alone, clockwise looking at that vertex."},
+    {name: `${vertexNames[i]}v`, kind: "rotation", turnPadGroup: {id: "rotation", label: "Rotate"}, axis, order: 3, ccw: -sign as 1 | -1, layer: () => true, layerOrder: 5, description: "The whole puzzle, turned like the named vertex."},
   ];
 });
 const tetra = buildPuzzle({id: "pyraminx", name: "Pyraminx", slots: tetraSlots,
   grid: null, gridFaces: false, interiorFaces: [], pieceFaces: s => pyraminxPieceFaces(tetraSlots[s].pos), moves: tetraMoves});
+const tetraRotations = (() => {
+  const entries: {rotation: number; turns: Turn[]}[] = [{rotation: 0, turns: []}];
+  const seen = new Set([0]);
+  const choices = tetra.moves.flatMap((move, def) => move.kind === "rotation"
+    ? Array.from({length: move.order - 1}, (_, i) => ({def, amount: i + 1})) : []);
+  for (const entry of entries) for (const turn of choices) {
+    const rotation = ROT_MUL[tetra.turnTables[tetra.turnOffsets[turn.def] + turn.amount - 1].rot * NUM_ROT + entry.rotation];
+    if (!seen.has(rotation)) { seen.add(rotation); entries.push({rotation, turns: [...entry.turns, turn]}); }
+  }
+  return entries;
+})();
 export const PYRAMINX: PuzzleDef = {
   ...tetra,
   views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
@@ -803,11 +815,10 @@ export const PYRAMINX: PuzzleDef = {
     {direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: PYRAMINX_FACES[0]},
     {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
   ]}],
-  // Only solver regrips and Lost? read these; neither is offered without a solve method.
-  symmetryTurns: [], faceColor: PYRAMINX_COLORS,
-  turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b"],
-  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3).",
-  stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 12, checkPrime: 1262576351n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
+  symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,
+  turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv"],
+  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3). Uv Lv Rv Bv are whole-puzzle rotations, not WCA notation.",
+  stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 13, checkPrime: 1262576351n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
 };
 
 export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX];

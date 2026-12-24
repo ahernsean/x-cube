@@ -68,7 +68,7 @@ puzzle, so a puzzle can arrive before all of them.
   the 3x3x3 and Axis Cube use it. Without one, the Solve panel and tab are hidden.
 - **Editing:** color rules or placement rules in `EDITOR_RULES` (`src/core/edit.ts`), with
   reachability from `fixedOrbitReachability` (`src/core/edit-reachability.ts`) for a
-  fixed-orbit puzzle. The Pyraminx uses its tetrahedral symmetries and fixed vertex pieces.
+  fixed-orbit puzzle. The Pyraminx uses its tetrahedral symmetries and a vertex frame that moves with the hold.
 - **Notation help:** `notationHelp` in `src/core/notation.ts` chooses its rows from the
   offered moves. Give moves of the same kind a shared `description` when they belong on
   one row. Write the standards note in `notationNote`, in WCA terms where the WCA has them: Article 12 of the [WCA Regulations](https://www.worldcubeassociation.org/regulations/full)

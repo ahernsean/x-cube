@@ -941,9 +941,11 @@ export const EDITOR_RULES = new Map<PuzzleDef, ColorRules | PlacementRules>([
   [PYRAMINX, {
     tool: "placements",
     kindNames: {tip: ["tip", "tips"], axial: ["axial", "axials"], edge: ["edge", "edges"]},
-    pose: (puzzle, s, id, ori) => puzzle.symmetries.includes(ori) && turnedPose(puzzle, s, id, ori) &&
-      (puzzle.pieces[id].kind === "edge" || puzzle.pieces[id].home === s),
-    reachable: (st) => { const reason = tetraReachability(st); return reason ? problem(reason, []) : null; },
+    pose: (puzzle, s, id, ori) => puzzle.symmetries.includes(ori) && turnedPose(puzzle, s, id, ori),
+    reachable: (st) => {
+      try { st.puzzle.stateCode.ranking.rank(st); return null; }
+      catch (e) { const message = e instanceof Error ? e.message : "the pieces cannot reach these spots"; return problem(cap(message), []); }
+    },
   }],
   [AXIS_CUBE, {
     tool: "placements",
@@ -965,10 +967,6 @@ const cubeChecks: Parameters<typeof fixedOrbitReachability>[1] = [
   { components: [{ kind: "center", value: "total" }], message: "A center needs to be rotated" },
 ];
 
-const tetraReachability = fixedOrbitReachability(PYRAMINX, [
-  {components: [{kind: "edge", value: "parity"}], message: "Two edges are swapped"},
-  {components: [{kind: "edge", value: "total"}], message: "An edge is flipped"},
-]);
 const cube3Reachability = fixedOrbitReachability(CUBE3, cubeChecks);
 const axisReachability = fixedOrbitReachability(AXIS_CUBE, cubeChecks);
 

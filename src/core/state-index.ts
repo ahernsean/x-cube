@@ -390,8 +390,25 @@ export function buildTetrahedronRanking(puzzle: Grid & Pick<PuzzleDef, "symmetri
   const frame = slots.map(s => symmetries.find(r => fits(r, slots[0], s))!);
   const edgeSpin = symmetries.filter(r => fits(r, slots[0], slots[0]));
   const fixedSpin = fixed.map(p => symmetries.filter(r => fits(r, p.home, p.home)));
-  const positions = 360n * 32n * 3n ** 8n;
-  function rank(st: State): bigint {
+  const fixedPositions = 360n * 32n * 3n ** 8n;
+  const positions = fixedPositions * BigInt(symmetries.length);
+  const axials = pieces.filter(p => p.kind === "axial");
+  // The axial permutation determines the whole-puzzle hold, independently of twists.
+  function holding(st: State): number {
+    const index = symmetries.findIndex(r => axials.every(p => st.occ[puzzle.slotAt(rotate(r, slotPos[p.home]))] === p.id));
+    if (index < 0) throw new Error("the vertex pieces do not share a hold");
+    return index;
+  }
+  function rotated(st: State, r: number): State {
+    const out = st.clone();
+    for (let s = 0; s < puzzle.numSlots; s++) {
+      const to = puzzle.slotAt(rotate(r, slotPos[s]));
+      out.occ[to] = st.occ[s];
+      out.ori[to] = mul(r, st.ori[s]);
+    }
+    return out;
+  }
+  function rankFixed(st: State): bigint {
     const perm = slots.map(s => edges.findIndex(p => p.id === st.occ[s]));
     if (perm.some(i => i < 0) || new Set(perm).size !== edges.length) throw new Error("edge pieces are missing or repeated");
     if (parity(perm)) throw new Error("two edges are swapped");
@@ -410,9 +427,14 @@ export function buildTetrahedronRanking(puzzle: Grid & Pick<PuzzleDef, "symmetri
     spins.forEach(x => out.push(x, 3));
     return out.value;
   }
+  function rank(st: State): bigint {
+    const hold = holding(st);
+    return rankFixed(rotated(st, ROT_INV[symmetries[hold]])) * BigInt(symmetries.length) + BigInt(hold);
+  }
   function unrank(index: bigint, st: State) {
     if (index < 0n || index >= positions) throw new RangeError("position index out of range");
-    const reader = new Reader(index);
+    const hold = Number(index % BigInt(symmetries.length));
+    const reader = new Reader(index / BigInt(symmetries.length));
     const spins = fixed.map(() => reader.pop(3)).reverse();
     const flips = slots.slice(1).map(() => reader.pop(2)).reverse();
     flips.push(flips.reduce((a,b) => a+b, 0) % 2);
@@ -422,6 +444,9 @@ export function buildTetrahedronRanking(puzzle: Grid & Pick<PuzzleDef, "symmetri
       st.ori[s] = mul(frame[i], mul(edgeSpin[flips[i]], ROT_INV[frame[perm[i]]]));
     });
     fixed.forEach((p, i) => { st.occ[p.home] = p.id; st.ori[p.home] = fixedSpin[i][spins[i]]; });
+    const held = rotated(st, symmetries[hold]);
+    st.occ.set(held.occ);
+    st.ori.set(held.ori);
   }
   return {positions, rank, unrank};
 }
