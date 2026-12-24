@@ -1,9 +1,10 @@
-import type { PuzzleDef } from "../core/puzzle.ts";
+import { rotationAbout, type PuzzleDef } from "../core/puzzle.ts";
 
-/** For each move axis, choose the smallest layer containing the touched slot.
- * If no offered layer contains it, choose the closest layer along that axis; this
- * lets a drag from an adjacent piece select a layer in the drag's direction. */
-export function swipeLayers(puzzle: PuzzleDef, slot: number): number[] {
+export interface SwipeLayer { def: number; complement: boolean }
+
+/** Choose the smallest containing layer, or the complement of the nearest offered
+ * layer if the axis has none. A complement requires a whole-puzzle symmetry. */
+export function swipeLayers(puzzle: PuzzleDef, slot: number): SwipeLayer[] {
   const selected: { def: number; contains: boolean; distance: number }[] = [];
   const position = puzzle.slotPos[slot];
   if (!position) return [];
@@ -20,7 +21,16 @@ export function swipeLayers(puzzle: PuzzleDef, slot: number): number[] {
         (distance < prior.distance - 1e-9 || (Math.abs(distance - prior.distance) < 1e-9 && move.slots.length < priorMove.slots.length))))
       selected[at] = {def, contains, distance};
   });
-  return selected.map(({def}) => def);
+  return selected.flatMap<SwipeLayer>(({def, contains}) => {
+    if (contains) return [{def, complement: false}];
+    const move = puzzle.moves[def];
+    try {
+      const rot = rotationAbout(move.axis, 2 * Math.PI / move.order);
+      return puzzle.symmetries.includes(rot) ? [{def, complement: true}] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**

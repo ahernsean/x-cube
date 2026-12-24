@@ -4,7 +4,7 @@ description: How to read and reproduce the debug info the owner sends from the L
 ---
 
 Debug info is the Lab's restart dump as JSON (`debugInfo` in `src/web/main.ts`): the start,
-the turns and the cursor, the view and zoom, a solve's steps, Lost?'s answers, an edit in
+the turns and the cursor, the view, zoom and holding frame, a solve's steps, Lost?'s answers, an edit in
 progress, the changed tunable settings, and the device. The Lab's side
 of it, below, says what it holds and how the Lab puts it back.
 
@@ -87,7 +87,7 @@ hold Next step back, which replaces them), so Next step and
   over the top of the 3D view offers it ("Pick up where you left off?", what it was and
   when: "Solving, step 10 · Nov 26, 2026, 3:46:46 AM"); **Pick up** restores it as Paste
   debug info does, **Start fresh** drops it. Nothing worth keeping
-  (no zoom, no turns, a solved start, no solve, Lost? or edit) keeps nothing; kept for 7 days.
+  (no zoom or regrip, no turns, a solved start, no solve, Lost? or edit) keeps nothing; kept for 7 days.
   A republish while the page is open (the artifact host's hot reload, `claude.hot`) hands
   the new version the same JSON, put back as Paste debug info does, so a solve goes on from
   the same step without asking; where that fails, or a page from before handed over only the

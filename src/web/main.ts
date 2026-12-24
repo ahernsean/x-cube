@@ -48,10 +48,13 @@ const app = {
   history: [] as Turn[],
   cursor: 0, // number of history turns applied
   current: State.solved(P),
+  gripFrame: [0, 0, 0, 1] as [number, number, number, number],
   modifier: 1 as 1 | 2 | 3,
   message: "",
   messageKind: "info" as "info" | "error" | "ok",
 };
+
+const hasRegrip = () => Math.hypot(...app.gripFrame.slice(0, 3)) > 1e-8;
 
 function recompute() {
   const st = app.base.clone();
@@ -993,6 +996,7 @@ interface TurnPose {
   def: number;
   angle: number; // counterclockwise about the +axis of the move
   before: State; // the position before the turn
+  complement?: boolean; // the other side of the cut is turning
 }
 
 /** Rotate a vector about a unit axis by an angle (radians, CCW). */
@@ -1022,7 +1026,8 @@ function shadeFlatDuringTurn(pose: TurnPose) {
   const isMovingId = new Uint8Array(P.pieces.length);
   const mx: number[] = [], my: number[] = [], mz: number[] = [];
   let lo = 9, hi = -9;
-  for (const sl of d.slots) {
+  for (let sl = 0; sl < P.numSlots; sl++) {
+    if (d.slots.includes(sl) === !!pose.complement) continue;
     const pp = P.slotPos[sl];
     lo = Math.min(lo, along(pp) - padding);
     hi = Math.max(hi, along(pp) + padding);
@@ -1683,7 +1688,12 @@ function shownCenterColors(st: State, landmarkIndex: number): Color[] {
 }
 
 function renderHold(st: State) {
-  const centerName = (landmarkIndex: number) => shownCenterColors(st, landmarkIndex).map((c) => COLOR_NAME[c]).join(" and ") || "?";
+  const frame = new THREE.Quaternion(...app.gripFrame).invert();
+  const centerName = (landmarkIndex: number) => {
+    const direction = new THREE.Vector3(...P.landmarkDirs[landmarkIndex]).applyQuaternion(frame);
+    const index = P.landmarkDirs.findIndex(v => direction.distanceToSquared(new THREE.Vector3(...v)) < 1e-8);
+    return (index < 0 ? [] : shownCenterColors(st, index)).map((c) => COLOR_NAME[c]).join(" and ") || "?";
+  };
   const directions = P.grips[0].directions;
   setHtml($("hold-sides"), directions.map(({ direction, word }, i) => `<span>${centerName(direction)} ${word}${i < directions.length - 1 ? "," : ""}</span>`).join(" "));
 }
@@ -2421,6 +2431,7 @@ interface Live {
   group: any; // holds the turning pieces
   axisVec: any; // +axis unit vector, puzzle frame
   def: number; // the move whose layer is turning
+  complement: boolean; // the other side of its cut is turning
   sign: number; // +1 if moving the finger along the swipe direction turns CCW about +axis
   dirX: number; // on-screen unit direction of the swipe
   dirY: number;
@@ -2435,6 +2446,7 @@ let settle: { live: Live; from: number; to: number; start: number; ms: number } 
 
 interface SwipeTurn {
   def: number;
+  complement: boolean;
   sign: number;
   dirX: number;
   dirY: number;
@@ -2460,33 +2472,12 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
   let bestScore = 0;
   const slot = P.slotAt(hit.cell);
   const candidates = swipeLayers(P, slot);
-  const hasAdjacent = candidates.some(def => !P.moves[def].slots.includes(slot));
-  for (const def of candidates) {
-    const move = P.moves[def], axis = move.axis;
-    let point = hit.point;
-    if (!move.slots.includes(slot)) {
-      // On a cut adjacent to the touched piece, use the nearest visible face of
-      // the moving layer: the touched piece itself does not move on this axis.
-      let nearest = Infinity;
-      point = null;
-      for (const s of move.slots) {
-        const piece = P.pieces[app.current.occ[s]];
-        if (!piece) continue;
-        const rotation = ROTATIONS[app.current.ori[s]];
-        for (const face of piece.faces) {
-          if (!face.sticker || dot(matVec(rotation, face.normal), hit.normal) < 0.999) continue;
-          const candidate = new THREE.Vector3(...matVec(rotation, centroid(face.vertices))).add(new THREE.Vector3(...P.slotPos[s]));
-          if (Math.abs(candidate.clone().sub(hit.point).dot(new THREE.Vector3(...hit.normal))) > 0.08) continue;
-          const d = candidate.distanceToSquared(hit.point);
-          if (d < nearest) { nearest = d; point = candidate; }
-        }
-      }
-      if (!point) continue;
-    }
-    const [px, py] = toScreen(el, point);
-    const tangent = new THREE.Vector3(...surfaceTangent(axis, point.toArray(), hit.normal));
-    const [ex, ey] = toScreen(el, point.clone().addScaledVector(tangent, step));
-    const vx = ex - px, vy = ey - py;
+  const hasAdjacent = candidates.some(candidate => candidate.complement);
+  for (const { def, complement } of candidates) {
+    const axis = P.moves[def].axis;
+    const tangent = new THREE.Vector3(...surfaceTangent(axis, hit.point.toArray(), hit.normal));
+    const [ex, ey] = toScreen(el, hit.point.clone().addScaledVector(tangent, step));
+    const vx = ex - sx, vy = ey - sy;
     const distance = Math.hypot(vx, vy);
     if (distance < 1e-6) continue;
     const dragDot = dx * vx + dy * vy;
@@ -2500,8 +2491,8 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
     if (score <= bestScore) continue;
     bestScore = score;
     const sign = Math.sign(dragDot);
-    const radius = new THREE.Vector3(...axis).cross(point).length();
-    best = { def, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: Math.max(minSpeed, radius * pxPerUnit) };
+    const radius = new THREE.Vector3(...axis).cross(hit.point).length();
+    best = { def, complement, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: Math.max(minSpeed, radius * pxPerUnit) };
   }
   return best;
 }
@@ -2509,7 +2500,7 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
 function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx: number, dy: number): Live | null {
   const swipe = projectedSwipeTurn(el, hit, dx, dy);
   if (!swipe) return null;
-  const { def, sign, dirX, dirY, pxPerRadian } = swipe;
+  const { def, complement, sign, dirX, dirY, pxPerRadian } = swipe;
   const turn: Turn = { def, amount: 1 };
   const why = blockedReason(app.current, turn);
   if (why) {
@@ -2519,7 +2510,8 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
   tween = null;
   const group = new THREE.Group();
   pivot.add(group);
-  for (const s of P.moves[def].slots) {
+  for (let s = 0; s < P.numSlots; s++) {
+    if (P.moves[def].slots.includes(s) === complement) continue;
     const id = app.current.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
@@ -2527,6 +2519,7 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
     group,
     axisVec: new THREE.Vector3(...P.moves[def].axis),
     def,
+    complement,
     sign,
     dirX,
     dirY,
@@ -2542,7 +2535,7 @@ function updateLiveTurn(l: Live, x: number, y: number) {
   const along = (x - l.x0) * l.dirX + (y - l.y0) * l.dirY; // pixels along the swipe direction
   l.theta = l.sign * along / l.pxPerRadian;
   l.group.quaternion.setFromAxisAngle(l.axisVec, l.theta);
-  drawDuringTurn({ def: l.def, angle: l.theta, before: app.current });
+  drawDuringTurn({ def: l.def, angle: l.theta, before: app.current, complement: l.complement });
 }
 
 /** Finger lifted: a quarter turn needs 27 degrees, other turns half their angle
@@ -2564,7 +2557,7 @@ function tickSettle() {
   const t = ms ? Math.min(1, (performance.now() - start) / ms) : 1;
   const e = 1 - Math.pow(1 - t, 3);
   l.group.quaternion.setFromAxisAngle(l.axisVec, from + (to - from) * e);
-  drawDuringTurn({ def: l.def, angle: from + (to - from) * e, before: app.current });
+  drawDuringTurn({ def: l.def, angle: from + (to - from) * e, before: app.current, complement: l.complement });
   if (t < 1) return;
   settle = null;
   finishLiveTurn(l, Math.round(to / (2 * Math.PI / P.moves[l.def].order)));
@@ -2576,7 +2569,14 @@ function finishLiveTurn(l: Live, q: number) {
   pivot.remove(l.group);
   if (live === l) live = null;
   const move = P.moves[l.def];
-  const amount = ((q * move.ccw % move.order) + move.order) % move.order;
+  const amount = (((l.complement ? -q : q) * move.ccw % move.order) + move.order) % move.order;
+  if (l.complement && amount) {
+    // The visible complement rotation equals the inverse named turn followed by
+    // a whole-puzzle regrip. Keep that regrip out of the position's turn list.
+    const regrip = new THREE.Quaternion().setFromAxisAngle(l.axisVec, q * 2 * Math.PI / move.order);
+    pivot.quaternion.multiply(regrip).normalize();
+    app.gripFrame = new THREE.Quaternion(...app.gripFrame).multiply(regrip).normalize().toArray();
+  }
   if (amount) {
     app.history = app.history.slice(0, app.cursor);
     app.history.push({ def: l.def, amount });
@@ -3430,7 +3430,7 @@ function stopPlaying() {
 }
 
 const PUZZLE_KEY = "xcube-lab-puzzle";
-const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor">>();
+const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor" | "gripFrame">>();
 
 /**
  * Shows the busy notice over the 3D view until the view has been drawn again (frame()). Call it before
@@ -3462,7 +3462,7 @@ function changePuzzle(next: PuzzleDef) {
   firstFrameStarted = performance.now();
   // The first drawing of a puzzle prepares its materials, which can take seconds on a phone.
   showBusy(`Loading the ${next.name}…`);
-  puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor });
+  puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor, gripFrame: app.gripFrame });
   P = next;
   trail = [];
   codeTyped = codeBlank = editingTurns = false;
@@ -3483,7 +3483,7 @@ function pickPuzzle(next: PuzzleDef) {
   keepPanelInView(() => {
     flushAnimations();
     changePuzzle(next);
-    Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0 });
+    Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0, gripFrame: [0, 0, 0, 1] });
     recompute();
     syncMeshes(app.current);
     dismissMessage();
@@ -3498,7 +3498,9 @@ function setBase(st: State, label: string) {
 
 function startFrom(st: State, label: string) {
   flushAnimations();
+  const keepGrip = st.puzzle === P;
   changePuzzle(st.puzzle);
+  if (!keepGrip) app.gripFrame = [0, 0, 0, 1];
   app.base = st.clone();
   app.baseLabel = label;
   app.history = [];
@@ -4666,6 +4668,7 @@ function debugInfo(): string {
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       zoom: camera.zoom,
+      gripFrame: hasRegrip() ? app.gripFrame.map(v => Math.round(v * 1e8) / 1e8) : undefined,
       // Settings the Debug panel has changed from their defaults (never put back).
       tuning: Object.keys(changedTunables()).length ? changedTunables() : undefined,
       // The Debug panel's timing audit, when it has run since the page opened.
@@ -5018,6 +5021,8 @@ function restoreDebug(json: string) {
   app.history = parseAlg((L ? L.turns : d.turns) ?? "", base.puzzle);
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
+  app.gripFrame = Array.isArray(d.gripFrame) && d.gripFrame.length === 4 && d.gripFrame.every(Number.isFinite)
+    ? new THREE.Quaternion(...d.gripFrame).normalize().toArray() : [0, 0, 0, 1];
   zoomTween = null;
   setViewZoom(typeof d.zoom === "number" && Number.isFinite(d.zoom) ? d.zoom : 1);
   trail = [];
@@ -11070,9 +11075,9 @@ function scheduleSession() {
   }, SESSION_DELAY_MS);
 }
 
-/** Whether there is anything worth picking up: zoom, turns, a changed start, a solve, Lost? or an edit. */
+/** Whether there is anything worth picking up: zoom, holding, turns, a changed start, a solve, Lost? or an edit. */
 function sessionWorthKeeping(): boolean {
-  return !!(camera.zoom !== 1 || app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
+  return !!(camera.zoom !== 1 || hasRegrip() || app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
 }
 
 function saveSession(now = false) {

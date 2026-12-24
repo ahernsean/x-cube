@@ -16,8 +16,8 @@ test("swipe: smallest layers match the existing cube selections without ties", (
       const selected = swipeLayers(puzzle, slot);
       for (let axis = 0; axis < 3; axis++) {
         const expected = puzzle.moveByName.get(table[axis][pos[axis]]);
-        const actual = selected.filter((i) => puzzle.moves[i].axis[axis] === 1);
-        assert.deepEqual(actual, expected === undefined ? [] : [expected], `${puzzle.id} slot ${slot} axis ${axis}`);
+        const actual = selected.filter(({def}) => puzzle.moves[def].axis[axis] === 1);
+        assert.deepEqual(actual, expected === undefined ? [] : [{def: expected, complement: false}], `${puzzle.id} slot ${slot} axis ${axis}`);
         if (expected === undefined) continue;
         count++;
         const move = puzzle.moves[expected];
@@ -40,8 +40,8 @@ test("swipe: diagonal axes select the smallest offered layer and ties use puzzle
     { ...base, axis, slots: [0], typedOnly: true },
   ];
   const puzzle = { ...XCUBE, moves };
-  assert.deepEqual(swipeLayers(puzzle, 0), [1]);
-  assert.deepEqual(swipeLayers(puzzle, 1), [0]);
+  assert.deepEqual(swipeLayers(puzzle, 0), [{def: 1, complement: false}]);
+  assert.deepEqual(swipeLayers(puzzle, 1), [{def: 0, complement: false}]);
   assert.deepEqual(swipeLayers(puzzle, -1), []);
 });
 
@@ -68,6 +68,7 @@ test("swipe: an axis without the touched slot uses the nearest offered layer", (
       { ...base, axis, slots: [1,2] },
     ],
   };
-  assert.deepEqual(swipeLayers(puzzle, 0), [1]);
-  assert.deepEqual(swipeLayers(puzzle, 3), [0]);
+  assert.deepEqual(swipeLayers(puzzle, 0), [{def: 1, complement: true}]);
+  assert.deepEqual(swipeLayers(puzzle, 3), [{def: 0, complement: false}]);
+  assert.deepEqual(swipeLayers({ ...puzzle, symmetries: [] }, 0), [], "a non-symmetrical rotation cannot represent a complement");
 });
