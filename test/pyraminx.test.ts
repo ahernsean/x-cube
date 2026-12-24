@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { PYRAMINX as P, State, applyTurn, applyTurns } from "../src/core/puzzle.ts";
+import { PYRAMINX as P, XCUBE, State, applyTurn, applyTurns } from "../src/core/puzzle.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
 import { ROTATIONS, matVec } from "../src/core/geometry.ts";
@@ -16,6 +16,7 @@ test("pyraminx: the tetrahedron has twelve symmetries and thirty-six stickers", 
     const stickers = p.faces.filter(f => f.sticker);
     assert.equal(stickers.length, p.kind === "edge" ? 2 : 3);
     assert.ok(stickers.every(f => f.vertices.length === 3));
+    assert.ok(stickers.every(f => Math.abs(Math.hypot(...f.vertices[0].map((x, i) => x - f.vertices[1][i])) - 1) < 1e-8));
   }
   for (const color of P.colors) assert.equal(P.pieces.flatMap(p => p.faces).filter(f => f.sticker?.color === color).length, 9);
 });
@@ -92,4 +93,11 @@ test("pyraminx: Home keeps the vertex vertical and shows two sides", () => {
   assert.ok(Math.abs(tip.x) < 1e-8 && tip.y > 0 && tip.z > 0);
   const facing = P.views.faceDirs.filter(v => new THREE.Vector3(...v).applyQuaternion(q).z > 1e-8);
   assert.equal(facing.length, 2);
+});
+
+
+test("pyraminx: the solid uses the same model scale as the cube puzzles", () => {
+  const extent = (puzzle: typeof P) => Math.max(...puzzle.pieces.flatMap(piece => piece.faces.flatMap(face =>
+    face.vertices.flatMap(vertex => vertex.map((x, i) => Math.abs(x + puzzle.slotPos[piece.home][i]))))));
+  assert.ok(extent(P) < extent(XCUBE));
 });

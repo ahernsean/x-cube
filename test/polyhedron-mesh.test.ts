@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { AXIS_CUBE, CUBE3, XCUBE } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, XCUBE, PYRAMINX } from "../src/core/puzzle.ts";
 import { axisPieceFaces } from "../src/core/axis-cube.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "../src/web/polyhedron-mesh.ts";
 
@@ -52,4 +52,15 @@ test("piece mesh: stickers lie on tilted faces", () => {
   const sticker = polygonSticker(THREE, face, 0.07, 0.0125, 0.07);
   const drawnNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(sticker.rotation);
   assert.ok(drawnNormal.distanceTo(new THREE.Vector3(...face.normal)) < 1e-6);
+});
+
+
+test("piece mesh: the tetrahedron sticker size keeps the film scale comparable", () => {
+  const spans = (puzzle: typeof PYRAMINX) => puzzle.pieces.flatMap(piece =>
+    insetPieceFaces(piece.faces, puzzle.pieceLook).filter(face => face.sticker).map(face => {
+      const g = polygonSticker(THREE, face, puzzle.pieceLook.radius, puzzle.pieceLook.stickerInset, puzzle.pieceLook.stickerRadius).geometry;
+      g.computeBoundingBox();
+      return Math.max(g.boundingBox!.max.x - g.boundingBox!.min.x, g.boundingBox!.max.y - g.boundingBox!.min.y);
+    }));
+  assert.ok(Math.max(...spans(PYRAMINX)) <= Math.max(...spans(CUBE3)));
 });
