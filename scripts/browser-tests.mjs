@@ -5192,6 +5192,49 @@ labTest("info: debug info records the last taps, and those from before a reload"
     `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
 });
 
+labTest("info: debug info restores a paused turn and its remaining playback", async ({ page, check, probe, settle }) => {
+  const pause = async () => {
+    await page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done > .12 && t.done < .85; }, null, { timeout: 15000 });
+    await page.evaluate(() => {
+      const c = document.getElementById("scene"), r = c.getBoundingClientRect();
+      for (const type of ["pointerdown", "pointerup"]) c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: r.left + 25, clientY: r.bottom - 25, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+    });
+  };
+  await page.$eval("#speed", el => { el.value = "20"; el.dispatchEvent(new Event("input")); });
+  for (const [id, turns, groups, direction] of [
+    ["cube3", "R U", undefined, "forward"],
+    ["pyraminx", "U R", undefined, "backward"],
+    ["pyraminx", "U Uv' R", [[0, 2]], "forward"],
+  ]) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    const base = JSON.parse(await probe("debugInfo"));
+    const cursor = direction === "backward" ? 2 : 0;
+    await probe("restoreDebug", JSON.stringify({ ...base, turns, turnGroups: groups, cursor }));
+    await settle();
+    await page.evaluate(id => document.getElementById(id).click(), direction === "backward" ? "rewind" : "last");
+    await pause();
+    const saved = await probe("debugInfo"), dump = JSON.parse(saved);
+    const pose = await probe("turnPose"), before = await probe("turning");
+    check(before.paused && dump.pausedTurn?.current?.progress > 0 && dump.pausedTurn.queue.length === 1,
+      `${id} ${direction}: the pause records the displayed turn and queued turn`);
+    await probe("restoreDebug", JSON.stringify({ ...dump, pausedTurn: undefined }));
+    await probe("restoreDebug", saved);
+    const restored = await probe("turning"), again = JSON.parse(await probe("debugInfo"));
+    check(restored.paused && JSON.stringify(await probe("turnPose")) === JSON.stringify(pose) &&
+      JSON.stringify(again.pausedTurn) === JSON.stringify(dump.pausedTurn),
+      `${id} ${direction}: restoring the dump reproduces the exact paused pose and playback`);
+    await page.evaluate(() => {
+      const c = document.getElementById("scene"), r = c.getBoundingClientRect();
+      for (const type of ["pointerdown", "pointerup"]) c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: r.left + 25, clientY: r.bottom - 25, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    const finished = JSON.parse(await probe("debugInfo"));
+    check(finished.cursor === (direction === "backward" ? 0 : (groups ? 3 : 2)) && !finished.pausedTurn,
+      `${id} ${direction}: playback continues through the remaining turn`);
+  }
+}, { motion: true, url: hostedUrl });
+
 labTest("info: debug info put back gives the same debug info, on every puzzle", async ({ page, check, probe, settle, play }) => {
   // Debug info is a restart dump: copied (A), put back, and copied again (B), A equals B, but
   // for what changes by itself (the time, the device, the taps, the shaders' timings).
@@ -7663,6 +7706,11 @@ labTest("guide: a tap on the 3D view pauses the turns playing at once, another g
   const still = await probe("turning");
   const pill = await page.$eval("#paused", (e) => !e.hidden);
   check(paused.paused && paused.done > 0 && paused.done < 1 && still.done === paused.done && pill, `a tap pauses the turn part-way, and it stays there (${JSON.stringify({ paused, still, pill })})`);
+  const saved = await probe("debugInfo"), pose = await probe("turnPose");
+  await probe("restoreDebug", saved);
+  await page.waitForFunction(() => !window.xcubeProbe.planRunning(), null, { timeout: 30000 });
+  check((await probe("turning")).paused && JSON.stringify(await probe("turnPose")) === JSON.stringify(pose),
+    "debug info restores the paused frame while restoring the solve");
   await tapScene();
   const going = await probe("turning");
   await page.waitForTimeout(600);
