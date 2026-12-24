@@ -52,7 +52,10 @@ every operation, on every puzzle and device, including work that blocks the page
   at the rate of the point's circle seen face-on, the same from the back of a face as the
   front. The layer is the smallest offered one on the chosen axis that holds the touched
   piece's spot (`swipeLayers`), including X-Cube extensions and their usual checks for a
-  complete layer.
+  complete layer. If no offered layer on an axis contains the touched spot, it considers
+  the nearest layer on that axis and compares the direction with a nearby moving face on
+  the same surface. This lets different swipe directions from a tip turn that tip or an
+  adjacent layer.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
   goes on from there. While paused, ■ lets the current turn finish and then stops playback.

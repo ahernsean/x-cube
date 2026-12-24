@@ -2458,22 +2458,49 @@ function projectedSwipeTurn(el: HTMLElement, hit: CubeHit, dx: number, dy: numbe
   const pxPerUnit = Math.hypot(ax - sx, ay - sy) / step;
   let best: SwipeTurn | null = null;
   let bestScore = 0;
-  for (const def of swipeLayers(P, P.slotAt(hit.cell))) {
-    const axis = P.moves[def].axis;
-    const tangent = new THREE.Vector3(...surfaceTangent(axis, hit.point.toArray(), hit.normal));
-    const [ex, ey] = toScreen(el, hit.point.clone().addScaledVector(tangent, step));
-    const vx = ex - sx, vy = ey - sy;
+  const slot = P.slotAt(hit.cell);
+  const candidates = swipeLayers(P, slot);
+  const hasAdjacent = candidates.some(def => !P.moves[def].slots.includes(slot));
+  for (const def of candidates) {
+    const move = P.moves[def], axis = move.axis;
+    let point = hit.point;
+    if (!move.slots.includes(slot)) {
+      // On a cut adjacent to the touched piece, use the nearest visible face of
+      // the moving layer: the touched piece itself does not move on this axis.
+      let nearest = Infinity;
+      point = null;
+      for (const s of move.slots) {
+        const piece = P.pieces[app.current.occ[s]];
+        if (!piece) continue;
+        const rotation = ROTATIONS[app.current.ori[s]];
+        for (const face of piece.faces) {
+          if (!face.sticker || dot(matVec(rotation, face.normal), hit.normal) < 0.999) continue;
+          const candidate = new THREE.Vector3(...matVec(rotation, centroid(face.vertices))).add(new THREE.Vector3(...P.slotPos[s]));
+          if (Math.abs(candidate.clone().sub(hit.point).dot(new THREE.Vector3(...hit.normal))) > 0.08) continue;
+          const d = candidate.distanceToSquared(hit.point);
+          if (d < nearest) { nearest = d; point = candidate; }
+        }
+      }
+      if (!point) continue;
+    }
+    const [px, py] = toScreen(el, point);
+    const tangent = new THREE.Vector3(...surfaceTangent(axis, point.toArray(), hit.normal));
+    const [ex, ey] = toScreen(el, point.clone().addScaledVector(tangent, step));
+    const vx = ex - px, vy = ey - py;
     const distance = Math.hypot(vx, vy);
     if (distance < 1e-6) continue;
-    const dot = dx * vx + dy * vy;
+    const dragDot = dx * vx + dy * vy;
     // Similar screen directions can turn different layers near a corner or a
     // foreshortened face. Favor axes that lie along the touched surface.
     const alongSurface = Math.sqrt(Math.max(0, 1 - (hit.normal[0] * axis[0] + hit.normal[1] * axis[1] + hit.normal[2] * axis[2]) ** 2));
-    const score = Math.abs(dot) / (step * Math.max(minSpeed, distance / step)) * alongSurface;
+    // When adjacent layers are candidates, match direction independently of speed.
+    // pxPerRadian below still limits the turning rate near an axis.
+    if (hasAdjacent && distance / step < minSpeed * 0.02) continue;
+    const score = Math.abs(dragDot) / (hasAdjacent ? distance : step * Math.max(minSpeed, distance / step)) * alongSurface;
     if (score <= bestScore) continue;
     bestScore = score;
-    const sign = Math.sign(dot);
-    const radius = new THREE.Vector3(...axis).cross(hit.point).length();
+    const sign = Math.sign(dragDot);
+    const radius = new THREE.Vector3(...axis).cross(point).length();
     best = { def, sign, dirX: sign * vx / distance, dirY: sign * vy / distance, pxPerRadian: Math.max(minSpeed, radius * pxPerUnit) };
   }
   return best;

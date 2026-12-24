@@ -1,17 +1,26 @@
 import type { PuzzleDef } from "../core/puzzle.ts";
 
-/** The smallest offered layer at the slot for each distinct move axis.
- * Equal-sized layers on an axis use the first move in puzzle order. */
+/** For each move axis, choose the smallest layer containing the touched slot.
+ * If no offered layer contains it, choose the closest layer along that axis; this
+ * lets a drag from an adjacent piece select a layer in the drag's direction. */
 export function swipeLayers(puzzle: PuzzleDef, slot: number): number[] {
-  const layers: number[] = [];
-  if (slot < 0) return layers;
-  puzzle.moves.forEach((move, i) => {
-    if (move.kind === "rotation" || move.typedOnly || !move.slots.includes(slot)) return;
-    const at = layers.findIndex((j) => puzzle.moves[j].axis.every((v, k) => v === move.axis[k]));
-    if (at < 0) layers.push(i);
-    else if (move.slots.length < puzzle.moves[layers[at]].slots.length) layers[at] = i;
+  const selected: { def: number; contains: boolean; distance: number }[] = [];
+  const position = puzzle.slotPos[slot];
+  if (!position) return [];
+  puzzle.moves.forEach((move, def) => {
+    if (move.kind === "rotation" || move.typedOnly || !move.slots.length) return;
+    const contains = move.slots.includes(slot);
+    const projection = (p: readonly number[]) => p.reduce((sum, n, i) => sum + n * move.axis[i], 0);
+    const here = projection(position);
+    const distance = contains ? 0 : move.slots.reduce((closest, s) => Math.min(closest, Math.abs(projection(puzzle.slotPos[s]) - here)), Infinity);
+    const at = selected.findIndex(({ def: previous }) => puzzle.moves[previous].axis.every((v, i) => v === move.axis[i]));
+    if (at < 0) { selected.push({def, contains, distance}); return; }
+    const prior = selected[at], priorMove = puzzle.moves[prior.def];
+    if ((contains && !prior.contains) || (contains === prior.contains &&
+        (distance < prior.distance - 1e-9 || (Math.abs(distance - prior.distance) < 1e-9 && move.slots.length < priorMove.slots.length))))
+      selected[at] = {def, contains, distance};
   });
-  return layers;
+  return selected.map(({def}) => def);
 }
 
 /**
