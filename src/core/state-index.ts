@@ -378,8 +378,8 @@ export function buildFixedCoreRanking(puzzle: Grid): PositionRanking {
   };
 }
 
-/** Ranking of a fixed-vertex tetrahedron: even edge permutation and flip sum,
- * and independent turns of each axial and tip. */
+/** Ranking of a tetrahedron: a hold, even edge permutation and flip sum in that
+ * hold, and independent turns of each axial and tip. */
 export function buildTetrahedronRanking(puzzle: Grid & Pick<PuzzleDef, "symmetries">): PositionRanking {
   const { pieces, slotPos, symmetries } = puzzle;
   const edges = pieces.filter(p => p.kind === "edge");

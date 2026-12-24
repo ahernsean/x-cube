@@ -59,6 +59,18 @@ test("pyraminx: state indexes and codes round trip sampled positions", () => {
 });
 
 
+test("state codes: the Pyraminx check fits thirteen letters and catches local errors", () => {
+  const {positions} = P.stateCode.ranking, {checkPrime: prime, checkRemainder: remainder, letters} = P.stateCode.index;
+  const isPrime = (n: bigint) => { if (n < 2n) return false; for (let d = 2n; d * d <= n; d++) if (n % d === 0n) return false; return true; };
+  const limit = (26n ** BigInt(letters) - 1n - remainder) / (positions - 1n);
+  assert.equal(letters, 13);
+  assert.ok(isPrime(prime));
+  for (let p = prime + 1n; p <= limit; p++) assert.ok(!isPrime(p), `${p} is a larger check prime that fits`);
+  assert.ok((positions - 1n) * prime + remainder < 26n ** BigInt(letters));
+  assert.ok(prime > 26n ** 6n);
+  for (let d = 1n; d < BigInt(letters); d++) assert.notEqual((26n ** d - 1n) % prime, 0n);
+});
+
 test("pyraminx: rotation notation and the twelve holding orientations round trip", () => {
   assert.equal(P.symmetryTurns.length, 12);
   assert.equal(new Set(P.symmetryTurns.map(s => s.rotation)).size, 12);
@@ -81,6 +93,12 @@ test("pyraminx: rotation notation and the twelve holding orientations round trip
   for (const name of ["Uv", "Lv", "Rv", "Bv"]) {
     const alg = `${name} ${name}' ${name}2`;
     assert.equal(formatAlg(parseAlg(alg, P), P), `${name} ${name}' ${name}'`);
+    const vertex = name.slice(0, -1), layer = State.solved(P), whole = State.solved(P);
+    assert.ok(applyTurns(layer, parseAlg(vertex, P)).ok && applyTurns(whole, parseAlg(name, P)).ok);
+    for (const slot of P.moves[P.moveByName.get(vertex)!].slots) {
+      assert.equal(whole.occ[slot], layer.occ[slot], `${name} moves ${P.slotName(slot)} like ${vertex}`);
+      assert.equal(whole.ori[slot], layer.ori[slot], `${name} turns ${P.slotName(slot)} like ${vertex}`);
+    }
   }
 });
 
@@ -113,6 +131,20 @@ test("pyraminx: the editor reports odd edge flips and permutations", () => {
   swapped.occ[a] = edges[1].id; swapped.occ[b] = edges[0].id;
   for (const [dest, home] of [[a,b],[b,a]]) swapped.ori[dest] = P.symmetries.find(r => matVec(ROTATIONS[r],P.slotPos[home]).every((x,i) => x === P.slotPos[dest][i]))!;
   assert.match(all(swapped).problems[0].text, /edges are swapped/i);
+  for (const [position, message] of [[flipped, /edge is flipped/i], [swapped, /edges are swapped/i]] as const) {
+    const held = position.clone();
+    assert.ok(applyTurns(held, parseAlg("Uv", P)).ok);
+    assert.match(all(held).problems[0].text, message, "the constraint is checked in the rotated hold");
+  }
+  for (const kind of ["tip", "axial"]) {
+    const pieces = P.pieces.filter(piece => piece.kind === kind), [first, second] = pieces;
+    const invalid = State.solved(P);
+    for (const [dest, from] of [[first.home, second], [second.home, first]] as const) {
+      invalid.occ[dest] = from.id;
+      invalid.ori[dest] = P.symmetries.find(r => matVec(ROTATIONS[r], P.slotPos[from.home]).every((x, i) => x === P.slotPos[dest][i]))!;
+    }
+    assert.notEqual(all(invalid).level, "reachable", `${kind}s cannot move independently of the hold`);
+  }
 });
 
 

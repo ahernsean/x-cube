@@ -818,7 +818,7 @@ export const PYRAMINX: PuzzleDef = {
   symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,
   turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv"],
   notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3). Uv Lv Rv Bv are whole-puzzle rotations, not WCA notation.",
-  stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 13, checkPrime: 1262576351n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
+  stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 13, checkPrime: 2735582117n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
 };
 
 export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX];
