@@ -60,9 +60,11 @@ test("pyraminx: state indexes and codes round trip sampled positions", () => {
 
 test("pyraminx: swipe layers choose tips and vertex layers", () => {
   const slot = (name: string) => P.pieces.find(p => p.name === name)!.home;
-  assert.deepEqual(new Set(swipeLayers(P,slot("U.tip")).map(i=>P.moves[i].name)), new Set(["u", "L", "R", "B"]));
-  assert.deepEqual(new Set(swipeLayers(P,slot("U.axial")).map(i=>P.moves[i].name)), new Set(["U", "L", "R", "B"]));
-  assert.deepEqual(new Set(swipeLayers(P,slot("UL")).map(i=>P.moves[i].name)), new Set(["U", "L", "R", "B"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("U.tip")).map(({def})=>P.moves[def].name)), new Set(["u", "L", "R", "B"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("U.axial")).map(({def})=>P.moves[def].name)), new Set(["U", "L", "R", "B"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("UL")).map(({def})=>P.moves[def].name)), new Set(["U", "L", "R", "B"]));
+  const bottom = swipeLayers(P,slot("L.axial")).find(({def}) => P.moves[def].name === "U");
+  assert.deepEqual(bottom, {def: P.moveByName.get("U"), complement: true});
 });
 
 test("pyraminx: placement choices keep fixed vertex pieces in place", () => {

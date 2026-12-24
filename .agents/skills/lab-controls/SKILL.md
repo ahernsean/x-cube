@@ -52,10 +52,11 @@ every operation, on every puzzle and device, including work that blocks the page
   at the rate of the point's circle seen face-on, the same from the back of a face as the
   front. The layer is the smallest offered one on the chosen axis that holds the touched
   piece's spot (`swipeLayers`), including X-Cube extensions and their usual checks for a
-  complete layer. If no offered layer on an axis contains the touched spot, it considers
-  the nearest layer on that axis and compares the direction with a nearby moving face on
-  the same surface. This lets different swipe directions from a tip turn that tip or an
-  adjacent layer.
+  complete layer. If no offered layer on an axis contains the touched spot, a swipe can
+  turn the complement of the nearest offered layer when the whole-puzzle rotation is a
+  symmetry. The touched side follows the finger; on release the inverse named move is
+  recorded and the view and holding frame turn to preserve the same physical position.
+  Undo reverses the recorded move and keeps the current view and holding frame.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
   goes on from there. While paused, ■ lets the current turn finish and then stops playback.
@@ -228,4 +229,4 @@ every operation, on every puzzle and device, including work that blocks the page
 - **Saved states:** stored in the artifact's shared database, collection `states`, with
   fields `name`, `code` (a state code), `note`, `savedAt`, `source` (`page` or `claude`).
 
-The Pyraminx has Layers and Tips turn-pad rows; a tip swipe chooses its tip turn and an axial or edge swipe chooses a vertex layer.
+The Pyraminx has Layers and Tips turn-pad rows. A tip swipe can turn the tip or the side of another vertex cut that contains it.

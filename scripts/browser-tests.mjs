@@ -2623,7 +2623,7 @@ labTest("gestures: swipes turn the layer under the finger, and a double tap undo
 
 labTest("gestures: three directions from one tip turn its tip or adjacent layers", async ({ page, check, probe, startFresh, swipe }) => {
   await page.selectOption("#puzzle-picker", "pyraminx");
-  for (const [dx, dy, move] of [[-60, 16, "u"], [60, 31, "L"], [-32, 54, "R'"]]) {
+  for (const [dx, dy, move] of [[-60, 16, "u"], [60, 31, "L'"], [-32, 54, "R"]]) {
     await startFresh();
     const before = decodeState(await probe("state"));
     const at = await probe("sticker", "U.tip", 1);
@@ -2634,6 +2634,10 @@ labTest("gestures: three directions from one tip turn its tip or adjacent layers
     applyTurns(before, parseAlg(move, before.puzzle));
     const turns = await probe("turns");
     check(turns === move && actual.equals(before), `the tip swipe turns exactly ${move} (got "${turns}")`);
+    if (move !== "u") {
+      const after = await probe("sticker", "U.tip", 1);
+      check(Math.hypot(after.x - at.x, after.y - at.y) > 5, `${move}: the touched tip moves with the larger side`);
+    }
   }
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
@@ -8101,3 +8105,67 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
     check(after.dialog && after.backdrop && after.solving, `only its buttons answer it: Keep solving closes it (${JSON.stringify(after)})`);
   }, { context: { viewport } });
 }
+
+labTest("gestures: a swipe on the other side of a cut moves the touched side", async ({ page, check, probe, startFresh, gesture, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await startFresh();
+  const before = decodeState(await probe("state"));
+  const at = await probe("sticker", "L.axial", 1), top = await probe("sticker", "U.tip", 1);
+  const hit = await probe("at3d", at.x, at.y);
+  check(hit?.slot === "L.axial" && hit.color === "G", "the swipe starts on the bottom axial's visible sticker");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x + 30, at.y]], false);
+  const during = await probe("sticker", "L.axial", 1), stillTop = await probe("sticker", "U.tip", 1);
+  check(during.x > at.x + 10, "the touched sticker follows the finger during the swipe");
+  check(Math.hypot(stillTop.x - top.x, stillTop.y - top.y) < 0.5, "the opposite tip stays still during the swipe");
+  await gesture([["pointermove", at.x + 65, at.y], ["pointerup", at.x + 65, at.y]]); await settle();
+  const after = await probe("sticker", "L.axial", 1), afterTop = await probe("sticker", "U.tip", 1);
+  applyTurns(before, parseAlg("U", before.puzzle));
+  check(await probe("turns") === "U" && decodeState(await probe("state")).equals(before), "the inverse named turn records the position");
+  check(after.x > at.x + 10 && Math.hypot(afterTop.x - top.x, afterTop.y - top.y) < 0.5, "the settled view keeps the touched side moving and the tip still");
+  const hold = await page.locator("#hold").textContent(), saved = await probe("debugInfo"), view = await probe("view");
+  check(hold.includes("yellow bottom, blue front"), `the Hold line follows the regrip (got ${hold})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the regripped Hold line fits at 390 px");
+  await probe("restoreDebug", saved); await settle();
+  check(await page.locator("#hold").textContent() === hold, "debug info restores the holding frame");
+  check(JSON.stringify(JSON.parse(await probe("debugInfo")).gripFrame) === JSON.stringify(JSON.parse(saved).gripFrame), "the saved holding frame round trips");
+  await page.click("#undo"); await settle();
+  check(await probe("turns") === "" && decodeState(await probe("state")).equals(State.solved(PYRAMINX)), "undo reverses the recorded turn");
+  const undoView = await probe("view");
+  check(view.every((v, i) => Math.abs(v - undoView[i]) < 1e-4) && await page.locator("#hold").textContent() === hold, "undo keeps the regripped view and holding frame");
+  const draft = JSON.parse(await probe("debugInfo"));
+  draft.edit = {shape: draft.current, placement: {position: draft.current}, spot: null};
+  await probe("restoreDebug", JSON.stringify(draft)); await settle();
+  check(await page.locator("#edit-done").isEnabled(), "the restored placement is complete");
+  await page.click("#edit-done"); await settle();
+  check(await page.locator("#hold").textContent() === hold, "finishing a placement edit keeps the holding frame");
+  await probe("saveSession"); await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  check(await page.locator("#resume").isVisible(), "the regripped solved position is kept for a reload");
+  await page.click("#resume-yes"); await settle();
+  check(await page.locator("#hold").textContent() === hold, "picking up restores the holding frame");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("gestures: cancelling a complementary swipe restores the view and position", async ({ page, check, probe, startFresh, gesture, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await startFresh();
+  const state = await probe("state"), view = await probe("view"), hold = await page.locator("#hold").textContent();
+  const at = await probe("sticker", "L.axial", 1), top = await probe("sticker", "U.tip", 1);
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x + 30, at.y]], false);
+  await gesture([["pointercancel", at.x + 30, at.y]]); await settle();
+  const after = await probe("sticker", "L.axial", 1), afterTop = await probe("sticker", "U.tip", 1), afterView = await probe("view");
+  check(await probe("state") === state && await probe("turns") === "", "cancelling records no turn");
+  check(Math.hypot(after.x-at.x, after.y-at.y) < 0.5 && Math.hypot(afterTop.x-top.x, afterTop.y-top.y) < 0.5, "both sides return to their original screen positions");
+  check(view.every((v, i) => Math.abs(v-afterView[i]) < 1e-8) && await page.locator("#hold").textContent() === hold, "cancelling leaves the view and holding frame unchanged");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("gestures: the reported yellow sticker swipe keeps the green tip still", async ({ check, probe, settle, gesture }) => {
+  await probe("restoreDebug", JSON.stringify({lab:"x-cube debug 1",base:"P2:MVJE TKNW ELCH",turns:"",cursor:0,view:[0.26169,0.18241,-0.24436,-0.91572],zoom:1})); await settle();
+  const at = await probe("sticker", "UB", 0), top = await probe("sticker", "R.tip", 1);
+  const hit = await probe("at3d", at.x, at.y);
+  check(hit?.slot === "UB" && hit.color === "Y", "the restored position has the touched yellow sticker");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x + 30, at.y + 35]], false);
+  const during = await probe("sticker", "UB", 0), tipDuring = await probe("sticker", "R.tip", 1);
+  check((during.x - at.x) * 30 + (during.y - at.y) * 35 > 200, "the yellow sticker follows the down-right drag");
+  check(Math.hypot(tipDuring.x - top.x, tipDuring.y - top.y) < 0.5, "the green tip stays still during the drag");
+  await gesture([["pointermove", at.x + 60, at.y + 70], ["pointerup", at.x + 60, at.y + 70]]); await settle();
+  const tipAfter = await probe("sticker", "R.tip", 1);
+  check(await probe("turns") === "R'" && Math.hypot(tipAfter.x - top.x, tipAfter.y - top.y) < 0.5, "the inverse turn is recorded without moving the green tip");
+}, { url: hostedUrl, context: { viewport: { width: 440, height: 764 }, hasTouch: true } });
