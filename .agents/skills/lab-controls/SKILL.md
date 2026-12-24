@@ -53,10 +53,12 @@ every operation, on every puzzle and device, including work that blocks the page
   front. The layer is the smallest offered one on the chosen axis that holds the touched
   piece's spot (`swipeLayers`), including X-Cube extensions and their usual checks for a
   complete layer. If no offered layer on an axis contains the touched spot, a swipe can
-  turn the complement of the nearest offered layer when the whole-puzzle rotation is a
-  symmetry. The touched side follows the finger; on release the inverse named move is
-  recorded and the view and holding frame turn to preserve the same physical position.
-  Undo reverses the recorded move and keeps the current view and holding frame.
+  turn the complement of the nearest offered layer when a whole-puzzle rotation is named.
+  The touched side follows the finger. On release the inverse layer turn and matching
+  rotation are recorded as a single operation; undo, redo and playback move both together.
+  Undo restores the position, Hold line, turn list (including any future turns replaced
+  by the operation) and view. Forward one turn redoes the last undone operation; a new
+  turn or navigating elsewhere clears redo. Redo is kept for the current session.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
   goes on from there. While paused, ■ lets the current turn finish and then stops playback.
@@ -229,4 +231,4 @@ every operation, on every puzzle and device, including work that blocks the page
 - **Saved states:** stored in the artifact's shared database, collection `states`, with
   fields `name`, `code` (a state code), `note`, `savedAt`, `source` (`page` or `claude`).
 
-The Pyraminx has Layers and Tips turn-pad rows. A tip swipe can turn the tip or the side of another vertex cut that contains it.
+The Pyraminx has Layers, Tips and Rotate turn-pad rows. A tip swipe can turn the tip or the side of another vertex cut that contains it.

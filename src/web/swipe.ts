@@ -26,7 +26,7 @@ export function swipeLayers(puzzle: PuzzleDef, slot: number): SwipeLayer[] {
     const move = puzzle.moves[def];
     try {
       const rot = rotationAbout(move.axis, 2 * Math.PI / move.order);
-      return puzzle.symmetries.includes(rot) ? [{def, complement: true}] : [];
+      return puzzle.symmetries.includes(rot) && puzzle.symmetryTurns.some(entry => entry.rotation === rot) ? [{def, complement: true}] : [];
     } catch {
       return [];
     }

@@ -227,4 +227,4 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   problems show without a halo because the colors alone cannot identify which piece
   was changed.
 
-The Pyraminx uses the placement editor; vertex pieces stay in their own spots, and edge parity and flip are checked.
+The Pyraminx uses the placement editor; vertex pieces follow the whole-puzzle hold together, and edge parity and flip are checked after that hold is undone.
