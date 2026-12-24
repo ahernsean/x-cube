@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { PYRAMINX as P, State, applyTurn, applyTurns } from "../src/core/puzzle.ts";
+import { parseAlg } from "../src/core/notation.ts";
+import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
+import { ROTATIONS, matVec } from "../src/core/geometry.ts";
+import { swipeLayers } from "../src/web/swipe.ts";
+import { placementDraft, placementChoices, fitPlacements } from "../src/core/edit.ts";
+
+test("pyraminx: the tetrahedron has twelve symmetries and thirty-six stickers", () => {
+  assert.equal(P.symmetries.length, 12);
+  assert.equal(P.numSlots, 14);
+  assert.equal(P.pieces.reduce((n,p) => n + p.faces.filter(f => f.sticker).length, 0), 36);
+  for (const p of P.pieces) {
+    const stickers = p.faces.filter(f => f.sticker);
+    assert.equal(stickers.length, p.kind === "edge" ? 2 : 3);
+    assert.ok(stickers.every(f => f.vertices.length === 3));
+  }
+  for (const color of P.colors) assert.equal(P.pieces.flatMap(p => p.faces).filter(f => f.sticker?.color === color).length, 9);
+});
+
+test("pyraminx: each turn has order three and tips turn alone", () => {
+  for (const [def, move] of P.moves.entries()) {
+    const st = State.solved(P), before = st.clone();
+    for (let i=0;i<3;i++) assert.ok(applyTurn(st,{def,amount:1}));
+    assert.ok(st.equals(before), move.name);
+    if (move.kind === "outer") assert.deepEqual(move.slots.map(s => P.pieces[s].kind), ["tip"]);
+  }
+  const st = State.solved(P); applyTurns(st, parseAlg("U3", P)); assert.ok(st.equals(State.solved(P)));
+});
+
+test("pyraminx: U L follows the checked five-edge cycle", () => {
+  const st = State.solved(P); applyTurns(st, parseAlg("U L", P));
+  const cycle = ["UB", "UR", "LR", "BL", "UL"];
+  for (let i=0;i<cycle.length;i++) {
+    const from = P.pieces.find(p => p.name === cycle[i])!;
+    const dest = P.pieces.find(p => p.name === cycle[(i+1)%cycle.length])!.home;
+    assert.equal(st.occ[dest], from.id);
+  }
+});
+
+test("pyraminx: landmarks stay fixed through axial twists", () => {
+  const st = State.solved(P);
+  const before = P.landmarkDirs.map((_,i) => P.landmark(st,i)!.colors[0]);
+  applyTurns(st, parseAlg("U L R B u l r b", P));
+  assert.deepEqual(P.landmarkDirs.map((_,i) => P.landmark(st,i)!.colors[0]), before);
+  assert.deepEqual(before.slice(0,2), ["Y", "G"]);
+});
+
+test("pyraminx: state indexes and codes round trip sampled positions", () => {
+  const ranking = P.stateCode.ranking; assert.equal(ranking.positions, 75582720n);
+  for (let i=0n;i<1000n;i++) {
+    const index: bigint = i * 75583n % ranking.positions, st = new State(undefined, undefined, P);
+    ranking.unrank(index,st); assert.equal(ranking.rank(st), index);
+    assert.ok(decodeState(encodeState(st)).equals(st)); assert.ok(decodeState(encodeSlots(st)).equals(st));
+  }
+});
+
+test("pyraminx: swipe layers choose tips and vertex layers", () => {
+  const slot = (name: string) => P.pieces.find(p => p.name === name)!.home;
+  assert.deepEqual(swipeLayers(P,slot("U.tip")).map(i=>P.moves[i].name), ["u"]);
+  assert.deepEqual(swipeLayers(P,slot("U.axial")).map(i=>P.moves[i].name), ["U"]);
+  assert.deepEqual(new Set(swipeLayers(P,slot("UL")).map(i=>P.moves[i].name)), new Set(["U","L"]));
+});
+
+test("pyraminx: placement choices keep fixed vertex pieces in place", () => {
+  const st = State.solved(P), slot = P.pieces.find(p=>p.name === "U.tip")!.home;
+  const choices = placementChoices(placementDraft(st),slot);
+  assert.ok(choices.available.length > 0);
+  assert.ok(choices.available.every(({id})=>id === st.occ[slot]));
+});
+
+
+test("pyraminx: the editor reports odd edge flips and permutations", () => {
+  const all = (st: State) => { const draft = placementDraft(st); for (let i=0;i<P.numSlots;i++) draft.matched.add(i); return fitPlacements(draft); };
+  const edges = P.pieces.filter(p => p.kind === "edge");
+  const a = edges[0].home, b = edges[1].home;
+  const flipped = State.solved(P);
+  flipped.ori[a] = P.symmetries.find(r => r !== 0 && matVec(ROTATIONS[r],P.slotPos[a]).every((x,i) => x === P.slotPos[a][i]))!;
+  assert.match(all(flipped).problems[0].text, /edge is flipped/i);
+  const swapped = State.solved(P);
+  swapped.occ[a] = edges[1].id; swapped.occ[b] = edges[0].id;
+  for (const [dest, home] of [[a,b],[b,a]]) swapped.ori[dest] = P.symmetries.find(r => matVec(ROTATIONS[r],P.slotPos[home]).every((x,i) => x === P.slotPos[dest][i]))!;
+  assert.match(all(swapped).problems[0].text, /edges are swapped/i);
+});

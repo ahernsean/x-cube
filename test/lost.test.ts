@@ -3,22 +3,21 @@ import assert from "node:assert/strict";
 import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { solveSteps } from "../src/core/solve.ts";
+import { METHODS, solveSteps } from "../src/core/solve.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
 
-test("lost: centers and questions follow the puzzle's faces", () => {
+test("lost: landmarks and questions follow the puzzle's faces", () => {
   for (const puzzle of PUZZLES) {
     const st = State.solved(puzzle);
-    const slot = puzzle.slotAt([0, 1, 0]);
-    const face = puzzle.pieces[st.occ[slot]].faces.findIndex((f) => f.sticker);
-    const f = puzzle.pieces[st.occ[slot]].faces[face];
+    const landmark = puzzle.landmark(st, puzzle.grips[0].directions[0].direction)!;
+    const slot = landmark.slot;
+    const face = landmark.piece.faces.findIndex(f => f.sticker);
+    const f = landmark.piece.faces[face];
     assert.equal(answerOf(st, { kind: "color", slot, face, normal: f.normal }), f.sticker!.color);
-    assert.equal(centerChoices(puzzle).length, 6, puzzle.name);
-    assert.equal(centerChoices(puzzle, centerColor(st, UP)).length, 4, puzzle.name);
-    assert.equal(centerColor(st, UP), puzzle.landmarkColors === "two-color" ? "PW" : "W", puzzle.name);
+    assert.ok(centerChoices(puzzle).includes(centerColor(st, puzzle.grips[0].directions[0].direction)!));
     assert.equal(puzzle.slotPos.some((_, s) => canBeEmpty(puzzle, s)), puzzle.moves.some((m) => !!m.needsFull));
   }
   assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
@@ -146,7 +145,7 @@ test("lost: the candidates are the right result and every single slip, each look
 });
 
 test("lost: from the centers and a few stickers the interview finds the slip, and its way back returns to the start", () => {
-  for (const puzzle of PUZZLES) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
     const rnd = random(31);
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 3; k++) {
@@ -192,7 +191,7 @@ test("lost: from the centers and a few stickers the interview finds the slip, an
 });
 
 test("lost: a slip several turns back, in an earlier step, is found from the whole solve so far", () => {
-  for (const puzzle of PUZZLES) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
     const rnd = random(7);
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 4; k++) {
@@ -238,7 +237,7 @@ test("lost: a turn made on the wrong face is a candidate", () => {
 });
 
 test("lost: a last turn misremembered by up to two turns either way is still found", () => {
-  for (const puzzle of PUZZLES) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
     const rnd = random(11);
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 4; k++) {
@@ -292,7 +291,7 @@ test("lost: a candidate's turns and its way back hold only turns the puzzle take
 });
 
 test("lost: two stacked mistakes in a step's turns are found from a few answers", () => {
-  for (const puzzle of PUZZLES) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
     const rnd = random(3);
     let interviews = 0, total = 0, most = 0;
     for (const scramble of [
@@ -354,7 +353,7 @@ test("lost: two stacked mistakes are found wherever the person stopped, when the
 test("lost: knowing the puzzle exactly, two slips are found wherever the person stopped, however they hold it", () => {
   // Codex's example for Continue search: made as R B' L' F' U2 R' D, two slips seven turns
   // apart, and stopped there; then held turned a quarter about the vertical.
-  for (const puzzle of PUZZLES) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
     const start = State.solved(puzzle);
     const turns = parseAlg("R' B' L' F' U2 R' D' U'", puzzle);
     const target = State.solved(puzzle);
