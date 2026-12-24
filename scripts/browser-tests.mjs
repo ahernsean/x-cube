@@ -31,9 +31,9 @@ import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
-import { placementChoices, placementDraft } from "../src/core/edit.ts";
+import { EDITOR_RULES, placementChoices, placementDraft } from "../src/core/edit.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
@@ -2610,8 +2610,10 @@ labTest("gestures: swipes turn the layer under the finger, and a double tap undo
     for (const [slot, face, dx, dy, move] of homeSwipes[puzzle]) {
       const at = await probe("sticker", slot, face);
       await swipe(at, dx, dy);
-      const turns = await probe("turns");
-      check(turns === move && await probe("state") !== before, `${puzzle}: the swipe turns ${move} (got "${turns}")`);
+      const turns = await probe("turns"), actual = decodeState(await probe("state"));
+      const expected = decodeState(before);
+      applyTurns(expected, parseAlg(move, expected.puzzle));
+      check(turns === move && actual.equals(expected), `${puzzle}: the swipe turns exactly ${move} (got "${turns}")`);
       const tap = [["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]];
       await gesture([...tap, ...tap]);
       check(await probe("state") === before && await probe("turns") === "", `${puzzle}: double tap undoes ${move}`);
@@ -2759,17 +2761,24 @@ labTest("gestures: dragging the background, or holding on the cube and then drag
   }
 });
 
-labTest("gestures: a sideways background drag keeps the puzzle's up direction fixed on screen", async ({ page, check, probe, startFresh, swipe }) => {
+labTest("gestures: a sideways background drag spins around up in the same direction", async ({ page, check, probe, startFresh, swipe }) => {
   for (const puzzle of PUZZLES) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await startFresh();
-    const up = puzzle.landmarkDirs[puzzle.grips[0].directions[0].direction];
+    const grip = puzzle.grips[0];
+    const up = grip.tumbleUp ?? puzzle.landmarkDirs[grip.directions[0].direction];
     const before = await probe("screenPoint", up);
     const view = await probe("view");
     await swipe(await backgroundPoint(page), 60, 0);
-    const after = await probe("screenPoint", up);
-    check(moved(view, await probe("view")), `${puzzle.id}: the sideways drag changes the view`);
-    check(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.01, `${puzzle.id}: the up landmark stays fixed on screen`);
+    const after = await probe("screenPoint", up), turned = await probe("view");
+    const alignment = await page.evaluate(({view, turned, up}) => {
+      const before = new THREE.Quaternion(...view), after = new THREE.Quaternion(...turned);
+      const relative = before.invert().multiply(after);
+      return new THREE.Vector3(relative.x, relative.y, relative.z).dot(new THREE.Vector3(...up).normalize());
+    }, {view, turned, up});
+    check(moved(view, turned), `${puzzle.id}: the sideways drag changes the view`);
+    check(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.01, `${puzzle.id}: the up axis stays fixed on screen`);
+    check(alignment > 0.01, `${puzzle.id}: the drag spins in the same direction around up (${alignment})`);
   }
 });
 
@@ -3664,6 +3673,23 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
 
 // ---- Volume shading.
 
+labTest("shading: the volume does not darken an exposed tip at its boundary", async ({ page, check, probe, flip, settle }) => {
+  await page.selectOption("#puzzle-picker", PYRAMINX.id);
+  await settle();
+  // Two points along the same green tip sticker, away from its cut edges.
+  const tip = PYRAMINX.pieces.find(piece => piece.name === "U.tip");
+  const vertices = tip.faces.find(face => face.sticker?.index === 1).vertices.map(vertex => vertex.map((x, i) => x + PYRAMINX.slotPos[tip.home][i]));
+  const center = vertices[0].map((_, i) => vertices.reduce((sum, vertex) => sum + vertex[i], 0) / vertices.length);
+  const point = vertices.reduce((a, b) => Math.hypot(...a) > Math.hypot(...b) ? a : b);
+  const points = [0, 0.82].map(t => center.map((x, i) => x * (1 - t) + point[i] * t));
+  const shaded = await probe("drawnLightAt", points);
+  await flip("shade", false);
+  await settle();
+  const plain = await probe("drawnLightAt", points);
+  check(shaded.every((value, i) => plain[i] > 0 && value / plain[i] > 0.9),
+    `the exposed tip stays nearly as bright with shading on (${JSON.stringify({shaded, plain})})`);
+});
+
 labTest("shading: the shadow fades across a sticker beside a taller extension", async ({ page, check, probe, flip, settle, play }) => {
   await play("R");
   await page.$eval('[data-view="top"]', (b) => b.click());
@@ -4469,6 +4495,32 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
 }, { motion: true });
 
 // ---- Piece placement editing.
+
+labTest("edit: a visible placement can be selected and matched", async ({ page, check, probe, settle, gesture }) => {
+  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements")) {
+    await page.selectOption("#puzzle-picker", puzzle.id);
+    await settle();
+    await page.click("#edit-start");
+    await settle();
+    await page.locator("#scene").scrollIntoViewIfNeeded();
+    let selected = null;
+    for (const piece of puzzle.pieces) {
+      const point = await probe("placementSpot", puzzle.slotName(piece.home));
+      if (!point) continue;
+      await gesture([["pointerdown", point.x, point.y], ["pointerup", point.x, point.y]]);
+      const info = JSON.parse(await probe("debugInfo"));
+      if (info.edit?.spot === piece.home) { selected = piece.home; break; }
+    }
+    check(selected !== null, `${puzzle.id}: a visible piece can be selected`);
+    if (selected !== null) {
+      await page.locator("#placement-list [data-piece]").first().click();
+      const info = JSON.parse(await probe("debugInfo"));
+      check(info.edit.placement.choices.length === 1, `${puzzle.id}: a piece can be matched`);
+    }
+    await page.click("#edit-cancel");
+    await settle();
+  }
+});
 
 labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and restores an A1 draft", async ({ page, check, probe, settle, gesture }) => {
   const puzzle = AXIS_CUBE;
