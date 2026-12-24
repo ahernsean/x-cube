@@ -180,13 +180,22 @@ mat4 fromModel = toPuzzleFrame * modelMatrix;
 piecePosition = (fromModel * vec4(transformed, 1.0)).xyz;
 pieceNormal = mat3(fromModel) * normal;
 `);
-      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <aomap_fragment>", `
+      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <lights_fragment_maps>", `
+#include <lights_fragment_maps>
+float volumeAo = volumeShade ? volumeAmbientLight() : 1.0;
+#ifdef USE_CLEARCOAT
+  // Shade the room before local reflections replace its blocked directions.
+  clearcoatRadiance *= volumeAo;
+#endif
+// volume-shaded-radiance
+`).replace("#include <aomap_fragment>", `
 #include <aomap_fragment>
 if (volumeShade) {
-  float ao = volumeAmbientLight();
-  // Shade the key light and the room's diffuse light. Keep the reflections and film.
-  reflectedLight.directDiffuse *= ao;
-  reflectedLight.indirectDiffuse *= ao;
+  // Nearby pieces also block the studio reflected by the plastic.
+  // Direct highlights remain governed by the key light and its shadow map.
+  reflectedLight.directDiffuse *= volumeAo;
+  reflectedLight.indirectDiffuse *= volumeAo;
+  reflectedLight.indirectSpecular *= volumeAo;
 }
 `);
     };

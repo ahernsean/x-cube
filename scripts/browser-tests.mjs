@@ -3759,6 +3759,28 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
 
 // ---- Volume shading.
 
+labTest("shading: a paused turn shades the reflected light in the exposed gap", async ({ check, probe, flip }) => {
+  // The reported Pyraminx position and view, with U part-way through its turn.
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 2.5055227300286766,
+    pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: 0.45 }, queue: [], playing: false, playingBack: false },
+  }));
+  const shaded = await probe("drawnLight", false);
+  await flip("shade", false);
+  const plain = await probe("drawnLight", false);
+  const mean = (frame, x, y) => {
+    let sum = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) sum += frame[(191 - y - dy) * 192 + x + dx];
+    return sum / 75;
+  };
+  const gap = mean(shaded, 74, 96), open = mean(shaded, 90, 20);
+  check(mean(plain, 74, 96) - gap > 16.5 && gap < 49,
+    `the recessed plastic darkens when neighboring pieces block the room (${mean(plain, 74, 96).toFixed(1)} → ${gap.toFixed(1)})`);
+  check(open > 90 && Math.abs(mean(plain, 90, 20) - open) < 4,
+    `the exposed sticker stays bright (${open.toFixed(1)})`);
+}, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
+
 labTest("shading: the volume does not darken an exposed tip at its boundary", async ({ page, check, probe, flip, settle }) => {
   await page.selectOption("#puzzle-picker", PYRAMINX.id);
   await settle();
