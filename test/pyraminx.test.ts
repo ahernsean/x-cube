@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as THREE from "three";
 import { PYRAMINX as P, State, applyTurn, applyTurns } from "../src/core/puzzle.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
@@ -82,4 +83,13 @@ test("pyraminx: the editor reports odd edge flips and permutations", () => {
   swapped.occ[a] = edges[1].id; swapped.occ[b] = edges[0].id;
   for (const [dest, home] of [[a,b],[b,a]]) swapped.ori[dest] = P.symmetries.find(r => matVec(ROTATIONS[r],P.slotPos[home]).every((x,i) => x === P.slotPos[dest][i]))!;
   assert.match(all(swapped).problems[0].text, /edges are swapped/i);
+});
+
+
+test("pyraminx: Home keeps the vertex vertical and shows two sides", () => {
+  const q = new THREE.Quaternion(...P.views.home);
+  const tip = new THREE.Vector3(...P.slotPos[0]).applyQuaternion(q);
+  assert.ok(Math.abs(tip.x) < 1e-8 && tip.y > 0 && tip.z > 0);
+  const facing = P.views.faceDirs.filter(v => new THREE.Vector3(...v).applyQuaternion(q).z > 1e-8);
+  assert.equal(facing.length, 2);
 });
