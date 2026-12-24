@@ -2144,7 +2144,7 @@ const homeSwipes = {
     ["UFL", "F", 40, 0, "U'"],
     ["F", "F", -40, 0, "E'"],
   ],
-  pyraminx: [["U.tip", 1, 60, 0, "u'"], ["UL", 1, 60, 0, "U'"]],
+  pyraminx: [["UL", 1, 60, 0, "U'"], ["U.tip", 1, 60, 0, "u'"]],
   axis: [
     ["F", AXIS_GREEN, 5, 32, "M"],
     ["UFR", AXIS_PURPLE, 19, 26, "F"],
