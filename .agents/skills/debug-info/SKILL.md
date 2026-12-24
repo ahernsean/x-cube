@@ -4,7 +4,8 @@ description: How to read and reproduce the debug info the owner sends from the L
 ---
 
 Debug info is the Lab's restart dump as JSON (`debugInfo` in `src/web/main.ts`): the start,
-the turns, grouped gesture operations, replaced future turns and the cursor, the view and
+the turns, grouped gesture operations, replaced future turns and the cursor, a paused turn's
+displayed progress and remaining playback, the view and
 zoom, a solve's steps, Lost?'s answers, an edit in
 progress, the changed tunable settings, and the device. The Lab's side
 of it, below, says what it holds and how the Lab puts it back.
@@ -26,6 +27,11 @@ of it, below, says what it holds and how the Lab puts it back.
 - The position is a state code (`base`, X2, C2 or A2; X1 or C1 when turns can't reach it).
   Check facts about it with the `puzzle-analysis` skill's tool, `--state "CODE"`.
 - `shaderWarmup` and the first-draw times say how long loading took on that device.
+- `pausedTurn`, present only while playback is paused, holds the displayed turn's
+  starting slot-by-slot position, notation, direction, whether it moves the complement,
+  and the progress of the last drawn frame. It also holds the remaining queued turns and
+  playback direction. Restoring the dump puts that frame back, paused; tapping continues
+  the saved playback. The ordinary `current` code is the completed turn's position.
 
 ## Reproducing it
 

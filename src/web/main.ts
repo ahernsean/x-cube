@@ -8,7 +8,7 @@ import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
 import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
-import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
+import { decodeState, encodeSlots, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
@@ -2938,6 +2938,7 @@ interface Anim {
   angle: number;
   after: State;
   complement?: boolean;
+  progress: number;
 }
 let anim: Anim | null = null;
 /**
@@ -2992,6 +2993,8 @@ let pausedAt: number | null = null;
 function pausePlayback() {
   if (pausedAt !== null || (!anim && !queue.length) || shuffling) return;
   pausedAt = performance.now();
+  // Resume from the last frame actually drawn, even if it preceded this tap.
+  if (anim) anim.start = pausedAt - anim.progress * anim.duration;
   $("paused").hidden = false;
   render();
 }
@@ -3028,13 +3031,17 @@ function startNext() {
     recompute();
   }
   const after = app.current;
+  beginTurnAnimation(turn, forward, before, after, !!job.group);
+  render();
+}
+
+function beginTurnAnimation(turn: Turn, forward: boolean, before: State, after: State, complement: boolean) {
   const d = P.moves[turn.def];
   const amount = forward ? turn.amount : d.order - turn.amount;
   // The timing audit plays its turns whatever the device asks, to time them.
   const duration = reduceMotion && !auditing ? 0 : (shuffling ? SHUFFLE_MS : speedMs) * (amount * 2 === d.order ? 1.4 : 1);
   const group = new THREE.Group();
   pivot.add(group);
-  const complement = !!job.group;
   for (let s = 0; s < P.numSlots; s++) {
     if (d.slots.includes(s) === complement) continue;
     const id = before.occ[s];
@@ -3042,8 +3049,7 @@ function startNext() {
   }
   const axis = new THREE.Vector3(...d.axis);
   const angle = (forward === complement ? -1 : 1) * turnAngle(turn);
-  anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before, complement };
-  render();
+  anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before, complement, progress: 0 };
 }
 
 function finishAnim() {
@@ -3262,9 +3268,7 @@ function tickAnimation() {
   if (!anim && queue.length) startNext();
   if (!anim) return;
   const t = anim.duration ? Math.min(1, (performance.now() - anim.start) / anim.duration) : 1;
-  const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-  anim.group.quaternion.setFromAxisAngle(anim.axis, anim.angle * e);
-  drawDuringTurn({ def: anim.turn.def, angle: anim.angle * e, before: anim.before, complement: anim.complement });
+  drawTurnProgress(t);
   if (t >= 1) {
     finishAnim();
     if (playing && !queue.length) {
@@ -3273,6 +3277,14 @@ function tickAnimation() {
       render();
     } else if (!queue.length && solving) render(); // a single turn may have finished the solve
   }
+}
+
+function drawTurnProgress(t: number) {
+  if (!anim) return;
+  anim.progress = t;
+  const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  anim.group.quaternion.setFromAxisAngle(anim.axis, anim.angle * e);
+  drawDuringTurn({ def: anim.turn.def, angle: anim.angle * e, before: anim.before, complement: anim.complement });
 }
 
 function flushAnimations() {
@@ -4758,6 +4770,11 @@ function debugInfo(): string {
       turnBranches: savedBranches(app.history, app.base.puzzle),
       cursor: app.cursor,
       current: encodeState(app.current),
+      pausedTurn: pausedAt !== null ? {
+        current: anim ? { before: encodeSlots(anim.before), turn: formatAlg([anim.turn], P), forward: anim.forward, complement: !!anim.complement, progress: anim.progress } : null,
+        queue: queue.map(job => ({ turn: formatAlg([job.turn], P), group: job.group ? formatAlg(job.group, P) : undefined, forward: job.forward, from: job.from ? encodeSlots(job.from) : undefined })),
+        playing, playingBack,
+      } : undefined,
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       zoom: camera.zoom,
       // Settings the Debug panel has changed from their defaults (never put back).
@@ -5144,7 +5161,58 @@ function restoreDebug(json: string) {
     if (typeof d.solveEndedAt === "number") solveEndedAt = d.solveEndedAt;
     if (Number.isInteger(d.solveFrom)) solveFrom = d.solveFrom;
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
+  if (!d.edit && !L && d.pausedTurn) restorePausedTurn(d.pausedTurn);
   render();
+}
+
+/** Restore the displayed frame and the remaining playback, without advancing the history. */
+function restorePausedTurn(saved: any) {
+  try {
+    const oneTurn = (s: unknown) => {
+      if (typeof s !== "string") throw new Error("missing turn");
+      const turns = parseAlg(s, P);
+      if (turns.length !== 1) throw new Error("expected one turn");
+      return turns[0];
+    };
+    const position = (s: unknown) => {
+      if (typeof s !== "string") throw new Error("missing position");
+      return decodeState(s, P);
+    };
+    if (!Array.isArray(saved.queue) || typeof saved.playing !== "boolean" || typeof saved.playingBack !== "boolean") return;
+    const jobs = saved.queue.map((job: any) => {
+      if (typeof job.forward !== "boolean") throw new Error("missing direction");
+      const turn = oneTurn(job.turn);
+      const group = job.group === undefined ? undefined : parseAlg(job.group, P);
+      if (group && (group.length !== 2 || group[0].def !== turn.def || group[0].amount !== turn.amount)) throw new Error("invalid group");
+      return { turn, group, forward: job.forward, from: job.from === undefined ? undefined : position(job.from) };
+    });
+    const current = saved.current;
+    let turn: Turn | undefined, before: State | undefined;
+    if (current !== null) {
+      if (!current || typeof current.forward !== "boolean" || typeof current.complement !== "boolean" ||
+          typeof current.progress !== "number" || !Number.isFinite(current.progress) || current.progress < 0 || current.progress > 1) return;
+      turn = oneTurn(current.turn);
+      before = position(current.before);
+    }
+    if (!current && !jobs.length) return;
+    if (turn && before) {
+      syncMeshes(before);
+      beginTurnAnimation(turn, current.forward, before, app.current, current.complement);
+      // A paused frame must also be restorable on a device requesting reduced motion.
+      anim!.duration = Math.max(anim!.duration, SPEED_DEFAULT_MS);
+      drawTurnProgress(current.progress);
+    }
+    queue.push(...jobs);
+    playing = saved.playing;
+    playingBack = saved.playingBack;
+    pausedAt = performance.now();
+    if (anim) anim.start = pausedAt - anim.progress * anim.duration;
+    $("paused").hidden = false;
+    showNetAnimation(true);
+    requestDraw();
+  } catch {
+    // A malformed optional animation must not prevent the position from being restored.
+  }
 }
 
 /**
@@ -10771,6 +10839,12 @@ function installProbe() {
     },
     /** The turn in progress, how far along (0 to 1), and whether the turns are paused. */
     turning: () => ({ angle: anim ? anim.angle : null, done: anim ? Math.min(1, ((pausedAt ?? performance.now()) - anim.start) / (anim.duration || 1)) : null, paused: pausedAt !== null, queued: queue.length }),
+    /** Piece transforms in the puzzle frame, including a partly turned layer. */
+    turnPose: () => {
+      pivot.updateMatrixWorld(true);
+      const inverse = pivot.matrixWorld.clone().invert();
+      return meshes.map((mesh: any) => inverse.clone().multiply(mesh.matrixWorld).elements.map((n: number) => Math.round(n * 1e6) / 1e6));
+    },
     /** While editing colors: how the painted colors fit, and the color of a painted face. */
     editing: () => edit && { level: edit.fit.level, problems: edit.fit.problems.map((p) => p.text), paint: edit.paint },
     // The slots with a halo, how many of a slot's faces the 3D view shows unblocked, and

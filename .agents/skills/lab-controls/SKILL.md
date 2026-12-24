@@ -61,7 +61,8 @@ every operation, on every puzzle and device, including work that blocks the page
   turn or navigating elsewhere clears redo. Redo is kept for the current session.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
-  goes on from there. While paused, ■ lets the current turn finish and then stops playback.
+  goes on from there. Debug info keeps the paused frame and remaining playback, so putting
+  it back shows that same frame and another tap continues it. While paused, ■ lets the current turn finish and then stops playback.
   This helps if the physical puzzle jams during a step. While a solve step still has
   turns to make (`stepUnderway`), a swipe tumbles the view and a double tap undoes
   nothing, since a turn made there would leave the step. The ⓘ in the
