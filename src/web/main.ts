@@ -7,7 +7,7 @@ import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
-import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, applyTurns, invertTurns, landmarkIndexForDirection } from "../core/puzzle.ts";
+import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -42,19 +42,78 @@ const guideFace = (slot: number, orientation: number, face: ShapeFace) => GP.gui
 
 // ------------------------------------------------------------------ model
 
+// A later turn can share the previous turn's undo step. The notation and state
+// remain ordinary turns; the link records the single gesture that produced them.
+type LabTurn = Turn & { joined?: boolean; replaced?: Turn[] };
+const joined = (turn: Turn | undefined) => !!(turn as LabTurn | undefined)?.joined;
+function groupStart(history: readonly Turn[], end: number): number {
+  let start = end - 1;
+  while (start > 0 && joined(history[start])) start--;
+  return start;
+}
+function groupEnd(history: readonly Turn[], start: number): number {
+  let end = start + 1;
+  while (end < history.length && joined(history[end])) end++;
+  return end;
+}
+function savedGroups(history: readonly Turn[]) {
+  const groups: number[][] = [];
+  for (let start = 0; start < history.length;) {
+    const end = groupEnd(history, start);
+    if (end - start > 1) groups.push([start, end - start]);
+    start = end;
+  }
+  return groups.length ? groups : undefined;
+}
+function restoreGroups(history: Turn[], data: unknown, puzzle: PuzzleDef) {
+  if (!Array.isArray(data)) return;
+  for (const group of data) {
+    if (!Array.isArray(group) || group.length !== 2 || !group.every(Number.isInteger)) continue;
+    const [start, length] = group;
+    if (start < 0 || length < 2 || start + length > history.length) continue;
+    const turns = history.slice(start, start + length);
+    if (puzzle.moves[turns[0].def].kind === "rotation" || turns.slice(1).some(t => puzzle.moves[t.def].kind !== "rotation")) continue;
+    if (rotationOf(puzzle, turns.slice(1)) !== ROT_INV[turnTable(puzzle, turns[0]).rot]) continue;
+    for (let i = start + 1; i < start + length; i++) (history[i] as LabTurn).joined = true;
+  }
+}
+
+/** A new turn can replace unplayed turns. Keep them so undo restores the list. */
+function savedBranches(history: readonly Turn[], puzzle: PuzzleDef): unknown[] | undefined {
+  const branches = history.flatMap((turn, at) => {
+    const future = (turn as LabTurn).replaced;
+    return future?.length ? [{at, turns: formatAlg(future, puzzle), groups: savedGroups(future), branches: savedBranches(future, puzzle)}] : [];
+  });
+  return branches.length ? branches : undefined;
+}
+function restoreBranches(history: Turn[], data: unknown, puzzle: PuzzleDef) {
+  if (!Array.isArray(data)) return;
+  for (const entry of data) {
+    if (!entry || !Number.isInteger(entry.at) || entry.at < 0 || entry.at >= history.length || typeof entry.turns !== "string") continue;
+    try {
+      const future = parseAlg(entry.turns, puzzle);
+      if (!future.length) continue;
+      restoreGroups(future, entry.groups, puzzle);
+      restoreBranches(future, entry.branches, puzzle);
+      (history[entry.at] as LabTurn).replaced = future;
+    } catch { /* Ignore malformed optional history; the position is still usable. */ }
+  }
+}
+function replacing(turn: Turn, future: Turn[]): LabTurn {
+  return future.length ? {...turn, replaced: future} : {...turn};
+}
+
 const app = {
   base: State.solved(P),
   baseLabel: "Solved",
   history: [] as Turn[],
+  redo: [] as Turn[][],
   cursor: 0, // number of history turns applied
   current: State.solved(P),
-  gripFrame: [0, 0, 0, 1] as [number, number, number, number],
   modifier: 1 as 1 | 2 | 3,
   message: "",
   messageKind: "info" as "info" | "error" | "ok",
 };
-
-const hasRegrip = () => Math.hypot(...app.gripFrame.slice(0, 3)) > 1e-8;
 
 function recompute() {
   const st = app.base.clone();
@@ -1688,12 +1747,7 @@ function shownCenterColors(st: State, landmarkIndex: number): Color[] {
 }
 
 function renderHold(st: State) {
-  const frame = new THREE.Quaternion(...app.gripFrame).invert();
-  const centerName = (landmarkIndex: number) => {
-    const direction = new THREE.Vector3(...P.landmarkDirs[landmarkIndex]).applyQuaternion(frame);
-    const index = P.landmarkDirs.findIndex(v => direction.distanceToSquared(new THREE.Vector3(...v)) < 1e-8);
-    return (index < 0 ? [] : shownCenterColors(st, index)).map((c) => COLOR_NAME[c]).join(" and ") || "?";
-  };
+  const centerName = (landmarkIndex: number) => shownCenterColors(st, landmarkIndex).map((c) => COLOR_NAME[c]).join(" and ") || "?";
   const directions = P.grips[0].directions;
   setHtml($("hold-sides"), directions.map(({ direction, word }, i) => `<span>${centerName(direction)} ${word}${i < directions.length - 1 ? "," : ""}</span>`).join(" "));
 }
@@ -2570,17 +2624,14 @@ function finishLiveTurn(l: Live, q: number) {
   if (live === l) live = null;
   const move = P.moves[l.def];
   const amount = (((l.complement ? -q : q) * move.ccw % move.order) + move.order) % move.order;
-  if (l.complement && amount) {
-    // The visible complement rotation equals the inverse named turn followed by
-    // a whole-puzzle regrip. Keep that regrip out of the position's turn list.
-    const regrip = new THREE.Quaternion().setFromAxisAngle(l.axisVec, q * 2 * Math.PI / move.order);
-    pivot.quaternion.multiply(regrip).normalize();
-    app.gripFrame = new THREE.Quaternion(...app.gripFrame).multiply(regrip).normalize().toArray();
-  }
   if (amount) {
-    app.history = app.history.slice(0, app.cursor);
-    app.history.push({ def: l.def, amount });
-    app.cursor++;
+    const rotation = l.complement ? rotationAbout(move.axis, q * 2 * Math.PI / move.order) : 0;
+    const regrip = l.complement ? P.symmetryTurns.find(entry => entry.rotation === rotation)?.turns : [];
+    if (!regrip) throw new Error("The complementary turn has no whole-puzzle rotation");
+    const turns: Turn[] = [replacing({def: l.def, amount}, app.history.slice(app.cursor)), ...regrip.map(turn => ({...turn, joined: true}))];
+    app.redo = [];
+    app.history = app.history.slice(0, app.cursor).concat(turns);
+    app.cursor += turns.length;
     recompute();
     setMessage("");
   }
@@ -2632,6 +2683,7 @@ function shuffle() {
     prevDef = def;
   }
   shuffleAlg = formatAlg(turns, st.puzzle);
+  app.redo = [];
   app.history = app.history.slice(0, app.cursor).concat(turns);
   shuffling = true;
   for (let i = app.cursor; i < app.history.length; i++) enqueue(app.history[i], true);
@@ -2658,14 +2710,15 @@ function undoLast() {
   }
   flushAnimations();
   const before = app.current;
-  const last = app.history[app.cursor - 1];
-  // The history and cursor change now, together; only the animation waits in the queue,
-  // so anything that flushes the queue first still leaves them consistent.
-  app.history = app.history.slice(0, app.cursor - 1);
-  app.cursor--;
+  const start = groupStart(app.history, app.cursor);
+  const turns = app.history.slice(start, app.cursor), last = turns[0];
+  app.redo.push(turns);
+  // The history and cursor change now; only the animation waits in the queue.
+  app.history = app.history.slice(0, start).concat((last as LabTurn).replaced ?? []);
+  app.cursor = start;
   recompute();
-  queue.push({ turn: last, forward: false, from: before });
-  setMessage(`Undid ${turnName(last, before.puzzle)}`, "info");
+  queue.push({ turn: last, group: turns.length > 1 ? turns : undefined, forward: false, from: before });
+  setMessage(`Undid ${formatAlg(turns, before.puzzle)}`, "info");
   render();
 }
 
@@ -2884,6 +2937,7 @@ interface Anim {
   axis: any;
   angle: number;
   after: State;
+  complement?: boolean;
 }
 let anim: Anim | null = null;
 /**
@@ -2891,7 +2945,7 @@ let anim: Anim | null = null;
  * with `from` animates a change already made to the history and cursor (an undo), from
  * that earlier state to the current one.
  */
-const queue: { turn: Turn; forward: boolean; from?: State }[] = [];
+const queue: { turn: Turn; group?: readonly Turn[]; forward: boolean; from?: State }[] = [];
 const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 // Each half of the slider is logarithmic, with the default duration at the midpoint.
 const SPEED_SLOWEST_MS = 5000, SPEED_DEFAULT_MS = 500, SPEED_FASTEST_MS = 100;
@@ -2950,10 +3004,10 @@ function resumePlayback() {
 }
 let playingBack = false; // playing toward the start (◀) rather than the end (▶)
 
-function enqueue(turn: Turn, forward: boolean) {
+function enqueue(turn: Turn, forward: boolean, group?: readonly Turn[]) {
   if (guideArrows) guideArrows.visible = false; // the arrows describe the position before the step's first turn
   if (dropWorking()) render(); // the position the tapped Next step was for is about to change
-  queue.push({ turn, forward });
+  queue.push({ turn, forward, group });
 }
 
 /** How far a turn of the puzzle shown goes about its axis (see turnAngleOf). */
@@ -2969,8 +3023,8 @@ function startNext() {
   const before = job.from ?? app.current;
   // Move the cursor and compute the end state first.
   if (!job.from) {
-    if (forward) app.cursor++;
-    else app.cursor--;
+    if (forward) app.cursor += job.group?.length ?? 1;
+    else app.cursor -= job.group?.length ?? 1;
     recompute();
   }
   const after = app.current;
@@ -2980,13 +3034,15 @@ function startNext() {
   const duration = reduceMotion && !auditing ? 0 : (shuffling ? SHUFFLE_MS : speedMs) * (amount * 2 === d.order ? 1.4 : 1);
   const group = new THREE.Group();
   pivot.add(group);
-  for (const s of d.slots) {
+  const complement = !!job.group;
+  for (let s = 0; s < P.numSlots; s++) {
+    if (d.slots.includes(s) === complement) continue;
     const id = before.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
   const axis = new THREE.Vector3(...d.axis);
-  const angle = forward ? turnAngle(turn) : -turnAngle(turn);
-  anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before };
+  const angle = (forward === complement ? -1 : 1) * turnAngle(turn);
+  anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before, complement };
   render();
 }
 
@@ -3208,7 +3264,7 @@ function tickAnimation() {
   const t = anim.duration ? Math.min(1, (performance.now() - anim.start) / anim.duration) : 1;
   const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
   anim.group.quaternion.setFromAxisAngle(anim.axis, anim.angle * e);
-  drawDuringTurn({ def: anim.turn.def, angle: anim.angle * e, before: anim.before });
+  drawDuringTurn({ def: anim.turn.def, angle: anim.angle * e, before: anim.before, complement: anim.complement });
   if (t >= 1) {
     finishAnim();
     if (playing && !queue.length) {
@@ -3274,10 +3330,12 @@ function doTurn(turn: Turn) {
     showRefusedTurn(turn, why, app.current.puzzle);
     return;
   }
+  app.redo = [];
+  const recorded = replacing(turn, app.history.slice(app.cursor));
   app.history = app.history.slice(0, app.cursor);
-  app.history.push(turn);
+  app.history.push(recorded);
   setMessage("");
-  enqueue(turn, true);
+  enqueue(recorded, true);
 }
 
 /** Typed or edited turns, checked from `from`: how many can be made before one is refused, and why. */
@@ -3334,8 +3392,12 @@ function updateTurns(src: string) {
   const next = turns.slice(0, ok);
   let same = 0;
   while (same < Math.min(next.length, app.history.length) && turnName(next[same], puzzle) === turnName(app.history[same], puzzle)) same++;
-  app.history = next;
-  app.cursor = Math.min(app.cursor, same);
+  app.redo = [];
+  const preserved = app.history.slice(0, same);
+  // Do not leave a saved gesture half grouped if its rotation was edited away.
+  if (same < app.history.length && joined(app.history[same])) while (preserved.length && joined(app.history[preserved.length])) preserved.pop();
+  app.history = preserved.concat(next.slice(preserved.length));
+  app.cursor = Math.min(app.cursor, preserved.length);
   editingTurns = false;
   algField().value = "";
   recompute();
@@ -3368,7 +3430,10 @@ function runAlg(src: string, play: boolean): boolean {
   // Check legality up front so the stop point is known.
   const { ok, why } = legalPrefix(app.current, turns);
   const startCursor = app.cursor;
-  app.history = app.history.slice(0, app.cursor).concat(turns.slice(0, ok));
+  app.redo = [];
+  const added = turns.slice(0, ok);
+  if (added.length) added[0] = replacing(added[0], app.history.slice(app.cursor));
+  app.history = app.history.slice(0, app.cursor).concat(added);
   if (why) setMessage(stopsAt(turns, ok, why, puzzle), "error");
   else setMessage(`${turns.length} ${turns.length === 1 ? "turn" : "turns"} loaded`, "ok");
   if (play) for (let i = startCursor; i < app.history.length; i++) enqueue(app.history[i], true);
@@ -3379,13 +3444,27 @@ function runAlg(src: string, play: boolean): boolean {
 
 function step(dir: 1 | -1) {
   if (anim || queue.length) flushAnimations();
-  if (dir > 0 && app.cursor < app.history.length) enqueue(app.history[app.cursor], true);
-  if (dir < 0 && app.cursor > 0) enqueue(app.history[app.cursor - 1], false);
+  if (dir > 0 && app.redo.length) {
+    const turns = app.redo.pop()!;
+    app.history = app.history.slice(0, app.cursor).concat(turns);
+    enqueue(turns[0], true, turns.length > 1 ? turns : undefined);
+  } else if (dir > 0 && app.cursor < app.history.length) {
+    const end = groupEnd(app.history, app.cursor), turns = app.history.slice(app.cursor, end);
+    enqueue(turns[0], true, turns.length > 1 ? turns : undefined);
+  }
+  if (dir < 0 && app.cursor > 0) {
+    app.redo = [];
+    const start = groupStart(app.history, app.cursor), turns = app.history.slice(start, app.cursor);
+    enqueue(turns[0], false, turns.length > 1 ? turns : undefined);
+  }
 }
 
 function jump(to: number) {
   flushAnimations();
-  app.cursor = Math.max(0, Math.min(app.history.length, to));
+  let target = Math.max(0, Math.min(app.history.length, to));
+  if (target !== app.cursor) app.redo = [];
+  if (target < app.history.length && joined(app.history[target])) target = target > app.cursor ? groupEnd(app.history, target) : groupStart(app.history, target);
+  app.cursor = target;
   recompute();
   syncMeshes(app.current);
   render();
@@ -3407,7 +3486,12 @@ function setHtml(el: Element, src: string) {
 
 function playToEnd(to = app.history.length) {
   flushAnimations();
-  for (let i = app.cursor; i < Math.min(to, app.history.length); i++) enqueue(app.history[i], true);
+  app.redo = [];
+  for (let i = app.cursor; i < Math.min(to, app.history.length);) {
+    const end = groupEnd(app.history, i), turns = app.history.slice(i, end);
+    enqueue(turns[0], true, turns.length > 1 ? turns : undefined);
+    i = end;
+  }
   playing = queue.length > 0;
   render();
 }
@@ -3416,7 +3500,12 @@ function playToEnd(to = app.history.length) {
 /** Plays the turns before the cursor backward, undoing each one, back to the start. */
 function playToStart() {
   flushAnimations();
-  for (let i = app.cursor - 1; i >= 0; i--) enqueue(app.history[i], false);
+  app.redo = [];
+  for (let end = app.cursor; end > 0;) {
+    const start = groupStart(app.history, end), turns = app.history.slice(start, end);
+    enqueue(turns[0], false, turns.length > 1 ? turns : undefined);
+    end = start;
+  }
   playing = queue.length > 0;
   playingBack = playing;
   render();
@@ -3430,7 +3519,7 @@ function stopPlaying() {
 }
 
 const PUZZLE_KEY = "xcube-lab-puzzle";
-const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor" | "gripFrame">>();
+const puzzleSessions = new Map<PuzzleDef, Pick<typeof app, "base" | "baseLabel" | "history" | "cursor" | "redo">>();
 
 /**
  * Shows the busy notice over the 3D view until the view has been drawn again (frame()). Call it before
@@ -3462,7 +3551,7 @@ function changePuzzle(next: PuzzleDef) {
   firstFrameStarted = performance.now();
   // The first drawing of a puzzle prepares its materials, which can take seconds on a phone.
   showBusy(`Loading the ${next.name}…`);
-  puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor, gripFrame: app.gripFrame });
+  puzzleSessions.set(P, { base: app.base, baseLabel: app.baseLabel, history: app.history, cursor: app.cursor, redo: app.redo });
   P = next;
   trail = [];
   codeTyped = codeBlank = editingTurns = false;
@@ -3483,7 +3572,7 @@ function pickPuzzle(next: PuzzleDef) {
   keepPanelInView(() => {
     flushAnimations();
     changePuzzle(next);
-    Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], cursor: 0, gripFrame: [0, 0, 0, 1] });
+    Object.assign(app, puzzleSessions.get(next) ?? { base: State.solved(next), baseLabel: "Solved", history: [], redo: [], cursor: 0 });
     recompute();
     syncMeshes(app.current);
     dismissMessage();
@@ -3498,12 +3587,11 @@ function setBase(st: State, label: string) {
 
 function startFrom(st: State, label: string) {
   flushAnimations();
-  const keepGrip = st.puzzle === P;
   changePuzzle(st.puzzle);
-  if (!keepGrip) app.gripFrame = [0, 0, 0, 1];
   app.base = st.clone();
   app.baseLabel = label;
   app.history = [];
+  app.redo = [];
   app.cursor = 0;
   if (editingTurns) {
     editingTurns = false;
@@ -3898,7 +3986,9 @@ function render() {
   dis("first", at === 0 && !playing);
   dis("rewind", at === 0 && !(playing && playingBack));
   dis("back", at === 0);
-  dis("fwd", at >= len);
+  dis("fwd", at >= len && !app.redo.length);
+  $("fwd").setAttribute("aria-label", app.redo.length ? "Redo the last turn" : "Forward one turn");
+  $("fwd").title = app.redo.length ? "Redo the last turn" : "Forward one turn";
   dis("last", at >= len && !(playing && !playingBack));
   dis("load", !editingTurns && !algField().value.trim());
   if (savingStep && !trail.includes(savingStep)) savingStep = null;
@@ -4664,11 +4754,12 @@ function debugInfo(): string {
       shaderWarmup: shaderTimings(),
       base: encodeState(app.base),
       turns: formatAlg(app.history, app.base.puzzle),
+      turnGroups: savedGroups(app.history),
+      turnBranches: savedBranches(app.history, app.base.puzzle),
       cursor: app.cursor,
       current: encodeState(app.current),
       view: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5),
       zoom: camera.zoom,
-      gripFrame: hasRegrip() ? app.gripFrame.map(v => Math.round(v * 1e8) / 1e8) : undefined,
       // Settings the Debug panel has changed from their defaults (never put back).
       tuning: Object.keys(changedTunables()).length ? changedTunables() : undefined,
       // The Debug panel's timing audit, when it has run since the page opened.
@@ -4686,7 +4777,7 @@ function debugInfo(): string {
       // Lost? under way: the solve's own turn list and step shown, and the answers given, which replay the interview.
       lost: (() => {
         const l = lost ?? lostEdit;
-        return l && { turns: formatAlg(l.saved.history, app.base.puzzle), cursor: l.saved.cursor, shown: l.saved.guide?.start ?? null, answers: l.log, editing: !!lostEdit, shapeQuestions: l.shapeQuestions, orientCenters: l.orientCenters };
+        return l && { turns: formatAlg(l.saved.history, app.base.puzzle), turnGroups: savedGroups(l.saved.history), turnBranches: savedBranches(l.saved.history, app.base.puzzle), cursor: l.saved.cursor, shown: l.saved.guide?.start ?? null, answers: l.log, editing: !!lostEdit, shapeQuestions: l.shapeQuestions, orientCenters: l.orientCenters };
       })(),
       edit: edit?.placement ? {
         shape: encodeState(edit.shape),
@@ -5019,10 +5110,11 @@ function restoreDebug(json: string) {
   if (base.puzzle !== P) setBase(base, "Restored");
   app.base = base;
   app.history = parseAlg((L ? L.turns : d.turns) ?? "", base.puzzle);
+  app.redo = [];
+  restoreGroups(app.history, L ? L.turnGroups : d.turnGroups, base.puzzle);
+  restoreBranches(app.history, L ? L.turnBranches : d.turnBranches, base.puzzle);
   jump((L ? L.cursor : d.cursor) ?? app.history.length);
   if (d.view) pivot.quaternion.set(d.view[0], d.view[1], d.view[2], d.view[3]);
-  app.gripFrame = Array.isArray(d.gripFrame) && d.gripFrame.length === 4 && d.gripFrame.every(Number.isFinite)
-    ? new THREE.Quaternion(...d.gripFrame).normalize().toArray() : [0, 0, 0, 1];
   zoomTween = null;
   setViewZoom(typeof d.zoom === "number" && Number.isFinite(d.zoom) ? d.zoom : 1);
   trail = [];
@@ -11077,7 +11169,7 @@ function scheduleSession() {
 
 /** Whether there is anything worth picking up: zoom, holding, turns, a changed start, a solve, Lost? or an edit. */
 function sessionWorthKeeping(): boolean {
-  return !!(camera.zoom !== 1 || hasRegrip() || app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
+  return !!(camera.zoom !== 1 || app.history.length || solving || lost || lostEdit || edit || !isSolved(app.base));
 }
 
 function saveSession(now = false) {
