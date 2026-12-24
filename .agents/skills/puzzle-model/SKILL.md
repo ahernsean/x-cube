@@ -1,6 +1,6 @@
 ---
 name: puzzle-model
-description: The facts the X-Cube engine relies on and the state code formats (X2, X1, C2, C1, A2, A1) with the principles for a new puzzle's codes. Use before changing src/core/puzzle.ts, serialize.ts or state-index.ts, designing a state code, or reasoning about shape, legality or the outward-color rule.
+description: The facts the X-Cube engine relies on and the state code formats (X2, X1, C2, C1, A2, A1, P2, P1) with the principles for a new puzzle's codes. Use before changing src/core/puzzle.ts, serialize.ts or state-index.ts, designing a state code, or reasoning about shape, legality or the outward-color rule.
 ---
 
 ## Facts the engine relies on (all tested in `test/puzzle.test.ts`)
