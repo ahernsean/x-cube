@@ -2739,7 +2739,8 @@ function bindOrbit(el: HTMLElement) {
     if (ignore || live) return;
     if (pts.size === 1) {
       tween = null;
-      const up = P.landmarkDirs[P.grips[0].directions[0].direction];
+      const grip = P.grips[0];
+      const up = grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction];
       const axis = new THREE.Vector3(...up).normalize();
       pivot.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis, dx * 0.01));
       spin(axisQuat(1, 0, 0, dy * 0.01));

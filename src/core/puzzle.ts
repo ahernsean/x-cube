@@ -283,6 +283,12 @@ export interface GripQuestion extends GripDirection {
   view: Vec3;
 }
 
+export interface PuzzleGrip {
+  directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]];
+  /** Direction pointing up for a sideways tumble, when the first Hold direction points elsewhere. */
+  tumbleUp?: Vec3;
+}
+
 export interface PuzzleDef<K extends string = string> {
   id: string;
   name: string;
@@ -307,7 +313,7 @@ export interface PuzzleDef<K extends string = string> {
   /** Directions identified by landmarks, indexed by grips and landmark(). */
   landmarkDirs: readonly Vec3[];
   /** Hold labels, with the first two directions used for Lost?'s questions. */
-  grips: readonly { directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]] }[];
+  grips: readonly PuzzleGrip[];
   /** Look up the landmark at an index into landmarkDirs. */
   landmark(st: State, landmarkIndex: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
@@ -793,7 +799,7 @@ export const PYRAMINX: PuzzleDef = {
     const found = PYRAMINX_COLORS.find(c => !pieceStickerColors(piece).includes(c));
     return found ? {slot, piece, colors: [found]} : undefined;
   },
-  grips: [{directions: [
+  grips: [{tumbleUp: VERTICES[0], directions: [
     {direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: PYRAMINX_FACES[0]},
     {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
   ]}],
