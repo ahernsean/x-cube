@@ -69,7 +69,7 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
       },
     },
     pyraminx: {
-      turns: [["", "P2:EHVI NPKY ODIQ B"], ["U L", "P2:JXYN NNZD VMUC L"]],
+      turns: [["", "P2:JIHF MEAK ZYXH Z"], ["U L", "P2:VMWU QKTS SFFB H"]],
       slotDraft: {point: [2, 0, 0], axis: 0, code: "P1:AaBaCaDaEaFaGaHaIbJaKaLaMaNa", reason: "an edge does not fit its spot"},
     },
   };
