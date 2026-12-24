@@ -10,7 +10,9 @@ description: Where each part of the code lives and what it does, module by modul
 - `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a list of
   slots, which `gridSlots` makes for a cubic grid, and the moves), states, applying turns. `XCUBE` is the
   X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
-  slots and turn tables and supplies its own piece faces and colors. Every `State` carries its
+  slots and turn tables and supplies its own piece faces and colors. `PYRAMINX` uses 14
+  tetrahedral slots and order-three vertex turns; `pyraminx.ts` cuts its pieces from the
+  tetrahedron. Every `State` carries its
   `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle
   too. The module's `PIECES`, `SLOT_POS` and `MOVE_DEFS` aliases belong to the X-Cube,
   whose codes, shape editor and solve operations use them. The Lab reads the selected

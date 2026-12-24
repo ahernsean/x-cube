@@ -16,8 +16,8 @@ their ordered colors. `landmarkNoun` names the reference piece in Lost?, and
 colors. `edgeLabels` enables the six cube-direction labels. `grips` lists every Hold line
 direction and word, with Lost?'s
 question wording, picture position and view for the first two. The three
-cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid
-supplies its own landmarks, grip and rotation moves. Each move's `turnPadGroup` gives
+cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid supplies its own landmarks and grip. Rotation moves are optional;
+the Pyraminx has none, so its `symmetryTurns` is empty until a guide is added. Each move's `turnPadGroup` gives
 its row in the Lab, with its own label and styling.
 
 - **Outer turns never change the shape.**
@@ -75,6 +75,11 @@ codes select the X-Cube.
 - **A1** (the Axis Cube's, written only for positions turns can't reach): `A1:` followed
   by the slot pairs for its 26 slots. C1 and A1 require every slot to hold a piece in
   an orientation that fits that slot.
+
+- **P2**: 12 letters after `P2:`, ranking the 75,582,720 Pyraminx positions. Its
+  check prime is 1,262,576,351, catching errors within six adjacent letters, any swap
+  of two letters, and all but about one in 1.26 billion other errors. P1 holds 14 slot
+  pairs for positions turns cannot reach.
 
 **A state code for another puzzle** follows the same principles as X2:
 

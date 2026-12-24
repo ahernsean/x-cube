@@ -39,7 +39,7 @@ callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
    `landmark(st, i)` for the parts naming each direction, `grips` for every Hold line
    direction and its word (the first two also give Lost?'s question and camera view),
    and `symmetryTurns` for one preferred sequence of its
-   own rotation moves per slot symmetry. Pieces cut from a solid get their
+   own rotation moves per slot symmetry, or empty when no rotation moves are offered. Pieces cut from a solid get their
    faces from `src/core/polyhedron.ts`, as the Axis Cube's come from `axisPieceFaces`.
    Give each move a `turnPadGroup` with a shared id and label for the moves in one row.
    The pad follows first appearance in `turnButtons`; the group supplies any dashed border
@@ -67,7 +67,7 @@ puzzle, so a puzzle can arrive before all of them.
   the 3x3x3 and Axis Cube use it. Without one, the Solve panel and tab are hidden.
 - **Editing:** color rules or placement rules in `EDITOR_RULES` (`src/core/edit.ts`), with
   reachability from `fixedOrbitReachability` (`src/core/edit-reachability.ts`) for a
-  fixed-grid puzzle.
+  fixed-orbit puzzle. The Pyraminx uses its tetrahedral symmetries and fixed vertex pieces.
 - **Notation help:** `notationHelp` in `src/core/notation.ts` chooses its rows from the
   offered moves. Give moves of the same kind a shared `description` when they belong on
   one row. Write the standards note in `notationNote`, in WCA terms where the WCA has them: Article 12 of the [WCA Regulations](https://www.worldcubeassociation.org/regulations/full)
