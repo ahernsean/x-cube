@@ -15,7 +15,8 @@ their ordered colors. `landmarkNoun` names the reference piece in Lost?, and
 `landmarkColors` distinguishes single-color landmarks from landmarks that use a pair of
 colors. `edgeLabels` enables the six cube-direction labels. `grips` lists every Hold line
 direction and word, with Lost?'s
-question wording, picture position and view for the first two. The three
+question wording, picture position and view for the first two, and optional `tumbleUp` for
+the sideways view-spin axis when the first landmark points elsewhere. The three
 cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid supplies its own landmarks and grip. Rotation moves are optional;
 the Pyraminx has none, so its `symmetryTurns` is empty until a guide is added. Each move's `turnPadGroup` gives
 its row in the Lab, with its own label and styling.
