@@ -1,12 +1,13 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
+import { VERTICES, PYRAMINX_COLORS, PYRAMINX_FACES, pyraminxPieceFaces } from "./pyraminx.ts";
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
-import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
-import { CUBE_VIEWS, type PuzzleViews } from "./views.ts";
+import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, type PositionRanking } from "./state-index.ts";
+import { CUBE_VIEWS, tetrahedronViews, type PuzzleViews } from "./views.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
 
@@ -756,7 +757,54 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   scratchOri: new Uint8Array(CUBE3.numSlots),
 };
 
-export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE];
+// ---------------------------------------------------------------- the Pyraminx
+const vertexNames = ["U", "B", "L", "R"];
+const tetraSlots: SlotSpec[] = [
+  ...VERTICES.map((v, i) => ({pos: v.map(x => x * 3) as unknown as Vec3, home: true, kind: "tip", outward: null, name: `${vertexNames[i]}.tip`})),
+  ...VERTICES.map((pos, i) => ({pos, home: true, kind: "axial", outward: null, name: `${vertexNames[i]}.axial`})),
+  ...DIRS.map((v) => {
+    const pos = v.map(x => x * 2) as unknown as Vec3;
+    const names = VERTICES.flatMap((vertex, i) => vertex.reduce((sum, x, j) => sum + x * pos[j], 0) > 0 ? [vertexNames[i]] : []);
+    return {pos, home: true, kind: "edge", outward: null, name: names.join("")};
+  }),
+];
+const layerGroup: TurnPadGroup = { id: "layers", label: "Layers" };
+const tipGroup: TurnPadGroup = { id: "tips", label: "Tips" };
+const tetraMoves = [0, 2, 3, 1].flatMap((i): MoveSpec[] => {
+  const v = VERTICES[i], sign = v[0] as 1 | -1;
+  const axis = v.map(x => x * sign / Math.sqrt(3)) as unknown as Vec3;
+  return [
+    {name: vertexNames[i], kind: "inner", turnPadGroup: layerGroup, axis, order: 3, ccw: -sign as 1 | -1, layer: c => c * sign > 0.5, layerOrder: 0, description: "The two layers at a vertex, clockwise looking at that vertex."},
+    {name: vertexNames[i].toLowerCase(), kind: "outer", turnPadGroup: tipGroup, axis, order: 3, ccw: -sign as 1 | -1, layer: c => c * sign > 3, layerOrder: 1, description: "A tip alone, clockwise looking at that vertex."},
+  ];
+});
+const tetra = buildPuzzle({id: "pyraminx", name: "Pyraminx", slots: tetraSlots,
+  grid: null, gridFaces: false, interiorFaces: [], pieceFaces: s => pyraminxPieceFaces(tetraSlots[s].pos), moves: tetraMoves});
+export const PYRAMINX: PuzzleDef = {
+  ...tetra,
+  views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
+  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07},
+  shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
+  flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
+  landmarkDirs: PYRAMINX_FACES,
+  landmark(st, i) {
+    const slot = 4 + i, piece = st.puzzle.pieces[st.occ[slot]];
+    if (!piece) return undefined;
+    const found = PYRAMINX_COLORS.find(c => !pieceStickerColors(piece).includes(c));
+    return found ? {slot, piece, colors: [found]} : undefined;
+  },
+  grips: [{directions: [
+    {direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: PYRAMINX_FACES[0]},
+    {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
+  ]}],
+  // Only solver regrips and Lost? read these; neither is offered without a solve method.
+  symmetryTurns: [], faceColor: PYRAMINX_COLORS,
+  turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b"],
+  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3).",
+  stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 12, checkPrime: 1262576351n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
+};
+
+export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX];
 
 // The X-Cube's tables by their own names, for code that is the X-Cube's alone (its state
 // codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.

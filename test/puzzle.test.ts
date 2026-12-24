@@ -308,8 +308,8 @@ test("notation: every puzzle lists each offered turn once for its turn buttons",
 
 test("notation: slices and rotations are named with the inner turn they turn like", () => {
   for (const puzzle of PUZZLES) {
-    assert.deepEqual(turnsLike(puzzle, "slice"), [["M", "L"], ["E", "D"], ["S", "F"]], `${puzzle.id} slices`);
-    assert.deepEqual(turnsLike(puzzle, "rotation"), [["x", "R"], ["y", "U"], ["z", "F"]], `${puzzle.id} rotations`);
+    assert.deepEqual(turnsLike(puzzle, "slice"), puzzle.moves.some(m => m.kind === "slice") ? [["M", "L"], ["E", "D"], ["S", "F"]] : [], `${puzzle.id} slices`);
+    assert.deepEqual(turnsLike(puzzle, "rotation"), puzzle.moves.some(m => m.kind === "rotation") ? [["x", "R"], ["y", "U"], ["z", "F"]] : [], `${puzzle.id} rotations`);
   }
   // The pairs follow the definition's axes and directions, not the names, in the buttons' order.
   const rename = (name: string) => ({ M: "Q", L: "K", x: "w" })[name] ?? name;

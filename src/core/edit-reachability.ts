@@ -14,7 +14,7 @@ function fixedOrbit(puzzle: PuzzleDef, kind: string) {
   const pieces = puzzle.pieces.filter((p) => p.kind === kind);
   const slots = pieces.map((p) => p.home);
   const pos = puzzle.slotPos[slots[0]];
-  const rotations = ROTATIONS.map((_, r) => r);
+  const rotations = [...puzzle.symmetries];
   const fits = (r: number, s: number) => puzzle.slotAt(matVec(ROTATIONS[r], pos)) === s;
   // Pick a frame at every slot. In these frames a legal orientation is a rotation
   // about the reference slot. The chosen frames cancel when totals are added over an orbit.

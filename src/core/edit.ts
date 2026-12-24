@@ -39,7 +39,7 @@ import { gridOf } from "./grid.ts";
 import { gridStickerColor, hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
 import { fixedOrbitReachability } from "./edit-reachability.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
+import { AXIS_CUBE, PYRAMINX, COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
 import { rotsTo, unreachableReason } from "./serialize.ts";
 
 /** A sticker that hasn't been painted: it may be any color. */
@@ -938,6 +938,13 @@ export const EDITOR_RULES = new Map<PuzzleDef, ColorRules | PlacementRules>([
     reachable: reachableCube3,
     needsEveryColor: true,
   }],
+  [PYRAMINX, {
+    tool: "placements",
+    kindNames: {tip: ["tip", "tips"], axial: ["axial", "axials"], edge: ["edge", "edges"]},
+    pose: (puzzle, s, id, ori) => puzzle.symmetries.includes(ori) && turnedPose(puzzle, s, id, ori) &&
+      (puzzle.pieces[id].kind === "edge" || puzzle.pieces[id].home === s),
+    reachable: (st) => { const reason = tetraReachability(st); return reason ? problem(reason, []) : null; },
+  }],
   [AXIS_CUBE, {
     tool: "placements",
     singleStickerShapes: { 3: "triangle", 4: "trapezoid" },
@@ -958,6 +965,10 @@ const cubeChecks: Parameters<typeof fixedOrbitReachability>[1] = [
   { components: [{ kind: "center", value: "total" }], message: "A center needs to be rotated" },
 ];
 
+const tetraReachability = fixedOrbitReachability(PYRAMINX, [
+  {components: [{kind: "edge", value: "parity"}], message: "Two edges are swapped"},
+  {components: [{kind: "edge", value: "total"}], message: "An edge is flipped"},
+]);
 const cube3Reachability = fixedOrbitReachability(CUBE3, cubeChecks);
 const axisReachability = fixedOrbitReachability(AXIS_CUBE, cubeChecks);
 
