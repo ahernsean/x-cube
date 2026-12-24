@@ -154,8 +154,11 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
   The field bounds are computed from the pieces and their possible turn sweeps; existing
   fields stay at their established sizes when they contain those sweeps. The volume follows
-  the pieces during turns and scales the diffuse light on plastic and
-  stickers, including the key light. Shallow rays and wider samples let a wall's shadow
+  the pieces during turns and scales diffuse light on plastic and stickers, including the
+  key light, and the plastic's indirect specular and clear coat's studio reflection where
+  neighboring pieces block the room. Reflections of nearby pieces keep their own colors;
+  direct highlights remain governed by the key light and its shadows.
+  Shallow rays and wider samples let a wall's shadow
   fade across a neighboring face. The 3x3x3 takes a smaller lighting drop in its shallow
   seams. The flat view shades each tile from its neighbors in the view: each neighbor standing
   nearer casts a band along the shared edge (a patch, if it touches only a corner), dark
