@@ -172,3 +172,21 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
     rotation: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, v, n)),
   };
 }
+
+/** A puzzle's fixed interior, cut back to `depth` below its outer surface: the planes of
+ * every piece's colored faces, at home, moved `depth` inward. */
+export function trimmedInterior(interior: readonly ShapeFace[], pieces: readonly { home: number; faces: readonly ShapeFace[] }[],
+    slotPos: readonly (readonly number[])[], depth: number): ShapeFace[] {
+  const planes = interior.map(face => ({ normal: face.normal, offset: dot(face.normal, face.vertices[0]) }));
+  const shell = new Map<string, { normal: ShapeFace["normal"]; offset: number }>();
+  for (const piece of pieces) for (const face of piece.faces) {
+    if (!face.sticker) continue;
+    const home = slotPos[piece.home];
+    const offset = dot(face.normal, face.vertices[0]) + face.normal[0] * home[0] + face.normal[1] * home[1] + face.normal[2] * home[2];
+    const key = face.normal.map(n => n.toFixed(6)).join(",");
+    const known = shell.get(key);
+    if (!known || offset > known.offset) shell.set(key, { normal: face.normal, offset });
+  }
+  for (const { normal, offset } of shell.values()) planes.push({ normal, offset: offset - depth });
+  return convexFaces(planes).map(({ plane, vertices }) => ({ normal: planes[plane].normal, vertices, sticker: null }));
+}
