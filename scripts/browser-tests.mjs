@@ -3715,13 +3715,17 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
 
 // ---- Volume shading.
 
-labTest("shading: a paused turn shades the reflected light in the exposed gap", async ({ check, probe, flip }) => {
+labTest("shading: a paused turn shades obstructed plastic more than exposed plastic", async ({ page, check, probe, flip }) => {
   // The reported Pyraminx position and view, with U part-way through its turn.
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
     view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 2.5055227300286766,
     pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: 0.45 }, queue: [], playing: false, playingBack: false },
   }));
+  const surfaces = await page.evaluate(() => {
+    const r = document.getElementById("scene").getBoundingClientRect();
+    return [[74, 96], [140, 70]].map(([x, y]) => window.xcubeProbe.at3d(r.left + (x + .5) * r.width / 192, r.top + (y + .5) * r.height / 192));
+  });
   const shaded = await probe("drawnLight", false);
   await flip("shade", false);
   const plain = await probe("drawnLight", false);
@@ -3730,11 +3734,57 @@ labTest("shading: a paused turn shades the reflected light in the exposed gap", 
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) sum += frame[(191 - y - dy) * 192 + x + dx];
     return sum / 75;
   };
-  const gap = mean(shaded, 74, 96), open = mean(shaded, 90, 20);
+  const gap = mean(shaded, 74, 96), open = mean(shaded, 140, 70);
+  check(surfaces.every(surface => surface?.plastic), "both samples are on the puzzle's plastic");
   check(mean(plain, 74, 96) - gap > 16.5 && gap < 49,
     `the recessed plastic darkens when neighboring pieces block the room (${mean(plain, 74, 96).toFixed(1)} → ${gap.toFixed(1)})`);
-  check(open > 90 && Math.abs(mean(plain, 90, 20) - open) < 4,
-    `the exposed sticker stays bright (${open.toFixed(1)})`);
+  check(open > 40 && Math.abs(mean(plain, 140, 70) - open) < 3,
+    `the exposed plastic stays bright (${mean(plain, 140, 70).toFixed(1)} → ${open.toFixed(1)})`);
+}, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
+
+labTest("drawing: the fixed interior closes a gap during a turn", async ({ page, check, probe }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    view: [0.45256398989872304, 0.5286643654309237, 0, 0.7181224295135665], zoom: 1,
+    pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: .5 }, queue: [], playing: false, playingBack: false },
+  }));
+  const hit = await page.evaluate(() => {
+    const [x, y] = window.xcubeProbe.screenPoint([.0072, -.0061, .2999]);
+    const r = document.getElementById("scene").getBoundingClientRect();
+    return { drawn: window.xcubeProbe.at3d(r.left + x, r.top + y), picked: window.xcubeProbe.pick3d(r.left + x, r.top + y) };
+  });
+  check(hit.drawn?.plastic && hit.drawn.piece === -1 && hit.picked === null,
+    `the sightline reaches the interior and does not pick a hidden piece (${JSON.stringify(hit)})`);
+}, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
+
+labTest("drawing: the fixed interior follows whole-puzzle and complementary turns", async ({ check, probe }) => {
+  const base = { lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 1 };
+  const before = "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa";
+  for (const [turns, turnGroups, turn, complement, rotates] of [
+    ["U", undefined, "U", false, false],
+    ["Uv", undefined, "Uv", false, true],
+    ["U Uv'", [[0, 2]], "U", true, true],
+  ]) {
+    await probe("restoreDebug", JSON.stringify({ ...base, turns, turnGroups, cursor: complement ? 2 : 1,
+      pausedTurn: { current: { before, turn, forward: true, complement, progress: .5 }, queue: [], playing: false, playingBack: false } }));
+    const q = await probe("interiorPose"), angle = 2 * Math.acos(Math.min(1, Math.abs(q[3])));
+    check(Math.abs(angle - (rotates ? Math.PI / 3 : 0)) < 1e-5,
+      `${turns}: the interior ${rotates ? "turns with the whole puzzle" : "stays fixed"} (${angle})`);
+  }
+}, { url: hostedUrl, motion: true });
+
+labTest("drawing: piece backing closes a cut-edge sightline", async ({ page, check, probe }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    view: [0.48285370539656486, 0.3787097165583961, 0, 0.789576626914112], zoom: 2,
+    pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: .5 }, queue: [], playing: false, playingBack: false },
+  }));
+  const hit = await page.evaluate(() => {
+    const [x, y] = window.xcubeProbe.screenPoint([-.4888870028208097, -.2516734141655071, -.4070012175352341]);
+    const r = document.getElementById("scene").getBoundingClientRect();
+    return window.xcubeProbe.at3d(r.left + x, r.top + y);
+  });
+  check(hit?.plastic && hit.piece >= 0, `the opening between the rounded pieces has plastic behind it (${JSON.stringify(hit)})`);
 }, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
 
 labTest("shading: the volume does not darken an exposed tip at its boundary", async ({ page, check, probe, flip, settle }) => {
@@ -4585,6 +4635,29 @@ labTest("edit: a visible placement can be selected and matched", async ({ page, 
     await settle();
   }
 });
+
+labTest("edit: duplicate placements draw and shade their backing", async ({ page, check, probe, settle }) => {
+  for (const puzzle of [AXIS_CUBE, PYRAMINX]) {
+    await page.selectOption("#puzzle-picker", puzzle.id);
+    await settle();
+    const draft = placementDraft(State.solved(puzzle));
+    const piece = puzzle.pieces.find(piece => piece.kind === "edge");
+    const choices = puzzle.slotPos.flatMap((_, slot) => {
+      const choice = placementChoices(draft, slot).available.find(choice => choice.id === piece.id);
+      return choice ? [[slot, choice.id, choice.ori]] : [];
+    }).slice(0, 2);
+    assert.equal(choices.length, 2);
+    const before = JSON.parse(await probe("debugInfo"));
+    await probe("restoreDebug", JSON.stringify({ ...before, edit: { shape: before.current, placement: { choices }, spot: null } }));
+    await settle();
+    const restored = JSON.parse(await probe("debugInfo"));
+    check(restored.edit?.placement?.choices?.length === 2 && restored.edit.placement.choices.every(row => row[1] === piece.id),
+      `${puzzle.id}: both copies of the piece are restored`);
+    check((await probe("drawnLight", false)).some(value => value > 0), `${puzzle.id}: both copies draw with shading`);
+    await page.click("#edit-cancel");
+    await settle();
+  }
+}, { url: hostedUrl });
 
 labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and restores an A1 draft", async ({ page, check, probe, settle, gesture }) => {
   const puzzle = AXIS_CUBE;

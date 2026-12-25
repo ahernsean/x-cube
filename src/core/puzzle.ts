@@ -1,7 +1,7 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
-import { VERTICES, PYRAMINX_COLORS, PYRAMINX_FACES, pyraminxPieceFaces } from "./pyraminx.ts";
+import { VERTICES, PYRAMINX_COLORS, PYRAMINX_FACES, PYRAMINX_INTERIOR, pyraminxPieceFaces } from "./pyraminx.ts";
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
@@ -266,6 +266,8 @@ export interface PieceLook {
   stickerRadius: number;
   /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
   volumeShadeStrength?: number;
+  /** Hidden plastic within the unrounded piece, set this far in from stickered faces. */
+  backingInset?: number;
 }
 
 export interface GripDirection {
@@ -323,6 +325,8 @@ export interface PuzzleDef<K extends string = string> {
   pieces: readonly Piece<K>[];
   /** Fixed solid at the mechanism's center, omitted from the movable pieces; empty if none. */
   interiorFaces: readonly ShapeFace[];
+  /** Draw the fixed interior as well as using it for exposure. */
+  visibleInterior?: boolean;
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -786,7 +790,7 @@ const tetraMoves = [0, 2, 3, 1].flatMap((i): MoveSpec[] => {
   ];
 });
 const tetra = buildPuzzle({id: "pyraminx", name: "Pyraminx", slots: tetraSlots,
-  grid: null, gridFaces: false, interiorFaces: [], pieceFaces: s => pyraminxPieceFaces(tetraSlots[s].pos), moves: tetraMoves});
+  grid: null, gridFaces: false, interiorFaces: PYRAMINX_INTERIOR, pieceFaces: s => pyraminxPieceFaces(tetraSlots[s].pos), moves: tetraMoves});
 const tetraRotations = (() => {
   const entries: {rotation: number; turns: Turn[]}[] = [{rotation: 0, turns: []}];
   const seen = new Set([0]);
@@ -800,8 +804,10 @@ const tetraRotations = (() => {
 })();
 export const PYRAMINX: PuzzleDef = {
   ...tetra,
+  visibleInterior: true,
   views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
-  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07},
+  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
+    backingInset: 0.08},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
   flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
   landmarkDirs: PYRAMINX_FACES,

@@ -3,6 +3,7 @@ import type { Plane } from "../core/polyhedron.ts";
 import type { ShapeFace } from "../core/piece-faces.ts";
 import { matVec, ROTATIONS } from "../core/geometry.ts";
 import type { PuzzleDef } from "../core/puzzle.ts";
+import { backingPieceFaces } from "./polyhedron-mesh.ts";
 
 // Keep the original field for tilted pieces. Grid pieces can extend to 2.5 units
 // at rest and sweep up to hypot(2.5, 1.5) in a layer turn. The 80-cell field
@@ -19,10 +20,13 @@ export function volumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
   if (cached) return cached;
   const base = puzzle.gridFaces ? GRID_FIELD : POLYGON_FIELD;
   const points = new Map<string, [number, number, number]>();
-  for (const piece of puzzle.pieces) for (const face of piece.faces) for (const vertex of face.vertices) {
+  for (const piece of puzzle.pieces) for (const face of [...piece.faces, ...backingPieceFaces(piece.faces, puzzle.pieceLook)]) for (const vertex of face.vertices) {
     const origin = puzzle.slotPos[piece.home];
     const p = vertex.map((n, i) => n + origin[i]) as [number, number, number];
     points.set(p.map(n => Math.round(n * 1e8)).join(","), p);
+  }
+  if (puzzle.visibleInterior) for (const face of puzzle.interiorFaces) for (const vertex of face.vertices) {
+    points.set(vertex.map(n => Math.round(n * 1e8)).join(","), [...vertex] as [number, number, number]);
   }
   const axes = [...new Map(puzzle.moves.map(move => [move.axis.join(","), move.axis])).values()];
   let extent = 0;

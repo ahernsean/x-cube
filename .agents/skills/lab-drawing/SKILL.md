@@ -171,7 +171,13 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   `pieceLook` supplies its gaps, rounding and sticker shape. On the X-Cube and 3x3x3,
   two segments on either half of each rounded edge give 300 triangles per piece and
   retain the smooth corner glints. The Axis Cube's pieces use six segments and curved
-  corners joined to their flat faces.
+  corners joined to their flat faces. A definition can mark its `interiorFaces` as
+  visible: the shared renderer draws this fixed solid, adds it to the shading volume and
+  reflection scene, and turns it with whole-puzzle and complementary turns. The Pyraminx
+  supplies its central tetrahedron, which closes the opening between its movable pieces.
+  Its `backingInset` also gives each rounded piece an unrounded plastic backing contained
+  within the original cut faces and set in from its stickers. The backing moves and shades
+  with the piece, filling openings behind its rounded edges without changing sticker faces.
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,

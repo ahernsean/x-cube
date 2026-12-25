@@ -12,6 +12,12 @@ const root3 = Math.sqrt(3);
 export const PYRAMINX_SCALE = 1 / (2 * Math.SQRT2);
 export const PYRAMINX_FACES: readonly Vec3[] = VERTICES.map(v => v.map(x => -x / root3) as unknown as Vec3);
 
+/** The fixed central tetrahedron enclosed by the four layer cuts. */
+export const PYRAMINX_INTERIOR: readonly ShapeFace[] = (() => {
+  const planes: Plane[] = VERTICES.map(v => ({normal: v.map(x => x / root3) as unknown as Vec3, offset: PYRAMINX_SCALE / root3}));
+  return convexFaces(planes).map(({plane, vertices}) => ({normal: planes[plane].normal, vertices, sticker: null}));
+})();
+
 /** Intersect the tetrahedron and the cut planes surrounding a home slot. */
 export function pyraminxPieceFaces(home: Vec3, gap = 0, inset = 0): ShapeFace[] {
   const shell: Plane[] = PYRAMINX_FACES.map(normal => ({normal, offset: root3 * PYRAMINX_SCALE - dot(normal, home) - inset}));
