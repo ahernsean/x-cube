@@ -15,7 +15,7 @@ import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
-import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
+import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, trimmedInterior } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { makeStickerGlow } from "./glow-mesh.ts";
 import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial, type ShaftTuning } from "./glow-shaft.ts";
@@ -161,6 +161,7 @@ let volumePiecesReady = false;
 let pieceBackings: ShapeFace[][] = [];
 /** The visible, fixed part of a puzzle's mechanism, when its definition supplies one. */
 let interiorMesh: any = null;
+let interiorShown: readonly ShapeFace[] = [];
 
 // Being tuned by eye on the Pyraminx: how deep its seams look, and how finely the shading
 // resolves them. Each applies to every puzzle that has the property.
@@ -179,6 +180,25 @@ const shadingReach = tunable("shade.reach", {
   help: "How far from a surface the shading looks for pieces that block the light. Shorter darkens narrow seams and leaves open faces lighter.",
   onChange: (v) => { if (volumeOcclusion) volumeOcclusion.reach.value = v; requestDraw(); },
 });
+
+const centerSolid = tunable("pieces.centerSolid", {
+  label: "Center solid", group: "Shading", default: true,
+  help: "Whether the fixed solid at the puzzle's center is drawn, on a puzzle that has one (the Pyraminx). Off, the puzzle can be seen through between turning layers.",
+  onChange: () => rebuildPieceMeshes(),
+});
+const centerTips = tunable("pieces.centerTips", {
+  label: "Center solid's tips", group: "Shading", default: true,
+  help: "Whether the center solid's tips reach the surface where three pieces meet. Off, they stop at the backing depth, leaving those spots dark.",
+  onChange: () => rebuildPieceMeshes(),
+});
+
+/** The fixed interior to draw and shade, as the center solid settings have it. */
+function shownInteriorFaces(): readonly ShapeFace[] {
+  if (!P.visibleInterior || !centerSolid.value || !P.interiorFaces.length) return [];
+  if (centerTips.value) return P.interiorFaces;
+  const depth = P.pieceLook.backingInset === undefined ? 0 : backingDepth.value;
+  return trimmedInterior(P.interiorFaces, P.pieces, P.slotPos, depth);
+}
 
 /** The piece look, with the backing depth being tuned on a puzzle that has a backing. */
 function tunedPieceLook(): PieceLook {
@@ -204,7 +224,7 @@ function prepareVolumePieces() {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
       if (pieceBackings[piece.id]?.length) volume.addPiece(meshes[piece.id], pieceBackings[piece.id]);
     }
-    if (interiorMesh) volume.addPiece(interiorMesh, P.interiorFaces);
+    if (interiorMesh) volume.addPiece(interiorMesh, interiorShown);
     for (const copy of placementCopies) {
       volume.addPiece(copy.mesh, insetPieceFaces(P.pieces[copy.id].faces, P.pieceLook, 0.022));
       if (pieceBackings[copy.id]?.length) volume.addPiece(copy.mesh, pieceBackings[copy.id]);
@@ -776,9 +796,10 @@ function initScene(canvas: HTMLCanvasElement) {
       glows[c.id] = list;
       glowSamples[c.id] = samples;
     }
-    if (P.visibleInterior && P.interiorFaces.length) {
+    interiorShown = shownInteriorFaces();
+    if (interiorShown.length) {
       interiorMesh = new THREE.Group();
-      const faces = [...P.interiorFaces];
+      const faces = [...interiorShown];
       const body = pieceBody(roundedPolyhedron(THREE, faces, 0, 1), false);
       interiorMesh.add(body);
       pivot.add(interiorMesh);

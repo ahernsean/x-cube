@@ -3,8 +3,9 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { AXIS_CUBE, CUBE3, XCUBE, PYRAMINX } from "../src/core/puzzle.ts";
 import { axisPieceFaces } from "../src/core/axis-cube.ts";
-import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron } from "../src/web/polyhedron-mesh.ts";
+import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, trimmedInterior } from "../src/web/polyhedron-mesh.ts";
 import { dot } from "../src/core/polyhedron.ts";
+import { PYRAMINX_FACES } from "../src/core/pyraminx.ts";
 
 test("piece mesh: grid settings keep 300 triangles and flat face corners", () => {
   for (const puzzle of [XCUBE, CUBE3]) {
@@ -138,4 +139,16 @@ test("piece mesh: backing stays beneath stickers and closes a cut-edge sightline
   interior.updateMatrixWorld();
   assert.equal(ray.intersectObjects([...pieces, interior]).length, 0, "the rounded pieces leave this edge gap open");
   assert.ok(ray.intersectObjects(backings).length, "the backing covers it");
+});
+
+test("piece mesh: a trimmed interior stops the given depth below the puzzle's colored faces", () => {
+  const reach = (faces: readonly { vertices: readonly (readonly number[])[] }[], n: readonly number[]) =>
+    Math.max(...faces.flatMap(f => f.vertices.map(v => v[0] * n[0] + v[1] * n[1] + v[2] * n[2])));
+  const surface = reach(PYRAMINX.interiorFaces, PYRAMINX_FACES[0]);
+  for (const depth of [0.08, 0.2]) {
+    const trimmed = trimmedInterior(PYRAMINX.interiorFaces, PYRAMINX.pieces, PYRAMINX.slotPos, depth);
+    for (const n of PYRAMINX_FACES) assert.ok(Math.abs(reach(trimmed, n) - (surface - depth)) < 1e-9, `depth ${depth}`);
+  }
+  assert.ok(Math.abs(reach(trimmedInterior(PYRAMINX.interiorFaces, PYRAMINX.pieces, PYRAMINX.slotPos, 0), PYRAMINX_FACES[0]) - surface) < 1e-9,
+    "at depth 0 its tips reach the surface");
 });
