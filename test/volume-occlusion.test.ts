@@ -65,3 +65,18 @@ test("shading: interior solids occupy the volume and follow their parent", () =>
     assert.ok(field.some((value, i) => value !== before[i]), `${puzzle.id} moves with its parent`);
   }
 });
+
+test("shading: detail multiplies the field's cells and keeps the space it covers", () => {
+  for (const puzzle of [PYRAMINX, CUBE3]) {
+    const base = volumeSpec(puzzle);
+    assert.deepEqual(volumeSpec(puzzle, 1), base, puzzle.name);
+    const fine = volumeSpec(puzzle, 2);
+    assert.equal(fine.half, base.half, puzzle.name);
+    assert.equal(fine.size, base.size * 2, puzzle.name);
+    assert.equal(fine.size % 8, 0, puzzle.name);
+  }
+  const volume = new VolumeOcclusion(THREE);
+  volume.setDetail(2);
+  volume.configure(PYRAMINX);
+  assert.equal(volume.uniforms().volumeWidth.value, 2 * volumeSpec(PYRAMINX).half);
+});

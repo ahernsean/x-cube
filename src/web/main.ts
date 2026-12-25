@@ -7,7 +7,7 @@ import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
-import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
+import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, type PieceLook, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
 import { decodeState, encodeSlots, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -162,9 +162,43 @@ let pieceBackings: ShapeFace[][] = [];
 /** The visible, fixed part of a puzzle's mechanism, when its definition supplies one. */
 let interiorMesh: any = null;
 
+// Being tuned by eye on the Pyraminx: how deep its seams look, and how finely the shading
+// resolves them. Each applies to every puzzle that has the property.
+const backingDepth = tunable("pieces.backingDepth", {
+  label: "Backing depth", group: "Shading", default: 0.08, min: 0, max: 0.25, step: 0.005,
+  help: "How far below the colors the plastic between pieces closes the seams, on a puzzle that has it (the Pyraminx). Deeper seams look darker; at 0 nothing shows through or between the pieces.",
+  onChange: () => rebuildPieceMeshes(),
+});
+const shadingDetail = tunable("shade.detail", {
+  label: "Shading detail", group: "Shading", default: 1, min: 0.5, max: 3, step: 0.05,
+  help: "How finely the shading sees the pieces. Higher finds narrower seams, and takes longer to work out after each turn.",
+  onChange: (v) => { volumeOcclusion?.setDetail(v); volumePiecesReady = false; requestDraw(); },
+});
+const shadingReach = tunable("shade.reach", {
+  label: "Shading reach", group: "Shading", default: 1, min: 0.2, max: 1.5, step: 0.05,
+  help: "How far from a surface the shading looks for pieces that block the light. Shorter darkens narrow seams and leaves open faces lighter.",
+  onChange: (v) => { if (volumeOcclusion) volumeOcclusion.reach.value = v; requestDraw(); },
+});
+
+/** The piece look, with the backing depth being tuned on a puzzle that has a backing. */
+function tunedPieceLook(): PieceLook {
+  const look = P.pieceLook;
+  return look.backingInset === undefined || backingDepth.value === backingDepth.default ? look : { ...look, backingInset: backingDepth.value };
+}
+
+function rebuildPieceMeshes() {
+  if (!buildPieceMeshes) return;
+  buildPieceMeshes();
+  applyGlowSettings();
+  syncMeshes(app.current);
+  requestDraw();
+}
+
 function prepareVolumePieces() {
   const volume = volumeOcclusion;
   if (!volumePiecesReady) {
+    volume.setDetail(shadingDetail.value);
+    volume.reach.value = shadingReach.value;
     volume.configure(P);
     for (const piece of P.pieces) {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
@@ -662,7 +696,7 @@ function initScene(canvas: HTMLCanvasElement) {
       registerProbeMesh(bodyMesh, c.id);
       const owner = reflections.add(g, bodyMesh, faces, look.radius);
       g.userData.reflectionOwner = owner;
-      const backing = pieceBackings[c.id] = backingPieceFaces(c.faces, look);
+      const backing = pieceBackings[c.id] = backingPieceFaces(c.faces, tunedPieceLook());
       if (backing.length) {
         const hiddenBody = pieceBody(roundedPolyhedron(THREE, backing, 0, 1), grid);
         g.add(hiddenBody);

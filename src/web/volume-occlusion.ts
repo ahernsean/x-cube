@@ -15,7 +15,12 @@ const GRID_FIELD = { size: 80, half: 3.2 };
 // turn its points sweep circles about that move's axis; bound those circles so
 // the volume contains the entire piece even halfway through the turn.
 const volumeSpecs = new WeakMap<PuzzleDef, {size: number; half: number}>();
-export function volumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
+/** The field for a puzzle; `detail` multiplies its cells along each side (1 keeps the established fields). */
+export function volumeSpec(puzzle: PuzzleDef, detail = 1): {size: number; half: number} {
+  const base = baseVolumeSpec(puzzle);
+  return detail === 1 ? base : {size: Math.max(8, Math.round(base.size * detail / 8) * 8), half: base.half};
+}
+function baseVolumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
   const cached = volumeSpecs.get(puzzle);
   if (cached) return cached;
   const base = puzzle.gridFaces ? GRID_FIELD : POLYGON_FIELD;
@@ -64,6 +69,7 @@ uniform highp sampler3D pieceVolume;
 uniform bool volumeShade;
 uniform float volumeWidth;
 uniform float volumeRayStrength;
+uniform float volumeReach;
 varying vec3 piecePosition, pieceNormal;
 
 float occupancy(vec3 p, float level) {
@@ -78,19 +84,19 @@ float volumeAmbientLight() {
   vec3 u = normalize(cross(abs(n.z) < 0.8 ? vec3(0, 0, 1) : vec3(0, 1, 0), n));
   vec3 v = cross(n, u);
   // Offset beyond the surface so samples don't catch the piece itself through the filter.
-  vec3 start = piecePosition + n * 0.10;
+  vec3 start = piecePosition + n * (0.10 * volumeReach);
   mat3 frame = mat3(u, v, n);
   float blocked = 0.0;
   for (int i = 0; i < ${2 * RING_RAYS}; i++) {
     vec3 d = frame * rays[i];
     // Only the steeper rays sample contact. A shallow contact ray can dip into
     // the bevel of a piece beside it, even across an otherwise open face.
-    float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * 0.26, 1.0) : 0.0;
+    float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * (0.26 * volumeReach), 1.0) : 0.0;
     // The mid-range sample carries a wall's shadow into the face. Progressively
     // wider, lighter samples let it fade across the rest of the face.
-    float mid = 0.91 * occupancy(start + d * 0.73, 2.0);
-    float far = 0.56 * occupancy(start + d * 1.08, 2.0);
-    float reach = i >= ${RING_RAYS} ? 0.16 * occupancy(start + d * 1.47, 3.0) : 0.0;
+    float mid = 0.91 * occupancy(start + d * (0.73 * volumeReach), 2.0);
+    float far = 0.56 * occupancy(start + d * (1.08 * volumeReach), 2.0);
+    float reach = i >= ${RING_RAYS} ? 0.16 * occupancy(start + d * (1.47 * volumeReach), 3.0) : 0.0;
     blocked += max(max(near, mid), max(far, reach));
   }
   // Ease the darkest shadows into their limit so an enclosed notch keeps a gradient.
@@ -115,6 +121,9 @@ export class VolumeOcclusion {
   private boundsSpec = POLYGON_FIELD;
   private readonly width = { value: 2 * POLYGON_FIELD.half };
   private readonly rayStrength = { value: DEFAULT_RAY_STRENGTH };
+  /** Multiplies the distances the shading looks for nearby pieces. */
+  readonly reach = { value: 1 };
+  private detail = 1;
   private readonly texture: Three.Data3DTexture;
   private readonly toPuzzle: { value: Three.Matrix4 };
   private readonly shade = { value: false };
@@ -137,9 +146,14 @@ export class VolumeOcclusion {
     this.bounds = new three.Box3();
   }
 
+  /** Multiply the field's cells along each side; takes effect at the next configure. */
+  setDetail(detail: number) {
+    this.detail = detail;
+  }
+
   configure(puzzle: PuzzleDef) {
     this.rayStrength.value = DEFAULT_RAY_STRENGTH * (puzzle.pieceLook.volumeShadeStrength ?? 1);
-    const spec = volumeSpec(puzzle);
+    const spec = volumeSpec(puzzle, this.detail);
     if (spec.size !== this.boundsSpec.size || spec.half !== this.boundsSpec.half) {
       this.texture.dispose();
       this.boundsSpec = spec;
@@ -175,6 +189,7 @@ export class VolumeOcclusion {
       shader.uniforms.volumeShade = this.shade;
       shader.uniforms.volumeWidth = this.width;
       shader.uniforms.volumeRayStrength = this.rayStrength;
+      shader.uniforms.volumeReach = this.reach;
       shader.vertexShader = `
 uniform mat4 toPuzzleFrame;
 varying vec3 piecePosition, pieceNormal;
