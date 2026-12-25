@@ -25,6 +25,7 @@ type Face = {
 type Piece = {
   group: Three.Group;
   body: PhysicalMesh;
+  backings: PhysicalMesh[];
   id: number;
   bounds: Three.Sphere;
   points: Three.Vector3[];
@@ -435,7 +436,7 @@ export class PuzzleReflections {
     const points = [...new Set(convexFaces(planes).flatMap((face) => face.vertices))]
       .map((p) => new this.three.Vector3(...p));
     this.pieces.push({
-      id: owner, group, body, bounds: new this.three.Sphere().setFromPoints(points),
+      id: owner, group, body, backings: [], bounds: new this.three.Sphere().setFromPoints(points),
       points, posedPoints: points.map((p) => p.clone()),
       matrix: new this.three.Matrix4(), visible: false, radius,
       faces: planes.map(({ normal, offset }) => ({
@@ -445,6 +446,12 @@ export class PuzzleReflections {
     this.setReceiver(body, -(owner + 1));
     this.dirty = true;
     return owner;
+  }
+
+  /** A backing belongs to the same receiver as its piece's rounded shell. */
+  backing(owner: number, mesh: PhysicalMesh) {
+    this.pieces[owner].backings.push(mesh);
+    this.setReceiver(mesh, -(owner + 1));
   }
 
   addPlacementCopy(owner: number, group: Three.Group, surfaces: Map<PhysicalMesh, PhysicalMesh>) {
@@ -457,11 +464,12 @@ export class PuzzleReflections {
       sticker: sticker && surfaces.get(sticker),
     }));
     this.pieces.push({
-      id, group, body, faces, bounds: original.bounds, points: original.points,
+      id, group, body, backings: original.backings.map(mesh => surfaces.get(mesh)!), faces, bounds: original.bounds, points: original.points,
       posedPoints: original.points.map(point => point.clone()),
       matrix: new this.three.Matrix4(), visible: false, radius: original.radius,
     });
     this.setReceiver(body, -(id + 1));
+    for (const backing of this.pieces[id].backings) this.setReceiver(backing, -(id + 1));
     for (const { sticker, receiver } of faces) {
       if (sticker) this.setReceiver(sticker, receiver + 1);
     }

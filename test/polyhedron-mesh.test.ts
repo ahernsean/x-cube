@@ -3,7 +3,8 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { AXIS_CUBE, CUBE3, XCUBE, PYRAMINX } from "../src/core/puzzle.ts";
 import { axisPieceFaces } from "../src/core/axis-cube.ts";
-import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "../src/web/polyhedron-mesh.ts";
+import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron } from "../src/web/polyhedron-mesh.ts";
+import { dot } from "../src/core/polyhedron.ts";
 
 test("piece mesh: grid settings keep 300 triangles and flat face corners", () => {
   for (const puzzle of [XCUBE, CUBE3]) {
@@ -63,4 +64,78 @@ test("piece mesh: the tetrahedron sticker size keeps the film scale comparable",
       return Math.max(g.boundingBox!.max.x - g.boundingBox!.min.x, g.boundingBox!.max.y - g.boundingBox!.min.y);
     }));
   assert.ok(Math.max(...spans(PYRAMINX)) <= Math.max(...spans(CUBE3)));
+});
+
+test("piece mesh: the fixed interior closes a gap through a turning puzzle", () => {
+  const puzzle = PYRAMINX, turn = puzzle.moves.find(move => move.name === "U")!;
+  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...turn.axis), turn.ccw * Math.PI / turn.order);
+  const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const pieces = puzzle.pieces.map(piece => {
+    const look = puzzle.pieceLook;
+    const mesh = new THREE.Mesh(roundedPolyhedron(THREE, insetPieceFaces(piece.faces, look), look.radius, look.segments, look.cornerMesh), material);
+    mesh.position.set(...puzzle.slotPos[piece.home]);
+    if (turn.slots.includes(piece.home)) { mesh.position.applyQuaternion(rotation); mesh.quaternion.copy(rotation); }
+    mesh.updateMatrixWorld();
+    return mesh;
+  });
+  const direction = new THREE.Vector3(-.7593, .65, .0314).normalize();
+  const offset = new THREE.Vector3(.0072, -.0061, .2999);
+  const ray = new THREE.Raycaster(direction.clone().multiplyScalar(6).add(offset), direction.clone().negate());
+  assert.equal(ray.intersectObjects(pieces).length, 0, "the movable pieces alone leave this sightline open");
+  const interior = new THREE.Mesh(roundedPolyhedron(THREE, puzzle.interiorFaces, 0, 1), material);
+  interior.updateMatrixWorld();
+  assert.ok(ray.intersectObject(interior).length, "the fixed interior covers the opening");
+});
+
+test("piece mesh: the fixed interior stays clear of every vertex layer", () => {
+  const puzzle = PYRAMINX;
+  for (const turn of puzzle.moves.filter(move => move.kind !== "rotation")) {
+    const project = (point: readonly number[]) => point.reduce((sum, value, i) => sum + value * turn.axis[i], 0);
+    const core = puzzle.interiorFaces.flatMap(face => face.vertices.map(project));
+    for (const slot of turn.slots) {
+      const piece = puzzle.pieces.find(piece => piece.home === slot)!;
+      const points = piece.faces.flatMap(face => face.vertices.map(vertex => project(vertex.map((v, i) => v + puzzle.slotPos[slot][i]))));
+      assert.ok(Math.min(...points) >= Math.max(...core) - 1e-8 || Math.max(...points) <= Math.min(...core) + 1e-8,
+        `${turn.name}: ${piece.name} stays on its side of a plane normal to the turn axis`);
+    }
+  }
+});
+
+test("piece mesh: backing stays beneath stickers and closes a cut-edge sightline", () => {
+  const puzzle = PYRAMINX, turn = puzzle.moves.find(move => move.name === "U")!;
+  for (const shape of [CUBE3, PYRAMINX]) {
+    const look = { ...shape.pieceLook, backingInset: .08 };
+    for (const piece of shape.pieces) {
+      const backing = backingPieceFaces(piece.faces, look);
+      assert.ok(backing.length > 0, `${shape.id} ${piece.name}`);
+      for (const outer of piece.faces) for (const face of backing) for (const vertex of face.vertices)
+        assert.ok(dot(outer.normal, vertex) <= dot(outer.normal, outer.vertices[0]) - (outer.sticker ? look.backingInset : 0) + 1e-7,
+          `${shape.id} ${piece.name}: backing stays within the piece and beneath its stickers`);
+    }
+  }
+  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...turn.axis), turn.ccw * Math.PI / turn.order);
+  const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const pieces: THREE.Mesh[] = [], backings: THREE.Mesh[] = [];
+  for (const piece of puzzle.pieces) {
+    const backing = backingPieceFaces(piece.faces, puzzle.pieceLook);
+    const look = puzzle.pieceLook;
+    for (const [faces, result, radius, segments] of [[insetPieceFaces(piece.faces, look), pieces, look.radius, look.segments], [backing, backings, 0, 1]] as const) {
+      const mesh = new THREE.Mesh(roundedPolyhedron(THREE, faces, radius, segments, look.cornerMesh), material);
+      mesh.position.set(...puzzle.slotPos[piece.home]);
+      if (turn.slots.includes(piece.home)) { mesh.position.applyQuaternion(rotation); mesh.quaternion.copy(rotation); }
+      mesh.updateMatrixWorld();
+      result.push(mesh);
+    }
+  }
+  const i = 9, y = 1 - 2 * (i + .5) / 80, r = Math.sqrt(1 - y * y), angle = Math.PI * (3 - Math.sqrt(5)) * i;
+  const direction = new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r);
+  const u = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0, 0, 1)).normalize();
+  const v = new THREE.Vector3().crossVectors(direction, u);
+  const offset = u.multiplyScalar(-9 * .06).addScaledVector(v, 7 * .06);
+  const eye = direction.multiplyScalar(7.207);
+  const ray = new THREE.Raycaster(eye, offset.clone().sub(eye).normalize());
+  const interior = new THREE.Mesh(roundedPolyhedron(THREE, puzzle.interiorFaces, 0, 1), material);
+  interior.updateMatrixWorld();
+  assert.equal(ray.intersectObjects([...pieces, interior]).length, 0, "the rounded pieces leave this edge gap open");
+  assert.ok(ray.intersectObjects(backings).length, "the backing covers it");
 });

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PUZZLES, PYRAMINX, XCUBE, AXIS_CUBE } from "../src/core/puzzle.ts";
+import * as THREE from "three";
+import { PUZZLES, PYRAMINX, XCUBE, CUBE3, AXIS_CUBE } from "../src/core/puzzle.ts";
 import { ROTATIONS, matVec } from "../src/core/geometry.ts";
-import { volumeSpec } from "../src/web/volume-occlusion.ts";
+import { VolumeOcclusion, volumeSpec } from "../src/web/volume-occlusion.ts";
 
 test("shading: the volume contains piece vertices during every offered turn", () => {
   const enlarged = { ...PYRAMINX, pieces: PYRAMINX.pieces.map(piece => ({
@@ -36,4 +37,31 @@ test("shading: the volume contains piece vertices during every offered turn", ()
 test("shading: established fields stay unchanged when the puzzle fits", () => {
   assert.deepEqual(volumeSpec(XCUBE), {size: 80, half: 3.2});
   assert.deepEqual(volumeSpec(AXIS_CUBE), {size: 56, half: 2.72});
+});
+
+test("shading: the volume contains a visible interior during rotations", () => {
+  const enlarged = { ...PYRAMINX, interiorFaces: PYRAMINX.interiorFaces.map(face => ({
+    ...face, vertices: face.vertices.map(vertex => vertex.map(v => v * 20) as [number, number, number]),
+  })) };
+  const { half } = volumeSpec(enlarged);
+  assert.ok(half > volumeSpec(PYRAMINX).half);
+  for (const face of enlarged.interiorFaces) for (const vertex of face.vertices) for (const rotation of ROTATIONS)
+    assert.ok(matVec(rotation, vertex).every(v => Math.abs(v) < half));
+});
+
+test("shading: interior solids occupy the volume and follow their parent", () => {
+  for (const puzzle of [CUBE3, PYRAMINX]) {
+    const volume = new VolumeOcclusion(THREE), pivot = new THREE.Group(), parent = new THREE.Group(), interior = new THREE.Group();
+    pivot.add(parent); parent.add(interior);
+    volume.configure(puzzle);
+    volume.addPiece(interior, puzzle.interiorFaces);
+    volume.update(pivot, true);
+    const image = volume.uniforms().pieceVolume.value.image;
+    const field = image.data as Uint8Array, size = image.width, mid = Math.floor(size / 2);
+    assert.equal(field[mid + size * (mid + size * mid)], 255, `${puzzle.id} occupies the center`);
+    const before = field.slice();
+    parent.rotation.set(0, Math.PI / 3, 0);
+    volume.update(pivot, true);
+    assert.ok(field.some((value, i) => value !== before[i]), `${puzzle.id} moves with its parent`);
+  }
 });

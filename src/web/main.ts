@@ -15,7 +15,7 @@ import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
-import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
+import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { makeStickerGlow } from "./glow-mesh.ts";
 import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial, type ShaftTuning } from "./glow-shaft.ts";
@@ -158,6 +158,9 @@ function holdReflectionMotion(motion: boolean | null) {
 let reflectionBlankFaces: ShapeFace[] = [];
 let reflectionBlankRadius = 0;
 let volumePiecesReady = false;
+let pieceBackings: ShapeFace[][] = [];
+/** The visible, fixed part of a puzzle's mechanism, when its definition supplies one. */
+let interiorMesh: any = null;
 
 function prepareVolumePieces() {
   const volume = volumeOcclusion;
@@ -165,9 +168,12 @@ function prepareVolumePieces() {
     volume.configure(P);
     for (const piece of P.pieces) {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
+      if (pieceBackings[piece.id]?.length) volume.addPiece(meshes[piece.id], pieceBackings[piece.id]);
     }
+    if (interiorMesh) volume.addPiece(interiorMesh, P.interiorFaces);
     for (const copy of placementCopies) {
       volume.addPiece(copy.mesh, insetPieceFaces(P.pieces[copy.id].faces, P.pieceLook, 0.022));
+      if (pieceBackings[copy.id]?.length) volume.addPiece(copy.mesh, pieceBackings[copy.id]);
     }
     volumePiecesReady = true;
   }
@@ -627,6 +633,12 @@ function initScene(canvas: HTMLCanvasElement) {
     reflections.clear();
     for (const g of blanks) delete g.userData.reflectionOwner;
     const discarded = new Set<any>();
+    if (interiorMesh) {
+      probeInfo.delete(interiorMesh.children[0]);
+      discarded.add(interiorMesh.children[0].geometry);
+      interiorMesh.parent?.remove(interiorMesh);
+      interiorMesh = null;
+    }
     for (const group of meshes) {
       for (const mesh of group.children) {
         probeInfo.delete(mesh);
@@ -640,6 +652,7 @@ function initScene(canvas: HTMLCanvasElement) {
     shaftMaterials.length = 0;
     probeSurfaces.length = 0;
     for (const list of [meshes, flatShadeFaces, glows, glowSamples, stickerMesh3d, tileMesh]) list.length = 0;
+    pieceBackings = [];
     const generated = new Map<string, any>();
     const generatedGlow = new Map<string, ReturnType<typeof makeStickerGlow>>();
     for (const c of P.pieces) {
@@ -674,6 +687,13 @@ function initScene(canvas: HTMLCanvasElement) {
       registerProbeMesh(bodyMesh, c.id);
       const owner = reflections.add(g, bodyMesh, faces, look.radius);
       g.userData.reflectionOwner = owner;
+      const backing = pieceBackings[c.id] = backingPieceFaces(c.faces, look);
+      if (backing.length) {
+        const hiddenBody = pieceBody(roundedPolyhedron(THREE, backing, 0, 1), grid);
+        g.add(hiddenBody);
+        registerProbeMesh(hiddenBody, c.id);
+        reflections.backing(owner, hiddenBody);
+      }
       for (const [faceIndex, face] of faces.entries()) {
         if (!face.sticker) continue;
         const { index } = face.sticker;
@@ -746,6 +766,15 @@ function initScene(canvas: HTMLCanvasElement) {
       }
       glows[c.id] = list;
       glowSamples[c.id] = samples;
+    }
+    if (P.visibleInterior && P.interiorFaces.length) {
+      interiorMesh = new THREE.Group();
+      const faces = [...P.interiorFaces];
+      const body = pieceBody(roundedPolyhedron(THREE, faces, 0, 1), false);
+      interiorMesh.add(body);
+      pivot.add(interiorMesh);
+      registerProbeMesh(body, -1, null, interiorMesh);
+      reflections.add(interiorMesh, body, faces, 0);
     }
   };
 
@@ -2455,6 +2484,8 @@ function pickCube(el: HTMLElement, clientX: number, clientY: number): CubeHit | 
   const inv = pivot.quaternion.clone().invert();
   for (const h of ray.intersectObjects(pivot.children, true)) {
     if (!h.face) continue;
+    // The fixed interior is visible but is not a movable or editable piece.
+    if (h.object.parent === interiorMesh && interiorMesh?.visible) return null;
     let o = h.object;
     while (o.parent && o.parent !== pivot) o = o.parent;
     if ((!isPieceMesh(o) && !blanks.includes(o)) || !o.visible || !o.parent) continue;
@@ -2569,6 +2600,7 @@ function beginLiveTurn(el: HTMLElement, hit: CubeHit, x0: number, y0: number, dx
     const id = app.current.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
+  if (interiorMesh && (complement || P.moves[def].kind === "rotation")) group.attach(interiorMesh);
   return {
     group,
     axisVec: new THREE.Vector3(...P.moves[def].axis),
@@ -2621,6 +2653,7 @@ function tickSettle() {
 function finishLiveTurn(l: Live, q: number) {
   for (const child of [...l.group.children]) pivot.attach(child);
   pivot.remove(l.group);
+  if (interiorMesh) interiorMesh.quaternion.identity();
   if (live === l) live = null;
   const move = P.moves[l.def];
   const amount = (((l.complement ? -q : q) * move.ccw % move.order) + move.order) % move.order;
@@ -3047,6 +3080,7 @@ function beginTurnAnimation(turn: Turn, forward: boolean, before: State, after: 
     const id = before.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
+  if (interiorMesh && (complement || d.kind === "rotation")) group.attach(interiorMesh);
   const axis = new THREE.Vector3(...d.axis);
   const angle = (forward === complement ? -1 : 1) * turnAngle(turn);
   anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before, complement, progress: 0 };
@@ -3056,6 +3090,7 @@ function finishAnim() {
   if (!anim) return;
   for (const child of [...anim.group.children]) pivot.attach(child);
   pivot.remove(anim.group);
+  if (interiorMesh) interiorMesh.quaternion.identity();
   syncMeshes(anim.after);
   anim = null;
   drawGuide(); // the turn may have ended the step, or brought the position back to its start
@@ -9727,6 +9762,7 @@ function faceView(st: State, s: number, d: number, minCos = 0.2): number {
   ray.layers.enable(HALO_LAYER); // where a shape hint's glass box is
   // The first piece the ray meets that is drawn: one taken off in the editor is hidden, not gone.
   for (const h of ray.intersectObjects(pivot.children, true)) {
+    if (h.object.parent === interiorMesh && interiorMesh?.visible) return -1;
     let o = h.object;
     while (o.parent && o.parent !== pivot) o = o.parent;
     if ((!meshes.includes(o) && !blanks.includes(o) && o !== drawn) || !o.visible) continue;
@@ -10845,6 +10881,13 @@ function installProbe() {
       const inverse = pivot.matrixWorld.clone().invert();
       return meshes.map((mesh: any) => inverse.clone().multiply(mesh.matrixWorld).elements.map((n: number) => Math.round(n * 1e6) / 1e6));
     },
+    /** The fixed interior's orientation in the puzzle frame. */
+    interiorPose: () => {
+      if (!interiorMesh) return null;
+      pivot.updateMatrixWorld(true);
+      const matrix = pivot.matrixWorld.clone().invert().multiply(interiorMesh.matrixWorld);
+      return new THREE.Quaternion().setFromRotationMatrix(matrix).toArray();
+    },
     /** While editing colors: how the painted colors fit, and the color of a painted face. */
     editing: () => edit && { level: edit.fit.level, problems: edit.fit.problems.map((p) => p.text), paint: edit.paint },
     // The slots with a halo, how many of a slot's faces the 3D view shows unblocked, and
@@ -11146,6 +11189,12 @@ function installProbe() {
       return probeScreen(point, canvas().getBoundingClientRect());
     },
     at3d: (x: number, y: number) => probe3d().at(x, y),
+    /** The movable piece a touch would pick, if any. */
+    pick3d: (x: number, y: number) => {
+      const hit = pickCube(canvas(), x, y);
+      const slot = hit ? P.slotAt(hit.cell) : -1;
+      return slot < 0 ? null : P.slotName(slot);
+    },
     /** Every distinct (slot, face, color) drawn in the 3D view, sampled every step CSS pixels. */
     scan3d(step = 6) {
       const { r, at } = probe3d();

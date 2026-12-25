@@ -21,6 +21,9 @@ cube puzzles use centers on slot rays and the up/front grip. A puzzle without a 
 its own landmarks and grip. Rotation moves are optional; the Pyraminx supplies `Uv Lv Rv Bv`
 and one sequence for each of its 12 holds. Each move's `turnPadGroup` gives
 its row in the Lab, with its own label and styling.
+`interiorFaces` describes a fixed solid outside the movable-piece state. It blocks glow;
+`visibleInterior` also draws it and includes it in shading and reflections. The Pyraminx
+uses the tetrahedron enclosed by its four layer cuts.
 
 - **Outer turns never change the shape.**
 - **Outward-color rule:** an outer piece always shows the same color facing outward

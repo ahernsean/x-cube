@@ -10,6 +10,14 @@ export function insetPieceFaces(faces: readonly ShapeFace[], look: PieceLook, ra
   return convexFaces(planes).map(({ plane, vertices }) => ({ ...faces[plane], vertices }));
 }
 
+/** Plastic behind the rounded shell, kept beneath stickers and inside the piece's cuts. */
+export function backingPieceFaces(faces: readonly ShapeFace[], look: PieceLook): ShapeFace[] {
+  const inset = look.backingInset;
+  if (inset === undefined) return [];
+  const planes = faces.map(face => ({ normal: face.normal, offset: dot(face.normal, face.vertices[0]) - (face.sticker ? inset : 0) }));
+  return convexFaces(planes).map(({plane, vertices}) => ({normal: planes[plane].normal, vertices, sticker: null}));
+}
+
 /** Expand an inset polyhedron by a ball of the rounding radius. Flat faces are joined
  * by cylindrical edges and spherical corners, all with continuous surface normals. */
 export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace[], radius: number, segments = 6, cornerMesh: PieceLook["cornerMesh"] = "ring"): Three.BufferGeometry {
