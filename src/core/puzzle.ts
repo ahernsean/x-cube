@@ -268,6 +268,10 @@ export interface PieceLook {
   volumeShadeStrength?: number;
   /** Hidden plastic within the unrounded piece, set this far in from stickered faces. */
   backingInset?: number;
+  /** "sharp": round only the edges along the outer surface. Below the rounding, a piece's
+   * hidden faces meet in sharp edges, as on the physical puzzle, so a seam narrows into a
+   * slit instead of opening into channels along every cut. */
+  hiddenEdges?: "sharp";
 }
 
 export interface GripDirection {
@@ -327,6 +331,9 @@ export interface PuzzleDef<K extends string = string> {
   interiorFaces: readonly ShapeFace[];
   /** Draw the fixed interior as well as using it for exposure. */
   visibleInterior?: boolean;
+  /** Draw the fixed interior as a ball of this radius at the center (the core of the
+   * physical puzzle), in place of the interior's own solid. */
+  interiorBall?: number;
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -805,9 +812,12 @@ const tetraRotations = (() => {
 export const PYRAMINX: PuzzleDef = {
   ...tetra,
   visibleInterior: true,
+  // The space the four layer cuts enclose has an inscribed radius of PYRAMINX_SCALE / sqrt(3)
+  // (about 0.20); a smaller ball leaves the hollow around it that a turn shows.
+  interiorBall: 0.13,
   views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
   pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
-    backingInset: 0.08},
+    backingInset: 0.08, hiddenEdges: "sharp"},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
   flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
   landmarkDirs: PYRAMINX_FACES,

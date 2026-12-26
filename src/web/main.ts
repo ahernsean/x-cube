@@ -15,7 +15,7 @@ import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
-import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, trimmedInterior } from "./polyhedron-mesh.ts";
+import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, trimmedInterior, ballFaces } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { makeStickerGlow } from "./glow-mesh.ts";
 import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial, type ShaftTuning } from "./glow-shaft.ts";
@@ -181,29 +181,45 @@ const shadingReach = tunable("shade.reach", {
   onChange: (v) => { if (volumeOcclusion) volumeOcclusion.reach.value = v; requestDraw(); },
 });
 
-const centerSolid = tunable("pieces.centerSolid", {
-  label: "Center solid", group: "Shading", default: true,
-  help: "Whether the fixed solid at the puzzle's center is drawn, on a puzzle that has one (the Pyraminx). Off, the puzzle can be seen through between turning layers.",
+const hiddenEdges = tunable("pieces.hiddenEdges", {
+  label: "Hidden edges", group: "Shading", default: "sharp",
+  options: [{ value: "sharp", label: "Sharp" }, { value: "backing", label: "Rounded, with backing" }, { value: "rounded", label: "Rounded" }],
+  help: "On a puzzle with sharp hidden edges (the Pyraminx): Sharp rounds only the edges along the surface, so seams narrow into slits. Rounded, with backing rounds every edge and fills the gaps at the backing depth. Rounded rounds every edge and fills nothing.",
   onChange: () => rebuildPieceMeshes(),
 });
-const centerTips = tunable("pieces.centerTips", {
-  label: "Center solid's tips", group: "Shading", default: true,
-  help: "Whether the center solid's tips reach the surface where three pieces meet. Off, they stop at the backing depth, leaving those spots dark.",
+const centerShape = tunable("pieces.center", {
+  label: "Center", group: "Shading", default: "ball",
+  options: [{ value: "ball", label: "Ball" }, { value: "solid", label: "Solid" }, { value: "trimmed", label: "Solid without tips" }, { value: "none", label: "None" }],
+  help: "What fills the middle of a puzzle that shows its center (the Pyraminx): a ball like the physical puzzle's core, the solid the cuts enclose, that solid stopped at the backing depth, or nothing.",
   onChange: () => rebuildPieceMeshes(),
 });
 
-/** The fixed interior to draw and shade, as the center solid settings have it. */
-function shownInteriorFaces(): readonly ShapeFace[] {
-  if (!P.visibleInterior || !centerSolid.value || !P.interiorFaces.length) return [];
-  if (centerTips.value) return P.interiorFaces;
-  const depth = P.pieceLook.backingInset === undefined ? 0 : backingDepth.value;
-  return trimmedInterior(P.interiorFaces, P.pieces, P.slotPos, depth);
+const coreSize = tunable("pieces.coreSize", {
+  label: "Ball size", group: "Shading", default: 0.13, min: 0.04, max: 0.2, step: 0.005,
+  help: "The radius of the ball at the center, when Center is Ball. Smaller leaves a deeper hollow around it.",
+  onChange: () => rebuildPieceMeshes(),
+});
+
+/** The fixed interior to draw, as the Center setting has it, and the faces that shade it. */
+function shownInterior(): { faces: readonly ShapeFace[]; ball?: number } {
+  if (!P.visibleInterior || !P.interiorFaces.length) return { faces: [] };
+  const choice = P.interiorBall === undefined && centerShape.value === "ball" ? "solid" : centerShape.value;
+  if (choice === "none") return { faces: [] };
+  if (choice === "ball") {
+    const radius = coreSize.value === coreSize.default ? P.interiorBall! : coreSize.value;
+    return { faces: ballFaces(radius), ball: radius };
+  }
+  if (choice === "solid") return { faces: P.interiorFaces };
+  return { faces: trimmedInterior(P.interiorFaces, P.pieces, P.slotPos, backingDepth.value) };
 }
 
-/** The piece look, with the backing depth being tuned on a puzzle that has a backing. */
+/** The piece look, with the hidden edges and backing depth being tuned on a puzzle that has them. */
 function tunedPieceLook(): PieceLook {
   const look = P.pieceLook;
-  return look.backingInset === undefined || backingDepth.value === backingDepth.default ? look : { ...look, backingInset: backingDepth.value };
+  if (look.hiddenEdges === undefined && look.backingInset === undefined) return look;
+  if (hiddenEdges.value === "sharp" && look.hiddenEdges === "sharp") return look;
+  const { hiddenEdges: _sharp, ...rounded } = look;
+  return hiddenEdges.value === "rounded" ? { ...rounded, backingInset: undefined } : { ...rounded, backingInset: backingDepth.value };
 }
 
 /** Rebuild the pieces' meshes in place, keeping a turn in progress (paused or not) where it is. */
@@ -833,15 +849,18 @@ function initScene(canvas: HTMLCanvasElement) {
       glows[c.id] = list;
       glowSamples[c.id] = samples;
     }
-    interiorShown = shownInteriorFaces();
+    const interior = shownInterior();
+    interiorShown = interior.faces;
     if (interiorShown.length) {
       interiorMesh = new THREE.Group();
-      const faces = [...interiorShown];
-      const body = pieceBody(roundedPolyhedron(THREE, faces, 0, 1), false);
+      // A ball is a point-sized polyhedron expanded by its radius.
+      const faces = interior.ball === undefined ? [...interiorShown] : ballFaces(1e-4);
+      const radius = interior.ball ?? 0;
+      const body = pieceBody(roundedPolyhedron(THREE, faces, radius, interior.ball === undefined ? 1 : 10), false);
       interiorMesh.add(body);
       pivot.add(interiorMesh);
       registerProbeMesh(body, -1, null, interiorMesh);
-      reflections.add(interiorMesh, body, faces, 0);
+      reflections.add(interiorMesh, body, faces, radius);
     }
   };
 

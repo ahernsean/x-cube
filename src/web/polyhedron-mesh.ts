@@ -10,8 +10,16 @@ export function insetPieceFaces(faces: readonly ShapeFace[], look: PieceLook, ra
   return convexFaces(planes).map(({ plane, vertices }) => ({ ...faces[plane], vertices }));
 }
 
-/** Plastic behind the rounded shell, kept beneath stickers and inside the piece's cuts. */
+/** Plastic behind the rounded shell. With sharp hidden edges, the piece's own solid below
+ * the rounding: its cut faces where the rounded shell's are (in by the gap) and its outer
+ * faces in by the rounding radius, so its edges along the cuts stay sharp under the
+ * rounded shell. Otherwise a backing kept beneath stickers and filling the piece's cuts. */
 export function backingPieceFaces(faces: readonly ShapeFace[], look: PieceLook): ShapeFace[] {
+  if (look.hiddenEdges === "sharp") {
+    const planes = faces.map((face) => ({ normal: face.normal,
+      offset: dot(face.normal, face.vertices[0]) - (face.sticker ? look.radius + (look.gapOnStickers ? look.gap : 0) : look.gap) }));
+    return convexFaces(planes).map(({plane, vertices}) => ({normal: planes[plane].normal, vertices, sticker: null}));
+  }
   const inset = look.backingInset;
   if (inset === undefined) return [];
   const planes = faces.map(face => ({ normal: face.normal, offset: dot(face.normal, face.vertices[0]) - (face.sticker ? inset : 0) }));
@@ -188,5 +196,17 @@ export function trimmedInterior(interior: readonly ShapeFace[], pieces: readonly
     if (!known || offset > known.offset) shell.set(key, { normal: face.normal, offset });
   }
   for (const { normal, offset } of shell.values()) planes.push({ normal, offset: offset - depth });
+  return convexFaces(planes).map(({ plane, vertices }) => ({ normal: planes[plane].normal, vertices, sticker: null }));
+}
+
+/** A ball's faces for the shading volume: a polyhedron of 26 planes touching the ball. */
+export function ballFaces(radius: number): ShapeFace[] {
+  const dirs: Vec3[] = [];
+  for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+    if (!x && !y && !z) continue;
+    const l = Math.hypot(x, y, z);
+    dirs.push([x / l, y / l, z / l]);
+  }
+  const planes = dirs.map((normal) => ({ normal, offset: radius }));
   return convexFaces(planes).map(({ plane, vertices }) => ({ normal: planes[plane].normal, vertices, sticker: null }));
 }
