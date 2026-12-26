@@ -206,11 +206,23 @@ function tunedPieceLook(): PieceLook {
   return look.backingInset === undefined || backingDepth.value === backingDepth.default ? look : { ...look, backingInset: backingDepth.value };
 }
 
+/** Rebuild the pieces' meshes in place, keeping a turn in progress (paused or not) where it is. */
 function rebuildPieceMeshes() {
   if (!buildPieceMeshes) return;
+  cancelLiveTurn();
+  // The turning layer holds meshes outside the pivot's own children: give them back first,
+  // so the rebuild removes them, then put the new meshes into the layer at its angle.
+  if (anim) {
+    for (const child of [...anim.group.children]) pivot.attach(child);
+    anim.group.quaternion.identity();
+  }
   buildPieceMeshes();
   applyGlowSettings();
-  syncMeshes(app.current);
+  if (anim) {
+    syncMeshes(anim.before);
+    attachTurningPieces(anim.group, anim.turn, anim.before, !!anim.complement);
+    drawTurnProgress(anim.progress);
+  } else syncMeshes(app.current);
   requestDraw();
 }
 
@@ -3130,15 +3142,21 @@ function beginTurnAnimation(turn: Turn, forward: boolean, before: State, after: 
   const duration = reduceMotion && !auditing ? 0 : (shuffling ? SHUFFLE_MS : speedMs) * (amount * 2 === d.order ? 1.4 : 1);
   const group = new THREE.Group();
   pivot.add(group);
+  attachTurningPieces(group, turn, before, complement);
+  const axis = new THREE.Vector3(...d.axis);
+  const angle = (forward === complement ? -1 : 1) * turnAngle(turn);
+  anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before, complement, progress: 0 };
+}
+
+/** Put the meshes a turn moves (or, for `complement`, the rest) into its turning group. */
+function attachTurningPieces(group: any, turn: Turn, before: State, complement: boolean) {
+  const d = P.moves[turn.def];
   for (let s = 0; s < P.numSlots; s++) {
     if (d.slots.includes(s) === complement) continue;
     const id = before.occ[s];
     if (id >= 0) group.attach(meshes[id]);
   }
   if (interiorMesh && (complement || d.kind === "rotation")) group.attach(interiorMesh);
-  const axis = new THREE.Vector3(...d.axis);
-  const angle = (forward === complement ? -1 : 1) * turnAngle(turn);
-  anim = { turn, forward, start: performance.now(), duration, group, axis, angle, after, before, complement, progress: 0 };
 }
 
 function finishAnim() {
@@ -10525,6 +10543,8 @@ function installProbe() {
     notationRows: () => notationHelp(P).rows.map((row) => row.notation),
     /** The step guide: its step, the slots (now) of the pieces it applies to, how many stickers are drawn gray at each level, and the arrows showing. */
     /** Triangles in a piece's plastic. */
+    /** Meshes drawn under the puzzle's pivot, including any turning layer's. */
+    pivotMeshes: () => { let n = 0; pivot.traverse((o: any) => { if (o.isMesh) n++; }); return n; },
     bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
