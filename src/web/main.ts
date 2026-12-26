@@ -195,8 +195,8 @@ const centerShape = tunable("pieces.center", {
 });
 
 const coreSize = tunable("pieces.coreSize", {
-  label: "Ball size", group: "Shading", default: 0.13, min: 0.04, max: 0.2, step: 0.005,
-  help: "The radius of the ball at the center, when Center is Ball. Smaller leaves a deeper hollow around it.",
+  label: "Ball size", group: "Shading", default: 0.13, min: 0.04, max: 1, step: 0.005,
+  help: "The radius of the ball at the center, when Center is Ball. Above 0.2 it fills the seams from below; above about 0.6 it shows through the faces.",
   onChange: () => rebuildPieceMeshes(),
 });
 
