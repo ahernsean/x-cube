@@ -190,6 +190,26 @@ let bumpMapOn = (() => {
   }
 })();
 const LOCAL_REFLECTIONS_KEY = "xcube-lab-local-reflections";
+/** Light, Dark or Auto, kept on the device. Auto follows the device's own setting. */
+const APPEARANCE_KEY = "xcube-lab-appearance";
+type Appearance = "light" | "dark" | "auto";
+function storedAppearance(): Appearance {
+  try {
+    const value = localStorage.getItem(APPEARANCE_KEY);
+    return value === "light" || value === "dark" ? value : "auto";
+  } catch {
+    return "auto";
+  }
+}
+/** The page's colors switch by the root's data-theme; Auto leaves it to the device's setting. */
+function setTheme(value: Appearance) {
+  if (value === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = value;
+}
+/** Colors the drawing takes from the page, read again when the appearance changes. */
+let refreshPageColors = () => requestDraw();
+// Before anything reads the page's colors.
+setTheme(storedAppearance());
 let localReflectionsOn = (() => {
   try {
     return localStorage.getItem(LOCAL_REFLECTIONS_KEY) !== "0";
@@ -437,6 +457,11 @@ function initScene(canvas: HTMLCanvasElement) {
   };
   const netDarkMat = shadeFlat(new THREE.MeshBasicMaterial({ color: new THREE.Color(dark), vertexColors: true }));
   probeUnstickered = netDarkMat.color.getHex();
+  refreshPageColors = () => {
+    netDarkMat.color.set(getComputedStyle(document.documentElement).getPropertyValue("--unstickered").trim() || "#2b2f2e");
+    probeUnstickered = netDarkMat.color.getHex();
+    requestDraw();
+  };
   const matFor = (c: Color, shading = true) => {
     const materials = shading ? mats : copyStickerMats;
     if (!materials.has(c)) {
@@ -1706,7 +1731,7 @@ document.querySelector<HTMLElement>(".compass")?.addEventListener("transitionend
 compassStir(); // the first quiet spell starts with the page
 for (const type of ["resize", "pageshow", "focus"]) window.addEventListener(type, requestDraw);
 document.addEventListener("visibilitychange", requestDraw);
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", requestDraw);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => refreshPageColors());
 
 /** Draw the occupied volume with the same settings in the view and probe. */
 function drawPuzzleView(cam: any) {
@@ -5664,6 +5689,27 @@ function bindUI() {
     }
     try {
       localStorage.setItem(BUMP_MAP_KEY, bumpMapOn ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  });
+  const appearanceButton = $("appearance");
+  const APPEARANCE_NAMES: Record<Appearance, string> = { auto: "Auto", light: "Light", dark: "Dark" };
+  const showAppearance = (value: Appearance) => {
+    appearanceButton.dataset.value = value;
+    $("appearance-value").textContent = APPEARANCE_NAMES[value];
+    appearanceButton.setAttribute("aria-label", `Appearance: ${APPEARANCE_NAMES[value]}`);
+  };
+  showAppearance(storedAppearance());
+  appearanceButton.addEventListener("click", () => {
+    const order: Appearance[] = ["auto", "light", "dark"];
+    const value = order[(order.indexOf(appearanceButton.dataset.value as Appearance) + 1) % order.length];
+    showAppearance(value);
+    setTheme(value);
+    refreshPageColors();
+    try {
+      if (value === "auto") localStorage.removeItem(APPEARANCE_KEY);
+      else localStorage.setItem(APPEARANCE_KEY, value);
     } catch {
       /* storage unavailable */
     }
