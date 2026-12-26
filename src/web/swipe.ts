@@ -1,17 +1,36 @@
-import type { PuzzleDef } from "../core/puzzle.ts";
+import { rotationAbout, type PuzzleDef } from "../core/puzzle.ts";
 
-/** The smallest offered layer at the slot for each distinct move axis.
- * Equal-sized layers on an axis use the first move in puzzle order. */
-export function swipeLayers(puzzle: PuzzleDef, slot: number): number[] {
-  const layers: number[] = [];
-  if (slot < 0) return layers;
-  puzzle.moves.forEach((move, i) => {
-    if (move.kind === "rotation" || move.typedOnly || !move.slots.includes(slot)) return;
-    const at = layers.findIndex((j) => puzzle.moves[j].axis.every((v, k) => v === move.axis[k]));
-    if (at < 0) layers.push(i);
-    else if (move.slots.length < puzzle.moves[layers[at]].slots.length) layers[at] = i;
+export interface SwipeLayer { def: number; complement: boolean }
+
+/** Choose the smallest containing layer, or the complement of the nearest offered
+ * layer if the axis has none. A complement requires a whole-puzzle symmetry. */
+export function swipeLayers(puzzle: PuzzleDef, slot: number): SwipeLayer[] {
+  const selected: { def: number; contains: boolean; distance: number }[] = [];
+  const position = puzzle.slotPos[slot];
+  if (!position) return [];
+  puzzle.moves.forEach((move, def) => {
+    if (move.kind === "rotation" || move.typedOnly || !move.slots.length) return;
+    const contains = move.slots.includes(slot);
+    const projection = (p: readonly number[]) => p.reduce((sum, n, i) => sum + n * move.axis[i], 0);
+    const here = projection(position);
+    const distance = contains ? 0 : move.slots.reduce((closest, s) => Math.min(closest, Math.abs(projection(puzzle.slotPos[s]) - here)), Infinity);
+    const at = selected.findIndex(({ def: previous }) => puzzle.moves[previous].axis.every((v, i) => v === move.axis[i]));
+    if (at < 0) { selected.push({def, contains, distance}); return; }
+    const prior = selected[at], priorMove = puzzle.moves[prior.def];
+    if ((contains && !prior.contains) || (contains === prior.contains &&
+        (distance < prior.distance - 1e-9 || (Math.abs(distance - prior.distance) < 1e-9 && move.slots.length < priorMove.slots.length))))
+      selected[at] = {def, contains, distance};
   });
-  return layers;
+  return selected.flatMap<SwipeLayer>(({def, contains}) => {
+    if (contains) return [{def, complement: false}];
+    const move = puzzle.moves[def];
+    try {
+      const rot = rotationAbout(move.axis, 2 * Math.PI / move.order);
+      return puzzle.symmetries.includes(rot) && puzzle.symmetryTurns.some(entry => entry.rotation === rot) ? [{def, complement: true}] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**

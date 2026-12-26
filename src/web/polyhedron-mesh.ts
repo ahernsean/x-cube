@@ -164,3 +164,16 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
     rotation: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, v, n)),
   };
 }
+
+
+/** A ball's faces for the shading volume: a polyhedron of 26 planes touching the ball. */
+export function ballFaces(radius: number): ShapeFace[] {
+  const dirs: Vec3[] = [];
+  for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+    if (!x && !y && !z) continue;
+    const l = Math.hypot(x, y, z);
+    dirs.push([x / l, y / l, z / l]);
+  }
+  const planes = dirs.map((normal) => ({ normal, offset: radius }));
+  return convexFaces(planes).map(({ plane, vertices }) => ({ normal: planes[plane].normal, vertices, sticker: null }));
+}

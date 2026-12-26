@@ -1,12 +1,59 @@
 import type * as Three from "three";
 import type { Plane } from "../core/polyhedron.ts";
 import type { ShapeFace } from "../core/piece-faces.ts";
+import { matVec, ROTATIONS } from "../core/geometry.ts";
+import type { PuzzleDef } from "../core/puzzle.ts";
 
 // Keep the original field for tilted pieces. Grid pieces can extend to 2.5 units
 // at rest and sweep up to hypot(2.5, 1.5) in a layer turn. The 80-cell field
 // leaves empty space beyond that sweep and resolves the sides of the notches.
 const POLYGON_FIELD = { size: 56, half: 2.72 };
 const GRID_FIELD = { size: 80, half: 3.2 };
+
+// A piece can occupy any slot reached by rotating its home position. During a
+// turn its points sweep circles about that move's axis; bound those circles so
+// the volume contains the entire piece even halfway through the turn.
+const volumeSpecs = new WeakMap<PuzzleDef, {size: number; half: number}>();
+/** The field for a puzzle, with the puzzle's own detail multiplying its cells along each side. */
+export function volumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
+  const base = baseVolumeSpec(puzzle);
+  const detail = puzzle.pieceLook.volumeDetail ?? 1;
+  return detail === 1 ? base : {size: Math.max(8, Math.round(base.size * detail / 8) * 8), half: base.half};
+}
+function baseVolumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
+  const cached = volumeSpecs.get(puzzle);
+  if (cached) return cached;
+  const base = puzzle.gridFaces ? GRID_FIELD : POLYGON_FIELD;
+  const points = new Map<string, [number, number, number]>();
+  for (const piece of puzzle.pieces) for (const face of piece.faces) for (const vertex of face.vertices) {
+    const origin = puzzle.slotPos[piece.home];
+    const p = vertex.map((n, i) => n + origin[i]) as [number, number, number];
+    points.set(p.map(n => Math.round(n * 1e8)).join(","), p);
+  }
+  if (puzzle.visibleInterior) for (const face of puzzle.interiorFaces) for (const vertex of face.vertices) {
+    points.set(vertex.map(n => Math.round(n * 1e8)).join(","), [...vertex] as [number, number, number]);
+  }
+  const axes = [...new Map(puzzle.moves.map(move => [move.axis.join(","), move.axis])).values()];
+  let extent = 0;
+  // Include every rotation and every axis: this bounds all turnable poses and
+  // avoids revisiting coincident vertices shared by neighboring pieces.
+  for (const point of points.values()) for (const rotation of ROTATIONS) {
+    const p = matVec(rotation, point);
+    extent = Math.max(extent, ...p.map(Math.abs));
+    for (const a of axes) {
+      const d = a[0]*p[0] + a[1]*p[1] + a[2]*p[2];
+      const cross = [a[1]*p[2] - a[2]*p[1], a[2]*p[0] - a[0]*p[2], a[0]*p[1] - a[1]*p[0]];
+      for (let i = 0; i < 3; i++) extent = Math.max(extent, Math.abs(d*a[i]) + Math.hypot(p[i] - d*a[i], cross[i]));
+    }
+  }
+  // Keep the established field when it already contains the sweep. Otherwise
+  // leave empty cells beyond the surface for filtered samples and mipmaps.
+  const half = extent + 0.15 <= base.half ? base.half : Math.ceil((extent + 0.5) * 10) / 10;
+  const size = half === base.half ? base.size : Math.ceil((base.size * half / base.half) / 8) * 8;
+  const spec = {size, half};
+  volumeSpecs.set(puzzle, spec);
+  return spec;
+}
 
 const RING_RAYS = 6;
 // Steep rays see close corners. Shallow rays reach along a face to the next wall.
@@ -22,6 +69,7 @@ uniform highp sampler3D pieceVolume;
 uniform bool volumeShade;
 uniform float volumeWidth;
 uniform float volumeRayStrength;
+uniform float volumeReach;
 varying vec3 piecePosition, pieceNormal;
 
 float occupancy(vec3 p, float level) {
@@ -36,19 +84,19 @@ float volumeAmbientLight() {
   vec3 u = normalize(cross(abs(n.z) < 0.8 ? vec3(0, 0, 1) : vec3(0, 1, 0), n));
   vec3 v = cross(n, u);
   // Offset beyond the surface so samples don't catch the piece itself through the filter.
-  vec3 start = piecePosition + n * 0.10;
+  vec3 start = piecePosition + n * (0.10 * volumeReach);
   mat3 frame = mat3(u, v, n);
   float blocked = 0.0;
   for (int i = 0; i < ${2 * RING_RAYS}; i++) {
     vec3 d = frame * rays[i];
     // Only the steeper rays sample contact. A shallow contact ray can dip into
     // the bevel of a piece beside it, even across an otherwise open face.
-    float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * 0.26, 1.0) : 0.0;
+    float near = i < ${RING_RAYS} ? 0.40 * occupancy(start + d * (0.26 * volumeReach), 1.0) : 0.0;
     // The mid-range sample carries a wall's shadow into the face. Progressively
     // wider, lighter samples let it fade across the rest of the face.
-    float mid = 0.91 * occupancy(start + d * 0.73, 2.0);
-    float far = 0.56 * occupancy(start + d * 1.08, 2.0);
-    float reach = i >= ${RING_RAYS} ? 0.16 * occupancy(start + d * 1.47, 3.0) : 0.0;
+    float mid = 0.91 * occupancy(start + d * (0.73 * volumeReach), 2.0);
+    float far = 0.56 * occupancy(start + d * (1.08 * volumeReach), 2.0);
+    float reach = i >= ${RING_RAYS} ? 0.16 * occupancy(start + d * (1.47 * volumeReach), 3.0) : 0.0;
     blocked += max(max(near, mid), max(far, reach));
   }
   // Ease the darkest shadows into their limit so an enclosed notch keeps a gradient.
@@ -73,6 +121,8 @@ export class VolumeOcclusion {
   private boundsSpec = POLYGON_FIELD;
   private readonly width = { value: 2 * POLYGON_FIELD.half };
   private readonly rayStrength = { value: DEFAULT_RAY_STRENGTH };
+  /** Multiplies the distances the shading looks for nearby pieces. */
+  readonly reach = { value: 1 };
   private readonly texture: Three.Data3DTexture;
   private readonly toPuzzle: { value: Three.Matrix4 };
   private readonly shade = { value: false };
@@ -95,10 +145,10 @@ export class VolumeOcclusion {
     this.bounds = new three.Box3();
   }
 
-  configure(grid: boolean, strength = 1) {
-    this.rayStrength.value = DEFAULT_RAY_STRENGTH * strength;
-    const spec = grid ? GRID_FIELD : POLYGON_FIELD;
-    if (spec !== this.boundsSpec) {
+  configure(puzzle: PuzzleDef) {
+    this.rayStrength.value = DEFAULT_RAY_STRENGTH * (puzzle.pieceLook.volumeShadeStrength ?? 1);
+    const spec = volumeSpec(puzzle);
+    if (spec.size !== this.boundsSpec.size || spec.half !== this.boundsSpec.half) {
       this.texture.dispose();
       this.boundsSpec = spec;
       this.width.value = 2 * spec.half;
@@ -133,6 +183,7 @@ export class VolumeOcclusion {
       shader.uniforms.volumeShade = this.shade;
       shader.uniforms.volumeWidth = this.width;
       shader.uniforms.volumeRayStrength = this.rayStrength;
+      shader.uniforms.volumeReach = this.reach;
       shader.vertexShader = `
 uniform mat4 toPuzzleFrame;
 varying vec3 piecePosition, pieceNormal;
@@ -142,13 +193,22 @@ mat4 fromModel = toPuzzleFrame * modelMatrix;
 piecePosition = (fromModel * vec4(transformed, 1.0)).xyz;
 pieceNormal = mat3(fromModel) * normal;
 `);
-      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <aomap_fragment>", `
+      shader.fragmentShader = fragment + shader.fragmentShader.replace("#include <lights_fragment_maps>", `
+#include <lights_fragment_maps>
+float volumeAo = volumeShade ? volumeAmbientLight() : 1.0;
+#ifdef USE_CLEARCOAT
+  // Shade the room before local reflections replace its blocked directions.
+  clearcoatRadiance *= volumeAo;
+#endif
+// volume-shaded-radiance
+`).replace("#include <aomap_fragment>", `
 #include <aomap_fragment>
 if (volumeShade) {
-  float ao = volumeAmbientLight();
-  // Shade the key light and the room's diffuse light. Keep the reflections and film.
-  reflectedLight.directDiffuse *= ao;
-  reflectedLight.indirectDiffuse *= ao;
+  // Nearby pieces also block the studio reflected by the plastic.
+  // Direct highlights remain governed by the key light and its shadow map.
+  reflectedLight.directDiffuse *= volumeAo;
+  reflectedLight.indirectDiffuse *= volumeAo;
+  reflectedLight.indirectSpecular *= volumeAo;
 }
 `);
     };

@@ -1,6 +1,6 @@
 ---
 name: puzzle-model
-description: The facts the X-Cube engine relies on and the state code formats (X2, X1, C2, C1, A2, A1) with the principles for a new puzzle's codes. Use before changing src/core/puzzle.ts, serialize.ts or state-index.ts, designing a state code, or reasoning about shape, legality or the outward-color rule.
+description: The facts the X-Cube engine relies on and the state code formats (X2, X1, C2, C1, A2, A1, P2, P1) with the principles for a new puzzle's codes. Use before changing src/core/puzzle.ts, serialize.ts or state-index.ts, designing a state code, or reasoning about shape, legality or the outward-color rule.
 ---
 
 ## Facts the engine relies on (all tested in `test/puzzle.test.ts`)
@@ -15,10 +15,15 @@ their ordered colors. `landmarkNoun` names the reference piece in Lost?, and
 `landmarkColors` distinguishes single-color landmarks from landmarks that use a pair of
 colors. `edgeLabels` enables the six cube-direction labels. `grips` lists every Hold line
 direction and word, with Lost?'s
-question wording, picture position and view for the first two. The three
-cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid
-supplies its own landmarks, grip and rotation moves. Each move's `turnPadGroup` gives
+question wording, picture position and view for the first two, and optional `tumbleUp` for
+the sideways view-spin axis when the first landmark points elsewhere. The three
+cube puzzles use centers on slot rays and the up/front grip. A puzzle without a grid supplies
+its own landmarks and grip. Rotation moves are optional; the Pyraminx supplies `Uv Lv Rv Bv`
+and one sequence for each of its 12 holds. Each move's `turnPadGroup` gives
 its row in the Lab, with its own label and styling.
+`interiorFaces` describes a fixed solid outside the movable-piece state. It blocks glow;
+`visibleInterior` also draws it and includes it in shading and reflections. The Pyraminx
+uses the tetrahedron enclosed by its four layer cuts.
 
 - **Outer turns never change the shape.**
 - **Outward-color rule:** an outer piece always shows the same color facing outward
@@ -75,6 +80,12 @@ codes select the X-Cube.
 - **A1** (the Axis Cube's, written only for positions turns can't reach): `A1:` followed
   by the slot pairs for its 26 slots. C1 and A1 require every slot to hold a piece in
   an orientation that fits that slot.
+
+- **P2**: 13 letters after `P2:`, ranking the 906,992,640 Pyraminx positions, including
+  its 12 holds (75,582,720 positions per hold). Its
+  check prime is 2,735,582,117, catching errors within six adjacent letters, any swap
+  of two letters, and all but about one in 2.74 billion other errors. P1 holds 14 slot
+  pairs for positions turns cannot reach.
 
 **A state code for another puzzle** follows the same principles as X2:
 

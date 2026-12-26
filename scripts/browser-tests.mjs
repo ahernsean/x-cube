@@ -31,9 +31,9 @@ import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
-import { placementChoices, placementDraft } from "../src/core/edit.ts";
-import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
+import { EDITOR_RULES, placementChoices, placementDraft } from "../src/core/edit.ts";
+import { parseAlg, turnsLike } from "../src/core/notation.ts";
+import { AXIS_CUBE, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
@@ -925,7 +925,9 @@ labTest("drawing: every puzzle in the picker draws its pieces in place", async (
     await play("R");
     drawn = await sweep3d();
     check(drawn.stickers > 0 && drawn.wrong.length === 0, `${id}: turned pieces match the model (${drawn.wrong.slice(0, 3).join("; ")})`);
-    await page.evaluate(() => window.xcubeProbe.faultSwap("UFR", "UFL"));
+    const visible = await page.evaluate(() => [...new Set(window.xcubeProbe.scan3d(6).map(hit => hit.slot))]);
+    assert.ok(visible.length >= 2, `${id}: at least two visible pieces can be swapped`);
+    await page.evaluate(([a, b]) => window.xcubeProbe.faultSwap(a, b), visible.slice(0, 2));
     const faulty = await sweep3d();
     check(faulty.wrong.length > 0, `${id}: the probe catches swapped pieces`);
     await page.evaluate(() => window.xcubeProbe.resync());
@@ -2186,6 +2188,7 @@ const homeSwipes = {
     ["UFL", "F", 40, 0, "U'"],
     ["F", "F", -40, 0, "E'"],
   ],
+  pyraminx: [["UL", 1, 60, 0, "U'"]],
   axis: [
     ["F", AXIS_GREEN, 5, 32, "M"],
     ["UFR", AXIS_PURPLE, 19, 26, "F"],
@@ -2199,6 +2202,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
+    pyraminx: { palette: "Y G R B", edit: true, solve: false, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -2224,7 +2228,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     const previous = id === "xcube" ? Math.max(12.5, priorRadius / Math.sin(halfAngle)) : priorRadius / Math.sin(halfAngle);
     const distance = await probe("cameraDistance");
     check(Number.isFinite(distance) && distance > 0, `${id}: camera distance ${distance.toFixed(2)}, previously ${previous.toFixed(2)}`);
-    for (const view of ["home", "front", "back", "left", "right", "top", "bottom"]) {
+    for (const view of ["home", ...PUZZLES.find(p => p.id === id).views.buttons.map(button => button.id)]) {
       await page.evaluate((name) => document.querySelector(`[data-view="${name}"]`).click(), view);
       await settle();
       check(!(await probe("pieceAtViewportEdge")), `${id}: the ${view} view fits inside the viewport`);
@@ -2249,7 +2253,8 @@ labTest("framing: corner-on pieces and glow fit at phone and wide sizes", async 
       check(!(await probe("pieceAtViewportEdge")), `${id}: corner-on pieces fit at ${viewport.width}px`);
       check(!(await probe("pieceAtViewportEdge", true)), `${id}: corner-on glow fits at ${viewport.width}px`);
       const size = await page.locator("#scene").evaluate((c) => ({ w: c.clientWidth, h: c.clientHeight }));
-      const radius = id === "xcube" ? Math.sqrt(10.75) : Math.sqrt(6.75);
+      const definition = PUZZLES.find(p => p.id === id);
+      const radius = Math.max(...definition.pieces.flatMap(piece => piece.faces.flatMap(face => face.vertices.map(v => Math.hypot(...v.map((x,i) => x + definition.slotPos[piece.home][i]))))));
       const focal = size.h / 2 / Math.tan(35 * Math.PI / 360);
       const expected = radius / Math.sin(Math.atan((Math.min(size.w, size.h) / 2 - 20) / focal));
       const actual = await probe("cameraDistance");
@@ -2329,7 +2334,7 @@ labTest("gestures: edge labels tap to look and pass drags to the puzzle", async 
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("busy: a puzzle switch shows a notice that waits before showing and goes once drawn", async ({ page, check, settle }) => {
-  for (const id of ["axis", "cube3", "xcube"]) {
+  for (const id of ["axis", "cube3", "xcube", "pyraminx"]) {
     const at = await page.evaluate((id) => {
       const picker = document.getElementById("puzzle-picker");
       picker.value = id;
@@ -2338,7 +2343,7 @@ labTest("busy: a puzzle switch shows a notice that waits before showing and goes
       const style = getComputedStyle(pill);
       return { on: pill.classList.contains("on") && !pill.hidden, text: pill.textContent, opacity: style.opacity, delay: style.transitionDelay };
     }, id);
-    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube" }[id];
+    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube", pyraminx: "Pyraminx" }[id];
     check(at.on && at.text === `Loading the ${name}…`, `${id}: the notice is on while the switch is drawn ("${at.text}")`);
     check(at.opacity === "0" && at.delay === "0.25s", `${id}: it starts transparent and fades in only after 250 ms (opacity ${at.opacity}, delay ${at.delay})`);
     await settle();
@@ -2524,16 +2529,19 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id); await settle();
     const distance = await probe("cameraDistance"), startView = await probe("view"), state = await probe("state");
-    const flat = await probe("flatFace", "U");
+    const hasFlat = PUZZLES.find(p => p.id === id).flatView;
+    const flat = hasFlat ? await probe("flatFace", "U") : null;
     await zoomGesture(page, [[-20, 0], [20, 0]], [[0, -40], [0, 40]], true); await settle();
     check(Math.abs(await probe("viewZoom") - 2) < 0.02 && moved(startView, await probe("view")), `${id}: one gesture spins and zooms`);
     check(await probe("turns") === "" && await probe("state") === state && await probe("cameraDistance") === distance, `${id}: lifting one finger makes no turn and leaves camera distance alone`);
-    check(JSON.stringify(await probe("flatFace", "U")) === JSON.stringify(flat), `${id}: zoom leaves the flat view unchanged`);
+    if (hasFlat) check(JSON.stringify(await probe("flatFace", "U")) === JSON.stringify(flat), `${id}: zoom leaves the flat view unchanged`);
     check(!(await page.$eval("#zoom-reset", e => e.hidden)), `${id}: reset appears when zoomed`);
     await page.evaluate(() => document.querySelector('[data-view="home"]').click()); await settle();
     check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: Home keeps zoom`);
-    await page.evaluate(() => document.getElementById("compass-4").click()); await settle();
-    check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: an edge label keeps zoom`);
+    if (PUZZLES.find(p => p.id === id).edgeLabels) {
+      await page.evaluate(() => document.getElementById("compass-4").click()); await settle();
+      check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: an edge label keeps zoom`);
+    }
     const saved = await probe("debugInfo");
     await page.click("#zoom-reset"); await settle();
     check(await probe("viewZoom") === 1 && await page.$eval("#zoom-reset", e => e.hidden), `${id}: reset returns to the fit and hides`);
@@ -2646,14 +2654,36 @@ labTest("gestures: swipes turn the layer under the finger, and a double tap undo
     for (const [slot, face, dx, dy, move] of homeSwipes[puzzle]) {
       const at = await probe("sticker", slot, face);
       await swipe(at, dx, dy);
-      const turns = await probe("turns");
-      check(turns === move && await probe("state") !== before, `${puzzle}: the swipe turns ${move} (got "${turns}")`);
+      const turns = await probe("turns"), actual = decodeState(await probe("state"));
+      const expected = decodeState(before);
+      applyTurns(expected, parseAlg(move, expected.puzzle));
+      check(turns === move && actual.equals(expected), `${puzzle}: the swipe turns exactly ${move} (got "${turns}")`);
       const tap = [["pointerdown", at.x, at.y], ["pointerup", at.x, at.y]];
       await gesture([...tap, ...tap]);
       check(await probe("state") === before && await probe("turns") === "", `${puzzle}: double tap undoes ${move}`);
     }
   }
 });
+
+labTest("gestures: three directions from one tip turn its tip or adjacent layers", async ({ page, check, probe, startFresh, swipe }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  for (const [dx, dy, move] of [[-60, 16, "u"], [60, 31, "L' Lv"], [-32, 54, "R Rv'"]]) {
+    await startFresh();
+    const before = decodeState(await probe("state"));
+    const at = await probe("sticker", "U.tip", 1);
+    const hit = await probe("at3d", at.x, at.y);
+    check(hit?.slot === "U.tip" && hit.sticker === 1, `${move}: the swipe starts on the same tip sticker`);
+    await swipe(at, dx, dy);
+    const actual = decodeState(await probe("state"));
+    applyTurns(before, parseAlg(move, before.puzzle));
+    const turns = await probe("turns");
+    check(turns === move && actual.equals(before), `the tip swipe turns exactly ${move} (got "${turns}")`);
+    if (move !== "u") {
+      const tip = await probe("spot", "U.tip");
+      check(Math.hypot(tip.x - at.x, tip.y - at.y) > 5, `${move}: the touched tip moves with the larger side`);
+    }
+  }
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 // The owner's 3x3x3 position, seen from the two views their iPad (27° above) and iPhone
 // (45° above) were on when swipes from the back of the top face went wrong.
@@ -2751,7 +2781,7 @@ labTest("gestures: a layer swipe stops a view turn and turns the intended layer"
     // the sticker under the touch before the pointer events reach it.
     const { turning, stopped, view } = await page.evaluate(([slot, face, dx, dy]) => {
       const p = window.xcubeProbe;
-      document.getElementById("compass-4").click();
+      document.querySelector('[data-view="front"]').click();
       const turning = p.viewTurn();
       const view = p.view();
       const at = p.sticker(slot, face);
@@ -2795,17 +2825,24 @@ labTest("gestures: dragging the background, or holding on the cube and then drag
   }
 });
 
-labTest("gestures: a sideways background drag keeps the puzzle's up direction fixed on screen", async ({ page, check, probe, startFresh, swipe }) => {
+labTest("gestures: a sideways background drag spins around up in the same direction", async ({ page, check, probe, startFresh, swipe }) => {
   for (const puzzle of PUZZLES) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await startFresh();
-    const up = puzzle.landmarkDirs[puzzle.grips[0].directions[0].direction];
+    const grip = puzzle.grips[0];
+    const up = grip.tumbleUp ?? puzzle.landmarkDirs[grip.directions[0].direction];
     const before = await probe("screenPoint", up);
     const view = await probe("view");
     await swipe(await backgroundPoint(page), 60, 0);
-    const after = await probe("screenPoint", up);
-    check(moved(view, await probe("view")), `${puzzle.id}: the sideways drag changes the view`);
-    check(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.01, `${puzzle.id}: the up landmark stays fixed on screen`);
+    const after = await probe("screenPoint", up), turned = await probe("view");
+    const alignment = await page.evaluate(({view, turned, up}) => {
+      const before = new THREE.Quaternion(...view), after = new THREE.Quaternion(...turned);
+      const relative = before.invert().multiply(after);
+      return new THREE.Vector3(relative.x, relative.y, relative.z).dot(new THREE.Vector3(...up).normalize());
+    }, {view, turned, up});
+    check(moved(view, turned), `${puzzle.id}: the sideways drag changes the view`);
+    check(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.01, `${puzzle.id}: the up axis stays fixed on screen`);
+    check(alignment > 0.01, `${puzzle.id}: the drag spins in the same direction around up (${alignment})`);
   }
 });
 
@@ -2833,20 +2870,31 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     check(sort(actual) === sort(expected), `${id}: buttons are exactly the offered turns (${actual.join(" ")})`);
     check(actual.join(" ") === (await probe("turnButtons")).join(" "), `${id}: buttons are in the definition's order (${actual.join(" ")})`);
     const groups = await readTurnPad(page);
-    const expectedGroups = id === "xcube"
-      ? [["Inner", "U D F B L R", ""], ["Outer", "f b l r u d", "f b l r u d"]]
-      : [["Faces", "U D F B L R", ""]];
-    expectedGroups.push(["Slices", "M E S", ""], ["Rotate", "x y z", ""]);
-    assert.deepEqual(groups, expectedGroups, `${id}: rows, buttons and dashed borders`);
-    const notes = await page.$$eval("#slice-turns .pad-note, #rotation-turns .pad-note", (els) => els.map((e) => e.textContent));
-    check(notes[0] === "M turns like L, E like D, S like F" && notes[1] === "x like R, y like U, z like F", `${id}: the notes say what each slice and rotation turns like (${notes.join(" / ")})`);
+    const definition = PUZZLES.find(p => p.id === id);
+    const expectedGroups = [];
+    for (const name of definition.turnButtons) {
+      const move = definition.moves.find(m => m.name === name), group = move.turnPadGroup;
+      let row = expectedGroups.find(r => r.id === group.id);
+      if (!row) expectedGroups.push(row = {id: group.id, label: group.label, names: [], dashed: []});
+      row.names.push(name); if (group.refusable) row.dashed.push(name);
+    }
+    const expectedRows = expectedGroups.map(r => [r.label, r.names.join(" "), r.dashed.join(" ")]);
+    assert.deepEqual(groups, expectedRows, `${id}: rows, buttons and dashed borders`);
+    const notes = await page.$$eval("#turn-pad .pad-note", (els) => els.map((e) => e.textContent));
+    const expectedNotes = expectedGroups.flatMap(({id: group}) => {
+      const style = definition.moves.find(m => m.turnPadGroup.id === group).turnPadGroup;
+      if (!style.axisMark) return [];
+      const pairs = turnsLike(definition, group);
+      return pairs.length ? [pairs.map(([name, like], i) => `${name} ${style.axisMark === "slice" && i === 0 ? "turns like" : "like"} ${like}`).join(", ")] : [];
+    });
+    check(JSON.stringify(notes) === JSON.stringify(expectedNotes), `${id}: the notes say what the marked turns turn like (${notes.join(" / ")})`);
     check(sort(new Set(help)) === sort(expected), `${id}: notation help names the same offered turns`);
     check(sort(shuffle) === sort(offered.filter((move) => move.kind !== "rotation").map((move) => move.name)), `${id}: shuffle chooses the same offered layers, excluding rotations`);
     const marks = await page.$$eval("[data-move]", (buttons) => buttons.map((b) => ({ name: b.dataset.move, axis: b.dataset.axis, kind: b.dataset.kind })));
     check(offered.every((move) => {
       const mark = marks.find((entry) => entry.name === move.name);
-      const marked = move.kind === "slice" || move.kind === "rotation";
-      return marked ? mark?.axis === String(move.axis) && mark.kind === move.kind : mark?.axis === undefined;
+      const style = definition.moves.find(m => m.name === move.name).turnPadGroup;
+      return style.axisMark ? mark?.axis === String(move.axis) && mark.kind === style.axisMark : mark?.axis === undefined;
     }), `${id}: every slice and rotation mark follows its defined axis`);
     const saved = await probe("debugInfo");
     for (const move of offered) {
@@ -2873,6 +2921,22 @@ labTest("turn buttons: every puzzle offers and turns exactly its defined moves",
     check(shuffled.length === 30 && shuffled.every((turn) => shuffle.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
   }
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("turn buttons: the Pyraminx rotations turn and fit on a phone", async ({page, check, probe, settle}) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  await page.click('[data-tab="turn"]');
+  const rows = await readTurnPad(page), help = (await probe("notationRows")).join(" ");
+  check(JSON.stringify(rows) === JSON.stringify([["Layers","U L R B",""],["Tips","u l r b",""],["Rotate","Uv Lv Rv Bv",""]]), "the three rows contain the offered turns");
+  check(["Uv", "Lv", "Rv", "Bv"].every(name => help.split(/\s+/).includes(name)), "notation help lists the rotations");
+  check(await page.locator("#turn-pad .pad-note").count() === 0, "diagonal rotation axes are not labeled as cube axes");
+  for (const move of ["Uv", "Lv", "Rv", "Bv"]) {
+    const before = decodeState(await probe("state"));
+    applyTurns(before, parseAlg(move, before.puzzle));
+    await page.locator(`[data-move="${move}"]`).click(); await settle();
+    check(decodeState(await probe("state")).equals(before), `${move} rotates the whole puzzle`);
+  }
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the rotation buttons fit at 390 px");
+}, {url:hostedUrl, context:{viewport:{width:390,height:844},hasTouch:true}});
 
 labTest("turn buttons: named groups appear in order with their own styling", async ({ page, probe, settle }) => {
   await page.click('[data-tab="turn"]');
@@ -3227,6 +3291,7 @@ labTest("edge labels: each listed puzzle keeps its labels and a definition can h
     await page.selectOption("#puzzle-picker", id);
     // The first draw for the selected puzzle updates the labels and clears the busy notice.
     await page.locator("#busy").waitFor({ state: "hidden" });
+    if (!PUZZLES.find(p => p.id === id).edgeLabels) { assert.equal(await labels.count(), 0); continue; }
     assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Right", "Left", "Up", "Down", "Front", "Back"]);
     const names = await labels.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     for (const [i, face] of [..."RLUDFB"].entries()) {
@@ -3693,6 +3758,81 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
 }
 
 // ---- Volume shading.
+
+labTest("shading: a paused turn shades obstructed plastic more than exposed plastic", async ({ page, check, probe, flip }) => {
+  // The reported Pyraminx position and view, with U part-way through its turn.
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 2.5055227300286766,
+    pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: 0.45 }, queue: [], playing: false, playingBack: false },
+  }));
+  const surfaces = await page.evaluate(() => {
+    const r = document.getElementById("scene").getBoundingClientRect();
+    return [[74, 96], [140, 70]].map(([x, y]) => window.xcubeProbe.at3d(r.left + (x + .5) * r.width / 192, r.top + (y + .5) * r.height / 192));
+  });
+  const shaded = await probe("drawnLight", false);
+  await flip("shade", false);
+  const plain = await probe("drawnLight", false);
+  const mean = (frame, x, y) => {
+    let sum = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) sum += frame[(191 - y - dy) * 192 + x + dx];
+    return sum / 75;
+  };
+  const gap = mean(shaded, 74, 96), open = mean(shaded, 140, 70);
+  check(surfaces.every(surface => surface?.plastic), "both samples are on the puzzle's plastic");
+  // The Pyraminx's short shading reach darkens narrow seams most and this wider recess less.
+  check(mean(plain, 74, 96) - gap > 5,
+    `the recessed plastic darkens when neighboring pieces block the room (${mean(plain, 74, 96).toFixed(1)} → ${gap.toFixed(1)})`);
+  check(open > 40 && Math.abs(mean(plain, 140, 70) - open) < 3,
+    `the exposed plastic stays bright (${mean(plain, 140, 70).toFixed(1)} → ${open.toFixed(1)})`);
+}, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
+
+labTest("drawing: the middle of the puzzle closes a gap during a turn", async ({ page, check, probe }) => {
+  await probe("restoreDebug", JSON.stringify({
+    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    view: [0.45256398989872304, 0.5286643654309237, 0, 0.7181224295135665], zoom: 1,
+    pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: .5 }, queue: [], playing: false, playingBack: false },
+  }));
+  const hit = await page.evaluate(() => {
+    const [x, y] = window.xcubeProbe.screenPoint([.0072, -.0061, .2999]);
+    const r = document.getElementById("scene").getBoundingClientRect();
+    return { drawn: window.xcubeProbe.at3d(r.left + x, r.top + y), picked: window.xcubeProbe.pick3d(r.left + x, r.top + y) };
+  });
+  check(hit.drawn?.plastic, `the sightline reaches plastic, not the background (${JSON.stringify(hit)})`);
+}, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
+
+labTest("drawing: the fixed interior follows whole-puzzle and complementary turns", async ({ check, probe }) => {
+  const base = { lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 1 };
+  const before = "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa";
+  for (const [turns, turnGroups, turn, complement, rotates] of [
+    ["U", undefined, "U", false, false],
+    ["Uv", undefined, "Uv", false, true],
+    ["U Uv'", [[0, 2]], "U", true, true],
+  ]) {
+    await probe("restoreDebug", JSON.stringify({ ...base, turns, turnGroups, cursor: complement ? 2 : 1,
+      pausedTurn: { current: { before, turn, forward: true, complement, progress: .5 }, queue: [], playing: false, playingBack: false } }));
+    const q = await probe("interiorPose"), angle = 2 * Math.acos(Math.min(1, Math.abs(q[3])));
+    check(Math.abs(angle - (rotates ? Math.PI / 3 : 0)) < 1e-5,
+      `${turns}: the interior ${rotates ? "turns with the whole puzzle" : "stays fixed"} (${angle})`);
+  }
+}, { url: hostedUrl, motion: true });
+
+labTest("shading: the volume does not darken an exposed tip at its boundary", async ({ page, check, probe, flip, settle }) => {
+  await page.selectOption("#puzzle-picker", PYRAMINX.id);
+  await settle();
+  // Two points along the same green tip sticker, away from its cut edges.
+  const tip = PYRAMINX.pieces.find(piece => piece.name === "U.tip");
+  const vertices = tip.faces.find(face => face.sticker?.index === 1).vertices.map(vertex => vertex.map((x, i) => x + PYRAMINX.slotPos[tip.home][i]));
+  const center = vertices[0].map((_, i) => vertices.reduce((sum, vertex) => sum + vertex[i], 0) / vertices.length);
+  const point = vertices.reduce((a, b) => Math.hypot(...a) > Math.hypot(...b) ? a : b);
+  const points = [0, 0.82].map(t => center.map((x, i) => x * (1 - t) + point[i] * t));
+  const shaded = await probe("drawnLightAt", points);
+  await flip("shade", false);
+  await settle();
+  const plain = await probe("drawnLightAt", points);
+  check(shaded.every((value, i) => plain[i] > 0 && value / plain[i] > 0.9),
+    `the exposed tip stays nearly as bright with shading on (${JSON.stringify({shaded, plain})})`);
+});
 
 labTest("shading: the shadow fades across a sticker beside a taller extension", async ({ page, check, probe, flip, settle, play }) => {
   await play("R");
@@ -4500,6 +4640,55 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
 
 // ---- Piece placement editing.
 
+labTest("edit: a visible placement can be selected and matched", async ({ page, check, probe, settle, gesture }) => {
+  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements")) {
+    await page.selectOption("#puzzle-picker", puzzle.id);
+    await settle();
+    await page.click("#edit-start");
+    await settle();
+    await page.locator("#scene").scrollIntoViewIfNeeded();
+    let selected = null;
+    for (const piece of puzzle.pieces) {
+      const point = await probe("placementSpot", puzzle.slotName(piece.home));
+      if (!point) continue;
+      await gesture([["pointerdown", point.x, point.y], ["pointerup", point.x, point.y]]);
+      const info = JSON.parse(await probe("debugInfo"));
+      if (info.edit?.spot === piece.home) { selected = piece.home; break; }
+    }
+    check(selected !== null, `${puzzle.id}: a visible piece can be selected`);
+    if (selected !== null) {
+      await page.locator("#placement-list [data-piece]").first().click();
+      const info = JSON.parse(await probe("debugInfo"));
+      check(info.edit.placement.choices.length === 1, `${puzzle.id}: a piece can be matched`);
+    }
+    await page.click("#edit-cancel");
+    await settle();
+  }
+});
+
+labTest("edit: duplicate placements draw with shading", async ({ page, check, probe, settle }) => {
+  for (const puzzle of [AXIS_CUBE, PYRAMINX]) {
+    await page.selectOption("#puzzle-picker", puzzle.id);
+    await settle();
+    const draft = placementDraft(State.solved(puzzle));
+    const piece = puzzle.pieces.find(piece => piece.kind === "edge");
+    const choices = puzzle.slotPos.flatMap((_, slot) => {
+      const choice = placementChoices(draft, slot).available.find(choice => choice.id === piece.id);
+      return choice ? [[slot, choice.id, choice.ori]] : [];
+    }).slice(0, 2);
+    assert.equal(choices.length, 2);
+    const before = JSON.parse(await probe("debugInfo"));
+    await probe("restoreDebug", JSON.stringify({ ...before, edit: { shape: before.current, placement: { choices }, spot: null } }));
+    await settle();
+    const restored = JSON.parse(await probe("debugInfo"));
+    check(restored.edit?.placement?.choices?.length === 2 && restored.edit.placement.choices.every(row => row[1] === piece.id),
+      `${puzzle.id}: both copies of the piece are restored`);
+    check((await probe("drawnLight", false)).some(value => value > 0), `${puzzle.id}: both copies draw with shading`);
+    await page.click("#edit-cancel");
+    await settle();
+  }
+}, { url: hostedUrl });
+
 labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and restores an A1 draft", async ({ page, check, probe, settle, gesture }) => {
   const puzzle = AXIS_CUBE;
   const target = State.solved(puzzle);
@@ -5127,6 +5316,49 @@ labTest("info: debug info records the last taps, and those from before a reload"
   check(before.filter((t) => t.e === "click" && t.on.endsWith("#info-btn")).map((t) => t.info).join() === "true,false",
     `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
 });
+
+labTest("info: debug info restores a paused turn and its remaining playback", async ({ page, check, probe, settle }) => {
+  const pause = async () => {
+    await page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done > .12 && t.done < .85; }, null, { timeout: 15000 });
+    await page.evaluate(() => {
+      const c = document.getElementById("scene"), r = c.getBoundingClientRect();
+      for (const type of ["pointerdown", "pointerup"]) c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: r.left + 25, clientY: r.bottom - 25, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+    });
+  };
+  await page.$eval("#speed", el => { el.value = "20"; el.dispatchEvent(new Event("input")); });
+  for (const [id, turns, groups, direction] of [
+    ["cube3", "R U", undefined, "forward"],
+    ["pyraminx", "U R", undefined, "backward"],
+    ["pyraminx", "U Uv' R", [[0, 2]], "forward"],
+  ]) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    const base = JSON.parse(await probe("debugInfo"));
+    const cursor = direction === "backward" ? 2 : 0;
+    await probe("restoreDebug", JSON.stringify({ ...base, turns, turnGroups: groups, cursor }));
+    await settle();
+    await page.evaluate(id => document.getElementById(id).click(), direction === "backward" ? "rewind" : "last");
+    await pause();
+    const saved = await probe("debugInfo"), dump = JSON.parse(saved);
+    const pose = await probe("turnPose"), before = await probe("turning");
+    check(before.paused && dump.pausedTurn?.current?.progress > 0 && dump.pausedTurn.queue.length === 1,
+      `${id} ${direction}: the pause records the displayed turn and queued turn`);
+    await probe("restoreDebug", JSON.stringify({ ...dump, pausedTurn: undefined }));
+    await probe("restoreDebug", saved);
+    const restored = await probe("turning"), again = JSON.parse(await probe("debugInfo"));
+    check(restored.paused && JSON.stringify(await probe("turnPose")) === JSON.stringify(pose) &&
+      JSON.stringify(again.pausedTurn) === JSON.stringify(dump.pausedTurn),
+      `${id} ${direction}: restoring the dump reproduces the exact paused pose and playback`);
+    await page.evaluate(() => {
+      const c = document.getElementById("scene"), r = c.getBoundingClientRect();
+      for (const type of ["pointerdown", "pointerup"]) c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: r.left + 25, clientY: r.bottom - 25, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    const finished = JSON.parse(await probe("debugInfo"));
+    check(finished.cursor === (direction === "backward" ? 0 : (groups ? 3 : 2)) && !finished.pausedTurn,
+      `${id} ${direction}: playback continues through the remaining turn`);
+  }
+}, { motion: true, url: hostedUrl });
 
 labTest("info: debug info put back gives the same debug info, on every puzzle", async ({ page, check, probe, settle, play }) => {
   // Debug info is a restart dump: copied (A), put back, and copied again (B), A equals B, but
@@ -6145,7 +6377,7 @@ labTest("status chip: shows solved, in shape, tipped and out of shape for the pu
       solved: s.dataset.solved === "true",
     };
   });
-  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape" };
+  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape", pyraminx: null };
   for (const puzzle of await puzzleIds(page)) {
     const name = shapes[puzzle];
     await page.selectOption("#puzzle-picker", puzzle);
@@ -6168,7 +6400,8 @@ labTest("status chip: shows solved, in shape, tipped and out of shape for the pu
       ? home.label === name && home.title === `In the ${name}` && home.good && home.shape === "in"
       : home.label === null && home.shape === undefined), `${puzzle}: an unsolved puzzle in its home orientation shows its shape only if it can change`);
 
-    await play("x");
+    const rotation = PUZZLES.find(p => p.id === puzzle).moves.find(m => m.kind === "rotation");
+    if (rotation) await play(rotation.name);
     const tipped = await chip();
     check(!tipped.solved && (name
       ? tipped.label === name && tipped.title === `In the ${name}, tipped` && tipped.good && tipped.shape === "tipped"
@@ -7598,6 +7831,11 @@ labTest("guide: a tap on the 3D view pauses the turns playing at once, another g
   const still = await probe("turning");
   const pill = await page.$eval("#paused", (e) => !e.hidden);
   check(paused.paused && paused.done > 0 && paused.done < 1 && still.done === paused.done && pill, `a tap pauses the turn part-way, and it stays there (${JSON.stringify({ paused, still, pill })})`);
+  const saved = await probe("debugInfo"), pose = await probe("turnPose");
+  await probe("restoreDebug", saved);
+  await page.waitForFunction(() => !window.xcubeProbe.planRunning(), null, { timeout: 30000 });
+  check((await probe("turning")).paused && JSON.stringify(await probe("turnPose")) === JSON.stringify(pose),
+    "debug info restores the paused frame while restoring the solve");
   await tapScene();
   const going = await probe("turning");
   await page.waitForTimeout(600);
@@ -8062,3 +8300,179 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
     check(after.dialog && after.backdrop && after.solving, `only its buttons answer it: Keep solving closes it (${JSON.stringify(after)})`);
   }, { context: { viewport } });
 }
+
+labTest("gestures: a swipe on the other side of a cut moves the touched side", async ({ page, check, probe, startFresh, gesture, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await startFresh();
+  const snapshot = async () => { const d = JSON.parse(await probe("debugInfo")); return {base:d.base, current:d.current, turns:d.turns, cursor:d.cursor, view:d.view, zoom:d.zoom, turnGroups:d.turnGroups ?? null, turnBranches:d.turnBranches ?? null, hold:await page.locator("#hold").textContent()}; };
+  const initial = await snapshot(), expected = decodeState(initial.current);
+  const at = await probe("sticker", "L.axial", 1), top = await probe("sticker", "U.tip", 1);
+  const hit = await probe("at3d", at.x, at.y);
+  check(hit?.slot === "L.axial" && hit.color === "G", "the swipe starts on the bottom axial's visible sticker");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x + 30, at.y]], false);
+  const during = await probe("sticker", "L.axial", 1), stillTop = await probe("sticker", "U.tip", 1);
+  check(during.x > at.x + 10, "the touched sticker follows the finger during the swipe");
+  check(Math.hypot(stillTop.x - top.x, stillTop.y - top.y) < 0.5, "the opposite tip stays still during the swipe");
+  await gesture([["pointermove", at.x + 65, at.y], ["pointerup", at.x + 65, at.y]]); await settle();
+  const afterTop = await probe("sticker", "U.tip", 1);
+  applyTurns(expected, parseAlg("U Uv'", expected.puzzle));
+  check(await probe("turns") === "U Uv'" && decodeState(await probe("state")).equals(expected), "the inverse layer and whole-puzzle rotation record the position");
+  check(Math.hypot(afterTop.x - top.x, afterTop.y - top.y) < 0.5, "the settled view keeps the opposite tip still");
+  const changed = await snapshot(), saved = await probe("debugInfo"), hold = changed.hold;
+  check(hold.includes("yellow bottom, blue front"), `the Hold line follows the rotation (got ${hold})`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the Hold line fits at 390 px");
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "one undo restores the entire saved state and turn list");
+  await page.click("#fwd"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(changed), "redo repeats both turns as one operation");
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undo after redo restores the entire saved state");
+  await probe("restoreDebug", saved); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(changed), "debug info restores both turns as one operation");
+  await page.evaluate(() => { document.querySelector("#undo").click(); document.querySelector('[data-move="u"]').click(); }); await settle();
+  const flushed = await snapshot(), tipTurn = decodeState(initial.current);
+  applyTurns(tipTurn, parseAlg("u", tipTurn.puzzle));
+  check(decodeState(flushed.current).equals(tipTurn) && flushed.hold === initial.hold && JSON.stringify(flushed.view) === JSON.stringify(initial.view), "a turn arriving during undo starts from the restored position");
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undoing that turn restores the original saved state");
+  await probe("restoreDebug", saved); await settle();
+  await page.evaluate(() => { document.querySelector("#alg-edit").click(); document.querySelector("#load").click(); }); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(changed), "editing an unchanged turn list keeps the grouped operation");
+  await page.click("#back"); await settle();
+  const back = await snapshot();
+  check(back.current === initial.current && back.hold === initial.hold && JSON.stringify(back.view) === JSON.stringify(initial.view), "backward playback restores the original state and hold");
+  await page.click("#fwd"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(changed), "forward playback repeats the whole operation");
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undo after forward playback restores the entire saved state");
+  await probe("restoreDebug", saved); await settle();
+  await probe("saveSession"); await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  await page.click("#resume-yes"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(changed), "reload restores the position and the grouped undo step");
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undo after a reload restores the entire saved state");
+  await probe("restoreDebug", saved); await settle();
+  const draft = JSON.parse(await probe("debugInfo"));
+  draft.edit = {shape: draft.current, placement: {position: draft.current}, spot: null};
+  await probe("restoreDebug", JSON.stringify(draft)); await settle();
+  check(await page.locator("#edit-done").isEnabled(), "the rotated placement is complete");
+  await page.click("#edit-done"); await settle();
+  check(await page.locator("#hold").textContent() === hold, "finishing a rotated placement keeps the hold");
+  const futureDump = {...JSON.parse(saved), base:initial.base, turns:"U Uv' L", cursor:0, view:initial.view, turnGroups:[[0,2]]};
+  await probe("restoreDebug", JSON.stringify(futureDump)); await settle();
+  const future = await snapshot(), point = await probe("sticker", "L.axial", 1);
+  await gesture([["pointerdown",point.x,point.y],["pointermove",point.x+65,point.y],["pointerup",point.x+65,point.y]]); await settle();
+  const branch = await snapshot(), branchDump = await probe("debugInfo");
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(future), "undo restores a replaced future turn list and its grouped operation");
+  await page.click("#fwd"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(branch), "redo repeats the swipe instead of the restored future");
+  await probe("restoreDebug", branchDump); await settle();
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(future), "debug restore preserves the future list needed by undo");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("gestures: undo animates the side that was swiped", async ({page, check, probe, startFresh, gesture, settle}) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await startFresh();
+  const at = await probe("sticker", "L.axial", 1), top = await probe("sticker", "U.tip", 1), initial = await probe("state");
+  const axialId = PYRAMINX.pieces.find(p => p.name === "L.axial").id;
+  await gesture([["pointerdown",at.x,at.y],["pointermove",at.x+65,at.y],["pointerup",at.x+65,at.y]]); await settle();
+  const state = decodeState(await probe("state"));
+  const turnedSlot = PYRAMINX.slotName([...state.occ].indexOf(axialId));
+  const turned = await probe("sticker", turnedSlot, 1);
+  await page.evaluate(() => { const slider = document.querySelector("#speed"); slider.value = "0"; slider.dispatchEvent(new Event("input", {bubbles:true})); });
+  await page.click("#undo");
+  await page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done !== null && t.done > 0.15 && t.done < 0.8; }, null, {timeout:10000});
+  const moving = await page.evaluate(() => ({sticker:window.xcubeProbe.sticker("L.axial",1), top:window.xcubeProbe.sticker("U.tip",1)}));
+  check(Math.hypot(moving.top.x-top.x,moving.top.y-top.y)<0.5, "the opposite tip remains still while undo plays");
+  check(Math.hypot(moving.sticker.x-turned.x,moving.sticker.y-turned.y)>1, "undo moves the side originally dragged");
+  await settle(30000);
+  const after = await probe("sticker", "L.axial", 1);
+  check(await probe("state") === initial && Math.hypot(after.x-at.x,after.y-at.y)<0.5, "undo restores the original state and drawing");
+}, {url:hostedUrl, motion:true, context:{viewport:{width:390,height:844},hasTouch:true}});
+
+labTest("gestures: cancelling a complementary swipe restores the view and position", async ({ page, check, probe, startFresh, gesture, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await startFresh();
+  const state = await probe("state"), view = await probe("view"), hold = await page.locator("#hold").textContent();
+  const at = await probe("sticker", "L.axial", 1), top = await probe("sticker", "U.tip", 1);
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x + 30, at.y]], false);
+  await gesture([["pointercancel", at.x + 30, at.y]]); await settle();
+  const after = await probe("sticker", "L.axial", 1), afterTop = await probe("sticker", "U.tip", 1), afterView = await probe("view");
+  check(await probe("state") === state && await probe("turns") === "", "cancelling records no turn");
+  check(Math.hypot(after.x-at.x, after.y-at.y) < 0.5 && Math.hypot(afterTop.x-top.x, afterTop.y-top.y) < 0.5, "both sides return to their original screen positions");
+  check(view.every((v, i) => Math.abs(v-afterView[i]) < 1e-8) && await page.locator("#hold").textContent() === hold, "cancelling leaves the view and Hold line unchanged");
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
+labTest("gestures: the reported yellow sticker swipe keeps the green tip still", async ({ page, check, probe, settle, gesture }) => {
+  await probe("restoreDebug", JSON.stringify({lab:"x-cube debug 1",base:"P2:LOMG QAED GHHJ E",turns:"",cursor:0,view:[0.26169,0.18241,-0.24436,-0.91572],zoom:1})); await settle();
+  const snapshot = async () => { const d = JSON.parse(await probe("debugInfo")); return {base:d.base,current:d.current,turns:d.turns,cursor:d.cursor,view:d.view,hold:await page.locator("#hold").textContent()}; };
+  const initial = await snapshot();
+  const at = await probe("sticker", "UB", 0), top = await probe("sticker", "R.tip", 1);
+  const hit = await probe("at3d", at.x, at.y);
+  check(hit?.slot === "UB" && hit.color === "Y", "the restored position has the touched yellow sticker");
+  await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x + 30, at.y + 35]], false);
+  const during = await probe("sticker", "UB", 0), tipDuring = await probe("sticker", "R.tip", 1);
+  check((during.x - at.x) * 30 + (during.y - at.y) * 35 > 200, "the yellow sticker follows the down-right drag");
+  check(Math.hypot(tipDuring.x - top.x, tipDuring.y - top.y) < 0.5, "the green tip stays still during the drag");
+  await gesture([["pointermove", at.x + 60, at.y + 70], ["pointerup", at.x + 60, at.y + 70]]); await settle();
+  const tipAfter = await probe("sticker", "R.tip", 1);
+  check(await probe("turns") === "R' Rv" && Math.hypot(tipAfter.x - top.x, tipAfter.y - top.y) < 0.5, "the layer and rotation are recorded without moving the green tip");
+  const changed = await snapshot();
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "one undo restores the reported unsolved position and view");
+  await page.click("#fwd"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(changed), "redo restores the same reported-position turn");
+  await page.click("#undo"); await settle();
+  check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undo after redo restores the reported position again");
+}, { url: hostedUrl, context: { viewport: { width: 440, height: 764 }, hasTouch: true } });
+
+labTest("undo: a turn restores a replaced future list on every puzzle", async ({page, check, probe, startFresh, settle}) => {
+  for (const puzzle of await puzzleIds(page)) {
+    await page.selectOption("#puzzle-picker", puzzle); await startFresh();
+    const dump = JSON.parse(await probe("debugInfo"));
+    await probe("restoreDebug", JSON.stringify({...dump, turns:"U R", cursor:0})); await settle();
+    const snap = async () => { const d=JSON.parse(await probe("debugInfo")); return {base:d.base,current:d.current,turns:d.turns,cursor:d.cursor,view:d.view,turnGroups:d.turnGroups??null,turnBranches:d.turnBranches??null}; };
+    const before = await snap();
+    await page.evaluate(() => document.querySelector('[data-move="L"]').click()); await settle();
+    const changed = await snap(), saved = await probe("debugInfo");
+    await page.click("#undo"); await settle();
+    check(JSON.stringify(await snap()) === JSON.stringify(before), `${puzzle}: undo restores the replaced future list`);
+    await page.click("#fwd"); await settle();
+    check(JSON.stringify(await snap()) === JSON.stringify(changed), `${puzzle}: redo repeats the new turn`);
+    await probe("restoreDebug", saved); await settle();
+    await page.click("#undo"); await settle();
+    check(JSON.stringify(await snap()) === JSON.stringify(before), `${puzzle}: undo after restore recovers the future list`);
+  }
+  // A replaced future may itself contain a replaced future.
+  await page.selectOption("#puzzle-picker", "cube3"); await startFresh();
+  const base = JSON.parse(await probe("debugInfo"));
+  await probe("restoreDebug", JSON.stringify({...base, turns:"U R", cursor:0})); await settle();
+  await page.evaluate(() => document.querySelector('[data-move="L"]').click()); await settle();
+  await page.click("#back"); await settle();
+  const firstBranch = JSON.parse(await probe("debugInfo"));
+  await page.evaluate(() => document.querySelector('[data-move="F"]').click()); await settle();
+  const nested = await probe("debugInfo");
+  await probe("restoreDebug", nested); await settle();
+  await page.click("#undo"); await settle();
+  let d = JSON.parse(await probe("debugInfo"));
+  check(d.current === firstBranch.current && d.turns === firstBranch.turns && d.cursor === firstBranch.cursor && JSON.stringify(d.turnBranches) === JSON.stringify(firstBranch.turnBranches), "undo restores a nested future branch after debug restore");
+  await page.click("#last"); await settle();
+  await page.click("#undo"); await settle();
+  d = JSON.parse(await probe("debugInfo"));
+  check(d.turns === "U R" && d.cursor === 0 && d.current === base.current, "undoing that restored turn recovers its own future list");
+}, {url:hostedUrl, context:{viewport:{width:390,height:844},hasTouch:true}});
+
+labTest("undo: a grouped cut on a cube restores the saved state", async ({page, check, probe, startFresh, settle}) => {
+  await page.selectOption("#puzzle-picker", "cube3"); await startFresh();
+  const initial = JSON.parse(await probe("debugInfo"));
+  await probe("restoreDebug", JSON.stringify({...initial, turns:"R' x", cursor:0, turnGroups:[[0,2]]})); await settle();
+  await page.click("#fwd"); await settle();
+  check(await probe("turns") === "R' x", "one forward step plays both turns");
+  await page.click("#undo"); await settle();
+  const after = JSON.parse(await probe("debugInfo"));
+  check(after.current === initial.current && after.turns === initial.turns && JSON.stringify(after.view) === JSON.stringify(initial.view), "one undo restores the state, list and view");
+  await page.click("#fwd"); await settle();
+  check(await probe("turns") === "R' x", "redo repeats both turns together");
+  await page.click("#undo"); await settle();
+  check(await probe("state") === initial.current && await probe("turns") === initial.turns, "undo after redo again restores the cube");
+}, {url: hostedUrl, context: {viewport: {width:390,height:844}, hasTouch:true}});

@@ -49,3 +49,24 @@ export const CUBE_VIEWS: PuzzleViews = {
   ],
   faceDirs: DIRS,
 };
+
+/** Orient a puzzle direction toward the viewer with another direction pointing up. */
+function faceView(face: Vec3, up: Vec3): ViewOrientation {
+  const unit = (v: Vec3): Vec3 => { const n = Math.hypot(...v); return [v[0]/n, v[1]/n, v[2]/n]; };
+  const z = unit(face);
+  const x = unit([up[1]*z[2]-up[2]*z[1], up[2]*z[0]-up[0]*z[2], up[0]*z[1]-up[1]*z[0]]);
+  const y: Vec3 = [z[1]*x[2]-z[2]*x[1], z[2]*x[0]-z[0]*x[2], z[0]*x[1]-z[1]*x[0]];
+  const m = [x[0],x[1],x[2],y[0],y[1],y[2],z[0],z[1],z[2]];
+  const q = [Math.sqrt(Math.max(0,1+m[0]-m[4]-m[8]))/2, Math.sqrt(Math.max(0,1-m[0]+m[4]-m[8]))/2, Math.sqrt(Math.max(0,1-m[0]-m[4]+m[8]))/2, Math.sqrt(Math.max(0,1+m[0]+m[4]+m[8]))/2];
+  q[0] *= Math.sign(m[7]-m[5]) || 1; q[1] *= Math.sign(m[2]-m[6]) || 1; q[2] *= Math.sign(m[3]-m[1]) || 1;
+  return q as unknown as ViewOrientation;
+}
+
+export function tetrahedronViews(faces: readonly Vec3[], vertex: Vec3): PuzzleViews {
+  const toward: Vec3 = [0, 1, 2].map(i => faces[1][i] + 0.55 * faces[3][i]) as unknown as Vec3;
+  const home = faceView(toward, vertex);
+  return { home, faceDirs: faces, buttons: faces.map((face, i) => ({
+    id: ["bottom", "front", "right", "left"][i], label: ["Bottom", "Front", "Right", "Left"][i], face,
+    orientation: faceView(face, i === 0 ? faces[1] : vertex),
+  })) };
+}

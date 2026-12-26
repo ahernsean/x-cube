@@ -7,7 +7,8 @@ import { readFileSync, realpathSync, lstatSync } from "node:fs";
 import { effect, faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
-import { PIECES, NUM_SLOTS, PUZZLES, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { PIECES, NUM_SLOTS, PUZZLES, XCUBE, CUBE3, AXIS_CUBE, PYRAMINX, State, applyTurns } from "../src/core/puzzle.ts";
+import { METHODS } from "../src/core/solve.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
 
@@ -24,17 +25,20 @@ const xc = (...args: string[]) => {
 };
 
 test("effect: a center spin counts only when the turned faces look different", () => {
+  const expected = new Map([[XCUBE, []], [CUBE3, []], [AXIS_CUBE, ["U"]], [PYRAMINX, ["U.tip", "U.axial"]]]);
   for (const puzzle of PUZZLES) {
+    assert.ok(expected.has(puzzle), `${puzzle.name}: add its expected twists`);
     const solved = State.solved(puzzle);
     const turned = after("U", solved);
-    assert.deepEqual(effect(solved, turned).twisted, puzzle.gridFaces ? [] : ["U"], puzzle.name);
-    assert.deepEqual(effect(turned, solved).twisted, puzzle.gridFaces ? [] : ["U"], puzzle.name);
+    assert.deepEqual(effect(solved, turned).twisted, expected.get(puzzle), puzzle.name);
+    assert.deepEqual(effect(turned, solved).twisted, expected.get(puzzle), puzzle.name);
   }
 });
 
 test("cli: all commands return JSON for all puzzles", () => {
   for (const puzzle of PUZZLES) for (const command of ["show", "steps", "effect", "order", "encode", "solve"]) {
     const r = xc(command, "U", "--puzzle", puzzle.id);
+    if (command === "solve" && !METHODS.has(puzzle)) { assert.equal(r.status, 1); assert.equal(JSON.parse(r.out).ok, false); continue; }
     assert.equal(r.status, 0, r.err);
     const v = JSON.parse(r.out);
     assert.equal(v.ok, true); assert.equal(v.puzzle, puzzle.id); assert.equal(v.command, command);
@@ -78,7 +82,7 @@ test("cli: cycles, notation, steps, order and solve", () => {
   const steps = JSON.parse(xc("steps", "R f U").out).steps;
   assert.equal(steps.length, 2); assert.equal(steps[1].ok, false);
   assert.match(steps[1].error, /^turn 2 \(f\): .*6\/9/);
-  for (const puzzle of PUZZLES) assert.ok(JSON.parse(xc("solve", "R", "--puzzle", puzzle.id).out).steps.length);
+  for (const puzzle of METHODS.keys()) assert.ok(JSON.parse(xc("solve", "R", "--puzzle", puzzle.id).out).steps.length);
   assert.equal(JSON.parse(xc("solve", "").out).solved, true);
 });
 
@@ -142,6 +146,7 @@ test("shape: status lines and CLI encoding use the puzzle's shape rule", () => {
       outLine: "not solved",
       encodeTipped: "",
     },
+    pyraminx: {inShape: "U", homeLine: "not solved", tippedLine: "not solved", outLine: "not solved", encodeTipped: ""},
     axis: {
       inShape: "",
       code: "A2:PXEL HSEZ LDXC EMAC NUAM TJOW", // both opposite corners twisted in place
@@ -160,7 +165,8 @@ test("shape: status lines and CLI encoding use the puzzle's shape rule", () => {
       return st;
     };
     const home = sample.code ? decodeState(sample.code) : at(sample.inShape);
-    const tipped = at("x", home);
+    const rotation = puzzle.moves.find(m => m.kind === "rotation")?.name ?? "";
+    const tipped = at(rotation, home);
     const afterR = at("R");
     assert.ok(isHomeShape(home) && isInShape(home) && !isSolved(home), puzzle.name);
     assert.equal(isHomeShape(tipped), !puzzle.shape.changes, puzzle.name);
@@ -169,7 +175,7 @@ test("shape: status lines and CLI encoding use the puzzle's shape rule", () => {
     assert.equal(statusLine(home), sample.homeLine, puzzle.name);
     assert.equal(statusLine(tipped), sample.tippedLine, puzzle.name);
     assert.equal(statusLine(afterR), sample.outLine, puzzle.name);
-    const { status, out, err } = xc("encode", "x", "--state", encodeState(home));
+    const { status, out, err } = xc("encode", rotation, "--state", encodeState(home));
     assert.equal(status, 0, err);
     assert.equal(JSON.parse(out).code, encodeState(tipped), puzzle.name);
     if (puzzle.shape.changes) assert.equal(JSON.parse(out).homeShape, isHomeShape(tipped));

@@ -42,8 +42,7 @@ every operation, on every puzzle and device, including work that blocks the page
   nearest quarter turn on release. On every puzzle, starting a layer turn stops any view
   rotation in progress. If the system cancels the touch, the layer returns to where it
   started and no turn is recorded. Long press then drag, or drag the background, to
-  tumble the view. A sideways drag spins about the up landmark of the puzzle's first
-  grip (`landmarkDirs[grips[0].directions[0].direction]`). A vertical drag tilts about
+  tumble the view. A sideways drag spins about the first grip's `tumbleUp` direction, or its first landmark direction if no override is supplied. A vertical drag tilts about
   the screen's horizontal axis. Two fingers spin and pinch to zoom together; lifting one cannot make
   a layer turn or a tap. A double tap on the cube or background
   undoes the last turn. The Lab compares the swipe with the on-screen motion of the
@@ -53,10 +52,17 @@ every operation, on every puzzle and device, including work that blocks the page
   at the rate of the point's circle seen face-on, the same from the back of a face as the
   front. The layer is the smallest offered one on the chosen axis that holds the touched
   piece's spot (`swipeLayers`), including X-Cube extensions and their usual checks for a
-  complete layer.
+  complete layer. If no offered layer on an axis contains the touched spot, a swipe can
+  turn the complement of the nearest offered layer when a whole-puzzle rotation is named.
+  The touched side follows the finger. On release the inverse layer turn and matching
+  rotation are recorded as a single operation; undo, redo and playback move both together.
+  Undo restores the position, Hold line, turn list (including any future turns replaced
+  by the operation) and view. Forward one turn redoes the last undone operation; a new
+  turn or navigating elsewhere clears redo. Redo is kept for the current session.
   While turns play, a tap pauses them at once, the turn in progress stopped part-way
   (`pausedAt`, shown by a "Paused · tap to go on" pill over the view), and another tap
-  goes on from there. While paused, ■ lets the current turn finish and then stops playback.
+  goes on from there. Debug info keeps the paused frame and remaining playback, so putting
+  it back shows that same frame and another tap continues it. While paused, ■ lets the current turn finish and then stops playback.
   This helps if the physical puzzle jams during a step. While a solve step still has
   turns to make (`stepUnderway`), a swipe tumbles the view and a double tap undoes
   nothing, since a turn made there would leave the step. The ⓘ in the
@@ -225,3 +231,5 @@ every operation, on every puzzle and device, including work that blocks the page
   position by `test/algorithms.test.ts` and described in `ALGORITHMS.md`.
 - **Saved states:** stored in the artifact's shared database, collection `states`, with
   fields `name`, `code` (a state code), `note`, `savedAt`, `source` (`page` or `claude`).
+
+The Pyraminx has Layers, Tips and Rotate turn-pad rows. A tip swipe can turn the tip or the side of another vertex cut that contains it.

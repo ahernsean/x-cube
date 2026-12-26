@@ -540,9 +540,12 @@ vLocalPosition = (localFromModel * vec4(transformed, 1.0)).xyz;
 vLocalNormal = mat3(localFromModel) * normal;
 vLocalReceiver = localReflectionReceiver;
 `);
+      // Where volume shading is present, compose local reflections after it has
+      // dimmed the studio, so the reflected pieces keep their own colors.
+      const room = program.fragmentShader.includes("// volume-shaded-radiance") ? "// volume-shaded-radiance" : "#include <lights_fragment_maps>";
       program.fragmentShader = program.fragmentShader
         .replace("void main() {", (this.variant.faceLists ? "#define LOCAL_FACE_LISTS\n" : "") + this.variantShader() + "\nvoid main() {")
-        .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
+        .replace(room, `${room}
 #ifdef USE_CLEARCOAT
 vec4 local = vec4(0.0);
 if (${plastic

@@ -1,12 +1,13 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
+import { VERTICES, PYRAMINX_COLORS, PYRAMINX_FACES, PYRAMINX_INTERIOR, pyraminxPieceFaces } from "./pyraminx.ts";
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
-import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
-import { CUBE_VIEWS, type PuzzleViews } from "./views.ts";
+import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, type PositionRanking } from "./state-index.ts";
+import { CUBE_VIEWS, tetrahedronViews, type PuzzleViews } from "./views.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
 
@@ -265,6 +266,10 @@ export interface PieceLook {
   stickerRadius: number;
   /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
   volumeShadeStrength?: number;
+  /** Multiplies the shading field's cells along each side, for narrow seams (default 1). */
+  volumeDetail?: number;
+  /** Multiplies how far the shading looks for pieces that block the light (default 1). */
+  volumeReach?: number;
 }
 
 export interface GripDirection {
@@ -280,6 +285,12 @@ export interface GripQuestion extends GripDirection {
   position: string;
   /** Camera direction for the marked piece. */
   view: Vec3;
+}
+
+export interface PuzzleGrip {
+  directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]];
+  /** Direction pointing up for a sideways tumble, when the first Hold direction points elsewhere. */
+  tumbleUp?: Vec3;
 }
 
 export interface PuzzleDef<K extends string = string> {
@@ -306,7 +317,7 @@ export interface PuzzleDef<K extends string = string> {
   /** Directions identified by landmarks, indexed by grips and landmark(). */
   landmarkDirs: readonly Vec3[];
   /** Hold labels, with the first two directions used for Lost?'s questions. */
-  grips: readonly { directions: readonly [GripQuestion, GripQuestion, ...GripDirection[]] }[];
+  grips: readonly PuzzleGrip[];
   /** Look up the landmark at an index into landmarkDirs. */
   landmark(st: State, landmarkIndex: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
@@ -316,6 +327,11 @@ export interface PuzzleDef<K extends string = string> {
   pieces: readonly Piece<K>[];
   /** Fixed solid at the mechanism's center, omitted from the movable pieces; empty if none. */
   interiorFaces: readonly ShapeFace[];
+  /** Draw the fixed interior as well as using it for exposure. */
+  visibleInterior?: boolean;
+  /** Draw the fixed interior as a ball of this radius at the center (the core of the
+   * physical puzzle), in place of the interior's own solid. */
+  interiorBall?: number;
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -756,7 +772,70 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   scratchOri: new Uint8Array(CUBE3.numSlots),
 };
 
-export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE];
+// ---------------------------------------------------------------- the Pyraminx
+const vertexNames = ["U", "B", "L", "R"];
+const tetraSlots: SlotSpec[] = [
+  ...VERTICES.map((v, i) => ({pos: v.map(x => x * 3) as unknown as Vec3, home: true, kind: "tip", outward: null, name: `${vertexNames[i]}.tip`})),
+  ...VERTICES.map((pos, i) => ({pos, home: true, kind: "axial", outward: null, name: `${vertexNames[i]}.axial`})),
+  ...DIRS.map((v) => {
+    const pos = v.map(x => x * 2) as unknown as Vec3;
+    const names = VERTICES.flatMap((vertex, i) => vertex.reduce((sum, x, j) => sum + x * pos[j], 0) > 0 ? [vertexNames[i]] : []);
+    return {pos, home: true, kind: "edge", outward: null, name: names.join("")};
+  }),
+];
+const layerGroup: TurnPadGroup = { id: "layers", label: "Layers" };
+const tipGroup: TurnPadGroup = { id: "tips", label: "Tips" };
+const tetraMoves = [0, 2, 3, 1].flatMap((i): MoveSpec[] => {
+  const v = VERTICES[i], sign = v[0] as 1 | -1;
+  const axis = v.map(x => x * sign / Math.sqrt(3)) as unknown as Vec3;
+  return [
+    {name: vertexNames[i], kind: "inner", turnPadGroup: layerGroup, axis, order: 3, ccw: -sign as 1 | -1, layer: c => c * sign > 0.5, layerOrder: 0, description: "The two layers at a vertex, clockwise looking at that vertex."},
+    {name: vertexNames[i].toLowerCase(), kind: "outer", turnPadGroup: tipGroup, axis, order: 3, ccw: -sign as 1 | -1, layer: c => c * sign > 3, layerOrder: 1, description: "A tip alone, clockwise looking at that vertex."},
+    {name: `${vertexNames[i]}v`, kind: "rotation", turnPadGroup: {id: "rotation", label: "Rotate"}, axis, order: 3, ccw: -sign as 1 | -1, layer: () => true, layerOrder: 5, description: "The whole puzzle, turned like the named vertex."},
+  ];
+});
+const tetra = buildPuzzle({id: "pyraminx", name: "Pyraminx", slots: tetraSlots,
+  grid: null, gridFaces: false, interiorFaces: PYRAMINX_INTERIOR, pieceFaces: s => pyraminxPieceFaces(tetraSlots[s].pos), moves: tetraMoves});
+const tetraRotations = (() => {
+  const entries: {rotation: number; turns: Turn[]}[] = [{rotation: 0, turns: []}];
+  const seen = new Set([0]);
+  const choices = tetra.moves.flatMap((move, def) => move.kind === "rotation"
+    ? Array.from({length: move.order - 1}, (_, i) => ({def, amount: i + 1})) : []);
+  for (const entry of entries) for (const turn of choices) {
+    const rotation = ROT_MUL[tetra.turnTables[tetra.turnOffsets[turn.def] + turn.amount - 1].rot * NUM_ROT + entry.rotation];
+    if (!seen.has(rotation)) { seen.add(rotation); entries.push({rotation, turns: [...entry.turns, turn]}); }
+  }
+  return entries;
+})();
+export const PYRAMINX: PuzzleDef = {
+  ...tetra,
+  visibleInterior: true,
+  // Larger than the 0.20 that fits the hollow the four layer cuts enclose, so the ball
+  // fills the holes a turn opens at the face centers; tuned by eye.
+  interiorBall: 0.415,
+  views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
+  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
+    volumeDetail: 3, volumeReach: 0.2},
+  shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
+  flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
+  landmarkDirs: PYRAMINX_FACES,
+  landmark(st, i) {
+    const slot = 4 + i, piece = st.puzzle.pieces[st.occ[slot]];
+    if (!piece) return undefined;
+    const found = PYRAMINX_COLORS.find(c => !pieceStickerColors(piece).includes(c));
+    return found ? {slot, piece, colors: [found]} : undefined;
+  },
+  grips: [{tumbleUp: VERTICES[0], directions: [
+    {direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: PYRAMINX_FACES[0]},
+    {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
+  ]}],
+  symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,
+  turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv"],
+  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3). Uv Lv Rv Bv are whole-puzzle rotations, not WCA notation.",
+  stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 13, checkPrime: 2735582117n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
+};
+
+export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX];
 
 // The X-Cube's tables by their own names, for code that is the X-Cube's alone (its state
 // codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.

@@ -1,0 +1,174 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { PYRAMINX as P, XCUBE, State, applyTurn, applyTurns } from "../src/core/puzzle.ts";
+import { parseAlg, formatAlg, notationHelp } from "../src/core/notation.ts";
+import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
+import { ROTATIONS, ROT_INV, matVec } from "../src/core/geometry.ts";
+import { swipeLayers } from "../src/web/swipe.ts";
+import { placementDraft, placementChoices, fitPlacements } from "../src/core/edit.ts";
+
+test("pyraminx: the tetrahedron has twelve symmetries and thirty-six stickers", () => {
+  assert.equal(P.symmetries.length, 12);
+  assert.equal(P.numSlots, 14);
+  assert.equal(P.pieces.reduce((n,p) => n + p.faces.filter(f => f.sticker).length, 0), 36);
+  for (const p of P.pieces) {
+    const stickers = p.faces.filter(f => f.sticker);
+    assert.equal(stickers.length, p.kind === "edge" ? 2 : 3);
+    assert.ok(stickers.every(f => f.vertices.length === 3));
+    assert.ok(stickers.every(f => Math.abs(Math.hypot(...f.vertices[0].map((x, i) => x - f.vertices[1][i])) - 1) < 1e-8));
+  }
+  for (const color of P.colors) assert.equal(P.pieces.flatMap(p => p.faces).filter(f => f.sticker?.color === color).length, 9);
+});
+
+test("pyraminx: each turn has order three and tips turn alone", () => {
+  for (const [def, move] of P.moves.entries()) {
+    const st = State.solved(P), before = st.clone();
+    for (let i=0;i<3;i++) assert.ok(applyTurn(st,{def,amount:1}));
+    assert.ok(st.equals(before), move.name);
+    if (move.kind === "outer") assert.deepEqual(move.slots.map(s => P.pieces[s].kind), ["tip"]);
+  }
+  const st = State.solved(P); applyTurns(st, parseAlg("U3", P)); assert.ok(st.equals(State.solved(P)));
+});
+
+test("pyraminx: U L follows the checked five-edge cycle", () => {
+  const st = State.solved(P); applyTurns(st, parseAlg("U L", P));
+  const cycle = ["UB", "UR", "LR", "BL", "UL"];
+  for (let i=0;i<cycle.length;i++) {
+    const from = P.pieces.find(p => p.name === cycle[i])!;
+    const dest = P.pieces.find(p => p.name === cycle[(i+1)%cycle.length])!.home;
+    assert.equal(st.occ[dest], from.id);
+  }
+});
+
+test("pyraminx: landmarks stay fixed through axial twists", () => {
+  const st = State.solved(P);
+  const before = P.landmarkDirs.map((_,i) => P.landmark(st,i)!.colors[0]);
+  applyTurns(st, parseAlg("U L R B u l r b", P));
+  assert.deepEqual(P.landmarkDirs.map((_,i) => P.landmark(st,i)!.colors[0]), before);
+  assert.deepEqual(before.slice(0,2), ["Y", "G"]);
+});
+
+test("pyraminx: state indexes and codes round trip sampled positions", () => {
+  const ranking = P.stateCode.ranking; assert.equal(ranking.positions, 906992640n);
+  for (let i=0n;i<1000n;i++) {
+    const index: bigint = i * 906997n % ranking.positions, st = new State(undefined, undefined, P);
+    ranking.unrank(index,st); assert.equal(ranking.rank(st), index);
+    assert.ok(decodeState(encodeState(st)).equals(st)); assert.ok(decodeState(encodeSlots(st)).equals(st));
+  }
+  const mixed = State.solved(P);
+  let seed = 19;
+  for (let i = 0; i < 300; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const def = seed % P.moves.length, amount = 1 + ((seed >>> 16) % 2);
+    assert.ok(applyTurn(mixed, {def, amount}));
+    const code = encodeState(mixed);
+    assert.match(code, /^P2:/, `turn ${i} remains reachable`);
+    assert.ok(decodeState(code).equals(mixed), `turn ${i} round trips`);
+  }
+});
+
+
+test("state codes: the Pyraminx check fits thirteen letters and catches local errors", () => {
+  const {positions} = P.stateCode.ranking, {checkPrime: prime, checkRemainder: remainder, letters} = P.stateCode.index;
+  const isPrime = (n: bigint) => { if (n < 2n) return false; for (let d = 2n; d * d <= n; d++) if (n % d === 0n) return false; return true; };
+  const limit = (26n ** BigInt(letters) - 1n - remainder) / (positions - 1n);
+  assert.equal(letters, 13);
+  assert.ok(isPrime(prime));
+  for (let p = prime + 1n; p <= limit; p++) assert.ok(!isPrime(p), `${p} is a larger check prime that fits`);
+  assert.ok((positions - 1n) * prime + remainder < 26n ** BigInt(letters));
+  assert.ok(prime > 26n ** 6n);
+  for (let d = 1n; d < BigInt(letters); d++) assert.notEqual((26n ** d - 1n) % prime, 0n);
+});
+
+test("pyraminx: rotation notation and the twelve holding orientations round trip", () => {
+  assert.equal(P.symmetryTurns.length, 12);
+  assert.equal(new Set(P.symmetryTurns.map(s => s.rotation)).size, 12);
+  assert.match(notationHelp(P).note, /not WCA notation/);
+  for (const {rotation, turns} of P.symmetryTurns) {
+    const st = State.solved(P);
+    assert.ok(applyTurns(st, turns).ok);
+    assert.equal(formatAlg(parseAlg(formatAlg(turns, P), P), P), formatAlg(turns, P));
+    assert.ok(decodeState(encodeState(st)).equals(st));
+    assert.ok(decodeState(encodeSlots(st)).equals(st));
+    for (let i = 0; i < P.landmarkDirs.length; i++) {
+      const direction = matVec(ROTATIONS[ROT_INV[rotation]], P.landmarkDirs[i]);
+      const home = P.landmarkDirs.findIndex(v => v.every((x, k) => Math.abs(x - direction[k]) < 1e-9));
+      assert.deepEqual(P.landmark(st, i)?.colors, P.landmark(State.solved(P), home)?.colors);
+    }
+    const draft = placementDraft(st);
+    for (let i = 0; i < P.numSlots; i++) draft.matched.add(i);
+    assert.equal(fitPlacements(draft).level, "reachable");
+  }
+  for (const name of ["Uv", "Lv", "Rv", "Bv"]) {
+    const alg = `${name} ${name}' ${name}2`;
+    assert.equal(formatAlg(parseAlg(alg, P), P), `${name} ${name}' ${name}'`);
+    const vertex = name.slice(0, -1), layer = State.solved(P), whole = State.solved(P);
+    assert.ok(applyTurns(layer, parseAlg(vertex, P)).ok && applyTurns(whole, parseAlg(name, P)).ok);
+    for (const slot of P.moves[P.moveByName.get(vertex)!].slots) {
+      assert.equal(whole.occ[slot], layer.occ[slot], `${name} moves ${P.slotName(slot)} like ${vertex}`);
+      assert.equal(whole.ori[slot], layer.ori[slot], `${name} turns ${P.slotName(slot)} like ${vertex}`);
+    }
+  }
+});
+
+test("pyraminx: swipe layers choose tips and vertex layers", () => {
+  const slot = (name: string) => P.pieces.find(p => p.name === name)!.home;
+  assert.deepEqual(new Set(swipeLayers(P,slot("U.tip")).map(({def})=>P.moves[def].name)), new Set(["u", "L", "R", "B"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("U.axial")).map(({def})=>P.moves[def].name)), new Set(["U", "L", "R", "B"]));
+  assert.deepEqual(new Set(swipeLayers(P,slot("UL")).map(({def})=>P.moves[def].name)), new Set(["U", "L", "R", "B"]));
+  const bottom = swipeLayers(P,slot("L.axial")).find(({def}) => P.moves[def].name === "U");
+  assert.deepEqual(bottom, {def: P.moveByName.get("U"), complement: true});
+});
+
+test("pyraminx: placement choices allow vertex pieces in rotated holds", () => {
+  const st = State.solved(P), slot = P.pieces.find(p=>p.name === "U.tip")!.home;
+  const choices = placementChoices(placementDraft(st),slot);
+  assert.ok(choices.available.length > 0);
+  assert.deepEqual(new Set(choices.available.map(({id}) => P.pieces[id].kind)), new Set(["tip"]));
+  assert.equal(new Set(choices.available.map(({id}) => id)).size, 4);
+});
+
+
+test("pyraminx: the editor reports odd edge flips and permutations", () => {
+  const all = (st: State) => { const draft = placementDraft(st); for (let i=0;i<P.numSlots;i++) draft.matched.add(i); return fitPlacements(draft); };
+  const edges = P.pieces.filter(p => p.kind === "edge");
+  const a = edges[0].home, b = edges[1].home;
+  const flipped = State.solved(P);
+  flipped.ori[a] = P.symmetries.find(r => r !== 0 && matVec(ROTATIONS[r],P.slotPos[a]).every((x,i) => x === P.slotPos[a][i]))!;
+  assert.match(all(flipped).problems[0].text, /edge is flipped/i);
+  const swapped = State.solved(P);
+  swapped.occ[a] = edges[1].id; swapped.occ[b] = edges[0].id;
+  for (const [dest, home] of [[a,b],[b,a]]) swapped.ori[dest] = P.symmetries.find(r => matVec(ROTATIONS[r],P.slotPos[home]).every((x,i) => x === P.slotPos[dest][i]))!;
+  assert.match(all(swapped).problems[0].text, /edges are swapped/i);
+  for (const [position, message] of [[flipped, /edge is flipped/i], [swapped, /edges are swapped/i]] as const) {
+    const held = position.clone();
+    assert.ok(applyTurns(held, parseAlg("Uv", P)).ok);
+    assert.match(all(held).problems[0].text, message, "the constraint is checked in the rotated hold");
+  }
+  for (const kind of ["tip", "axial"]) {
+    const pieces = P.pieces.filter(piece => piece.kind === kind), [first, second] = pieces;
+    const invalid = State.solved(P);
+    for (const [dest, from] of [[first.home, second], [second.home, first]] as const) {
+      invalid.occ[dest] = from.id;
+      invalid.ori[dest] = P.symmetries.find(r => matVec(ROTATIONS[r], P.slotPos[from.home]).every((x, i) => x === P.slotPos[dest][i]))!;
+    }
+    assert.notEqual(all(invalid).level, "reachable", `${kind}s cannot move independently of the hold`);
+  }
+});
+
+
+test("pyraminx: Home keeps the vertex vertical and shows two sides", () => {
+  const q = new THREE.Quaternion(...P.views.home);
+  const tip = new THREE.Vector3(...P.slotPos[0]).applyQuaternion(q);
+  assert.ok(Math.abs(tip.x) < 1e-8 && tip.y > 0 && tip.z > 0);
+  const facing = P.views.faceDirs.filter(v => new THREE.Vector3(...v).applyQuaternion(q).z > 1e-8);
+  assert.equal(facing.length, 2);
+});
+
+
+test("pyraminx: the solid uses the same model scale as the cube puzzles", () => {
+  const extent = (puzzle: typeof P) => Math.max(...puzzle.pieces.flatMap(piece => piece.faces.flatMap(face =>
+    face.vertices.flatMap(vertex => vertex.map((x, i) => Math.abs(x + puzzle.slotPos[piece.home][i]))))));
+  assert.ok(extent(P) < extent(XCUBE));
+});
