@@ -73,8 +73,8 @@ description: Where each part of the code lives and what it does, module by modul
   that matches the person's centers, and the piece face questions that tell the positions
   apart on every puzzle.
 - `src/cli/xc.ts`: agents’ tool with JSON output; see `.agents/skills/puzzle-analysis/SKILL.md`.
-- `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes, optional backing inside
-  the original piece planes, and inset polygonal stickers with rounded corners.
+- `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes, a ball's faces for a
+  puzzle's core, and inset polygonal stickers with rounded corners.
 - `src/web/tuning.ts`: settings being tuned by eye (`tunable`: sliders, switches and menus), which the Debug panel lists.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   with field bounds sized from the pieces, visible interior and their turn sweeps; it updates as layers turn.

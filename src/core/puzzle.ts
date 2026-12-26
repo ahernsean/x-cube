@@ -266,12 +266,6 @@ export interface PieceLook {
   stickerRadius: number;
   /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
   volumeShadeStrength?: number;
-  /** Hidden plastic within the unrounded piece, set this far in from stickered faces. */
-  backingInset?: number;
-  /** "sharp": round only the edges along the outer surface. Below the rounding, a piece's
-   * hidden faces meet in sharp edges, as on the physical puzzle, so a seam narrows into a
-   * slit instead of opening into channels along every cut. */
-  hiddenEdges?: "sharp";
 }
 
 export interface GripDirection {
@@ -816,8 +810,7 @@ export const PYRAMINX: PuzzleDef = {
   // (about 0.20); a smaller ball leaves the hollow around it that a turn shows.
   interiorBall: 0.13,
   views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
-  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
-    backingInset: 0.08, hiddenEdges: "sharp"},
+  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
   flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
   landmarkDirs: PYRAMINX_FACES,
