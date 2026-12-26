@@ -14,10 +14,10 @@ const GRID_FIELD = { size: 80, half: 3.2 };
 // turn its points sweep circles about that move's axis; bound those circles so
 // the volume contains the entire piece even halfway through the turn.
 const volumeSpecs = new WeakMap<PuzzleDef, {size: number; half: number}>();
-/** The field for a puzzle; `detail`, times the puzzle's own, multiplies its cells along each side. */
-export function volumeSpec(puzzle: PuzzleDef, detail = 1): {size: number; half: number} {
+/** The field for a puzzle, with the puzzle's own detail multiplying its cells along each side. */
+export function volumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
   const base = baseVolumeSpec(puzzle);
-  detail *= puzzle.pieceLook.volumeDetail ?? 1;
+  const detail = puzzle.pieceLook.volumeDetail ?? 1;
   return detail === 1 ? base : {size: Math.max(8, Math.round(base.size * detail / 8) * 8), half: base.half};
 }
 function baseVolumeSpec(puzzle: PuzzleDef): {size: number; half: number} {
@@ -123,7 +123,6 @@ export class VolumeOcclusion {
   private readonly rayStrength = { value: DEFAULT_RAY_STRENGTH };
   /** Multiplies the distances the shading looks for nearby pieces. */
   readonly reach = { value: 1 };
-  private detail = 1;
   private readonly texture: Three.Data3DTexture;
   private readonly toPuzzle: { value: Three.Matrix4 };
   private readonly shade = { value: false };
@@ -146,14 +145,9 @@ export class VolumeOcclusion {
     this.bounds = new three.Box3();
   }
 
-  /** Multiply the field's cells along each side; takes effect at the next configure. */
-  setDetail(detail: number) {
-    this.detail = detail;
-  }
-
   configure(puzzle: PuzzleDef) {
     this.rayStrength.value = DEFAULT_RAY_STRENGTH * (puzzle.pieceLook.volumeShadeStrength ?? 1);
-    const spec = volumeSpec(puzzle, this.detail);
+    const spec = volumeSpec(puzzle);
     if (spec.size !== this.boundsSpec.size || spec.half !== this.boundsSpec.half) {
       this.texture.dispose();
       this.boundsSpec = spec;

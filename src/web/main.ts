@@ -162,63 +162,16 @@ let volumePiecesReady = false;
 let interiorMesh: any = null;
 let interiorShown: readonly ShapeFace[] = [];
 
-// Being tuned by eye on the Pyraminx: how finely the shading resolves its seams, and what
-// fills its middle. Each applies to every puzzle that has the property.
-const shadingDetail = tunable("shade.detail", {
-  label: "Shading detail", group: "Shading", default: 1, min: 0.5, max: 3, step: 0.05,
-  help: "How finely the shading sees the pieces, times the puzzle's own. Higher finds narrower seams, and takes longer to work out after each turn.",
-  onChange: (v) => { volumeOcclusion?.setDetail(v); volumePiecesReady = false; requestDraw(); },
-});
-
-const centerShape = tunable("pieces.center", {
-  label: "Center", group: "Shading", default: "ball",
-  options: [{ value: "ball", label: "Ball" }, { value: "solid", label: "Solid" }, { value: "none", label: "None" }],
-  help: "What fills the middle of a puzzle that shows its center (the Pyraminx): a ball like the physical puzzle's core, the solid the cuts enclose, or nothing.",
-  onChange: () => rebuildPieceMeshes(),
-});
-
-const coreSize = tunable("pieces.coreSize", {
-  label: "Ball size", group: "Shading", default: 0.415, min: 0.04, max: 1, step: 0.005,
-  help: "The radius of the ball at the center, when Center is Ball. Above 0.2 it fills the seams from below; above about 0.6 it shows through the faces.",
-  onChange: () => rebuildPieceMeshes(),
-});
-
-/** The fixed interior to draw, as the Center setting has it, and the faces that shade it. */
+/** The fixed interior to draw, and the faces that shade it: a ball, where the puzzle has one. */
 function shownInterior(): { faces: readonly ShapeFace[]; ball?: number } {
   if (!P.visibleInterior || !P.interiorFaces.length) return { faces: [] };
-  const choice = P.interiorBall === undefined && centerShape.value === "ball" ? "solid" : centerShape.value;
-  if (choice === "none") return { faces: [] };
-  if (choice === "ball") {
-    const radius = coreSize.value === coreSize.default ? P.interiorBall! : coreSize.value;
-    return { faces: ballFaces(radius), ball: radius };
-  }
+  if (P.interiorBall !== undefined) return { faces: ballFaces(P.interiorBall), ball: P.interiorBall };
   return { faces: P.interiorFaces };
-}
-
-/** Rebuild the pieces' meshes in place, keeping a turn in progress (paused or not) where it is. */
-function rebuildPieceMeshes() {
-  if (!buildPieceMeshes) return;
-  cancelLiveTurn();
-  // The turning layer holds meshes outside the pivot's own children: give them back first,
-  // so the rebuild removes them, then put the new meshes into the layer at its angle.
-  if (anim) {
-    for (const child of [...anim.group.children]) pivot.attach(child);
-    anim.group.quaternion.identity();
-  }
-  buildPieceMeshes();
-  applyGlowSettings();
-  if (anim) {
-    syncMeshes(anim.before);
-    attachTurningPieces(anim.group, anim.turn, anim.before, !!anim.complement);
-    drawTurnProgress(anim.progress);
-  } else syncMeshes(app.current);
-  requestDraw();
 }
 
 function prepareVolumePieces() {
   const volume = volumeOcclusion;
   if (!volumePiecesReady) {
-    volume.setDetail(shadingDetail.value);
     volume.reach.value = P.pieceLook.volumeReach ?? 1;
     volume.configure(P);
     for (const piece of P.pieces) {
@@ -10526,7 +10479,6 @@ function installProbe() {
     /** The step guide: its step, the slots (now) of the pieces it applies to, how many stickers are drawn gray at each level, and the arrows showing. */
     /** Triangles in a piece's plastic. */
     /** Meshes drawn under the puzzle's pivot, including any turning layer's. */
-    pivotMeshes: () => { let n = 0; pivot.traverse((o: any) => { if (o.isMesh) n++; }); return n; },
     bodyTriangles: () => { const g = meshes[0].children[0].geometry; return (g.index?.count ?? g.attributes.position.count) / 3; },
     /** Frames drawn so far: the 3D view's and the flat view's. */
     drawCount: () => ({ ...drawCount }),
