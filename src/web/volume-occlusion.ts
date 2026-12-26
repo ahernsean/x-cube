@@ -14,9 +14,10 @@ const GRID_FIELD = { size: 80, half: 3.2 };
 // turn its points sweep circles about that move's axis; bound those circles so
 // the volume contains the entire piece even halfway through the turn.
 const volumeSpecs = new WeakMap<PuzzleDef, {size: number; half: number}>();
-/** The field for a puzzle; `detail` multiplies its cells along each side (1 keeps the established fields). */
+/** The field for a puzzle; `detail`, times the puzzle's own, multiplies its cells along each side. */
 export function volumeSpec(puzzle: PuzzleDef, detail = 1): {size: number; half: number} {
   const base = baseVolumeSpec(puzzle);
+  detail *= puzzle.pieceLook.volumeDetail ?? 1;
   return detail === 1 ? base : {size: Math.max(8, Math.round(base.size * detail / 8) * 8), half: base.half};
 }
 function baseVolumeSpec(puzzle: PuzzleDef): {size: number; half: number} {

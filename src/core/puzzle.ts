@@ -266,6 +266,10 @@ export interface PieceLook {
   stickerRadius: number;
   /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
   volumeShadeStrength?: number;
+  /** Multiplies the shading field's cells along each side, for narrow seams (default 1). */
+  volumeDetail?: number;
+  /** Multiplies how far the shading looks for pieces that block the light (default 1). */
+  volumeReach?: number;
 }
 
 export interface GripDirection {
@@ -806,11 +810,12 @@ const tetraRotations = (() => {
 export const PYRAMINX: PuzzleDef = {
   ...tetra,
   visibleInterior: true,
-  // The space the four layer cuts enclose has an inscribed radius of PYRAMINX_SCALE / sqrt(3)
-  // (about 0.20); a smaller ball leaves the hollow around it that a turn shows.
-  interiorBall: 0.13,
+  // Larger than the 0.20 that fits the hollow the four layer cuts enclose, so the ball
+  // fills the holes a turn opens at the face centers; tuned by eye.
+  interiorBall: 0.415,
   views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
-  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07},
+  pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
+    volumeDetail: 3, volumeReach: 0.2},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
   flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
   landmarkDirs: PYRAMINX_FACES,
