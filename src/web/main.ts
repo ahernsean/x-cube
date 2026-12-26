@@ -169,11 +169,6 @@ const shadingDetail = tunable("shade.detail", {
   help: "How finely the shading sees the pieces, times the puzzle's own. Higher finds narrower seams, and takes longer to work out after each turn.",
   onChange: (v) => { volumeOcclusion?.setDetail(v); volumePiecesReady = false; requestDraw(); },
 });
-const shadingReach = tunable("shade.reach", {
-  label: "Shading reach", group: "Shading", default: 1, min: 0.2, max: 1.5, step: 0.05,
-  help: "How far from a surface the shading looks for pieces that block the light, times the puzzle's own. Shorter darkens narrow seams and leaves open faces lighter.",
-  onChange: (v) => { if (volumeOcclusion) volumeOcclusion.reach.value = (P.pieceLook.volumeReach ?? 1) * v; requestDraw(); },
-});
 
 const centerShape = tunable("pieces.center", {
   label: "Center", group: "Shading", default: "ball",
@@ -224,7 +219,7 @@ function prepareVolumePieces() {
   const volume = volumeOcclusion;
   if (!volumePiecesReady) {
     volume.setDetail(shadingDetail.value);
-    volume.reach.value = (P.pieceLook.volumeReach ?? 1) * shadingReach.value;
+    volume.reach.value = P.pieceLook.volumeReach ?? 1;
     volume.configure(P);
     for (const piece of P.pieces) {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
