@@ -10,22 +10,6 @@ export function insetPieceFaces(faces: readonly ShapeFace[], look: PieceLook, ra
   return convexFaces(planes).map(({ plane, vertices }) => ({ ...faces[plane], vertices }));
 }
 
-/** Plastic behind the rounded shell. With sharp hidden edges, the piece's own solid below
- * the rounding: its cut faces where the rounded shell's are (in by the gap) and its outer
- * faces in by the rounding radius, so its edges along the cuts stay sharp under the
- * rounded shell. Otherwise a backing kept beneath stickers and filling the piece's cuts. */
-export function backingPieceFaces(faces: readonly ShapeFace[], look: PieceLook): ShapeFace[] {
-  if (look.hiddenEdges === "sharp") {
-    const planes = faces.map((face) => ({ normal: face.normal,
-      offset: dot(face.normal, face.vertices[0]) - (face.sticker ? look.radius + (look.gapOnStickers ? look.gap : 0) : look.gap) }));
-    return convexFaces(planes).map(({plane, vertices}) => ({normal: planes[plane].normal, vertices, sticker: null}));
-  }
-  const inset = look.backingInset;
-  if (inset === undefined) return [];
-  const planes = faces.map(face => ({ normal: face.normal, offset: dot(face.normal, face.vertices[0]) - (face.sticker ? inset : 0) }));
-  return convexFaces(planes).map(({plane, vertices}) => ({normal: planes[plane].normal, vertices, sticker: null}));
-}
-
 /** Expand an inset polyhedron by a ball of the rounding radius. Flat faces are joined
  * by cylindrical edges and spherical corners, all with continuous surface normals. */
 export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace[], radius: number, segments = 6, cornerMesh: PieceLook["cornerMesh"] = "ring"): Three.BufferGeometry {
@@ -181,23 +165,6 @@ export function polygonSticker(THREE: typeof Three, face: ShapeFace, faceOffset:
   };
 }
 
-/** A puzzle's fixed interior, cut back to `depth` below its outer surface: the planes of
- * every piece's colored faces, at home, moved `depth` inward. */
-export function trimmedInterior(interior: readonly ShapeFace[], pieces: readonly { home: number; faces: readonly ShapeFace[] }[],
-    slotPos: readonly (readonly number[])[], depth: number): ShapeFace[] {
-  const planes = interior.map(face => ({ normal: face.normal, offset: dot(face.normal, face.vertices[0]) }));
-  const shell = new Map<string, { normal: ShapeFace["normal"]; offset: number }>();
-  for (const piece of pieces) for (const face of piece.faces) {
-    if (!face.sticker) continue;
-    const home = slotPos[piece.home];
-    const offset = dot(face.normal, face.vertices[0]) + face.normal[0] * home[0] + face.normal[1] * home[1] + face.normal[2] * home[2];
-    const key = face.normal.map(n => n.toFixed(6)).join(",");
-    const known = shell.get(key);
-    if (!known || offset > known.offset) shell.set(key, { normal: face.normal, offset });
-  }
-  for (const { normal, offset } of shell.values()) planes.push({ normal, offset: offset - depth });
-  return convexFaces(planes).map(({ plane, vertices }) => ({ normal: planes[plane].normal, vertices, sticker: null }));
-}
 
 /** A ball's faces for the shading volume: a polyhedron of 26 planes touching the ball. */
 export function ballFaces(radius: number): ShapeFace[] {

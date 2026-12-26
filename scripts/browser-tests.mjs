@@ -3765,12 +3765,12 @@ labTest("shading: a setting that rebuilds the pieces keeps a paused turn whole a
     pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: 0.5 }, queue: [], playing: false, playingBack: false },
   }));
   const before = await probe("pivotMeshes");
-  await probe("setTunable", "pieces.backingDepth", 0.065);
+  await probe("setTunable", "pieces.coreSize", 0.2);
   const after = await probe("pivotMeshes");
   check(after === before, `no piece is drawn twice (${before} meshes before, ${after} after)`);
   const paused = JSON.parse(await probe("debugInfo")).pausedTurn?.current;
   check(paused?.turn === "U" && Math.abs(paused.progress - 0.5) < 1e-6, `the turn stays paused half way (${JSON.stringify(paused)})`);
-  await probe("setTunable", "pieces.backingDepth", 0.08);
+  await probe("setTunable", "pieces.coreSize", 0.13);
 });
 
 labTest("shading: a paused turn shades obstructed plastic more than exposed plastic", async ({ page, check, probe, flip }) => {
@@ -3830,21 +3830,6 @@ labTest("drawing: the fixed interior follows whole-puzzle and complementary turn
       `${turns}: the interior ${rotates ? "turns with the whole puzzle" : "stays fixed"} (${angle})`);
   }
 }, { url: hostedUrl, motion: true });
-
-labTest("drawing: piece backing closes a cut-edge sightline", async ({ page, check, probe }) => {
-  await probe("setTunable", "pieces.hiddenEdges", "backing");
-  await probe("restoreDebug", JSON.stringify({
-    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
-    view: [0.48285370539656486, 0.3787097165583961, 0, 0.789576626914112], zoom: 2,
-    pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: .5 }, queue: [], playing: false, playingBack: false },
-  }));
-  const hit = await page.evaluate(() => {
-    const [x, y] = window.xcubeProbe.screenPoint([-.4888870028208097, -.2516734141655071, -.4070012175352341]);
-    const r = document.getElementById("scene").getBoundingClientRect();
-    return window.xcubeProbe.at3d(r.left + x, r.top + y);
-  });
-  check(hit?.plastic && hit.piece >= 0, `the opening between the rounded pieces has plastic behind it (${JSON.stringify(hit)})`);
-}, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
 
 labTest("shading: the volume does not darken an exposed tip at its boundary", async ({ page, check, probe, flip, settle }) => {
   await page.selectOption("#puzzle-picker", PYRAMINX.id);
@@ -4695,7 +4680,7 @@ labTest("edit: a visible placement can be selected and matched", async ({ page, 
   }
 });
 
-labTest("edit: duplicate placements draw and shade their backing", async ({ page, check, probe, settle }) => {
+labTest("edit: duplicate placements draw with shading", async ({ page, check, probe, settle }) => {
   for (const puzzle of [AXIS_CUBE, PYRAMINX]) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await settle();

@@ -15,7 +15,7 @@ import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
-import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, trimmedInterior, ballFaces } from "./polyhedron-mesh.ts";
+import { insetPieceFaces, polygonSticker, roundedPolyhedron, ballFaces } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { makeStickerGlow } from "./glow-mesh.ts";
 import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial, type ShaftTuning } from "./glow-shaft.ts";
@@ -158,18 +158,12 @@ function holdReflectionMotion(motion: boolean | null) {
 let reflectionBlankFaces: ShapeFace[] = [];
 let reflectionBlankRadius = 0;
 let volumePiecesReady = false;
-let pieceBackings: ShapeFace[][] = [];
 /** The visible, fixed part of a puzzle's mechanism, when its definition supplies one. */
 let interiorMesh: any = null;
 let interiorShown: readonly ShapeFace[] = [];
 
-// Being tuned by eye on the Pyraminx: how deep its seams look, and how finely the shading
-// resolves them. Each applies to every puzzle that has the property.
-const backingDepth = tunable("pieces.backingDepth", {
-  label: "Backing depth", group: "Shading", default: 0.08, min: 0, max: 0.25, step: 0.005,
-  help: "How far below the colors the plastic between pieces closes the seams, on a puzzle that has it (the Pyraminx). Deeper seams look darker; at 0 nothing shows through or between the pieces.",
-  onChange: () => rebuildPieceMeshes(),
-});
+// Being tuned by eye on the Pyraminx: how finely the shading resolves its seams, and what
+// fills its middle. Each applies to every puzzle that has the property.
 const shadingDetail = tunable("shade.detail", {
   label: "Shading detail", group: "Shading", default: 1, min: 0.5, max: 3, step: 0.05,
   help: "How finely the shading sees the pieces. Higher finds narrower seams, and takes longer to work out after each turn.",
@@ -181,16 +175,10 @@ const shadingReach = tunable("shade.reach", {
   onChange: (v) => { if (volumeOcclusion) volumeOcclusion.reach.value = v; requestDraw(); },
 });
 
-const hiddenEdges = tunable("pieces.hiddenEdges", {
-  label: "Hidden edges", group: "Shading", default: "sharp",
-  options: [{ value: "sharp", label: "Sharp" }, { value: "backing", label: "Rounded, with backing" }, { value: "rounded", label: "Rounded" }],
-  help: "On a puzzle with sharp hidden edges (the Pyraminx): Sharp rounds only the edges along the surface, so seams narrow into slits. Rounded, with backing rounds every edge and fills the gaps at the backing depth. Rounded rounds every edge and fills nothing.",
-  onChange: () => rebuildPieceMeshes(),
-});
 const centerShape = tunable("pieces.center", {
   label: "Center", group: "Shading", default: "ball",
-  options: [{ value: "ball", label: "Ball" }, { value: "solid", label: "Solid" }, { value: "trimmed", label: "Solid without tips" }, { value: "none", label: "None" }],
-  help: "What fills the middle of a puzzle that shows its center (the Pyraminx): a ball like the physical puzzle's core, the solid the cuts enclose, that solid stopped at the backing depth, or nothing.",
+  options: [{ value: "ball", label: "Ball" }, { value: "solid", label: "Solid" }, { value: "none", label: "None" }],
+  help: "What fills the middle of a puzzle that shows its center (the Pyraminx): a ball like the physical puzzle's core, the solid the cuts enclose, or nothing.",
   onChange: () => rebuildPieceMeshes(),
 });
 
@@ -209,17 +197,7 @@ function shownInterior(): { faces: readonly ShapeFace[]; ball?: number } {
     const radius = coreSize.value === coreSize.default ? P.interiorBall! : coreSize.value;
     return { faces: ballFaces(radius), ball: radius };
   }
-  if (choice === "solid") return { faces: P.interiorFaces };
-  return { faces: trimmedInterior(P.interiorFaces, P.pieces, P.slotPos, backingDepth.value) };
-}
-
-/** The piece look, with the hidden edges and backing depth being tuned on a puzzle that has them. */
-function tunedPieceLook(): PieceLook {
-  const look = P.pieceLook;
-  if (look.hiddenEdges === undefined && look.backingInset === undefined) return look;
-  if (hiddenEdges.value === "sharp" && look.hiddenEdges === "sharp") return look;
-  const { hiddenEdges: _sharp, ...rounded } = look;
-  return hiddenEdges.value === "rounded" ? { ...rounded, backingInset: undefined } : { ...rounded, backingInset: backingDepth.value };
+  return { faces: P.interiorFaces };
 }
 
 /** Rebuild the pieces' meshes in place, keeping a turn in progress (paused or not) where it is. */
@@ -250,12 +228,10 @@ function prepareVolumePieces() {
     volume.configure(P);
     for (const piece of P.pieces) {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));
-      if (pieceBackings[piece.id]?.length) volume.addPiece(meshes[piece.id], pieceBackings[piece.id]);
     }
     if (interiorMesh) volume.addPiece(interiorMesh, interiorShown);
     for (const copy of placementCopies) {
       volume.addPiece(copy.mesh, insetPieceFaces(P.pieces[copy.id].faces, P.pieceLook, 0.022));
-      if (pieceBackings[copy.id]?.length) volume.addPiece(copy.mesh, pieceBackings[copy.id]);
     }
     volumePiecesReady = true;
   }
@@ -734,7 +710,6 @@ function initScene(canvas: HTMLCanvasElement) {
     shaftMaterials.length = 0;
     probeSurfaces.length = 0;
     for (const list of [meshes, flatShadeFaces, glows, glowSamples, stickerMesh3d, tileMesh]) list.length = 0;
-    pieceBackings = [];
     const generated = new Map<string, any>();
     const generatedGlow = new Map<string, ReturnType<typeof makeStickerGlow>>();
     for (const c of P.pieces) {
@@ -769,13 +744,6 @@ function initScene(canvas: HTMLCanvasElement) {
       registerProbeMesh(bodyMesh, c.id);
       const owner = reflections.add(g, bodyMesh, faces, look.radius);
       g.userData.reflectionOwner = owner;
-      const backing = pieceBackings[c.id] = backingPieceFaces(c.faces, tunedPieceLook());
-      if (backing.length) {
-        const hiddenBody = pieceBody(roundedPolyhedron(THREE, backing, 0, 1), grid);
-        g.add(hiddenBody);
-        registerProbeMesh(hiddenBody, c.id);
-        reflections.backing(owner, hiddenBody);
-      }
       for (const [faceIndex, face] of faces.entries()) {
         if (!face.sticker) continue;
         const { index } = face.sticker;
