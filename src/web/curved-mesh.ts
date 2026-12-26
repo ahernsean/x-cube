@@ -55,15 +55,15 @@ export function curvedBody(THREE: typeof Three, piece: CurvedPiece, look: PieceL
     positions.push(...p);
     normals.push(...field(p).n);
   }
-  for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) for (let k = 1; k < N; k++) {
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) {
     const here = value[index(i, j, k)] < 0;
     const quad = (there: number, a: number, b: number, c: number, d: number) => {
       if (here === there < 0) return;
       indices.push(...(here ? [a, b, c, a, c, d] : [a, c, b, a, d, c]).map((v) => vertex[v]));
     };
-    quad(value[index(i + 1, j, k)], index(i, j - 1, k - 1), index(i, j, k - 1), index(i, j, k), index(i, j - 1, k));
-    quad(value[index(i, j + 1, k)], index(i - 1, j, k - 1), index(i - 1, j, k), index(i, j, k), index(i, j, k - 1));
-    quad(value[index(i, j, k + 1)], index(i - 1, j - 1, k), index(i, j - 1, k), index(i, j, k), index(i - 1, j, k));
+    if (j && k) quad(value[index(i + 1, j, k)], index(i, j - 1, k - 1), index(i, j, k - 1), index(i, j, k), index(i, j - 1, k));
+    if (i && k) quad(value[index(i, j + 1, k)], index(i - 1, j, k - 1), index(i - 1, j, k), index(i, j, k), index(i, j, k - 1));
+    if (i && j) quad(value[index(i, j, k + 1)], index(i - 1, j - 1, k), index(i, j - 1, k), index(i, j, k), index(i - 1, j, k));
   }
   const geo = new THREE.BufferGeometry();
   geo.setIndex(indices);
