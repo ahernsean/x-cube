@@ -6,6 +6,7 @@ import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, type PositionRanking } from "./state-index.ts";
+import { TWIST_COLORS, twistPiece, twistShapeTest, type CurvedPiece } from "./twist-cube.ts";
 import { CUBE_VIEWS, type PuzzleViews } from "./views.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
@@ -71,6 +72,8 @@ export type Kind = "center" | "extCenter" | "coreCorner" | "singleEdge" | "doubl
 export type CubeKind = "corner" | "edge" | "center";
 
 export interface Piece<K extends string = string> {
+  /** PROTOTYPE: true curved surfaces, drawn in place of `faces`, which then only stand in for them. */
+  curved?: CurvedPiece;
   id: number;
   home: number; // slot index in the solved puzzle
   kind: K;
@@ -756,7 +759,28 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   scratchOri: new Uint8Array(CUBE3.numSlots),
 };
 
-export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE];
+// PROTOTYPE: no editor, solver or notation words of its own yet.
+const twistPieces = CUBE3.pieces.map((piece) => ({ ...piece, ...twistPiece(CUBE3.slotPos[piece.home]), stickers: DIRS.map(() => null) }));
+export const TWIST_CUBE: PuzzleDef<CubeKind> = {
+  ...AXIS_CUBE,
+  id: "twist",
+  name: "Twist Cube",
+  shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
+  colors: CUBE3.colors,
+  opposites: CUBE3.opposites,
+  stateCode: {
+    ranking: cube3Ranking,
+    index: { ...CUBE3.stateCode.index, prefix: "T2:", checkRemainder: 4n },
+    slots: { prefix: "T1:" },
+  },
+  faceColor: TWIST_COLORS,
+  pieces: twistPieces,
+  orientedAppearance: buildAppearances(twistPieces),
+  scratchOcc: new Int16Array(CUBE3.numSlots),
+  scratchOri: new Uint8Array(CUBE3.numSlots),
+};
+
+export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, TWIST_CUBE];
 
 // The X-Cube's tables by their own names, for code that is the X-Cube's alone (its state
 // codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.

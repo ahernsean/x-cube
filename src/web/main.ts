@@ -13,6 +13,7 @@ import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacem
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
+import { curvedBody, curvedSticker } from "./curved-mesh.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron } from "./polyhedron-mesh.ts";
@@ -541,9 +542,10 @@ function initScene(canvas: HTMLCanvasElement) {
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   };
-  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number) => {
+  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number, curvedOf?: (id: number) => PuzzleDef["pieces"][number]["curved"]) => {
     const { color, index } = face.sticker!;
-    const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
+    const curved = curvedOf?.(piece);
+    const made = curved ? curvedSticker(THREE, curved, face, look) : polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
     const mesh = new THREE.Mesh(varyFilm(made.geometry, piece * 6 + index), matFor(color));
     mesh.position.copy(made.position);
     mesh.quaternion.copy(made.rotation);
@@ -591,7 +593,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const key = JSON.stringify(faces.map(({ normal, vertices }) => [normal, vertices]));
       let geometry = generated.get(key);
       if (!geometry) {
-        geometry = roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
+        geometry = c.curved ? curvedBody(THREE, c.curved, look) : roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
         generated.set(key, geometry);
       }
       if (grid && c.id === 0) {
@@ -615,7 +617,7 @@ function initScene(canvas: HTMLCanvasElement) {
       for (const [faceIndex, face] of faces.entries()) {
         if (!face.sticker) continue;
         const { index } = face.sticker;
-        const sticker = pieceSticker(look, face, c.id);
+        const sticker = pieceSticker(look, face, c.id, (id) => P.pieces[id].curved);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
         reflections.sticker(owner, faceIndex, sticker);

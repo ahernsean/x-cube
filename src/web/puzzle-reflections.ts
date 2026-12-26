@@ -808,6 +808,7 @@ if (localReflectionMode == 2) {
   private outline(geometry: Three.BufferGeometry): Outline {
     const cached = this.outlines.get(geometry);
     if (cached) return cached;
+    if (geometry.userData.reflectionOutline) return this.outline(geometry.userData.reflectionOutline);
     const p = geometry.getAttribute("position");
     // ShapeGeometry stores the perimeter in order. Use the same rounded polygon
     // the rasterizer draws. Its plane geometry counterpart is the editor overlay.
