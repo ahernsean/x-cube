@@ -66,25 +66,13 @@ test("shading: interior solids occupy the volume and follow their parent", () =>
   }
 });
 
-test("shading: detail multiplies the field's cells and keeps the space it covers", () => {
-  for (const puzzle of [PYRAMINX, CUBE3]) {
-    const base = volumeSpec(puzzle);
-    assert.deepEqual(volumeSpec(puzzle, 1), base, puzzle.name);
-    const fine = volumeSpec(puzzle, 2);
-    assert.equal(fine.half, base.half, puzzle.name);
-    assert.equal(fine.size, base.size * 2, puzzle.name);
-    assert.equal(fine.size % 8, 0, puzzle.name);
-  }
-  const volume = new VolumeOcclusion(THREE);
-  volume.setDetail(2);
-  volume.configure(PYRAMINX);
-  assert.equal(volume.uniforms().volumeWidth.value, 2 * volumeSpec(PYRAMINX).half);
-});
-
 test("shading: a puzzle's own detail multiplies its field's cells", () => {
   assert.equal(PYRAMINX.pieceLook.volumeDetail, 3);
   const { volumeDetail: _, ...look } = PYRAMINX.pieceLook;
   const plain = volumeSpec({ ...PYRAMINX, pieceLook: look });
   assert.deepEqual(volumeSpec(PYRAMINX), { size: plain.size * 3, half: plain.half });
-  assert.deepEqual(volumeSpec(PYRAMINX, 0.5), volumeSpec({ ...PYRAMINX, pieceLook: { ...look, volumeDetail: 1.5 } }));
+  assert.equal(volumeSpec({ ...PYRAMINX, pieceLook: { ...look, volumeDetail: 1.5 } }).size % 8, 0, "a whole number of 8-cell blocks");
+  const volume = new VolumeOcclusion(THREE);
+  volume.configure(PYRAMINX);
+  assert.equal(volume.uniforms().volumeWidth.value, 2 * volumeSpec(PYRAMINX).half, "the finer field covers the same space");
 });

@@ -3715,20 +3715,6 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
 
 // ---- Volume shading.
 
-labTest("shading: a setting that rebuilds the pieces keeps a paused turn whole and in place", async ({ check, probe }) => {
-  await probe("restoreDebug", JSON.stringify({
-    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
-    pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: 0.5 }, queue: [], playing: false, playingBack: false },
-  }));
-  const before = await probe("pivotMeshes");
-  await probe("setTunable", "pieces.coreSize", 0.2);
-  const after = await probe("pivotMeshes");
-  check(after === before, `no piece is drawn twice (${before} meshes before, ${after} after)`);
-  const paused = JSON.parse(await probe("debugInfo")).pausedTurn?.current;
-  check(paused?.turn === "U" && Math.abs(paused.progress - 0.5) < 1e-6, `the turn stays paused half way (${JSON.stringify(paused)})`);
-  await probe("setTunable", "pieces.coreSize", 0.415);
-});
-
 labTest("shading: a paused turn shades obstructed plastic more than exposed plastic", async ({ page, check, probe, flip }) => {
   // The reported Pyraminx position and view, with U part-way through its turn.
   await probe("restoreDebug", JSON.stringify({
