@@ -166,13 +166,13 @@ let interiorShown: readonly ShapeFace[] = [];
 // fills its middle. Each applies to every puzzle that has the property.
 const shadingDetail = tunable("shade.detail", {
   label: "Shading detail", group: "Shading", default: 1, min: 0.5, max: 3, step: 0.05,
-  help: "How finely the shading sees the pieces. Higher finds narrower seams, and takes longer to work out after each turn.",
+  help: "How finely the shading sees the pieces, times the puzzle's own. Higher finds narrower seams, and takes longer to work out after each turn.",
   onChange: (v) => { volumeOcclusion?.setDetail(v); volumePiecesReady = false; requestDraw(); },
 });
 const shadingReach = tunable("shade.reach", {
   label: "Shading reach", group: "Shading", default: 1, min: 0.2, max: 1.5, step: 0.05,
-  help: "How far from a surface the shading looks for pieces that block the light. Shorter darkens narrow seams and leaves open faces lighter.",
-  onChange: (v) => { if (volumeOcclusion) volumeOcclusion.reach.value = v; requestDraw(); },
+  help: "How far from a surface the shading looks for pieces that block the light, times the puzzle's own. Shorter darkens narrow seams and leaves open faces lighter.",
+  onChange: (v) => { if (volumeOcclusion) volumeOcclusion.reach.value = (P.pieceLook.volumeReach ?? 1) * v; requestDraw(); },
 });
 
 const centerShape = tunable("pieces.center", {
@@ -183,7 +183,7 @@ const centerShape = tunable("pieces.center", {
 });
 
 const coreSize = tunable("pieces.coreSize", {
-  label: "Ball size", group: "Shading", default: 0.13, min: 0.04, max: 1, step: 0.005,
+  label: "Ball size", group: "Shading", default: 0.415, min: 0.04, max: 1, step: 0.005,
   help: "The radius of the ball at the center, when Center is Ball. Above 0.2 it fills the seams from below; above about 0.6 it shows through the faces.",
   onChange: () => rebuildPieceMeshes(),
 });
@@ -224,7 +224,7 @@ function prepareVolumePieces() {
   const volume = volumeOcclusion;
   if (!volumePiecesReady) {
     volume.setDetail(shadingDetail.value);
-    volume.reach.value = shadingReach.value;
+    volume.reach.value = (P.pieceLook.volumeReach ?? 1) * shadingReach.value;
     volume.configure(P);
     for (const piece of P.pieces) {
       volume.addPiece(meshes[piece.id], insetPieceFaces(piece.faces, P.pieceLook, 0.022));

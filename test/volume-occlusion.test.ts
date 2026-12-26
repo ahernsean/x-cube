@@ -80,3 +80,11 @@ test("shading: detail multiplies the field's cells and keeps the space it covers
   volume.configure(PYRAMINX);
   assert.equal(volume.uniforms().volumeWidth.value, 2 * volumeSpec(PYRAMINX).half);
 });
+
+test("shading: a puzzle's own detail multiplies its field's cells", () => {
+  assert.equal(PYRAMINX.pieceLook.volumeDetail, 3);
+  const { volumeDetail: _, ...look } = PYRAMINX.pieceLook;
+  const plain = volumeSpec({ ...PYRAMINX, pieceLook: look });
+  assert.deepEqual(volumeSpec(PYRAMINX), { size: plain.size * 3, half: plain.half });
+  assert.deepEqual(volumeSpec(PYRAMINX, 0.5), volumeSpec({ ...PYRAMINX, pieceLook: { ...look, volumeDetail: 1.5 } }));
+});
