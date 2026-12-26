@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { AXIS_CUBE, CUBE3, XCUBE, PYRAMINX } from "../src/core/puzzle.ts";
 import { axisPieceFaces } from "../src/core/axis-cube.ts";
-import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, trimmedInterior } from "../src/web/polyhedron-mesh.ts";
+import { backingPieceFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, trimmedInterior, ballFaces } from "../src/web/polyhedron-mesh.ts";
 import { dot } from "../src/core/polyhedron.ts";
 import { PYRAMINX_FACES } from "../src/core/pyraminx.ts";
 
@@ -105,7 +105,7 @@ test("piece mesh: the fixed interior stays clear of every vertex layer", () => {
 test("piece mesh: backing stays beneath stickers and closes a cut-edge sightline", () => {
   const puzzle = PYRAMINX, turn = puzzle.moves.find(move => move.name === "U")!;
   for (const shape of [CUBE3, PYRAMINX]) {
-    const look = { ...shape.pieceLook, backingInset: .08 };
+    const look = { ...shape.pieceLook, hiddenEdges: undefined, backingInset: .08 };
     for (const piece of shape.pieces) {
       const backing = backingPieceFaces(piece.faces, look);
       assert.ok(backing.length > 0, `${shape.id} ${piece.name}`);
@@ -118,8 +118,8 @@ test("piece mesh: backing stays beneath stickers and closes a cut-edge sightline
   const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   const pieces: THREE.Mesh[] = [], backings: THREE.Mesh[] = [];
   for (const piece of puzzle.pieces) {
-    const backing = backingPieceFaces(piece.faces, puzzle.pieceLook);
-    const look = puzzle.pieceLook;
+    const look = { ...puzzle.pieceLook, hiddenEdges: undefined };
+    const backing = backingPieceFaces(piece.faces, look);
     for (const [faces, result, radius, segments] of [[insetPieceFaces(piece.faces, look), pieces, look.radius, look.segments], [backing, backings, 0, 1]] as const) {
       const mesh = new THREE.Mesh(roundedPolyhedron(THREE, faces, radius, segments, look.cornerMesh), material);
       mesh.position.set(...puzzle.slotPos[piece.home]);
@@ -151,4 +151,61 @@ test("piece mesh: a trimmed interior stops the given depth below the puzzle's co
   }
   assert.ok(Math.abs(reach(trimmedInterior(PYRAMINX.interiorFaces, PYRAMINX.pieces, PYRAMINX.slotPos, 0), PYRAMINX_FACES[0]) - surface) < 1e-9,
     "at depth 0 its tips reach the surface");
+});
+
+test("piece mesh: sharp hidden edges keep a piece's solid flush with its cut faces and under its rounding", () => {
+  const look = PYRAMINX.pieceLook;
+  assert.equal(look.hiddenEdges, "sharp");
+  for (const piece of PYRAMINX.pieces) {
+    const solid = backingPieceFaces(piece.faces, look);
+    assert.ok(solid.length > 0, piece.name);
+    for (const outer of piece.faces) {
+      const offset = dot(outer.normal, outer.vertices[0]) - (outer.sticker ? look.radius : look.gap);
+      for (const face of solid) for (const vertex of face.vertices)
+        assert.ok(dot(outer.normal, vertex) <= offset + 1e-7, `${piece.name}: the solid stays under the rounded shell`);
+      if (outer.sticker) continue;
+      const flush = solid.find(face => face.normal.every((n, i) => Math.abs(n - outer.normal[i]) < 1e-9));
+      assert.ok(flush && Math.abs(dot(outer.normal, flush.vertices[0]) - offset) < 1e-9, `${piece.name}: each cut face is flush with the shell's flat cut face`);
+    }
+  }
+});
+
+test("piece mesh: a ball's shading faces all touch the ball", () => {
+  const faces = ballFaces(0.13);
+  assert.equal(faces.length, 26);
+  for (const face of faces) assert.ok(Math.abs(dot(face.normal, face.vertices[0]) - 0.13) < 1e-9);
+});
+
+test("piece mesh: with sharp hidden edges and a ball at the center, a turn opens only hairline sightlines", () => {
+  const puzzle = PYRAMINX, look = puzzle.pieceLook, turn = puzzle.moves.find(move => move.name === "U")!;
+  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...turn.axis), turn.ccw * Math.PI / turn.order);
+  const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const meshes: THREE.Mesh[] = [];
+  for (const piece of puzzle.pieces) {
+    for (const [faces, radius, segments] of [[insetPieceFaces(piece.faces, look), look.radius, look.segments], [backingPieceFaces(piece.faces, look), 0, 1]] as const) {
+      const mesh = new THREE.Mesh(roundedPolyhedron(THREE, faces, radius, segments, look.cornerMesh), material);
+      mesh.position.set(...puzzle.slotPos[piece.home]);
+      if (turn.slots.includes(piece.home)) { mesh.position.applyQuaternion(rotation); mesh.quaternion.copy(rotation); }
+      mesh.updateMatrixWorld();
+      meshes.push(mesh);
+    }
+  }
+  const ball = new THREE.Mesh(roundedPolyhedron(THREE, ballFaces(1e-4), puzzle.interiorBall!, 10), material);
+  ball.updateMatrixWorld();
+  meshes.push(ball);
+  let open = 0, total = 0;
+  for (let i = 0; i < 20; i++) {
+    const y = 1 - 2 * (i + .5) / 20, r = Math.sqrt(1 - y * y), angle = Math.PI * (3 - Math.sqrt(5)) * i;
+    const direction = new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r);
+    const u = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0, 0, 1)).normalize();
+    const v = new THREE.Vector3().crossVectors(direction, u);
+    for (let a = -9; a <= 9; a++) for (let b = -9; b <= 9; b++) {
+      const offset = u.clone().multiplyScalar(a * .06).addScaledVector(v, b * .06);
+      if (offset.length() > .55) continue;
+      total++;
+      const ray = new THREE.Raycaster(direction.clone().multiplyScalar(7.2).add(offset), direction.clone().negate());
+      if (!ray.intersectObjects(meshes).length) open++;
+    }
+  }
+  assert.ok(total > 1000 && open / total < .002, `${open} of ${total} sightlines pass through the puzzle half way through U`);
 });

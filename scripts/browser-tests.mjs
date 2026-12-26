@@ -3756,7 +3756,7 @@ labTest("shading: a paused turn shades obstructed plastic more than exposed plas
     `the exposed plastic stays bright (${mean(plain, 140, 70).toFixed(1)} → ${open.toFixed(1)})`);
 }, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
 
-labTest("drawing: the fixed interior closes a gap during a turn", async ({ page, check, probe }) => {
+labTest("drawing: the middle of the puzzle closes a gap during a turn", async ({ page, check, probe }) => {
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
     view: [0.45256398989872304, 0.5286643654309237, 0, 0.7181224295135665], zoom: 1,
@@ -3767,8 +3767,8 @@ labTest("drawing: the fixed interior closes a gap during a turn", async ({ page,
     const r = document.getElementById("scene").getBoundingClientRect();
     return { drawn: window.xcubeProbe.at3d(r.left + x, r.top + y), picked: window.xcubeProbe.pick3d(r.left + x, r.top + y) };
   });
-  check(hit.drawn?.plastic && hit.drawn.piece === -1 && hit.picked === null,
-    `the sightline reaches the interior and does not pick a hidden piece (${JSON.stringify(hit)})`);
+  // With the ball at the center, the sharp hidden edges of the pieces close this gap.
+  check(hit.drawn?.plastic, `the sightline reaches plastic, not the background (${JSON.stringify(hit)})`);
 }, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
 
 labTest("drawing: the fixed interior follows whole-puzzle and complementary turns", async ({ check, probe }) => {
@@ -3788,6 +3788,7 @@ labTest("drawing: the fixed interior follows whole-puzzle and complementary turn
 }, { url: hostedUrl, motion: true });
 
 labTest("drawing: piece backing closes a cut-edge sightline", async ({ page, check, probe }) => {
+  await probe("setTunable", "pieces.hiddenEdges", "backing");
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
     view: [0.48285370539656486, 0.3787097165583961, 0, 0.789576626914112], zoom: 2,
