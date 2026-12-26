@@ -1087,6 +1087,15 @@ labTest("timing: while the audit runs, the copy kept on the device for a reload 
   check(after?.base === before.base && after?.turns === "R U F", `after it, the position is kept as before (${after?.base}, ${after?.turns})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("timing: the audit scrambles each puzzle with its own turns, the Pyraminx included", async ({ page, probe, check }) => {
+  await probe("runTimingAudit", ["pyraminx"]);
+  const audit = await probe("timingAudit");
+  check(audit?.puzzles?.length === 1 && audit.puzzles[0].puzzle === "Pyraminx" && audit.puzzles[0].frames.every((f) => f.frame.ms > 0),
+    `the Pyraminx is timed (${JSON.stringify(audit?.puzzles?.map((p) => p.puzzle) ?? audit)})`);
+  const status = await page.$eval("#audit-status", (e) => e.textContent);
+  check(!status.startsWith("The audit stopped"), `the audit finishes without stopping (${status})`);
+});
+
 labTest("timing: with the flat view shown, the audit waits for its drawing too before it reads the time", async ({ page, probe, check }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   const drawn = await page.evaluate(() => window.xcubeProbe.drawCount().flat);
@@ -1163,7 +1172,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
   await page.click("#audit-copy");
   await page.waitForFunction(() => window.copied);
   const copied = JSON.parse(await page.evaluate(() => window.copied));
-  check(copied.lab === "x-cube timing 3" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
+  check(copied.lab === "x-cube timing 4" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true }));
   await page.click("#audit-copy");
   await page.waitForFunction(() => !document.getElementById("audit-text").hidden || /copied/.test(document.getElementById("audit-status").textContent));

@@ -27,6 +27,7 @@ import { Planner, type Plan, type PlanOptions } from "./planner.ts";
 import { GUIDE_PATHS, guidePaths, turnAngle as turnAngleOf, type GuideFace, type Spin, type StickerPath } from "./guide-paths.ts";
 import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
+import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewOrientation as Quat } from "../core/views.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
@@ -1947,7 +1948,9 @@ const AUDIT_EFFECTS: [string, string][] = [
 /** The effects worth timing in motion each: the costly ones. */
 const AUDIT_MOTION_EFFECTS = new Set(["local-reflections", "shade", "glow"]);
 /** Inner and face turns only, which every puzzle can make from any position. */
-const AUDIT_SCRAMBLE = "R U F' L2 D B' R2 U' F L' D2 B R' U2 F2 L D'";
+/** Each puzzle starts from the same scramble of its own turns on every run and every device. */
+const AUDIT_SEED = 20261226;
+const AUDIT_SCRAMBLE_TURNS = 17;
 /** About the zoom a person turns the puzzle at on a tablet, where Faster motion lowers the resolution. */
 const AUDIT_ZOOM = 1.5;
 /** How far the view rocks each way, about its vertical axis. */
@@ -2173,7 +2176,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   const gl = renderer.getContext();
   const debugInfoExt = gl.getExtension("WEBGL_debug_renderer_info");
   const audit: TimingAudit = {
-    lab: "x-cube timing 3",
+    lab: "x-cube timing 4",
     at: new Date().toISOString(),
     device: {
       agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
@@ -2186,7 +2189,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     speedMs = plan.ms;
     for (const puzzle of plan.puzzles) {
       const position = State.solved(puzzle);
-      applyTurns(position, parseAlg(AUDIT_SCRAMBLE, puzzle));
+      randomTurns(position, AUDIT_SCRAMBLE_TURNS, seededRandom(AUDIT_SEED));
       setBase(position, "Timing audit");
       tween = zoomTween = null;
       pivot.quaternion.set(...P.views.home);
@@ -2700,23 +2703,10 @@ let shuffleAlg = "";
  * extension is complete), never the same layer twice in a row and no whole-puzzle
  * rotations. Plays quickly, then the result becomes the new start.
  */
-const shuffleMoveDefs = () => P.moves.flatMap((m, def) => m.typedOnly || m.kind === "rotation" ? [] : [def]);
 function shuffle() {
   flushAnimations();
-  const moves = shuffleMoveDefs();
   const st = app.current.clone();
-  const turns: Turn[] = [];
-  let prevDef = -1;
-  let guard = 0;
-  while (turns.length < SHUFFLE_TURNS && guard++ < 10000) {
-    const def = moves[Math.floor(Math.random() * moves.length)];
-    if (def === prevDef) continue;
-    const t: Turn = { def, amount: 1 + Math.floor(Math.random() * (P.moves[def].order - 1)) };
-    if (blockedReason(st, t)) continue;
-    applyTurn(st, t);
-    turns.push(t);
-    prevDef = def;
-  }
+  const turns = randomTurns(st, SHUFFLE_TURNS);
   shuffleAlg = formatAlg(turns, st.puzzle);
   app.redo = [];
   app.history = app.history.slice(0, app.cursor).concat(turns);
@@ -10473,7 +10463,7 @@ function installProbe() {
       P.moves[P.moveByName.get(name)!].turnPadGroup = group;
       buildMoveButtons();
     },
-    shuffleChoices: () => shuffleMoveDefs().map((def) => P.moves[def].name),
+    shuffleChoices: () => shuffleMoveDefs(P).map((def) => P.moves[def].name),
     turnButtons: () => [...P.turnButtons],
     notationRows: () => notationHelp(P).rows.map((row) => row.notation),
     /** The step guide: its step, the slots (now) of the pieces it applies to, how many stickers are drawn gray at each level, and the arrows showing. */
