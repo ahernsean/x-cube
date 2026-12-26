@@ -426,6 +426,50 @@ labTest(
   { expand: false },
 );
 
+labTest("appearance: Light, Dark and Auto set the page's colors, and the choice is kept", async ({ page, check }) => {
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const chosen = () => page.evaluate(() => document.getElementById("appearance").dataset.value);
+  const choose = async (value) => {
+    if (await page.locator("#render-pop").isHidden()) await page.click("#render-btn");
+    for (let i = 0; i < 3 && await chosen() !== value; i++) await page.click("#appearance");
+  };
+  await page.emulateMedia({ colorScheme: "light" });
+  const light = await bg();
+  await page.emulateMedia({ colorScheme: "dark" });
+  const dark = await bg();
+  check(light !== dark && await chosen() === "auto", `Auto is the default and follows the device (${light} light, ${dark} dark)`);
+  await choose("light");
+  check(await bg() === light, "Light keeps the light colors on a device set to dark");
+  check(await page.locator("#render-pop").isVisible(), "the Display panel stays open while choosing");
+  check(await page.textContent("#appearance") === "Light" && await page.getAttribute("#appearance", "aria-label") === "Appearance: Light", "the switch says which it is");
+  const rows = await page.$$eval("#render-pop > label, #appearance", (els) => els.map((e) => e.getBoundingClientRect().left));
+  check(rows.every((left) => left === rows[0]), "Appearance is a row in the switches' column");
+  const aligned = await page.evaluate(() => {
+    const textLeft = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().left; };
+    const box = document.querySelector(".tri-box").getBoundingClientRect(), check = document.getElementById("glow").getBoundingClientRect();
+    const glowText = [...document.getElementById("glow").parentElement.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    return { box: [box.left, box.width, box.top + box.height / 2], check: [check.left, check.width], text: [textLeft(document.getElementById("appearance-value")), textLeft(glowText)],
+      middle: (() => { const t = document.getElementById("appearance-value").getBoundingClientRect(); return t.top + t.height / 2; })() };
+  });
+  check(Math.abs(aligned.box[0] - aligned.check[0]) < 0.5 && Math.abs(aligned.box[1] - aligned.check[1]) < 0.5 && Math.abs(aligned.text[0] - aligned.text[1]) < 0.5 && Math.abs(aligned.box[2] - aligned.middle) < 1.5,
+    `its box and words line up with the switches' (${JSON.stringify(aligned)})`);
+  const widths = await page.$$eval("#render-pop > label, #appearance", (els) => els.map((e) => e.getBoundingClientRect().width));
+  check(widths[widths.length - 1] <= Math.max(...widths.slice(0, -1)), "Appearance does not widen the panel");
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe);
+  check(await chosen() === "light" && await bg() === light, "Light is kept on the device");
+  await page.emulateMedia({ colorScheme: "light" });
+  await choose("dark");
+  check(await bg() === dark, "Dark keeps the dark colors on a device set to light");
+  await choose("auto");
+  check(await bg() === light && await page.evaluate(() => localStorage.getItem("xcube-lab-appearance")) === null,
+    "Auto follows the device again and keeps no choice");
+  await page.emulateMedia({ colorScheme: "dark" });
+  check(await bg() === dark, "Auto follows a change in the device's setting");
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
+  check(scrollWidth <= clientWidth, `the page does not scroll sideways (${scrollWidth} > ${clientWidth})`);
+});
+
 labTest(
   "layout: panels and messages open over the page without moving it",
   async ({ page, check }) => {
@@ -3633,7 +3677,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
       const panel = document.getElementById("render-pop");
       const box = panel.getBoundingClientRect();
       const view = document.getElementById("scene").getBoundingClientRect();
-      const labels = [...panel.querySelectorAll("label")];
+      const labels = [...panel.querySelectorAll(":scope > label")];
       const rows = labels.map((label) => label.getBoundingClientRect());
       return {
         fits: box.top >= view.top && box.bottom <= view.bottom && box.left >= view.left && box.right <= view.right,
@@ -3642,7 +3686,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
         reachable: rows.every((row, i) => document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2)?.closest("label") === labels[i]),
       };
     });
-    check(layout.fits, "the full Display panel stays inside the 3D view");
+    check(layout.fits, "the full Display panel, with Appearance, stays inside the 3D view");
     check(layout.switches === "glow shade shadows gloss bump-map local-reflections" && layout.oneColumn && layout.reachable,
       `all six switches are reachable and stacked in one column (${layout.switches})`);
   }, { url: hostedUrl, context: { ...labContext(), viewport: { width, height } }, expand: false });

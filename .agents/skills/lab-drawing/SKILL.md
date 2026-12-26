@@ -198,8 +198,12 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   once the view has been still for `REFLECTION_REST_MS` (150 ms) it is drawn again with
   them (`ReflectionQuality`, uniforms, so the change costs no shader). The flat view goes
   by its own motion, a layer turning, so the 3D view turning doesn't draw it again.
-- **Display panel:** the ◐ in the 3D view's corner opens the Glow, Shading, Shadows,
-  Gloss, Bump map and Reflections switches in a single column, over the view and over the edge labels. Keep
+- **Display panel:** the ◐ in the 3D view's corner opens the Appearance switch and the Glow, Shading, Shadows,
+  Gloss, Bump map and Reflections switches in a single column, over the view and over the edge labels, so it
+  hides as little of the view as possible while a setting is changed. Appearance has three states, a tap moving
+  to the next: Auto (as the device is set), Light and Dark, kept on the device (`xcube-lab-appearance`). It sets
+  the root's `data-theme`, which the page's colors follow, and the drawing reads again the colors it takes from
+  the page (`refreshPageColors`), as it does when the device's own setting changes. Keep
   panels over the 3D view compact. Use shorter labels or icons when space is tight so
   the puzzle stays visible. Shading controls the 3D and flat views together. The field
   for 3D shading is built when it is first used.
