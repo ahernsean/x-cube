@@ -444,6 +444,15 @@ labTest("appearance: Light, Dark and Auto set the page's colors, and the choice 
   check(await page.textContent("#appearance") === "Light" && await page.getAttribute("#appearance", "aria-label") === "Appearance: Light", "the switch says which it is");
   const rows = await page.$$eval("#render-pop > label, #appearance", (els) => els.map((e) => e.getBoundingClientRect().left));
   check(rows.every((left) => left === rows[0]), "Appearance is a row in the switches' column");
+  const aligned = await page.evaluate(() => {
+    const textLeft = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().left; };
+    const box = document.querySelector(".tri-box").getBoundingClientRect(), check = document.getElementById("glow").getBoundingClientRect();
+    const glowText = [...document.getElementById("glow").parentElement.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    return { box: [box.left, box.width, box.top + box.height / 2], check: [check.left, check.width], text: [textLeft(document.getElementById("appearance-value")), textLeft(glowText)],
+      middle: (() => { const t = document.getElementById("appearance-value").getBoundingClientRect(); return t.top + t.height / 2; })() };
+  });
+  check(Math.abs(aligned.box[0] - aligned.check[0]) < 0.5 && Math.abs(aligned.box[1] - aligned.check[1]) < 0.5 && Math.abs(aligned.text[0] - aligned.text[1]) < 0.5 && Math.abs(aligned.box[2] - aligned.middle) < 1.5,
+    `its box and words line up with the switches' (${JSON.stringify(aligned)})`);
   const widths = await page.$$eval("#render-pop > label, #appearance", (els) => els.map((e) => e.getBoundingClientRect().width));
   check(widths[widths.length - 1] <= Math.max(...widths.slice(0, -1)), "Appearance does not widen the panel");
   await page.reload();
