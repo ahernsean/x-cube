@@ -7,7 +7,7 @@ import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
-import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, applyTurns, invertTurns, landmarkIndexForDirection } from "../core/puzzle.ts";
+import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, TWIST_CUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, applyTurns, invertTurns, landmarkIndexForDirection } from "../core/puzzle.ts";
 import { decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -11117,7 +11117,8 @@ function hotBoot() {
         app.cursor = Math.min(history.length, data.cursor ?? 0);
       } else {
         const choice = localStorage.getItem(PUZZLE_KEY);
-        P = PUZZLES.find((p) => p.id === choice) ?? XCUBE;
+        // PROTOTYPE: opens on the Twist Cube for trying it out. Back to XCUBE before any merge.
+        P = PUZZLES.find((p) => p.id === choice) ?? TWIST_CUBE;
         app.base = State.solved(P);
       }
     } catch {
