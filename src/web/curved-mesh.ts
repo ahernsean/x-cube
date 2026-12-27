@@ -168,7 +168,7 @@ class Builder {
     this.triangle(a, c, d);
   }
 
-  /** Fill a rim on one surface, whose corners are `sides` equal steps apart: four sides in a grid, others in rings. */
+  /** Fill a rim on one surface, whose corners are `sides` equal steps apart: four sides in a grid, any other number in rings. */
   fill(rim: number[], sides: number, target: Target, rings: number) {
     const facing: Target[] = [[target[0], 1]];
     const inner = (p: Vec3) => this.add(p, [target], facing);
@@ -185,6 +185,13 @@ class Builder {
         [-(1 - u) * (1 - v), at(0)], [-u * (1 - v), at(N)], [-u * v, at(2 * N)], [-(1 - u) * v, at(3 * N)]));
     }));
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) this.quad(grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]);
+  }
+
+  /** Fill a rim on a flat surface with one fan from its middle, where that doesn't fold. */
+  fillFlat(rim: number[], sides: number, target: Target) {
+    const middle = centroid(rim.map((i) => this.at(i))), { n } = this.surfaces[target[0]].at(middle);
+    const ways = rim.map((v, i) => dot(cross(subtract(this.at(v), middle), subtract(this.at(rim[(i + 1) % rim.length]), middle)), n));
+    this.fill(rim, ways.every((w) => w > 0) || ways.every((w) => w < 0) ? 0 : sides, target, 1);
   }
 
   /** Fill the holes left between faces and edges, on the rounded surface. `tips` gives each corner of a face that face, then the two it meets there. */
@@ -273,7 +280,7 @@ export function curvedBody(THREE: typeof Three, piece: CurvedPiece, look: PieceL
       sides.set(`${face},${next}`, side);
       return side.slice(0, -1);
     });
-    if (piece.surfaces[face].sticker === null) return mesh.fill(rim, loop.length, [face, radius], 1);
+    if (piece.surfaces[face].sticker === null) return mesh.fillFlat(rim, loop.length, [face, radius]);
 
     // A band out to the sticker's edge, then the part under it.
     const inset = look.stickerInset, under = outline(face, inset);
