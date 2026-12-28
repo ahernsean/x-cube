@@ -103,7 +103,8 @@ function letterCode(format: StateCodeFormat) {
   const n = format.ranking.positions;
   const { letters, checkPrime: prime, checkRemainder: remainder } = format.index;
   const offset = (n * 414213562373095048n) / 10n ** 18n;
-  const fold = 2n ** 32n; // divides n
+  let fold = 1n;
+  while (fold < 2n ** 32n && n % (fold * 2n) === 0n) fold *= 2n; // divides n
   const gcd = (a: bigint, b: bigint): bigint => (b ? gcd(b, a % b) : a);
   let m = (n * 618033988749894848n) / 10n ** 18n;
   while (gcd(m, n) !== 1n) m++;

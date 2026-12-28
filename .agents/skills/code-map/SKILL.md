@@ -10,7 +10,9 @@ description: Where each part of the code lives and what it does, module by modul
 - `src/core/puzzle.ts`: puzzles as data (`PuzzleDef`, made by `buildPuzzle` from a list of
   slots, which `gridSlots` makes for a cubic grid, and the moves), states, applying turns. `XCUBE` is the
   X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
-  slots and turn tables and supplies its own piece faces and colors. Every `State` carries its
+  slots and turn tables and supplies its own piece faces and colors. `PYRAMINX` uses 14
+  tetrahedral slots, order-three vertex turns and whole-puzzle rotations; `pyraminx.ts` cuts its pieces from a
+  tetrahedron sized independently of the integer slot coordinates. Every `State` carries its
   `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle
   too. The module's `PIECES`, `SLOT_POS` and `MOVE_DEFS` aliases belong to the X-Cube,
   whose codes, shape editor and solve operations use them. The Lab reads the selected
@@ -71,11 +73,11 @@ description: Where each part of the code lives and what it does, module by modul
   that matches the person's centers, and the piece face questions that tell the positions
   apart on every puzzle.
 - `src/cli/xc.ts`: agents’ tool with JSON output; see `.agents/skills/puzzle-analysis/SKILL.md`.
-- `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes and inset polygonal
-  stickers with rounded corners.
+- `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes, a ball's faces for a
+  puzzle's core, and inset polygonal stickers with rounded corners.
 - `src/web/tuning.ts`: settings being tuned by eye (`tunable`: sliders, switches and menus), which the Debug panel lists.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
-  updated as its layers turn.
+  with field bounds sized from the pieces, visible interior and their turn sweeps; it updates as layers turn.
 - `src/core/glow-geometry.ts`, `glow-exposure.ts`: sticker edges and geometric exposure
   at rest; `src/web/glow-mesh.ts`: the flat view's sticker glow in three.js.
 - `src/web/`: **X-Cube Lab**, the browser viewer, built by `scripts/build-web.ts` into

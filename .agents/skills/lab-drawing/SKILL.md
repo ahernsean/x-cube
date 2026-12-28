@@ -152,8 +152,13 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   placement editor only confirmed pieces have a light, a copy of a piece used in two spots
   its own (`lightFrom`), and gray pieces none.
 - **Shading:** the 3D view samples the puzzle's occupied volume above each surface point.
-  The volume follows the pieces during turns and scales the diffuse light on plastic and
-  stickers, including the key light. Shallow rays and wider samples let a wall's shadow
+  The field bounds are computed from the pieces and their possible turn sweeps; existing
+  fields stay at their established sizes when they contain those sweeps. The volume follows
+  the pieces during turns and scales diffuse light on plastic and stickers, including the
+  key light, and the plastic's indirect specular and clear coat's studio reflection where
+  neighboring pieces block the room. Reflections of nearby pieces keep their own colors;
+  direct highlights remain governed by the key light and its shadows.
+  Shallow rays and wider samples let a wall's shadow
   fade across a neighboring face. The 3x3x3 takes a smaller lighting drop in its shallow
   seams. The flat view shades each tile from its neighbors in the view: each neighbor standing
   nearer casts a band along the shared edge (a patch, if it touches only a corner), dark
@@ -166,7 +171,12 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   `pieceLook` supplies its gaps, rounding and sticker shape. On the X-Cube and 3x3x3,
   two segments on either half of each rounded edge give 300 triangles per piece and
   retain the smooth corner glints. The Axis Cube's pieces use six segments and curved
-  corners joined to their flat faces.
+  corners joined to their flat faces. A definition can mark its `interiorFaces` as
+  visible: the shared renderer draws this fixed solid, adds it to the shading volume and
+  reflection scene, and turns it with whole-puzzle and complementary turns. The Pyraminx
+  supplies its central tetrahedron, and `interiorBall` draws a ball of that radius in its
+  place, like the physical puzzle's core, filling the holes a turn opens at the face
+  centers. Nothing fills the seams between rounded pieces, so they stay deep and dark.
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,
@@ -226,3 +236,5 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
 
 Tried and removed: screen-space ambient occlusion (SAO, then GTAO). Both showed artifacts
 on this scene.
+
+The Pyraminx uses tetrahedral piece faces, no edge labels, and Home plus Bottom, Front, Left and Right views. Its slot coordinates are turn references, not a measure of its drawn size: the shell has three one-unit triangles along an edge.
