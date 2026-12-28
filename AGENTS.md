@@ -135,6 +135,11 @@ These apply to every agent (Claude Code, Codex, or another), and most are adapte
   unless the wording already asks for the fix.
 - An explicit request for a change is permission to make it. In a cloud session the owner
   can't see the container, so a change is done only when it is pushed to a pull request.
+- A notification (CI, a review, a bot comment, a scheduled check-in) is a reason to look,
+  not to write. Tell the owner what is worth knowing, whether or not they need to act: a
+  merge, a failure on the current head, a finding you fixed. When nothing needs saying in
+  either direction, write nothing at all: no "nothing to act on", no "no change", no note
+  that you checked.
 
 ### Look at the repository before you start
 
