@@ -252,7 +252,7 @@ function attempt(shape: State, colors: FaceColors, pose: PoseRule, finished = fa
   const m = match(slots, cand);
   let state: State | null = null;
   if (m.unmatched.length === 0) {
-    state = new State(undefined, undefined, shape.puzzle);
+    state = new State(shape.puzzle);
     for (const [s, [id, o]] of m.choice) {
       state.occ[s] = id;
       state.ori[s] = o;
@@ -290,7 +290,7 @@ function competing(a: ReturnType<typeof attempt>) {
 
 type MatchedFit = ReturnType<typeof attempt> & { state: State };
 
-const SOLVED = State.solved();
+const SOLVED = State.solved(XCUBE);
 /** The core center each extension center is fused to. */
 const FUSED_TO = new Map(PIECES.filter((c) => c.kind === "extCenter").map((c) => [c.id, SOLVED.occ[SLOT_NEIGHBOR[c.home * 6 + (c.outward! ^ 1)]]]));
 /** The core center slot in each direction. */

@@ -6,12 +6,12 @@ import { test } from "node:test";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
 import { NUM_ROT, ROT_INV } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, XCUBE, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
 
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
 const after = (alg: string) => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
@@ -29,7 +29,7 @@ test("edit: center placement checks only slot symmetries", () => {
 });
 
 test("edit: unedited colors fit back to the same state, in and out of shape", () => {
-  for (const st of [State.solved(), after("F f R U r"), after("R' S' R b R' S R b'"), after("(R U F' L D)3"), after("M R S' x")]) {
+  for (const st of [State.solved(XCUBE), after("F f R U r"), after("R' S' R b R' S R b'"), after("(R U F' L D)3"), after("M R S' x")]) {
     const fit = fitColors(st, visibleColors(st));
     assert.equal(fit.level, "reachable");
     assert.deepEqual(fit.problems, []);
@@ -195,7 +195,7 @@ test("edit: a 3x3x3 hint circles a repeated color when the legal poses identify 
 });
 
 test("edit: repainting two outer edges as each other moves those pieces", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   colors[at(0, 1, 2) * 6 + F] = "R"; // Fx.U shows white and red
   colors[at(2, 1, 0) * 6 + R] = "G"; // Rx.U shows white and green
@@ -208,7 +208,7 @@ test("edit: repainting two outer edges as each other moves those pieces", () => 
 });
 
 test("edit: colors no piece has are refused, naming the spot", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   // White and yellow on one X-face corner, neither facing away from the core. (On an
   // extension edge one of them always would, which is told first.)
@@ -220,7 +220,7 @@ test("edit: colors no piece has are refused, naming the spot", () => {
 });
 
 test("edit: one piece needed in two places is refused", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   colors[at(0, 0, 2) * 6 + F] = "R"; // the front extension center painted red, like the right one
   const fit = fitColors(st, colors);
@@ -231,7 +231,7 @@ test("edit: one piece needed in two places is refused", () => {
 });
 
 test("edit: once every sticker of a kind has a color, the counts say what an extra one should probably be", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const corner = visibleColors(st);
   corner[at(1, 1, 1) * 6 + U] = "Y"; // five yellow core corners, three white
   assert.equal(fitColors(st, corner).problems[0].text, "Five core corners are yellow, but there can be only four like that. One of these should be white");
@@ -262,7 +262,7 @@ test("edit: each problem in a play-tester's edit names what a wrong spot should 
 });
 
 test("edit: spots competing for too few pieces are found among finished spots", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   // Two extension edges white and blue, a third with white and a sticker with no color yet:
   // only the two finished ones are reported.
   // Three extension edges green and red, and a fourth with green and a sticker with no
@@ -320,7 +320,7 @@ test("edit: a white or yellow sticker facing away from the core, beside another 
 
 test("edit: a one-sticker piece's wrong color names its sticker, circled", () => {
   // The halo outlines the whole piece; its one sticker is what is wrong, so it is circled.
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   colors[at(1, 1, 1) * 6 + U] = "R"; // the UFR core corner's white, now red
   const p = fitColors(st, colors).problems.find((q) => q.slots.includes(at(1, 1, 1)))!;
@@ -340,7 +340,7 @@ test("edit: where no color fits a sticker, or a corner's colors go around it the
   assert.equal(p.text, "This piece's yellow sticker has the wrong color. Its yellow and orange stickers should probably trade places. Or its yellow and blue stickers should");
   // A corner whose colors go around it the wrong way: a trade, not a mystery. With another
   // X-face corner's sticker not colored yet, both trades that make a real piece are offered.
-  const solved = State.solved();
+  const solved = State.solved(XCUBE);
   const c = visibleColors(solved);
   const s = at(1, 1, 2); // Fx.UR
   [c[s * 6 + R], c[s * 6 + U]] = [c[s * 6 + U], c[s * 6 + R]];
@@ -361,7 +361,7 @@ test("edit: where no color fits a sticker, or a corner's colors go around it the
 });
 
 test("edit: two corners painted alike are named as looking the same, without saying which sticker is wrong", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   const s = at(1, 1, 2); // twist Fx.UR in place, so it shows as Rx.UF does
   colors[s * 6 + F] = "R";
@@ -373,7 +373,7 @@ test("edit: two corners painted alike are named as looking the same, without say
 });
 
 test("edit: an outer piece turned against the outward-color rule is real pieces, but not possible", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   colors[at(0, 1, 2) * 6 + F] = "W"; // flip Fx.U in place: white out front, green on top
   colors[at(0, 1, 2) * 6 + U] = "G";
@@ -383,7 +383,7 @@ test("edit: an outer piece turned against the outward-color rule is real pieces,
 });
 
 test("edit: problems say what's wrong, and which slots they are about", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const say = (x: number, y: number, z: number, d: number, c: "W" | "Y" | "G" | "B" | "R" | "O") => {
     const colors = visibleColors(st);
     colors[at(x, y, z) * 6 + d] = c;
@@ -415,7 +415,7 @@ test("edit: problems say what's wrong, and which slots they are about", () => {
 });
 
 test("edit: two spots wanting the one piece with a color pointing out are named together", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   colors[at(1, 0, 2) * 6 + F] = "R"; // flip the green-red side edge of the green extension
   colors[at(1, 0, 2) * 6 + R] = "G";
@@ -465,7 +465,7 @@ test("edit: any outer pieces traded, in or out of shape, leave colors turns can 
   const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
   let unreachableFirst = 0;
   for (let trial = 0; trial < 200; trial++) {
-    const st = State.solved();
+    const st = State.solved(XCUBE);
     for (let i = rnd(25); i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
     for (const kind of ["outerCorner", "outerEdge"] as Kind[]) {
       const slots = [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind);
@@ -485,7 +485,7 @@ test("edit: any outer pieces traded, in or out of shape, leave colors turns can 
 });
 
 test("edit: center colors arranged as no turns arrange them can't be reached", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const [fx, bx, rx, lx] = [at(0, 0, 2), at(0, 0, -2), at(2, 0, 0), at(-2, 0, 0)];
   // Red and orange traded: each color is still opposite its partner, but they go around the other way.
   const mirrored = visibleColors(st);
@@ -521,7 +521,7 @@ test("edit: center colors arranged as no turns arrange them can't be reached", (
 });
 
 test("edit: core corners twisted as no turns twist them are refused, naming none", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const corner = at(1, 1, 1);
   st.ori[corner] = rotsTo(st.occ[corner], corner).find((o) => o !== st.ori[corner])!; // a core corner twisted in place
   const fit = fitColors(st, visibleColors(st));
@@ -531,7 +531,7 @@ test("edit: core corners twisted as no turns twist them are refused, naming none
 
 // ---------------------------------------------------------------- shape editing
 
-const draft = (st = State.solved()): Draft => ({ shape: st.clone(), removed: new Set(), added: new Set() });
+const draft = (st = State.solved(XCUBE)): Draft => ({ shape: st.clone(), removed: new Set(), added: new Set() });
 const OUTER = [...Array(NUM_SLOTS).keys()].filter((s) => SLOT_POS[s].some((c) => Math.abs(c) === 2));
 /** The bare outer spots against core slot c. */
 const bareOf = (d: Draft, c: number) => OUTER.filter((n) => !draftFilled(d, n) && SLOT_POS[n].every((v, i) => v === SLOT_POS[c][i] || (Math.abs(v) === 2 && SLOT_POS[c][i] === Math.sign(v))));
@@ -543,7 +543,7 @@ test("edit: an extension piece on a core corner comes and goes alone, and the li
   const d = draft();
   const tap = draftTap(d, at(2, 1, 1))!; // Rx.UF
   assert.deepEqual(tap.carries, [], "nothing turns");
-  const paint = repaint(visibleColors(State.solved()) as (Color | undefined)[], tap);
+  const paint = repaint(visibleColors(State.solved(XCUBE)) as (Color | undefined)[], tap);
   assert.equal(paint[at(1, 1, 1) * 6 + U], "W", "the corner's own sticker keeps its paint");
   assert.equal(paint[at(1, 1, 1) * 6 + R], undefined, "the side it bares shows its own color, none here: its red, away from the core, is no core piece's");
   assert.equal(paint[at(2, 1, 1) * 6 + R], "R", "the red stays with its spot");
@@ -670,7 +670,7 @@ test("edit: extension centers come and go alone, and the two faces without one m
 });
 
 test("edit: the stickers a shape shows follow from each piece's own spot, right or wrong", () => {
-  for (const st of [State.solved(), after("F f R U"), after("M R S' x")]) {
+  for (const st of [State.solved(XCUBE), after("F f R U"), after("M R S' x")]) {
     const d = draft(st);
     assert.deepEqual(draftColors(d, visibleColors(st) as (Color | undefined)[]), visibleColors(st), "a real shape shows what the position shows");
   }
@@ -718,7 +718,7 @@ test("edit: any shape is reached by tapping only what differs, and then fits wha
     return (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 8) % n);
   })();
   const scramble = () => {
-    const st = State.solved();
+    const st = State.solved(XCUBE);
     for (let i = 0; i < 25; i++) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
     return st;
   };
@@ -739,7 +739,7 @@ test("edit: any shape is reached by tapping only what differs, and then fits wha
 });
 
 test("edit: a one-sticker hint is said plainly, and left out when it names every color the kind can have", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   // Two core corners colored wrong, one from each color: the counts leave both white and
   // yellow, which the problem already says.
@@ -762,7 +762,7 @@ test("edit: a hint offers only the fixes that fit the likeliest fix of every spo
 });
 
 test("edit: one sticker's colors merge, up to three", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   const paint = (x: number, y: number, z: number, d: number, c: Color) => (colors[at(x, y, z) * 6 + d] = c);
   paint(-1, 0, 2, 1, "W");

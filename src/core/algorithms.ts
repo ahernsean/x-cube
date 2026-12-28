@@ -4,7 +4,7 @@
 // that each one, from its position, gives the stated result.
 
 import { parseAlg } from "./notation.ts";
-import { AXIS_CUBE, CUBE3, State, applyTurns, invertTurns } from "./puzzle.ts";
+import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns } from "./puzzle.ts";
 import { decodeState } from "./serialize.ts";
 
 export interface KnownAlgorithm {
@@ -20,7 +20,7 @@ export interface KnownAlgorithm {
 }
 
 const after = (setup: string) => () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   applyTurns(st, parseAlg(setup, st.puzzle));
   return st;
 };
@@ -61,7 +61,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
     name: "Edge 3-cycle (Baum)",
     situation: "Cycles three outer edges and keeps the X shape.",
     alg: "R' S' R b R' S R b'",
-    start: () => State.solved(),
+    start: () => State.solved(XCUBE),
     result: "3-cycle",
   },
   {
@@ -69,7 +69,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
     name: "Corner 3-cycle (Baum)",
     situation: "Cycles three X-face corners and keeps the X shape.",
     alg: "R' F' R b R' F R b'",
-    start: () => State.solved(),
+    start: () => State.solved(XCUBE),
     result: "3-cycle",
   },
   {
@@ -77,7 +77,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
     name: "Corner 3-cycle",
     situation: "Cycles three X-face corners (Fx.UL, Rx.UF, Rx.DF) and keeps the X shape. Baum's, turned a quarter around: no back turns.",
     alg: "(F' L' F) r (F' L F) r'",
-    start: () => State.solved(),
+    start: () => State.solved(XCUBE),
     result: "3-cycle",
   },
   {
@@ -85,7 +85,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
     name: "Corner 3-cycle, mirrored",
     situation: "Cycles three X-face corners (Lx.DF, Fx.UR, Lx.UF) and keeps the X shape. The one above, left for right: R inside, for a right hand.",
     alg: "(F R F') l' (F R' F') l",
-    start: () => State.solved(),
+    start: () => State.solved(XCUBE),
     result: "3-cycle",
   },
   {
@@ -93,7 +93,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
     name: "Edge 3-cycle",
     situation: "Cycles three extension edges (Fx.L, Rx.F, Rx.D) and keeps the X shape. Baum's, turned a quarter around: no back or S turns.",
     alg: "(F' M' F) r (F' M F) r'",
-    start: () => State.solved(),
+    start: () => State.solved(XCUBE),
     result: "3-cycle",
   },
   {
@@ -101,7 +101,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
     name: "Edge 3-cycle, mirrored",
     situation: "Cycles three extension edges (Lx.D, Fx.R, Lx.F) and keeps the X shape. The one above, left for right.",
     alg: "(F M' F') l' (F M F') l",
-    start: () => State.solved(),
+    start: () => State.solved(XCUBE),
     result: "3-cycle",
   },
 ];

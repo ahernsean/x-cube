@@ -230,7 +230,7 @@ test("puzzle: tetrahedral symmetries form a group and turn solved positions to s
     assert.deepEqual([...slotsBySymmetry.get(a)!].sort((x, y) => x - y), tetraSlots.map((_, s) => s));
     assert.ok(TETRA.symmetries.includes(ROT_INV[a]));
     for (const b of TETRA.symmetries) assert.ok(TETRA.symmetries.includes(ROT_MUL[a * NUM_ROT + b]));
-    const turned = new State(undefined, undefined, TETRA);
+    const turned = new State(TETRA);
     for (const { id, home } of TETRA.pieces) {
       const slot = TETRA.slotAt(matVec(ROTATIONS[a], TETRA.slotPos[home]));
       turned.occ[slot] = id;
@@ -257,7 +257,7 @@ test("puzzle: tetrahedral symmetries recognize a turned solved shape", () => {
   const puzzle: PuzzleDef = { ...TETRA, ...built };
   let tipped = 0;
   for (const r of puzzle.symmetries) {
-    const st = new State(undefined, undefined, puzzle);
+    const st = new State(puzzle);
     const slot = puzzle.slotAt(matVec(ROTATIONS[r], puzzle.slotPos[0]));
     st.occ[slot] = 0;
     st.ori[slot] = r;

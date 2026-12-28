@@ -46,7 +46,7 @@ const isCore = (s: number) => SLOT_POS[s].every((c) => Math.abs(c) < 2);
 const nonzero = (s: number) => SLOT_POS[s].filter((c) => c !== 0).length;
 const CORNER_SLOTS = SLOTS.filter((s) => isCore(s) && nonzero(s) === 3);
 const EDGE_SLOTS = SLOTS.filter((s) => isCore(s) && nonzero(s) === 2);
-const SOLVED = State.solved();
+const SOLVED = State.solved(XCUBE);
 const homeSlots = (kind: Kind) => PIECES.filter((c) => c.kind === kind).map((c) => c.home);
 const kindAt = (st: State, s: number) => PIECES[st.occ[s]].kind;
 

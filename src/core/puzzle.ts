@@ -782,18 +782,18 @@ export class State {
   occ: Int16Array;
   ori: Uint8Array;
   puzzle: PuzzleDef;
-  constructor(occ?: Int16Array, ori?: Uint8Array, puzzle: PuzzleDef = XCUBE) {
+  constructor(puzzle: PuzzleDef, occ?: Int16Array, ori?: Uint8Array) {
     this.puzzle = puzzle;
     this.occ = occ ?? new Int16Array(puzzle.numSlots).fill(-1);
     this.ori = ori ?? new Uint8Array(puzzle.numSlots);
   }
-  static solved(puzzle: PuzzleDef = XCUBE): State {
-    const st = new State(undefined, undefined, puzzle);
+  static solved(puzzle: PuzzleDef): State {
+    const st = new State(puzzle);
     for (const c of puzzle.pieces) st.occ[c.home] = c.id;
     return st;
   }
   clone(): State {
-    return new State(this.occ.slice(), this.ori.slice(), this.puzzle);
+    return new State(this.puzzle, this.occ.slice(), this.ori.slice());
   }
   copyFrom(o: State): void {
     this.occ.set(o.occ);
@@ -844,7 +844,7 @@ export interface Turn {
   amount: number;
 }
 
-export function turnName(t: Turn, puzzle: PuzzleDef = XCUBE): string {
+export function turnName(t: Turn, puzzle: PuzzleDef): string {
   const move = puzzle.moves[t.def];
   return move.name + (t.amount === 1 ? "" : t.amount === move.order - 1 ? "'" : String(t.amount));
 }

@@ -6,20 +6,20 @@ import { isHomeX, isSolved } from "../src/core/analyze.ts";
 import { fitColors, visibleColors } from "../src/core/edit.ts";
 import { DIRS } from "../src/core/geometry.ts";
 import { formatAlg, parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, XCUBE, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
 import { METHODS, nextStep, planLessons, planSteps, readSolveAnswers, solveContext, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
 import { guideMotion } from "../src/core/solve-effects.ts";
 import { planMessages } from "../src/web/planner.ts";
 
 const after = (alg: string) => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const scrambled = (rnd: (n: number) => number) => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   for (let i = 5 + rnd(40); i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
   return st;
 };
@@ -94,7 +94,7 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
     assert.ok(!step.turns.some((t) => MOVE_DEFS[t.def].kind === "rotation"), `${step.alg} turns no whole puzzle`);
     const seen = st.clone();
     usage.turns += step.turns.length;
-    for (const t of step.turns) if (/^[Bb]/.test(turnName(t))) usage.back++;
+    for (const t of step.turns) if (/^[Bb]/.test(turnName(t, XCUBE))) usage.back++;
     if (["corners", "edges"].includes(step.stage)) assert.ok(!/[bBSE]/.test(step.alg.slice(step.alg.indexOf(":") + 1)), `the cycle in ${step.alg} has no back turn and no S or E`);
     checkEffects(before, seen, step);
     if (LAYER_CORE.includes(step.stage)) {
@@ -260,7 +260,7 @@ test("solve: layer by layer solves the same positions, the core a piece at a tim
 });
 
 test("solve: two outer edges traded alone are solved through the U parity step", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
   const [fu, ru] = [PIECES.find((c) => c.name === "Fx.U")!.home, PIECES.find((c) => c.name === "Rx.U")!.home];
   [colors[fu * 6 + 4], colors[ru * 6 + 0]] = ["R", "G"];
@@ -324,8 +324,8 @@ test("solve: a position held yellow up starts with a hold step until its core is
 });
 
 test("solve: the stages come as needed", () => {
-  assert.deepEqual(solveSteps(State.solved()), []);
-  assert.equal(nextStep(State.solved()), null);
+  assert.deepEqual(solveSteps(State.solved(XCUBE)), []);
+  assert.equal(nextStep(State.solved(XCUBE)), null);
   assert.deepEqual(solveSteps(after("x y")).map((s) => s.stage), ["hold"], "a turned-over solved puzzle only needs holding");
   assert.equal(nextStep(after("R"))!.stage, "shape");
   assert.equal(nextStep(after("R"))!.turns.length, 1, "one turn undoes one turn");
@@ -348,13 +348,13 @@ test("solve: the stages come as needed", () => {
   const tipped = solveSteps(start);
   assert.equal(tipped[0].stage, "hold");
   assert.match(tipped[0].goal, /so the white center is up \(now \w+ is up\)/);
-  assert.ok(tipped.slice(1).every((s) => s.turns.every((t) => !/^[xz]/.test(turnName(t)))));
+  assert.ok(tipped.slice(1).every((s) => s.turns.every((t) => !/^[xz]/.test(turnName(t, XCUBE)))));
   assert.ok(isSolved(play(start, tipped)));
   assert.deepEqual(solveSteps(after("y")), [], "a solved puzzle is solved in any grip");
 });
 
 test("solve: a position no turns reach is refused", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const [a, b] = [PIECES.find((c) => c.name === "Fx.U")!.home, PIECES.find((c) => c.name === "Rx.U")!.home];
   const [ia, ib] = [st.occ[a], st.occ[b]];
   [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, rotsTo(ib, a)[0], ia, rotsTo(ia, b)[0]];
@@ -363,7 +363,7 @@ test("solve: a position no turns reach is refused", () => {
 });
 
 test("solve: a regrip that flips the puzzle both over and around is said as one move", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   for (const t of parseAlg("R E' L F M L M M M F D R E' M U E' E' S", st.puzzle)) applyTurn(st, t);
   applyTurns(st, parseAlg("x' R y R L' U2 F R' U F' R' D2 R y2 R' D2 R R F U F U' F2 R' x2 L2 D2 R' U2 R2 F U L F' L' F' L U2 F U2 F' U2 L' F D U' F R F' D' F' R' U2 R U R' U R y2 R F L F' U2 F L' F' R' U", st.puzzle));
   const step = nextStep(st, "layers")!;
@@ -395,7 +395,7 @@ test("solve: the guide's plan gives the solve's steps one at a time, each with t
 });
 
 test("solve: method questions select the order or starting layer", () => {
-  const xcube = State.solved();
+  const xcube = State.solved(XCUBE);
   const cube = State.solved(CUBE3);
   applyTurns(cube, parseAlg("R U F x", CUBE3));
   assert.equal(solveContext(xcube, readSolveAnswers(xcube.puzzle, { order: "layers" })).mode, "layers");
@@ -417,7 +417,7 @@ test("solve: method questions select the order or starting layer", () => {
 });
 
 test("solve: the guide's plan says why, for a position turns can't reach", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const [a, b] = [PIECES.find((c) => c.name === "Fx.U")!.home, PIECES.find((c) => c.name === "Rx.U")!.home];
   const [ia, ib] = [st.occ[a], st.occ[b]];
   [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, rotsTo(ib, a)[0], ia, rotsTo(ia, b)[0]];
@@ -628,7 +628,7 @@ test("solve: a named algorithm or commutator seldom meets a turn of its own laye
     }
     return n;
   };
-  const xcube = count(State.solved().puzzle), cube3 = count(CUBE3);
+  const xcube = count(State.solved(XCUBE).puzzle), cube3 = count(CUBE3);
   // With no extra cost for meeting, 34 and 13; with it, 4 and 8. Between solver steps they
   // still meet: each step is found from its position alone, not from the step before.
   assert.ok(xcube <= 10, `X-Cube: ${xcube} meetings in 6 solves`);

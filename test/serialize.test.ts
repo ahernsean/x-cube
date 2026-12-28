@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS } from "../src/core/algorithms.ts";
 import { axisRotation, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, type Vec3 } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { PIECES, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_NEIGHBOR, SLOT_POS, State, applyTurn, applyTurns, blockedReason } from "../src/core/puzzle.ts";
+import { PIECES, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_NEIGHBOR, SLOT_POS, XCUBE, State, applyTurn, applyTurns, blockedReason } from "../src/core/puzzle.ts";
 import {
   CHECK_PRIME,
   X2_POSITIONS,
@@ -103,7 +103,7 @@ const pick = (rand: () => number, n: number) => Math.floor(rand() * n);
 
 /** Random legal turns of every kind, rotations included. */
 function scrambled(rand: () => number, n: number): State {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   for (let i = 0; i < n; i++) {
     let t;
     do t = { def: pick(rand, MOVE_DEFS.length), amount: (1 + pick(rand, 3)) as 1 | 2 | 3 };
@@ -113,7 +113,7 @@ function scrambled(rand: () => number, n: number): State {
   return st;
 }
 const after = (alg: string) => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
@@ -144,8 +144,8 @@ test("state codes: X2 is 44 letters in groups of 4, and every scrambled position
 });
 
 test("state codes: the X2 index is a one-to-one numbering of positions, solved is 0", () => {
-  assert.equal(positionIndex(State.solved()), 0n);
-  assert.ok(positionAt(0n).equals(State.solved()));
+  assert.equal(positionIndex(State.solved(XCUBE)), 0n);
+  assert.ok(positionAt(0n).equals(State.solved(XCUBE)));
   const rand = rng(12);
   for (let i = 0; i < 150; i++) {
     const n = randomIndex(rand);
@@ -157,9 +157,9 @@ test("state codes: the X2 index is a one-to-one numbering of positions, solved i
 test("state codes: in X2, twins and center spins that look the same get different codes", () => {
   // The up center turned half way and everything else home: looks solved.
   const spun = after("(U R L U2 R' L')2");
-  assert.equal(spun.appearanceKey(), State.solved().appearanceKey());
-  assert.ok(!spun.equals(State.solved()));
-  assert.notEqual(encodeState(spun), encodeState(State.solved()));
+  assert.equal(spun.appearanceKey(), State.solved(XCUBE).appearanceKey());
+  assert.ok(!spun.equals(State.solved(XCUBE)));
+  assert.notEqual(encodeState(spun), encodeState(State.solved(XCUBE)));
   assert.ok(decodeState(encodeState(spun)).equals(spun));
 });
 
@@ -235,7 +235,7 @@ test("state codes: the number of X2 indexes is exactly the number of reachable p
     const g = new Int32Array(core.length * NUM_ROT);
     for (const s of core)
       for (let r = 0; r < NUM_ROT; r++) {
-        const st = State.solved();
+        const st = State.solved(XCUBE);
         const id = st.occ[s];
         st.ori[s] = r;
         applyTurn(st, { def: MOVE_DEFS.indexOf(d), amount: 1 });
@@ -262,14 +262,14 @@ test("state codes: the number of X2 indexes is exactly the number of reachable p
     }
     return m;
   };
-  const home = sites(State.solved());
+  const home = sites(State.solved(XCUBE));
   const siteList = [...new Set([...home.values()].map((v) => v.site))];
   const siteIdx = new Map(siteList.map((k, i) => [k, i]));
   const deg = siteList.length * NUM_ROT;
   const outerGens = new Map<string, Int32Array>();
   const rand = rng(13);
   for (let w = 0; w < 60; w++) {
-    const st = State.solved();
+    const st = State.solved(XCUBE);
     for (let i = 0; i < 300; i++) {
       let t;
       do t = { def: pick(rand, MOVE_DEFS.length), amount: (1 + pick(rand, 3)) as 1 | 2 | 3 };
@@ -358,7 +358,7 @@ test("state codes: X1 codes still read, and convert to X2 when turns can reach t
 });
 
 test("state codes: positions turns can't reach are refused by X2 with a reason, kept as X1", () => {
-  const swapTwins = State.solved();
+  const swapTwins = State.solved(XCUBE);
   const [a, b] = PIECES.filter((c) => c.kind === "coreCorner" && c.stickers[2]).slice(0, 2).map((c) => swapTwins.occ.indexOf(c.id));
   [swapTwins.occ[a], swapTwins.occ[b]] = [swapTwins.occ[b], swapTwins.occ[a]];
   // Each keeps white up: turned about the vertical axis onto the other's spot.
@@ -371,7 +371,7 @@ test("state codes: positions turns can't reach are refused by X2 with a reason, 
   assert.equal(encodeState(swapTwins), encodeSlots(swapTwins));
   assert.ok(decodeState(encodeState(swapTwins)).equals(swapTwins));
 
-  const twisted = State.solved();
+  const twisted = State.solved(XCUBE);
   const s = PIECES.find((c) => c.kind === "coreCorner")!.home;
   twisted.ori[s] = [...Array(NUM_ROT).keys()].find((r) => r !== 0 && positionsMatch(r, s))!;
   assert.match(unreachableReason(twisted)!, /twisted/);

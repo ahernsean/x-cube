@@ -49,7 +49,7 @@ function decodeSlots(body: string, puzzle: PuzzleDef): State {
   const format = slots.prefix.slice(0, -1);
   if (slots.legacyCrc32) body = readLegacyC1Checksum(body);
   if (body.length !== puzzle.numSlots * 2) throw new Error(`${format} state code has the wrong length`);
-  const st = new State(undefined, undefined, puzzle);
+  const st = new State(puzzle);
   const seen = new Set<number>();
   for (let s = 0; s < puzzle.numSlots; s++) {
     const a = body[s * 2];
@@ -166,7 +166,7 @@ function indexCodec(format: StateCodeFormat) {
 }
 
 function stateAt(index: bigint, puzzle: PuzzleDef): State {
-  const state = new State(undefined, undefined, puzzle);
+  const state = new State(puzzle);
   puzzle.stateCode.ranking.unrank(index, state);
   return state;
 }
