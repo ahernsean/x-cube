@@ -75,11 +75,21 @@ written grouped, and keeps the X shape; from solved it moves only the three piec
 | Edges | `(F' M' F) r (F' M F) r'` | Fx.L -> Rx.F -> Rx.D |
 | Edges, mirrored | `(F M' F') l' (F M F') l` | Lx.D -> Fx.R -> Lx.F |
 
-The first of each pair is Dave Baum's cycle turned a quarter around the puzzle, which
-takes out the back turns. The mirrored ones are the owner's: left for right, so a
+The first of each pair is based on Dave Baum's X-Cube solution
+(https://sites.google.com/site/davebaumspages/rubik/x-cube), turned a quarter around the
+puzzle, which takes out the back turns. The mirrored ones are the owner's: left for right, so a
 right-handed person turns R inside the commutator. The solver takes whichever cycle,
 with its setup, is easiest. The Lab lists all four under Algorithms, and
 `test/algorithms.test.ts` checks each is a 3-cycle that keeps the shape.
+
+**Reading Baum's page.** Baum holds the X-faces front and back, so his letters name
+different layers. Translated to the Lab's white-up grip:
+- his `F U B D` are the Lab's `U B D F`, and `L R` are unchanged;
+- his `u` is the Lab's `b`;
+- his `H` is the Lab's `S'`.
+
+So his edge 3-cycle becomes `R' S' R b R' S R b'`, and his corner 3-cycle becomes
+`R' F' R b R' F R b'`. `test/puzzle.test.ts` checks that both keep the X shape and move exactly three pieces.
 
 ## 3×3×3 guide and practice cases
 

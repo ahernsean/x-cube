@@ -27,6 +27,8 @@ description: Where each part of the code lives and what it does, module by modul
   `COLORS` holds the
   shared names and screen values. The editor and solve method registries determine
   whether their controls are offered.
+  The X-Cube's and 3x3x3's face colors are `FACE_COLOR` there; change them for a physical
+  puzzle colored differently.
 - `src/core/grid.ts`: the tables only a puzzle on a cubic grid has (`range`, `step`,
   `slotNeighbor`), kept in `PuzzleDef.grid`. Grid-only code reads them
   through `gridOf`, which refuses a puzzle without a grid.
@@ -57,7 +59,10 @@ description: Where each part of the code lives and what it does, module by modul
   totals that a fixed-grid puzzle's turns allow. The 3x3x3 editor uses those constraints
   to tell whether turns can reach the fitted colors.
 - `src/core/search.ts`, `src/core/goals.ts`: iterative-deepening search with goal masks
-  based on appearance (look-alike twins compare equal).
+  based on appearance (look-alike twins compare equal), so "don't care" regions can be left
+  out of the mask. It tries same-axis turns in one order only. It runs at roughly 2 to 3
+  million positions a second in Node, practical to about 7 turns; deeper searches would
+  need distance tables or meet-in-the-middle.
 - `src/core/solve.ts` selects the next stage operation and builds a plan of regrips and
   checkpoints. The X-Cube method in `solve-xcube.ts` supplies its shape, core and outer
   stages, turn sets, and commutators. The layer method in `solve-cube3.ts` supplies

@@ -87,8 +87,9 @@ puzzle, so a puzzle can arrive before all of them.
 
 ## Words and docs
 
-- Name its parts and colors as `WORDING.md` says ("puzzle", never "cube"), and add a section
-  to `README.md` on choosing it, holding it and its codes.
+- Name its parts and colors as `WORDING.md` says ("puzzle", never "cube"), and add it to
+  `README.md`: a row in the table under "The puzzles" (what it has and its state code),
+  and a section of its own on holding it, its turns and its slot names, in the Lab's words.
 - Add it where the skills describe the shared systems: the `code-map`, the state codes in
   `puzzle-model`, and every entry in the `lab-*` skills whose behavior differs for it. Name any shared feature it leaves out and why.
 
