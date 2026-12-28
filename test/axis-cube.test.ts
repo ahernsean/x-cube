@@ -109,7 +109,7 @@ test("axis: state codes select the puzzle and keep center orientation", () => {
     assert.match(code, /^A2:[A-Z]{4}( [A-Z]{4}){5}$/);
     assert.equal(stateCodePuzzle(code), AXIS_CUBE);
     assert.ok(decodeState(code.toLowerCase().replaceAll(" ", "-")).equals(pos));
-    assert.throws(() => decodeState(code.slice(3)), /typo/);
+    assert.throws(() => decodeState("C2:" + code.slice(3)), /typo/);
     assert.throws(() => decodeState(code.slice(0, -1) + (code.endsWith("A") ? "B" : "A")), /typo/);
   }
   const unturnable = solved.clone();

@@ -69,7 +69,8 @@ puzzle, so a puzzle can arrive before all of them.
 - **Solving:** a `SolveMethod` in `METHODS` (`src/core/solve.ts`). `layerMethod`
   (`src/core/solve-cube3.ts`) solves anything layer by layer from goals and allowed turns, as
   the 3x3x3 and Axis Cube use it. Without one, the Solve panel and tab are hidden.
-- **Editing:** color rules or placement rules in `EDITOR_RULES` (`src/core/edit.ts`), with
+- **Editing:** color rules or placement rules in a file of its own (as `src/core/edit-pyraminx.ts`), listed in
+  `EDITOR_RULES` (`src/core/edit-rules.ts`), with
   reachability from `fixedOrbitReachability` (`src/core/edit-reachability.ts`) for a
   fixed-orbit puzzle. The Pyraminx uses its tetrahedral symmetries and a vertex frame that moves with the hold.
 - **Notation help:** `notationHelp` in `src/core/notation.ts` chooses its rows from the

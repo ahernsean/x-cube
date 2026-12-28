@@ -35,7 +35,9 @@ import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerCol
 declare const THREE: any;
 
 /** The puzzle the Lab shows. Its tables (slots, pieces, moves) are read from here. */
-let P: PuzzleDef = XCUBE;
+/** The puzzle a first visit opens on. */
+const DEFAULT_PUZZLE: PuzzleDef = XCUBE;
+let P = DEFAULT_PUZZLE;
 const GP = guidePaths(THREE);
 const { attached, guideSolids, oriQuaternion, stickerPaths } = GP;
 const stickerFace = (piece: number, face: number) => GP.stickerFace(P, piece, face);
@@ -3900,7 +3902,8 @@ function loadAlgorithm(id: string) {
 }
 
 function renderAlgorithms() {
-  const currentAlgorithms = [...guidePractice, ...algs].filter((a) => stateCodePuzzle(a.code) === P);
+  // One whose code names no puzzle is listed on every puzzle, where Load says what is wrong with it.
+  const currentAlgorithms = [...guidePractice, ...algs].filter((a) => (stateCodePuzzle(a.code) ?? P) === P);
   setHtml($("known-list"), currentAlgorithms.length
     ? currentAlgorithms
         .map(
@@ -3958,7 +3961,7 @@ function escapeHtml(s: string) {
 
 function puzzleTag(code: string): string {
   const puzzle = stateCodePuzzle(code);
-  return puzzle === P ? "" : `<span class="hint">${escapeHtml(puzzle.name)}</span>`;
+  return !puzzle || puzzle === P ? "" : `<span class="hint">${escapeHtml(puzzle.name)}</span>`;
 }
 
 function render() {
@@ -4111,8 +4114,10 @@ function render() {
   // letter code. The note keeps its line either way, so the page doesn't shift.
   const why = unreachableReason(st);
   const note = $("code-note");
-  note.textContent = why === null ? "" : "No letter code: turns can't reach this position.";
-  note.title = why ?? "";
+  const unnamed = codeTyped && codeField.value.trim().length > 3 && !stateCodePuzzle(codeField.value);
+  note.textContent = unnamed ? `Start the code with its puzzle: ${PUZZLES.map((p) => p.stateCode.index.prefix).join(" ")}`
+    : why === null ? "" : "No letter code: turns can't reach this position.";
+  note.title = unnamed ? "" : why ?? "";
   renderAlgorithms();
 }
 
@@ -5809,7 +5814,7 @@ function bindUI() {
           setBase(decodeState(s.code), s.name);
           setMessage(`Started from "${s.name}"`, "ok");
         } catch (err) {
-          setMessage(`That saved state can't be read: ${err}`, "error");
+          setMessage(`That saved state can't be read: ${(err as Error).message}`, "error");
         }
         render();
       });
@@ -11354,7 +11359,7 @@ function offerSession() {
   try {
     const d = JSON.parse(saved.json);
     if (!isDebugInfo(saved.json)) return;
-    const puzzle = stateCodePuzzle(d.base);
+    const puzzle = decodeState(d.base).puzzle;
     const step = Array.isArray(d.steps) && d.steps.length ? d.steps[d.steps.length - 1].index : 0;
     what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlg(d.turns ?? "", puzzle).length} turns`;
   } catch {
@@ -11390,7 +11395,7 @@ function hotBoot() {
         app.cursor = Math.min(history.length, data.cursor ?? 0);
       } else {
         const choice = localStorage.getItem(PUZZLE_KEY);
-        P = PUZZLES.find((p) => p.id === choice) ?? XCUBE;
+        P = PUZZLES.find((p) => p.id === choice) ?? DEFAULT_PUZZLE;
         app.base = State.solved(P);
       }
     } catch {

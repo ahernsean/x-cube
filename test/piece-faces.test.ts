@@ -24,7 +24,7 @@ test("faces: grid face colors agree with the direction index", () => {
 });
 
 function wholeRotation(puzzle: PuzzleDef, r: number): State {
-  const state = new State(undefined, undefined, puzzle);
+  const state = new State(puzzle);
   for (const piece of puzzle.pieces) {
     const slot = puzzle.slotAt(matVec(ROTATIONS[r], puzzle.slotPos[piece.home]));
     state.occ[slot] = piece.id;
@@ -69,7 +69,7 @@ function legacyAppearanceAndSolved(puzzle: PuzzleDef) {
 test("faces: oriented appearance codes preserve which rotated pieces look alike", () => {
   for (const puzzle of PUZZLES) {
     const { appearance } = legacyAppearanceAndSolved(puzzle);
-    const single = new State(undefined, undefined, puzzle);
+    const single = new State(puzzle);
     const oldToNew = new Map<string, number>();
     const newToOld = new Map<number, string>();
     for (const { id, name } of puzzle.pieces) {

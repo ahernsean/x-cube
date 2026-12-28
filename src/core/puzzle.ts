@@ -66,7 +66,7 @@ export function centerOnAxis(st: State, direction: number) {
  * - outerCorner: 16 ("X-face corners"), 3 stickers
  * - outerEdge: 16, 2 stickers (8 "X-face edges" + 8 "extension side edges")
  */
-export type Kind = "center" | "extCenter" | "coreCorner" | "singleEdge" | "doubleEdge" | "outerCorner" | "outerEdge";
+export type XCubeKind = "center" | "extCenter" | "coreCorner" | "singleEdge" | "doubleEdge" | "outerCorner" | "outerEdge";
 
 /** A 3x3x3's piece kinds. */
 export type CubeKind = "corner" | "edge" | "center";
@@ -233,13 +233,11 @@ export interface StateCodeFormat {
     letters: number;
     checkPrime: bigint;
     checkRemainder: bigint;
-    omitPrefixOnWrite?: boolean;
   };
   slots: {
     prefix: string;
     allowEmpty?: boolean;
     allowOrientationMismatch?: boolean;
-    caseSensitivePrefix?: boolean;
     legacyCrc32?: boolean;
   };
 }
@@ -595,10 +593,10 @@ function matchesSolvedOccupancy(st: State, homeOnly = false): boolean {
   return homeOnly ? key === homeShapes[0] : homeShapes.includes(key);
 }
 
-const xCubeGrid = buildPuzzle<Kind>({
+const xCubeGrid = buildPuzzle<XCubeKind>({
   id: "xcube",
   name: "X-Cube",
-  ...gridSlots<Kind>({
+  ...gridSlots<XCubeKind>({
     range: 2,
     step: 1,
     isSlot: (p) => twos(p) <= 1 && !isOrigin(p) && p.every((c) => Math.abs(c) <= 2),
@@ -652,7 +650,7 @@ const gridPieceLook: PieceLook = {
   gap: 0.0075, gapOnStickers: true, radius: 0.07, segments: 2, cornerMesh: "normal-grid",
   stickerInset: 0.0125, stickerRadius: 0.07,
 };
-export const XCUBE: PuzzleDef<Kind> = {
+export const XCUBE: PuzzleDef<XCubeKind> = {
   ...xCubeGrid,
   views: CUBE_VIEWS,
   pieceLook: gridPieceLook,
@@ -672,10 +670,9 @@ export const XCUBE: PuzzleDef<Kind> = {
   turnButtons: ["U", "D", "F", "B", "L", "R", "f", "b", "l", "r", "u", "d", "M", "E", "S", "x", "y", "z"],
   stateCode: {
     ranking: xCubeRanking,
-    // Keep the unprefixed form already used for saved X2 codes.
-    index: { prefix: "X2:", letters: 44, checkPrime: 3046917721n, checkRemainder: 1n, omitPrefixOnWrite: true },
+    index: { prefix: "X2:", letters: 44, checkPrime: 3046917721n, checkRemainder: 1n },
     // X1 holds empty spots and editor positions with pieces in arbitrary spots and orientations.
-    slots: { prefix: "X1:", allowEmpty: true, allowOrientationMismatch: true, caseSensitivePrefix: true },
+    slots: { prefix: "X1:", allowEmpty: true, allowOrientationMismatch: true },
   },
 };
 
@@ -837,19 +834,6 @@ export const PYRAMINX: PuzzleDef = {
 
 export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX];
 
-// The X-Cube's tables by their own names, for code that is the X-Cube's alone (its state
-// codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.
-export const SLOT_POS = XCUBE.slotPos;
-export const NUM_SLOTS = XCUBE.numSlots; // 80
-export const SLOT_NEIGHBOR = gridOf(XCUBE).slotNeighbor;
-export const PIECES = XCUBE.pieces;
-export const NUM_PIECES = XCUBE.numPieces; // 62 (52 that matter + 6 centers + 4 extension centers)
-export const MOVE_DEFS = XCUBE.moves;
-export const MOVE_BY_NAME = XCUBE.moveByName;
-export const slotAt = XCUBE.slotAt;
-export const slotAtXYZ = XCUBE.slotAtXYZ;
-export const slotName = XCUBE.slotName;
-
 // ---------------------------------------------------------------- state
 
 /**
@@ -861,18 +845,18 @@ export class State {
   occ: Int16Array;
   ori: Uint8Array;
   puzzle: PuzzleDef;
-  constructor(occ?: Int16Array, ori?: Uint8Array, puzzle: PuzzleDef = XCUBE) {
+  constructor(puzzle: PuzzleDef, occ?: Int16Array, ori?: Uint8Array) {
     this.puzzle = puzzle;
     this.occ = occ ?? new Int16Array(puzzle.numSlots).fill(-1);
     this.ori = ori ?? new Uint8Array(puzzle.numSlots);
   }
-  static solved(puzzle: PuzzleDef = XCUBE): State {
-    const st = new State(undefined, undefined, puzzle);
+  static solved(puzzle: PuzzleDef): State {
+    const st = new State(puzzle);
     for (const c of puzzle.pieces) st.occ[c.home] = c.id;
     return st;
   }
   clone(): State {
-    return new State(this.occ.slice(), this.ori.slice(), this.puzzle);
+    return new State(this.puzzle, this.occ.slice(), this.ori.slice());
   }
   copyFrom(o: State): void {
     this.occ.set(o.occ);
@@ -923,7 +907,7 @@ export interface Turn {
   amount: number;
 }
 
-export function turnName(t: Turn, puzzle: PuzzleDef = XCUBE): string {
+export function turnName(t: Turn, puzzle: PuzzleDef): string {
   const move = puzzle.moves[t.def];
   return move.name + (t.amount === 1 ? "" : t.amount === move.order - 1 ? "'" : String(t.amount));
 }

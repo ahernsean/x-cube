@@ -6,21 +6,21 @@ import { isHomeX, isSolved } from "../src/core/analyze.ts";
 import { fitColors, visibleColors } from "../src/core/edit.ts";
 import { DIRS } from "../src/core/geometry.ts";
 import { formatAlg, parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, invertTurns, slotAt, turnName, type Kind } from "../src/core/puzzle.ts";
-import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
+import { AXIS_CUBE, CUBE3, FACE_COLOR, XCUBE, State, applyTurn, applyTurns, invertTurns, turnName, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
+import { decodeState, encodeState, unreachableReason } from "../src/core/serialize.ts";
 import { METHODS, nextStep, planLessons, planSteps, readSolveAnswers, solveContext, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
 import { guideMotion } from "../src/core/solve-effects.ts";
 import { planMessages } from "../src/web/planner.ts";
 
 const after = (alg: string) => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const scrambled = (rnd: (n: number) => number) => {
-  const st = State.solved();
-  for (let i = 5 + rnd(40); i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+  const st = State.solved(XCUBE);
+  for (let i = 5 + rnd(40); i > 0; i--) applyTurn(st, { def: rnd(XCUBE.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
   return st;
 };
 /** What shows in slots whose pieces the step leaves alone. */
@@ -40,10 +40,10 @@ function coreInPlace(st: State, i: number): number {
     ["singleEdge", "W", 1], ["coreCorner", "W", 1], ["doubleEdge", null, 0], ["singleEdge", "Y", -1], ["coreCorner", "Y", -1],
   ][i] as [string, string | null, number];
   let n = 0;
-  for (let s = 0; s < NUM_SLOTS; s++) {
-    const c = PIECES[st.occ[s]];
+  for (let s = 0; s < XCUBE.numSlots; s++) {
+    const c = XCUBE.pieces[st.occ[s]];
     if (!c || c.kind !== wanted[0] || (wanted[1] && !c.stickers.includes(wanted[1] as "W"))) continue;
-    if (SLOT_POS[s][1] !== wanted[2] || SLOT_POS[s].some((v) => Math.abs(v) > 1)) continue;
+    if (XCUBE.slotPos[s][1] !== wanted[2] || XCUBE.slotPos[s].some((v) => Math.abs(v) > 1)) continue;
     // A white or yellow sticker must face up or down; a double edge only has to be in the middle.
     if (wanted[1] && st.colorAt(s, wanted[2] > 0 ? 2 : 3) !== wanted[1]) continue;
     n++;
@@ -53,12 +53,12 @@ function coreInPlace(st: State, i: number): number {
 /** Whether the piece in a slot is home: each of its stickers matches the center of the face it is on. */
 const atHome = (st: State, slot: number) =>
   [0, 1, 2, 3, 4, 5].every((d) => {
-    const center = PIECES[st.occ[slotAt(DIRS[d])]];
+    const center = XCUBE.pieces[st.occ[XCUBE.slotAt(DIRS[d])]];
     const color = st.colorAt(slot, d);
-    return !color || color === FACE_COLOR[[0, 1, 2, 3, 4, 5].find((h) => slotAt(DIRS[h]) === center.home)!];
+    return !color || color === FACE_COLOR[[0, 1, 2, 3, 4, 5].find((h) => XCUBE.slotAt(DIRS[h]) === center.home)!];
   });
 /** Whether the white center is up (yellow is up once an outer step has flipped the puzzle over). */
-const whiteUp = (st: State) => PIECES[st.occ[slotAt([0, 1, 0])]].home === slotAt([0, 1, 0]);
+const whiteUp = (st: State) => XCUBE.pieces[st.occ[XCUBE.slotAt([0, 1, 0])]].home === XCUBE.slotAt([0, 1, 0]);
 /** st turned white up, if it is held yellow up. */
 const upright = (st: State) => {
   if (whiteUp(st)) return st;
@@ -75,7 +75,7 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
   for (const step of steps) {
     if (step.stage === "regrip") {
       // A regrip is a step of its own, anywhere: it only turns the whole puzzle.
-      assert.ok(step.turns.length && step.turns.every((t) => MOVE_DEFS[t.def].kind === "rotation"), `a regrip step only turns the whole puzzle (${step.alg})`);
+      assert.ok(step.turns.length && step.turns.every((t) => XCUBE.moves[t.def].kind === "rotation"), `a regrip step only turns the whole puzzle (${step.alg})`);
       assert.ok(step.turns.length <= 2, `${step.alg} regrips with at most a flip and a turn`);
       assert.equal(step.regrip, step.alg);
       assert.deepEqual(step.moved, []);
@@ -91,10 +91,10 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
     if (step.stage === "hold") continue;
     // Any regrip is a step before this one: this one turns no whole puzzle.
     assert.equal(step.regrip, "", `${step.alg} has no regrip of its own`);
-    assert.ok(!step.turns.some((t) => MOVE_DEFS[t.def].kind === "rotation"), `${step.alg} turns no whole puzzle`);
+    assert.ok(!step.turns.some((t) => XCUBE.moves[t.def].kind === "rotation"), `${step.alg} turns no whole puzzle`);
     const seen = st.clone();
     usage.turns += step.turns.length;
-    for (const t of step.turns) if (/^[Bb]/.test(turnName(t))) usage.back++;
+    for (const t of step.turns) if (/^[Bb]/.test(turnName(t, XCUBE))) usage.back++;
     if (["corners", "edges"].includes(step.stage)) assert.ok(!/[bBSE]/.test(step.alg.slice(step.alg.indexOf(":") + 1)), `the cycle in ${step.alg} has no back turn and no S or E`);
     checkEffects(before, seen, step);
     if (LAYER_CORE.includes(step.stage)) {
@@ -108,8 +108,8 @@ function play(start: State, steps: SolveStep[], mode: Mode = "kinds"): State {
     }
     assert.ok(isHomeX(seen), `${step.alg} ends in the X shape`);
     if (step.stage === "shape") continue;
-    for (let s = 0; s < NUM_SLOTS; s++)
-      if (["coreCorner", "singleEdge"].includes(PIECES[seen.occ[s]]?.kind)) assert.equal(seen.colorAt(s, SLOT_POS[s][1] > 0 ? 2 : 3), SLOT_POS[s][1] > 0 === whiteUp(seen) ? "W" : "Y", `after ${step.alg}, the core pieces are the color of their X-face center`);
+    for (let s = 0; s < XCUBE.numSlots; s++)
+      if (["coreCorner", "singleEdge"].includes(XCUBE.pieces[seen.occ[s]]?.kind)) assert.equal(seen.colorAt(s, XCUBE.slotPos[s][1] > 0 ? 2 : 3), XCUBE.slotPos[s][1] > 0 === whiteUp(seen) ? "W" : "Y", `after ${step.alg}, the core pieces are the color of their X-face center`);
     if (step.stage !== "core") for (const [from, to] of step.moved) assert.equal(seen.occ[to], before.occ[from], `${step.alg} moves the piece it says where it says`);
     // A cycle brings home the pieces it says, and at least one.
     if (!["core", "parity"].includes(step.stage)) {
@@ -214,13 +214,13 @@ test("solve: positions from the color editor are solved, whichever parity they n
   const parity = new Set<string>();
   for (let trial = 0; trial < 60; trial++) {
     const st = scrambled(rnd);
-    for (const kind of ["outerCorner", "outerEdge"] as Kind[]) {
-      const slots = [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind);
+    for (const kind of ["outerCorner", "outerEdge"] as XCubeKind[]) {
+      const slots = [...Array(XCUBE.numSlots).keys()].filter((s) => st.occ[s] >= 0 && XCUBE.pieces[st.occ[s]].kind === kind);
       for (let i = rnd(4); i > 0; i--) {
         const [a, b] = [slots[rnd(slots.length)], slots[rnd(slots.length)]];
         if (a === b) continue;
         const [ia, ib] = [st.occ[a], st.occ[b]];
-        [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, rotsTo(ib, a)[0], ia, rotsTo(ia, b)[0]];
+        [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, xCubeRanking.rotsTo(ib, a)[0], ia, xCubeRanking.rotsTo(ia, b)[0]];
       }
     }
     const fit = fitColors(st, visibleColors(st));
@@ -260,9 +260,9 @@ test("solve: layer by layer solves the same positions, the core a piece at a tim
 });
 
 test("solve: two outer edges traded alone are solved through the U parity step", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   const colors = visibleColors(st);
-  const [fu, ru] = [PIECES.find((c) => c.name === "Fx.U")!.home, PIECES.find((c) => c.name === "Rx.U")!.home];
+  const [fu, ru] = [XCUBE.pieces.find((c) => c.name === "Fx.U")!.home, XCUBE.pieces.find((c) => c.name === "Rx.U")!.home];
   [colors[fu * 6 + 4], colors[ru * 6 + 0]] = ["R", "G"];
   const fit = fitColors(st, colors);
   const steps = solveSteps(fit.state!);
@@ -273,14 +273,14 @@ test("solve: two outer edges traded alone are solved through the U parity step",
 
 test("solve: an outer step flips the puzzle over when the pieces it cycles are on the bottom", () => {
   // Shape and core done; the first corners to cycle are three yellow X-face corners.
-  const st = decodeState("GAQB MAQZ OPMU ADTJ BUGX BTTM REMC BKDW RYUV XEPY LUSB");
+  const st = decodeState("X2:GAQB MAQZ OPMU ADTJ BUGX BTTM REMC BKDW RYUV XEPY LUSB");
   for (const mode of ["kinds", "layers"] as Mode[]) {
     const steps = solveSteps(st, mode);
     assert.ok(isSolved(play(st, steps, mode)), mode);
     const i = steps.findIndex((s) => s.stage === "regrip" && s.alg.includes("x2"));
     assert.ok(i >= 0, `${mode}: some regrip step flips the puzzle over`);
     const next = steps[i + 1];
-    assert.ok(next.moved.filter(([from]) => SLOT_POS[from][1] > 0).length >= 2, `${mode}: the step after the flip is for pieces now on top (${next.alg})`);
+    assert.ok(next.moved.filter(([from]) => XCUBE.slotPos[from][1] > 0).length >= 2, `${mode}: the step after the flip is for pieces now on top (${next.alg})`);
     assert.ok(!steps.some((s) => s.stage === "hold"), `${mode}: the steps go on with yellow up, with no hold step`);
   }
   const first = nextStep(st)!;
@@ -291,12 +291,12 @@ test("solve: an outer step flips the puzzle over when the pieces it cycles are o
   applyTurns(turned, first.turns);
   const second = nextStep(turned)!;
   assert.equal(second.stage, "corners");
-  assert.ok(second.moved.every(([from]) => SLOT_POS[from][1] > 0), "its three corners are on top, where the flip brought them");
+  assert.ok(second.moved.every(([from]) => XCUBE.slotPos[from][1] > 0), "its three corners are on top, where the flip brought them");
 });
 
 test("solve: a layer core step flips the puzzle over for yellow core pieces on the bottom, and the next goes on yellow up", () => {
   // Layer by layer, at the yellow core corners, all four of them still to place.
-  const st = decodeState("GWSV OIRU LSII FXSG YHCO UAHZ SCBW RRHP LSSB IWGO GTNA");
+  const st = decodeState("X2:GWSV OIRU LSII FXSG YHCO UAHZ SCBW RRHP LSSB IWGO GTNA");
   const flip = nextStep(st, "layers")!;
   assert.equal(flip.stage, "regrip");
   assert.ok(flip.alg.startsWith("x2"), `it flips the puzzle over, in a step of its own (${flip.alg})`);
@@ -305,7 +305,7 @@ test("solve: a layer core step flips the puzzle over for yellow core pieces on t
   const first = nextStep(next, "layers")!;
   assert.equal(first.stage, "coreBottomC");
   assert.equal(first.regrip, "", `it goes on yellow up (${first.alg})`);
-  assert.ok(first.moved.every(([from]) => SLOT_POS[from][1] > 0), "its corners are on top, where the flip brought them");
+  assert.ok(first.moved.every(([from]) => XCUBE.slotPos[from][1] > 0), "its corners are on top, where the flip brought them");
   assert.match(first.goal, /top layer, yellow up \([1-4] of 4\)$/, "the goal is as the puzzle is held");
   applyTurns(next, first.turns);
   const second = nextStep(next, "layers")!;
@@ -324,8 +324,8 @@ test("solve: a position held yellow up starts with a hold step until its core is
 });
 
 test("solve: the stages come as needed", () => {
-  assert.deepEqual(solveSteps(State.solved()), []);
-  assert.equal(nextStep(State.solved()), null);
+  assert.deepEqual(solveSteps(State.solved(XCUBE)), []);
+  assert.equal(nextStep(State.solved(XCUBE)), null);
   assert.deepEqual(solveSteps(after("x y")).map((s) => s.stage), ["hold"], "a turned-over solved puzzle only needs holding");
   assert.equal(nextStep(after("R"))!.stage, "shape");
   assert.equal(nextStep(after("R"))!.turns.length, 1, "one turn undoes one turn");
@@ -348,22 +348,22 @@ test("solve: the stages come as needed", () => {
   const tipped = solveSteps(start);
   assert.equal(tipped[0].stage, "hold");
   assert.match(tipped[0].goal, /so the white center is up \(now \w+ is up\)/);
-  assert.ok(tipped.slice(1).every((s) => s.turns.every((t) => !/^[xz]/.test(turnName(t)))));
+  assert.ok(tipped.slice(1).every((s) => s.turns.every((t) => !/^[xz]/.test(turnName(t, XCUBE)))));
   assert.ok(isSolved(play(start, tipped)));
   assert.deepEqual(solveSteps(after("y")), [], "a solved puzzle is solved in any grip");
 });
 
 test("solve: a position no turns reach is refused", () => {
-  const st = State.solved();
-  const [a, b] = [PIECES.find((c) => c.name === "Fx.U")!.home, PIECES.find((c) => c.name === "Rx.U")!.home];
+  const st = State.solved(XCUBE);
+  const [a, b] = [XCUBE.pieces.find((c) => c.name === "Fx.U")!.home, XCUBE.pieces.find((c) => c.name === "Rx.U")!.home];
   const [ia, ib] = [st.occ[a], st.occ[b]];
-  [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, rotsTo(ib, a)[0], ia, rotsTo(ia, b)[0]];
+  [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, xCubeRanking.rotsTo(ib, a)[0], ia, xCubeRanking.rotsTo(ia, b)[0]];
   assert.ok(unreachableReason(st));
   assert.throws(() => solveSteps(st), /turns can't reach this position/);
 });
 
 test("solve: a regrip that flips the puzzle both over and around is said as one move", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   for (const t of parseAlg("R E' L F M L M M M F D R E' M U E' E' S", st.puzzle)) applyTurn(st, t);
   applyTurns(st, parseAlg("x' R y R L' U2 F R' U F' R' D2 R y2 R' D2 R R F U F U' F2 R' x2 L2 D2 R' U2 R2 F U L F' L' F' L U2 F U2 F' U2 L' F D U' F R F' D' F' R' U2 R U R' U R y2 R F L F' U2 F L' F' R' U", st.puzzle));
   const step = nextStep(st, "layers")!;
@@ -395,7 +395,7 @@ test("solve: the guide's plan gives the solve's steps one at a time, each with t
 });
 
 test("solve: method questions select the order or starting layer", () => {
-  const xcube = State.solved();
+  const xcube = State.solved(XCUBE);
   const cube = State.solved(CUBE3);
   applyTurns(cube, parseAlg("R U F x", CUBE3));
   assert.equal(solveContext(xcube, readSolveAnswers(xcube.puzzle, { order: "layers" })).mode, "layers");
@@ -417,10 +417,10 @@ test("solve: method questions select the order or starting layer", () => {
 });
 
 test("solve: the guide's plan says why, for a position turns can't reach", () => {
-  const st = State.solved();
-  const [a, b] = [PIECES.find((c) => c.name === "Fx.U")!.home, PIECES.find((c) => c.name === "Rx.U")!.home];
+  const st = State.solved(XCUBE);
+  const [a, b] = [XCUBE.pieces.find((c) => c.name === "Fx.U")!.home, XCUBE.pieces.find((c) => c.name === "Rx.U")!.home];
   const [ia, ib] = [st.occ[a], st.occ[b]];
-  [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, rotsTo(ib, a)[0], ia, rotsTo(ia, b)[0]];
+  [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, xCubeRanking.rotsTo(ib, a)[0], ia, xCubeRanking.rotsTo(ia, b)[0]];
   const messages = [...planMessages(1, encodeState(st), "kinds")];
   assert.equal(messages.length, 1);
   assert.ok("error" in messages[0] && /turns can't reach/.test(messages[0].error));
@@ -628,7 +628,7 @@ test("solve: a named algorithm or commutator seldom meets a turn of its own laye
     }
     return n;
   };
-  const xcube = count(State.solved().puzzle), cube3 = count(CUBE3);
+  const xcube = count(State.solved(XCUBE).puzzle), cube3 = count(CUBE3);
   // With no extra cost for meeting, 34 and 13; with it, 4 and 8. Between solver steps they
   // still meet: each step is found from its position alone, not from the step before.
   assert.ok(xcube <= 10, `X-Cube: ${xcube} meetings in 6 solves`);

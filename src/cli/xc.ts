@@ -2,7 +2,7 @@
 import { effect, isHomeShape, isInShape, isSolved, netView, outerAvailability } from "../core/analyze.ts";
 import { formatAlg, parseAlg } from "../core/notation.ts";
 import { pieceStickerColors } from "../core/piece-faces.ts";
-import { COLOR_NAME, PUZZLES, State, XCUBE, applyTurns, turnName } from "../core/puzzle.ts";
+import { COLOR_NAME, PUZZLES, State, applyTurns, turnName } from "../core/puzzle.ts";
 import { decodeState, encodeState } from "../core/serialize.ts";
 import { METHODS, planLessons } from "../core/solve.ts";
 
@@ -19,10 +19,11 @@ function main(argv: string[]) {
   const [command, alg = "", ...rest] = argv;
   const args = new Map<string, string>();
   for (let i = 0; i < rest.length; i += 2) args.set(rest[i], rest[i + 1]);
-  if (!command) fail("usage: xc <show|steps|effect|order|encode|solve> <alg>");
+  if (!command) fail("usage: xc <show|steps|effect|order|encode|solve> <alg> (--puzzle <id> | --state <code>)");
   const coded = args.has("--state") ? decodeState(args.get("--state")!) : null;
-  let puzzle = coded?.puzzle ?? XCUBE;
-  if (args.has("--puzzle")) puzzle = PUZZLES.find(p => p.id === args.get("--puzzle")) ?? fail(`unknown puzzle ${args.get("--puzzle")}`);
+  const puzzle = args.has("--puzzle")
+    ? PUZZLES.find(p => p.id === args.get("--puzzle")) ?? fail(`unknown puzzle ${args.get("--puzzle")}`)
+    : coded?.puzzle ?? fail(`name the puzzle with --puzzle ${PUZZLES.map(p => p.id).join("|")}, or start from a state code with --state`);
   if (coded && coded.puzzle !== puzzle) fail(`the state code is for ${coded.puzzle.name}`);
   const start = coded ?? State.solved(puzzle);
   const turns = parseAlg(alg, puzzle);

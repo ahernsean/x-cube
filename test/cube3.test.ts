@@ -5,13 +5,16 @@ import assert from "node:assert/strict";
 import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, NUM_ROT, ROTATIONS } from "../src/core/geometry.ts";
 import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
-import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
+import { decodeState, encodeState, positionAt, positionIndex, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, formatGrouped, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
 import { METHODS, planSteps, planLessons, readSolveAnswers, solveContext, solveSteps, type SolveStep } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
+
+const C2_POSITIONS = CUBE3.stateCode.ranking.positions;
+const C2_CHECK_PRIME = CUBE3.stateCode.index.checkPrime;
 
 const after = (alg: string) => {
   const st = State.solved(CUBE3);
@@ -142,7 +145,7 @@ test("cube3: C2 codes keep slots and orientations after face, slice and wide tur
   const code = encodeState(state);
   assert.match(code, /^C2:(?:[A-Z]{4} ){5}[A-Z]{4}$/);
   assert.equal(encodeState(solved), "C2:NKID DJIB PENZ YRJU IMTM WLXQ");
-  for (const typed of [code, `  c2:${code.slice(3).toLowerCase()}  `, code.slice(3).replace(/ /g, "-"), code.slice(3).replace(/ /g, "")]) {
+  for (const typed of [code, `  c2:${code.slice(3).toLowerCase()}  `, code.replace(/ /g, "-"), code.replace(/ /g, "")]) {
     const decoded = decodeState(typed);
     assert.equal(decoded.puzzle, CUBE3, typed);
     assert.ok(decoded.equals(state), typed);
@@ -154,8 +157,8 @@ test("cube3: C2 codes keep slots and orientations after face, slice and wide tur
 
 test("cube3: the C2 index numbers exactly the reachable positions", () => {
   assert.equal(C2_POSITIONS, 24n * 43252003274489856000n * 2048n);
-  for (const i of [0n, 1n, 12345678901234567n, C2_POSITIONS - 1n]) assert.equal(cube3Index(cube3At(i)), i);
-  assert.throws(() => cube3At(C2_POSITIONS), /out of range/);
+  for (const i of [0n, 1n, 12345678901234567n, C2_POSITIONS - 1n]) assert.equal(positionIndex(positionAt(i, CUBE3)), i);
+  assert.throws(() => positionAt(C2_POSITIONS, CUBE3), /out of range/);
 });
 
 test("cube3: the C2 check's prime is the largest that fits, and its guarantees hold", () => {
@@ -180,11 +183,11 @@ test("cube3: the C2 check refuses one wrong letter and any swap", () => {
   for (let i = 0; i < 24; i++)
     for (let c = 65; c < 91; c++) {
       const ch = String.fromCharCode(c);
-      if (ch !== code[i]) assert.throws(() => decodeState(at(code, i, ch)), /typo/, `one wrong letter at ${i}`);
+      if (ch !== code[i]) assert.throws(() => decodeState("C2:" + at(code, i, ch)), /typo/, `one wrong letter at ${i}`);
     }
   for (let i = 0; i < 24; i++)
     for (let j = i + 1; j < 24; j++)
-      if (code[i] !== code[j]) assert.throws(() => decodeState(at(at(code, i, code[j]), j, code[i])), /typo/, `swap of ${i} and ${j}`);
+      if (code[i] !== code[j]) assert.throws(() => decodeState("C2:" + at(at(code, i, code[j]), j, code[i])), /typo/, `swap of ${i} and ${j}`);
 });
 
 test("cube3: positions turns can't reach are written as C1, slot by slot, and read back", () => {

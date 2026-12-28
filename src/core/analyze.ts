@@ -41,7 +41,7 @@ export function isSolved(st: State): boolean {
   if (!keys) {
     keys = new Set(P.symmetries.map((r) => {
       const m = ROTATIONS[r];
-      const rotated = new State(undefined, undefined, P);
+      const rotated = new State(P);
       for (const { id, home } of P.pieces) {
         const slot = P.slotAt(matVec(m, P.slotPos[home]));
         rotated.occ[slot] = id;

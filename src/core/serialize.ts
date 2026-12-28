@@ -1,8 +1,10 @@
 // Text encodings of a state, for saving, sharing and typing by hand.
 //
-// X2 (written by encodeState): 44 letters A-Z in groups of 4, for example
-//   "KOBR OMQX DWGW SCPY DMHJ LJLN WVLK WBDH RYWZ QQIS MZBR".
-// Case, spaces, dashes and a leading "X2:" are ignored on input. It holds every position
+// Every code starts with a prefix that names its puzzle and format; a code without one is refused.
+//
+// X2 (the X-Cube's, for every position turns can reach): "X2:" and 44 letters A-Z in groups of 4, for example
+//   "X2:KOBR OMQX DWGW SCPY DMHJ LJLN WVLK WBDH RYWZ QQIS MZBR".
+// Case, spaces and dashes are ignored on input. It holds every position
 // that turns can reach, losslessly (look-alike twins and center spins included), and
 // nothing else. The letters are one base-26 number:
 //   value = mix(index) * CHECK_PRIME + CHECK_REMAINDER
@@ -19,7 +21,7 @@
 //
 // C2 (the 3x3x3's, for every position turns can reach): "C2:" and 24 letters in groups of 4,
 // made as X2 is from the index of the core alone.
-// The prefix may be left out. Its check prime is about 4.3 billion, with X2's guarantees
+// Its check prime is about 4.3 billion, with X2's guarantees
 // (6 neighboring letters, any swap).
 // A2 uses the same ranking and check prime as C2, with its own prefix and remainder.
 // C1 (the 3x3x3's, written only for positions turns can't reach): "C1:" and the same
@@ -27,7 +29,7 @@
 // A1 uses the same slot pairs.
 //
 import { matVec, NUM_ROT, ROTATIONS } from "./geometry.ts";
-import { CUBE3, PUZZLES, XCUBE, State, cube3Ranking, xCubeRanking, type PuzzleDef, type StateCodeFormat } from "./puzzle.ts";
+import { PUZZLES, State, type PuzzleDef, type StateCodeFormat } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- slot pairs
 
@@ -49,7 +51,7 @@ function decodeSlots(body: string, puzzle: PuzzleDef): State {
   const format = slots.prefix.slice(0, -1);
   if (slots.legacyCrc32) body = readLegacyC1Checksum(body);
   if (body.length !== puzzle.numSlots * 2) throw new Error(`${format} state code has the wrong length`);
-  const st = new State(undefined, undefined, puzzle);
+  const st = new State(puzzle);
   const seen = new Set<number>();
   for (let s = 0; s < puzzle.numSlots; s++) {
     const a = body[s * 2];
@@ -167,26 +169,20 @@ function indexCodec(format: StateCodeFormat) {
 }
 
 function stateAt(index: bigint, puzzle: PuzzleDef): State {
-  const state = new State(undefined, undefined, puzzle);
+  const state = new State(puzzle);
   puzzle.stateCode.ranking.unrank(index, state);
   return state;
 }
 
 // ---------------------------------------------------------------- either format
 
-// Keep reading codes already saved without prefixes: 24 letters were C2, and
-// the original unprefixed format was X2.
-function legacyUnprefixedPuzzle(code: string): PuzzleDef {
-  return /^[A-Z]{24}$/.test(bare(code)) ? CUBE3 : XCUBE;
-}
-
 const prefixOf = (code: string) => code.slice(0, code.indexOf(":") + 1);
 
-/** The prefix identifies the puzzle, including for codes that fail validation. */
-export function stateCodePuzzle(code: string): PuzzleDef {
+/** The puzzle a code's prefix names, including for codes that fail validation; null if it names none. */
+export function stateCodePuzzle(code: string): PuzzleDef | null {
   const prefix = prefixOf(code.trim()).toUpperCase();
   return PUZZLES.find(({ stateCode }) => stateCode.index.prefix === prefix || stateCode.slots.prefix === prefix)
-    ?? legacyUnprefixedPuzzle(code);
+    ?? null;
 }
 
 /** Why a state can't be reached by turning, or null if it can. */
@@ -208,54 +204,27 @@ export function encodeState(st: State): string {
   } catch {
     return encodeSlots(st);
   }
-  const { prefix, omitPrefixOnWrite } = format.index;
-  return (omitPrefixOnWrite ? "" : prefix) + indexCodec(format).encode(rank);
+  return format.index.prefix + indexCodec(format).encode(rank);
 }
 
 /** Read a state code, checking its puzzle when one is expected. */
 export function decodeState(code: string, expectedPuzzle?: PuzzleDef): State {
   const c = code.trim();
   const puzzle = stateCodePuzzle(c);
+  if (!puzzle) throw new Error(`a state code starts with its puzzle, one of ${PUZZLES.map((p) => p.stateCode.index.prefix).join(" ")}`);
   if (expectedPuzzle && puzzle !== expectedPuzzle) throw new Error(`the state code is for ${puzzle.name}`);
-  const format = puzzle.stateCode;
   const prefix = prefixOf(c);
-  const upper = prefix.toUpperCase();
-  if ((format.slots.caseSensitivePrefix ? prefix : upper) === format.slots.prefix)
-    return decodeSlots(c.slice(prefix.length), puzzle);
-  if (prefix && upper !== format.index.prefix) throw new Error("not an X-Cube state code");
-  return stateAt(indexCodec(format).decode(c.slice(prefix.length)), puzzle);
+  const body = c.slice(prefix.length);
+  return prefix.toUpperCase() === puzzle.stateCode.slots.prefix ? decodeSlots(body, puzzle) : stateAt(indexCodec(puzzle.stateCode).decode(body), puzzle);
 }
 
-// ---------------------------------------------------------------- format-specific entry points
+// ---------------------------------------------------------------- the index alone
 
-export const rotsTo = xCubeRanking.rotsTo;
-export const X2_POSITIONS = xCubeRanking.positions;
-export const CHECK_PRIME = XCUBE.stateCode.index.checkPrime;
-export const C2_POSITIONS = cube3Ranking.positions;
-export const C2_CHECK_PRIME = CUBE3.stateCode.index.checkPrime;
-
-/** The X2 index of a state; throws with the reason if turns can't reach it. */
+/** The number of a state among its puzzle's positions; throws with the reason if turns can't reach it. */
 export function positionIndex(st: State): bigint {
-  const ranking = st.puzzle.stateCode.ranking;
-  if (ranking !== xCubeRanking) throw new Error("X2 is an X-Cube state code");
-  return ranking.rank(st);
+  return st.puzzle.stateCode.ranking.rank(st);
 }
 
-export function positionAt(i: bigint): State {
-  return stateAt(i, XCUBE);
-}
-
-export function encodeX2(st: State): string {
-  return indexCodec(XCUBE.stateCode).encode(positionIndex(st));
-}
-
-/** The index of a state on the 3x3x3 mechanism; throws if turns can't reach it. */
-export function cube3Index(st: State): bigint {
-  const ranking = st.puzzle.stateCode.ranking;
-  if (ranking !== cube3Ranking) throw new Error("this puzzle does not use the 3x3x3 mechanism");
-  return ranking.rank(st);
-}
-
-export function cube3At(i: bigint): State {
-  return stateAt(i, CUBE3);
+export function positionAt(i: bigint, puzzle: PuzzleDef): State {
+  return stateAt(i, puzzle);
 }
