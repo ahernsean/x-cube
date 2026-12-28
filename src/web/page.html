@@ -429,6 +429,12 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .step-tag { font: 700 11px var(--f-body); border: 0; background: none; color: var(--accent); padding: 3px 4px; cursor: pointer; white-space: nowrap; }
 .tok.done { background: var(--good-bg); color: var(--good); }
 .tok.cur { box-shadow: inset 0 0 0 2px var(--good); } /* inside the chip: .history clips anything drawn outside */
+/* The turns of one gesture touch, under one outline when current. */
+.tok.join-prev { margin-left: -2px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.tok.join-next { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.tok.cur.join-next { box-shadow: inset 2px 0 0 var(--good), inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good); }
+.tok.cur.join-prev { box-shadow: inset -2px 0 0 var(--good), inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good); }
+.tok.cur.join-prev.join-next { box-shadow: inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good); }
 .transport { display: flex; gap: 6px; align-items: center; }
 .counter { flex: none; white-space: nowrap; font: 13px var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .hint { color: var(--muted); font-size: 13px; }

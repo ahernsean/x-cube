@@ -3826,6 +3826,28 @@ labTest("drawing: the middle of the puzzle closes a gap during a turn", async ({
   check(hit.drawn?.plastic, `the sightline reaches plastic, not the background (${JSON.stringify(hit)})`);
 }, { url: hostedUrl, motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
 
+labTest("turn list: the turns of one gesture are current together, under one outline", async ({ page, check, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  const base = JSON.parse(await probe("debugInfo"));
+  await probe("restoreDebug", JSON.stringify({ ...base, turns: "R U Uv' L", turnGroups: [[1, 2]], cursor: 3 }));
+  await settle();
+  const list = () => page.$$eval("#history .tok", (els) => els.map((e) => {
+    const r = e.getBoundingClientRect();
+    return { name: e.textContent, cur: e.classList.contains("cur"), left: r.left, right: r.right };
+  }));
+  let toks = await list();
+  check(toks.map((t) => t.name).join(" ") === "R U Uv' L" && toks.filter((t) => t.cur).map((t) => t.name).join(" ") === "U Uv'",
+    `after the gesture, both its turns are current (${JSON.stringify(toks)})`);
+  check(Math.abs(toks[2].left - toks[1].right) < 0.5 && toks[1].left - toks[0].right > 1,
+    `the gesture's turns touch, and the turns either side don't (${JSON.stringify(toks.map((t) => [t.left, t.right]))})`);
+  await page.click("#back"); await settle();
+  toks = await list();
+  check(toks.filter((t) => t.cur).map((t) => t.name).join(" ") === "R", `a step back goes back over both, to R (${JSON.stringify(toks)})`);
+  await page.click("#fwd"); await settle();
+  toks = await list();
+  check(toks.filter((t) => t.cur).map((t) => t.name).join(" ") === "U Uv'", `a step forward plays both again (${JSON.stringify(toks)})`);
+});
+
 labTest("drawing: the fixed interior follows whole-puzzle and complementary turns", async ({ check, probe }) => {
   const base = { lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 1 };
   const before = "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa";

@@ -4157,7 +4157,9 @@ function keepTurnInSight() {
   // say), or the start of the list before the first turn.
   const items = [...list.querySelectorAll<HTMLElement>(".tok, .step-tag")];
   const at = items.findIndex((e) => e.classList.contains("cur"));
-  const shown = items.slice(Math.max(0, at), at + 3);
+  let end = at;
+  while (items[end + 1]?.classList.contains("cur")) end++;
+  const shown = items.slice(Math.max(0, at), end + 3);
   if (!shown.length) return;
   const left = offsetIn(shown[0], list), last = shown[shown.length - 1];
   const right = Math.min(offsetIn(last, list) + last.offsetWidth, left + list.clientWidth - 8), room = list.clientWidth;
@@ -8221,7 +8223,12 @@ const PART_TITLE = { regrip: "Regrip: rotate the whole puzzle", setup: "Setup", 
 /** The turn list's chips, with each step the guide put there in a box behind a tag that goes to its start. */
 function turnListHtml(): string {
   const puzzle = app.base.puzzle;
-  const chip = (t: Turn, i: number) => `<button class="tok ${i < app.cursor ? "done" : ""} ${i === app.cursor - 1 ? "cur" : ""}" data-jump="${i + 1}">${turnName(t, puzzle)}</button>`;
+  // The turns of one gesture (U Uv' for a Pyraminx's bottom layer) touch, and are current together.
+  const curStart = app.cursor > 0 ? groupStart(app.history, app.cursor) : app.cursor;
+  const chip = (t: Turn, i: number) => {
+    const join = [joined(app.history[i + 1]) ? "join-next" : "", joined(t) ? "join-prev" : ""].join(" ");
+    return `<button class="tok ${i < app.cursor ? "done" : ""} ${i >= curStart && i < app.cursor ? "cur" : ""} ${join}" data-jump="${i + 1}">${turnName(t, puzzle)}</button>`;
+  };
   let out = "";
   for (let i = 0; i < app.history.length; ) {
     const g = trail.find((x) => x.start === i);

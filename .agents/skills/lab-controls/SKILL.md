@@ -55,7 +55,9 @@ every operation, on every puzzle and device, including work that blocks the page
   complete layer. If no offered layer on an axis contains the touched spot, a swipe can
   turn the complement of the nearest offered layer when a whole-puzzle rotation is named.
   The touched side follows the finger. On release the inverse layer turn and matching
-  rotation are recorded as a single operation; undo, redo and playback move both together.
+  rotation are recorded as a single operation; undo, redo and playback move both together. In
+  the turn list their chips touch (`join-prev`, `join-next`) and are current together, under
+  one outline.
   Undo restores the position, Hold line, turn list (including any future turns replaced
   by the operation) and view. Forward one turn redoes the last undone operation; a new
   turn or navigating elsewhere clears redo. Redo is kept for the current session.
