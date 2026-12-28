@@ -2315,7 +2315,7 @@ labTest("framing: corner-on pieces and glow fit at phone and wide sizes", async 
       check(!(await probe("pieceAtViewportEdge", true)), `${id}: corner-on glow fits at ${viewport.width}px`);
       const size = await page.locator("#scene").evaluate((c) => ({ w: c.clientWidth, h: c.clientHeight }));
       const definition = PUZZLES.find(p => p.id === id);
-      const radius = Math.max(...definition.pieces.flatMap(piece => piece.faces.flatMap(face => face.vertices.map(v => Math.hypot(...v.map((x,i) => x + definition.slotPos[piece.home][i]))))));
+      const radius = definition.reach ?? Math.max(...definition.pieces.flatMap(piece => piece.faces.flatMap(face => face.vertices.map(v => Math.hypot(...v.map((x,i) => x + definition.slotPos[piece.home][i]))))));
       const focal = size.h / 2 / Math.tan(35 * Math.PI / 360);
       const expected = radius / Math.sin(Math.atan((Math.min(size.w, size.h) / 2 - 20) / focal));
       const actual = await probe("cameraDistance");

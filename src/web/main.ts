@@ -1548,8 +1548,8 @@ function resize() {
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
   // are the largest glow reach measured across the puzzles at phone size; the glow
   // differs between polygonal and square stickers. Labels have no reserved band.
-  let radius = 0;
-  for (const piece of P.pieces) {
+  let radius = P.reach ?? 0;
+  if (!radius) for (const piece of P.pieces) {
     const home = P.slotPos[piece.home];
     for (const face of piece.faces) for (const v of face.vertices)
       radius = Math.max(radius, Math.hypot(home[0] + v[0], home[1] + v[1], home[2] + v[2]));
@@ -10424,10 +10424,32 @@ function probeFaceAt(st: State, s: number, face: string | number): ShapeFace | u
 
 function probeFacePose(st: State, s: number, face: ShapeFace) {
   const rotation = ROTATIONS[st.ori[s]];
-  const normal = new THREE.Vector3(...matVec(rotation, face.normal));
-  const point = new THREE.Vector3(...matVec(rotation, centroid(face.vertices)))
+  let middle = centroid(face.vertices), facing = face.normal;
+  // A curved piece's face only stands in for its surface: go to the surface nearest its middle.
+  const surface = P.pieces[st.occ[s]]?.curved?.surfaces.find(({ sticker }) => sticker !== null && sticker === face.sticker?.index);
+  if (surface) for (let i = 0; i < 4; i++) {
+    const { d, n } = surface.at(middle);
+    middle = [middle[0] - d * n[0], middle[1] - d * n[1], middle[2] - d * n[2]];
+    facing = n;
+  }
+  const normal = new THREE.Vector3(...matVec(rotation, facing));
+  const point = new THREE.Vector3(...matVec(rotation, middle))
     .add(new THREE.Vector3(...st.puzzle.slotPos[s]));
   return { point: pivot.localToWorld(point), normal: normal.applyQuaternion(pivot.quaternion) };
+}
+
+/** Whether a curved piece comes between the camera and a point of its own surface, as a piece with flat faces can't. */
+function hidesItself(st: State, s: number, point: any): boolean {
+  const curved = P.pieces[st.occ[s]].curved;
+  if (!curved) return false;
+  const local = (world: any) => matVec(ROTATIONS[ROT_INV[st.ori[s]]], subtract(pivot.worldToLocal(world.clone()).toArray(), P.slotPos[s]));
+  const from = local(point), eye = subtract(local(camera.position), from), length = Math.hypot(...eye);
+  // Two units reach past the far side of any piece.
+  for (let far = 0.01; far < 2; far += 0.01) {
+    const at: Vec3 = [from[0] + eye[0] / length * far, from[1] + eye[1] / length * far, from[2] + eye[2] / length * far];
+    if (curved.surfaces.every((surface) => surface.at(at).d < -0.001)) return true;
+  }
+  return false;
 }
 
 function probeScreen(point: any, r: DOMRect) {
@@ -11263,7 +11285,7 @@ function installProbe() {
           if (!face.sticker) continue;
           const address = face.sticker.index;
           const { point, normal } = probeFacePose(st, s, face);
-          if (normal.dot(camera.position.clone().sub(point)) <= 0) continue; // faces away
+          if (normal.dot(camera.position.clone().sub(point)) <= 0 || hidesItself(st, s, point)) continue; // faces away
           const p = probeScreen(point, r);
           const h = at(p.x, p.y);
           const slot = P.slotName(s), name = `${slot}/${address}`;

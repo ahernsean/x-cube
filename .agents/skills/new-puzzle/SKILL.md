@@ -44,7 +44,10 @@ callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
    faces from `src/core/polyhedron.ts`, as the Axis Cube's come from `axisPieceFaces`.
    Supply `interiorFaces` for a fixed center used by exposure; set `visibleInterior`
    when it must also be drawn and included in shading and reflections, as on the Pyraminx;
-   `interiorBall` draws it as a ball of that radius instead.
+   `interiorBall` draws it as a ball of that radius instead, divided as `interiorBallSteps`
+   says. A piece with curved faces also gives its true surfaces in `curved`, as the Twist
+   Cube's do (`twistPiece`); its flat `faces` stand in for them everywhere else.
+   Where those don't reach the farthest corner, `reach` gives its distance, to fit the view.
    Give each move a `turnPadGroup` with a shared id and label for the moves in one row.
    The pad follows first appearance in `turnButtons`; the group supplies any dashed border
    or axis marks.

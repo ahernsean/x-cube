@@ -341,6 +341,8 @@ export interface PuzzleDef<K extends string = string> {
   interiorBall?: number;
   /** Steps in each quarter of the ball's outline, where that isn't 10: fewer do where it only shows through small holes. */
   interiorBallSteps?: number;
+  /** How far the farthest corner is from the middle, where curved pieces' `faces`, which only stand in, don't reach it. */
+  reach?: number;
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -792,6 +794,7 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   visibleInterior: true,
   interiorBall: 0.75,
   interiorBallSteps: 3,
+  reach: Math.sqrt(3) * 1.5,
   shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
   colors: CUBE3.colors,
   opposites: CUBE3.opposites,
