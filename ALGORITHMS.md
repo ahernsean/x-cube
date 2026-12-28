@@ -112,6 +112,22 @@ positions. The practice cases and their solved results are checked in
 | Inverse Sune | `R U2 R' U' R U' R' U2` | The reverse Sune case: turns three top corners in their own spots the other way. Keep the top cross and the first two layers. |
 | U-permutation | `R U' R U R U R U' R' U' R2` | The top corners are solved and three top edges need cycling. |
 
+## Pyraminx last-layer edges
+
+Hold the solved yellow face on the bottom, with the U vertex at the top. These
+sequences keep the yellow face and the vertex pieces in place. The Lab offers a
+practice position for each one.
+
+| Turns | Situation |
+| --- | --- |
+| `L U R U' R' L'` | Cycle the three edges around U (UB to UR to UL to UB). |
+| `L R U R' U' L'` | Cycle those edges in the opposite direction. |
+| `U L U' R U' R' U L'` | Turn the UL and UR edges in their places. |
+
+The two six-turn cycles are alternatives found using the Lab's notation; they
+keep the bottom face intact. `test/algorithms.test.ts` checks the exact effects
+and that each practice position solves.
+
 ## Axis Cube center orientation
 
 After solving the first layer and the side edges, match each center's two stickers

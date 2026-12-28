@@ -4,8 +4,9 @@
 // that each one, from its position, gives the stated result.
 
 import { parseAlg } from "./notation.ts";
-import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns } from "./puzzle.ts";
+import { AXIS_CUBE, CUBE3, PYRAMINX, XCUBE, State, applyTurns, invertTurns } from "./puzzle.ts";
 import { decodeState } from "./serialize.ts";
+import type { PuzzleDef } from "./puzzle.ts";
 
 export interface KnownAlgorithm {
   id: string;
@@ -107,7 +108,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
 ];
 
 
-function practiceAlgorithm(puzzle: typeof CUBE3, id: string, name: string, situation: string, alg: string): KnownAlgorithm {
+function practiceAlgorithm(puzzle: PuzzleDef, id: string, name: string, situation: string, alg: string): KnownAlgorithm {
   return {
     id: `${puzzle.id}-${id}`, name, situation, alg, result: "solved",
     start: () => {
@@ -117,6 +118,15 @@ function practiceAlgorithm(puzzle: typeof CUBE3, id: string, name: string, situa
     },
   };
 }
+
+const pyraminxAlgorithm = practiceAlgorithm.bind(null, PYRAMINX);
+
+/** Last-layer practice cases with the yellow face on the bottom. */
+export const PYRAMINX_ALGORITHMS = [
+  pyraminxAlgorithm("edge-cycle", "Last three edges", "With the yellow face solved on the bottom, cycle the three edges around the top vertex.", "L U R U' R' L'"),
+  pyraminxAlgorithm("edge-cycle-inverse", "Last three edges, other way", "With the yellow face solved on the bottom, cycle the three edges around the top vertex the other way.", "L R U R' U' L'"),
+  pyraminxAlgorithm("edge-flip", "Turn two last edges", "With the yellow face solved on the bottom, turn the top-left and top-right edges in place.", "U L U' R U' R' U L'"),
+];
 
 const cube3Algorithm = practiceAlgorithm.bind(null, CUBE3);
 

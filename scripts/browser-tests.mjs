@@ -3659,6 +3659,20 @@ labTest("algorithms: the Axis Cube lists the layer guide's algorithms, and Sune 
   check(await page.locator("#status").getAttribute("data-solved") === "true", "playing Sune solves the example");
 });
 
+labTest("pyraminx solve: a last-layer algorithm loads and solves its practice position", async ({ page, check, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  await settle();
+  await page.locator('[data-tab="algs"]').click();
+  const entry = page.locator('#known-list [data-alg-load="pyraminx-edge-flip"]');
+  check(await entry.count() === 1, "the two-edge turn is listed for the Pyraminx");
+  await entry.click();
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "false", "the practice position starts unsolved");
+  await page.click("#last");
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "the turns solve the practice position");
+});
+
 labTest("algorithms: one can be deleted, and the turn list saved as one and loaded back", async ({ page, check, startFresh, counter, turnList }) => {
   // Saved like saved states; on this device the list starts as the known algorithms.
   await page.click(`[data-tab="algs"]`);
