@@ -4758,7 +4758,8 @@ function infoHelp(): string[] {
   const labels = P.landmarkColors === "two-color"
     ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun}. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
-  const controls = P.edgeLabels ? [gestures, labels] : [gestures];
+  const height = "Drag the grip on the bottom edge of the 3D view to change its height. Double tap the grip to reset it back to the default.";
+  const controls = P.edgeLabels ? [gestures, labels, height] : [gestures, height];
   if (!solving) return controls;
   return [
     ...controls,
