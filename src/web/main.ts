@@ -7215,6 +7215,8 @@ function takeStep(): boolean {
   guide = { step, plan, at: i, index, start: app.cursor, from: st.clone(), ...stepColors(st, step), arrows: stickerPaths(st, step) };
   trail.push(guide);
   scrollToStep = true;
+  // The step's turns are the future now: a turn undone before it is no longer one to redo.
+  app.redo = [];
   app.history = app.history.slice(0, app.cursor).concat(step.turns);
   setMessage(`${step.turns.length} ${step.turns.length === 1 ? "turn" : "turns"} loaded`, "ok");
   render();
@@ -7351,6 +7353,8 @@ function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters
     asked: 0,
     saved: { history: [...app.history], cursor: app.cursor, trail: [...trail], guide, guideLine },
   };
+  // Lost? puts its own turns in the list, and ending it puts the saved ones back: neither is a redo's future.
+  app.redo = [];
   setLostLast(lost, turns.length - 1);
   // The puzzle shown is where the step should leave it, the nearest guess at the person's.
   jump(g.start + g.step.turns.length);

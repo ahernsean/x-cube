@@ -8474,6 +8474,22 @@ labTest("gestures: the reported yellow sticker swipe keeps the green tip still",
   check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undo after redo restores the reported position again");
 }, { url: hostedUrl, context: { viewport: { width: 440, height: 764 }, hasTouch: true } });
 
+labTest("undo: a solver step loaded after an undo is what forward plays, not the undone turn", async ({ page, check, probe, startFresh, settle }) => {
+  const { next } = guideHelpers(page, settle);
+  await page.selectOption("#puzzle-picker", "cube3"); await startFresh();
+  const dump = JSON.parse(await probe("debugInfo"));
+  await probe("restoreDebug", JSON.stringify({ ...dump, turns: "R U F", cursor: 3 })); await settle();
+  await page.click("#undo"); await settle();
+  check(await probe("turns") === "R U", `undo takes back F (${await probe("turns")})`);
+  await next();
+  const loaded = JSON.parse(await probe("debugInfo"));
+  const stepTurns = loaded.turns.split(" ").slice(2);
+  check(loaded.cursor === 2 && stepTurns.length > 0, `Start solving loads a step after R U (${loaded.turns}, at ${loaded.cursor})`);
+  await page.click("#fwd"); await settle();
+  const after = JSON.parse(await probe("debugInfo"));
+  check(after.turns === loaded.turns && after.cursor === 3, `forward plays the step's first turn, ${stepTurns[0]}, and keeps the step (${after.turns}, at ${after.cursor})`);
+});
+
 labTest("undo: a turn restores a replaced future list on every puzzle", async ({page, check, probe, startFresh, settle}) => {
   for (const puzzle of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", puzzle); await startFresh();
