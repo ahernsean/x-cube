@@ -432,7 +432,10 @@ test("solve: every method solves sampled positions and lessons change only the n
     const rnd = random(187);
     for (let i = 0; i < 12; i++) {
       const st = State.solved(puzzle);
-      for (let n = 0; n < 25; n++) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      for (let n = 0; n < 25; n++) {
+        const def = rnd(puzzle.moves.length);
+        applyTurn(st, { def, amount: 1 + rnd(puzzle.moves[def].order - 1) });
+      }
       const lessons = [...planLessons(st)];
       const centers = lessons.findIndex((step) => step.stage === "cubeCenters");
       const lastLayer = lessons.findIndex((step) => step.stage.startsWith("cubeBottom"));

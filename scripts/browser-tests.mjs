@@ -2269,7 +2269,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
     twist: { palette: "W Y G B R O", edit: false, solve: false, flat: false, outer: false, shape: false },
-    pyraminx: { palette: "Y G R B", edit: true, solve: false, flat: false, outer: false, shape: false },
+    pyraminx: { palette: "Y G R B", edit: true, solve: true, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -6186,6 +6186,31 @@ labTest("color editing: colors that turns can't reach", async ({ page, check, pr
 });
 
 // ---- The step guide.
+
+labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, check, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  await settle();
+  await page.click("#shuffle");
+  await settle();
+  await page.click('[data-tab="solve"]');
+  let steps = 0, drew = false, gray = false, landed = false;
+  while (steps < 60 && await page.locator("#status").getAttribute("data-solved") === "false") {
+    await nextStepOrSay(page);
+    await page.waitForFunction((n) => window.xcubeProbe.guide()?.index === n, ++steps);
+    const guide = await probe("guide");
+    if (guide.stage !== "regrip" && guide.paths.length) drew = true;
+    if (guide.gray > 0) gray = true;
+    if (guide.paths.some((path) => path.includes(" lands"))) landed = true;
+    check(await page.locator("#lost").isHidden(), "Lost? is hidden during the Pyraminx solve");
+    await page.click("#guide-start");
+    await settle();
+  }
+  check(drew, "the guide shows piece paths");
+  check(gray && landed, "the guide grays other pieces and marks pieces that land");
+  check(await page.locator("#history .step-tag").count() > 0 && await page.locator("#steps-list .step-row").count() > 0,
+    "the turn list and step list show the solve");
+  check(await page.locator("#status").getAttribute("data-solved") === "true", `the shuffled Pyraminx is solved in ${steps} steps`);
+});
 
 labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the other pieces", async ({ page, check, probe, settle, play, sweep3d, hold }) => {
   await page.selectOption("#puzzle-picker", "axis");

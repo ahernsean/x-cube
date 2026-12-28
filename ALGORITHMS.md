@@ -112,6 +112,20 @@ positions. The practice cases and their solved results are checked in
 | Inverse Sune | `R U2 R' U' R U' R' U2` | The reverse Sune case: turns three top corners in their own spots the other way. Keep the top cross and the first two layers. |
 | U-permutation | `R U' R U R U R U' R' U' R2` | The top corners are solved and three top edges need cycling. |
 
+## Pyraminx first-layer insertions
+
+Hold the yellow face on the bottom and the U vertex at the top. With two yellow
+edges solved, an insertion can bring the remaining yellow edge into the bottom
+face while moving two last-layer edges. The Lab offers each as a practice case.
+
+| Turns | Situation |
+| --- | --- |
+| `L U L' U'` | Bring the UR edge into BL; the edges at UL and BL also move. |
+| `R' U' R U` | Bring the UL edge into BR; the edges at UR and BR also move. |
+
+`test/algorithms.test.ts` checks the named destinations, the other moved pieces,
+and the practice positions.
+
 ## Pyraminx last-layer edges
 
 Hold the solved yellow face on the bottom, with the U vertex at the top. These

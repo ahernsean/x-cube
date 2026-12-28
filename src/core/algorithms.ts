@@ -121,10 +121,16 @@ function practiceAlgorithm(puzzle: PuzzleDef, id: string, name: string, situatio
 
 const pyraminxAlgorithm = practiceAlgorithm.bind(null, PYRAMINX);
 
+/** First-layer insertions with the yellow face on the bottom. */
+export const PYRAMINX_INSERTIONS = [
+  pyraminxAlgorithm("insert-left", "First-layer insertion", "With yellow on the bottom, bring the edge at UR into BL while cycling the other two edges at UL and UR.", "L U L' U'"),
+  pyraminxAlgorithm("insert-right", "First-layer insertion, mirrored", "With yellow on the bottom, bring the edge at UL into BR while cycling the other two edges at UL and UR.", "R' U' R U"),
+];
+
 /** Last-layer practice cases with the yellow face on the bottom. */
 export const PYRAMINX_ALGORITHMS = [
-  pyraminxAlgorithm("edge-cycle", "Last three edges", "With the yellow face solved on the bottom, cycle the three edges around the top vertex.", "L U R U' R' L'"),
-  pyraminxAlgorithm("edge-cycle-inverse", "Last three edges, other way", "With the yellow face solved on the bottom, cycle the three edges around the top vertex the other way.", "L R U R' U' L'"),
+  pyraminxAlgorithm("edge-cycle", "Clockwise last-edge cycle", "With the yellow face solved on the bottom, cycle the three edges clockwise looking at the top vertex.", "L U R U' R' L'"),
+  pyraminxAlgorithm("edge-cycle-inverse", "Counterclockwise last-edge cycle", "With the yellow face solved on the bottom, cycle the three edges counterclockwise looking at the top vertex.", "L R U R' U' L'"),
   pyraminxAlgorithm("edge-flip", "Turn two last edges", "With the yellow face solved on the bottom, turn the top-left and top-right edges in place.", "U L U' R U' R' U L'"),
 ];
 

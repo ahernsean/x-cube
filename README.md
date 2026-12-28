@@ -21,13 +21,12 @@ to zoom, then tap the zoom button to return to the fitted view.
 | 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
 | Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
 | Twist Cube | Not yet | Not yet | Not yet | No | No | `T2:` and 24 letters |
-| Pyraminx | Not yet | Not yet | Placing pieces | No | No | `P2:` and 13 letters |
+| Pyraminx | Yes | Not yet | Placing pieces | No | Yes | `P2:` and 13 letters |
 
 - **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
   could follow, each with its turns, the pieces it moves and where they go. It skips stages
   that are already done, suggests a rotation of the whole puzzle when that makes the turns
-  easier or brings the working pieces into view, and teaches each named algorithm in a
-  step of its own.
+  easier or brings the working pieces into view, and keeps each named algorithm intact.
 - **Lost?** is for a puzzle in your hand that doesn't match the screen. It asks where a few
   pieces are, finds the position, and gives steps back on track.
 - **Edit puzzle** sets a position by hand: coloring stickers on the X-Cube and 3x3x3, or
@@ -136,6 +135,8 @@ Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial
 `P2:` codes hold reachable positions, including the hold, in 13 letters; `P1:` codes hold slot-by-slot
 positions that turns cannot reach. The placement editor lets you choose pieces and their
 orientations. Its look without stickers waits on the same check of the physical puzzle.
+The step guide matches the tips and centers, solves the yellow first layer, then solves
+the last three edges. Lost? is not yet available for the Pyraminx.
 
 ## Where to run it
 

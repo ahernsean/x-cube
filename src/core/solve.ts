@@ -2,16 +2,17 @@
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
 import { formatAlg, formatGrouped, parseAlg, simplify } from "./notation.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, centerOnAxis, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, PYRAMINX, XCUBE, applyTurn, applyTurns, centerOnAxis, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
 import { centerLayerWords, colorLayerWords, layerMethod } from "./solve-cube3.ts";
 import { CENTER_ALGORITHMS } from "./algorithms.ts";
 import { xcubeMethod } from "./solve-xcube.ts";
+import { pyraminxMethod } from "./solve-pyraminx.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */
 export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges"
-  | "cubeTopEdges" | "cubeTopCorners" | "cubeTopAlign" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
+  | "pyraminxTips" | "pyraminxCenters" | "pyraminxFirstLayer" | "pyraminxLastLayer" | "cubeTopEdges" | "cubeTopCorners" | "cubeTopAlign" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
   | "cubeCenters" | "cubeFinalCenters" | "cubeBottomCornerPositions" | "cubeBottomCornerOrientation" | "cubeBottomEdgePositions";
 
 /**
@@ -105,6 +106,10 @@ export interface SolveContext {
 export type SolveOperation = () => SolveStep | { grip: Turn[] } | null;
 
 export interface SolveMethod {
+  /** Whether Lost? can interview someone using this puzzle's landmarks. */
+  supportsLost?: boolean;
+  /** Words for a whole-puzzle turn where the puzzle's landmarks aren't cube axes. */
+  regripGoal?(before: State, after: State): string;
   questions: readonly SolveQuestion[];
   setup(st: State, answers: SolveAnswers): Partial<SolveContext>;
   centerName(st: State, direction: number): string;
@@ -116,6 +121,7 @@ const centerColor = (st: State, direction: number) => centerOnAxis(st, direction
 
 export const METHODS = new Map<PuzzleDef, SolveMethod>([
   [XCUBE, xcubeMethod],
+  [PYRAMINX, pyraminxMethod],
   [CUBE3, layerMethod(CUBE3, {
     questions: [{
       id: "startFrom", label: "First layer", default: "white", storageKey: "xcube.solve.cube3.startFrom",
@@ -168,6 +174,11 @@ function firstOperation(method: SolveMethod, st: State, context: SolveContext) {
 function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
   const after = st.clone();
   applyTurns(after, grip);
+  if (method.regripGoal) {
+    const alg = formatAlg(grip, st.puzzle);
+    return { stage: "regrip", goal: method.regripGoal(st, after), alg, turns: grip,
+      moved: [], free: [], lands: [], regrip: alg, parts: [{ name: "regrip", turns: grip.length }] };
+  }
   const up = method.centerName(after, 2), front = method.centerName(after, 4);
   const tilt = grip.find((t) => Math.abs(st.puzzle.moves[t.def].axis[1]) < 1 - 1e-9);
   const spin = grip.find((t) => Math.abs(st.puzzle.moves[t.def].axis[1]) > 1 - 1e-9);
