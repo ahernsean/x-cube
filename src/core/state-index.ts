@@ -377,3 +377,76 @@ export function buildFixedCoreRanking(puzzle: Grid): PositionRanking {
     },
   };
 }
+
+/** Ranking of a tetrahedron: a hold, even edge permutation and flip sum in that
+ * hold, and independent turns of each axial and tip. */
+export function buildTetrahedronRanking(puzzle: Grid & Pick<PuzzleDef, "symmetries">): PositionRanking {
+  const { pieces, slotPos, symmetries } = puzzle;
+  const edges = pieces.filter(p => p.kind === "edge");
+  const fixed = pieces.filter(p => p.kind !== "edge");
+  const slots = edges.map(p => p.home);
+  const mul = (a: number, b: number) => ROT_MUL[a * NUM_ROT + b];
+  const fits = (r: number, a: number, b: number) => same(rotate(r, slotPos[a]), slotPos[b]);
+  const frame = slots.map(s => symmetries.find(r => fits(r, slots[0], s))!);
+  const edgeSpin = symmetries.filter(r => fits(r, slots[0], slots[0]));
+  const fixedSpin = fixed.map(p => symmetries.filter(r => fits(r, p.home, p.home)));
+  const fixedPositions = 360n * 32n * 3n ** 8n;
+  const positions = fixedPositions * BigInt(symmetries.length);
+  const axials = pieces.filter(p => p.kind === "axial");
+  // The axial permutation determines the whole-puzzle hold, independently of twists.
+  function holding(st: State): number {
+    const index = symmetries.findIndex(r => axials.every(p => st.occ[puzzle.slotAt(rotate(r, slotPos[p.home]))] === p.id));
+    if (index < 0) throw new Error("the vertex pieces do not share a hold");
+    return index;
+  }
+  function rotated(st: State, r: number): State {
+    const out = st.clone();
+    for (let s = 0; s < puzzle.numSlots; s++) {
+      const to = puzzle.slotAt(rotate(r, slotPos[s]));
+      out.occ[to] = st.occ[s];
+      out.ori[to] = mul(r, st.ori[s]);
+    }
+    return out;
+  }
+  function rankFixed(st: State): bigint {
+    const perm = slots.map(s => edges.findIndex(p => p.id === st.occ[s]));
+    if (perm.some(i => i < 0) || new Set(perm).size !== edges.length) throw new Error("edge pieces are missing or repeated");
+    if (parity(perm)) throw new Error("two edges are swapped");
+    const flips = slots.map((s, i) => edgeSpin.indexOf(mul(ROT_INV[frame[i]], mul(st.ori[s], frame[perm[i]]))));
+    if (flips.includes(-1)) throw new Error("an edge does not fit its spot");
+    if (flips.reduce((a,b) => a+b, 0) % 2) throw new Error("an edge is flipped");
+    const spins = fixed.map((p, i) => {
+      if (st.occ[p.home] !== p.id) throw new Error("a vertex piece is in the wrong spot");
+      const spin = fixedSpin[i].indexOf(st.ori[p.home]);
+      if (spin < 0) throw new Error("a vertex piece does not fit its spot");
+      return spin;
+    });
+    const out = new Digits();
+    out.pushPerm(perm, true);
+    flips.slice(0, -1).forEach(x => out.push(x, 2));
+    spins.forEach(x => out.push(x, 3));
+    return out.value;
+  }
+  function rank(st: State): bigint {
+    const hold = holding(st);
+    return rankFixed(rotated(st, ROT_INV[symmetries[hold]])) * BigInt(symmetries.length) + BigInt(hold);
+  }
+  function unrank(index: bigint, st: State) {
+    if (index < 0n || index >= positions) throw new RangeError("position index out of range");
+    const hold = Number(index % BigInt(symmetries.length));
+    const reader = new Reader(index / BigInt(symmetries.length));
+    const spins = fixed.map(() => reader.pop(3)).reverse();
+    const flips = slots.slice(1).map(() => reader.pop(2)).reverse();
+    flips.push(flips.reduce((a,b) => a+b, 0) % 2);
+    const perm = reader.popPerm(edges.length, true);
+    slots.forEach((s, i) => {
+      st.occ[s] = edges[perm[i]].id;
+      st.ori[s] = mul(frame[i], mul(edgeSpin[flips[i]], ROT_INV[frame[perm[i]]]));
+    });
+    fixed.forEach((p, i) => { st.occ[p.home] = p.id; st.ori[p.home] = fixedSpin[i][spins[i]]; });
+    const held = rotated(st, symmetries[hold]);
+    st.occ.set(held.occ);
+    st.ori.set(held.ori);
+  }
+  return {positions, rank, unrank};
+}

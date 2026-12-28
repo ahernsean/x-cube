@@ -16,9 +16,12 @@ import { guidePaths, type StickerPath } from "../src/web/guide-paths.ts";
 const { homeFacingFaces, stickerPaths } = guidePaths(THREE);
 const FACE_NAMES = ["R", "L", "U", "D", "F", "B"];
 
-test("guide paths: the cubes' Home view favors up, front and right", () => {
-  for (const puzzle of PUZZLES)
-    assert.deepEqual(new Set(homeFacingFaces(puzzle)), new Set([DIRS[2], DIRS[4], DIRS[0]]), puzzle.name);
+test("guide paths: Home favors the faces toward the camera", () => {
+  for (const puzzle of PUZZLES) {
+    const q = new THREE.Quaternion(...puzzle.views.home);
+    const visible = puzzle.views.faceDirs.filter(v => new THREE.Vector3(...v).applyQuaternion(q).z > 0);
+    assert.deepEqual(new Set(homeFacingFaces(puzzle)), new Set(visible), puzzle.name);
+  }
 });
 
 test("guide paths: the preferred faces follow the Home orientation and face normals", () => {

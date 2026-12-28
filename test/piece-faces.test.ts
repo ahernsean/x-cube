@@ -34,7 +34,7 @@ function wholeRotation(puzzle: PuzzleDef, r: number): State {
 }
 
 function legacyAppearanceAndSolved(puzzle: PuzzleDef) {
-  if (puzzle === AXIS_CUBE) {
+  if (!puzzle.gridFaces) {
     return {
       appearance: (st: State) => Array.from(st.occ, (id, s) => id * NUM_ROT + st.ori[s]).join(","),
       solved: (st: State) => puzzle.pieces.every(({ id, home }) => {
@@ -112,12 +112,12 @@ test("faces: shared appearance and solved checks agree with the previous checks 
       assert.equal(isSolved(st), legacy.solved(st), puzzle.name);
     };
 
-    for (let r = 0; r < NUM_ROT; r++) {
+    for (const r of puzzle.symmetries) {
       const rotated = wholeRotation(puzzle, r);
       assert.ok(isSolved(rotated), puzzle.name);
       check(rotated);
       for (let def = 0; def < puzzle.moves.length; def++) {
-        for (const amount of amounts) {
+        for (const amount of amounts.filter(a => a < puzzle.moves[def].order)) {
           const turned = rotated.clone();
           if (applyTurn(turned, { def, amount })) check(turned);
         }
@@ -125,7 +125,8 @@ test("faces: shared appearance and solved checks agree with the previous checks 
     }
     const sample = State.solved(puzzle);
     for (let i = 0; i < 1000; i++) {
-      const turn: Turn = { def: pick(puzzle.moves.length), amount: amounts[pick(amounts.length)] };
+      const def = pick(puzzle.moves.length);
+      const turn: Turn = { def, amount: 1 + pick(puzzle.moves[def].order - 1) };
       if (applyTurn(sample, turn)) check(sample);
     }
   }
