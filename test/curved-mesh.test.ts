@@ -48,6 +48,23 @@ test("curved mesh: rounded and curved parts have almost no thin triangles, and n
   assert.ok(thin < curved / 200, `${thin} of ${curved} are over 4 to 1`);
 });
 
+test("curved mesh: pieces meet with no visible gap, and nothing shows through where four corners meet", () => {
+  assert.ok(TWIST_CUBE.pieceLook.gap <= 0.001, "the gap at a cut is too thin to see");
+  // Each hole runs along the line where two cuts cross, sqrt(1/2) from the middle.
+  const ball = TWIST_CUBE.interiorBall!;
+  assert.ok(TWIST_CUBE.visibleInterior && ball > Math.SQRT1_2 + 0.02, "the ball inside blocks every hole");
+  for (const piece of TWIST_CUBE.pieces) for (const { at, sticker } of piece.curved!.surfaces) {
+    if (sticker === null) continue;
+    const home = TWIST_CUBE.slotPos[piece.home];
+    for (let i = 0; i < 400; i++) {
+      // Points spread evenly over the ball.
+      const y = 1 - (2 * i + 1) / 400, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+      const p = [r * Math.cos(a), y, r * Math.sin(a)].map((v, k) => v * ball - home[k]) as unknown as Vec3;
+      assert.ok(at(p).d < -0.1, `${piece.name}: the ball stays well inside the puzzle`);
+    }
+  }
+});
+
 test("curved mesh: only the side edges' two long points are sharper than the other corners", () => {
   const { pointRadius, ...even } = TWIST_CUBE.pieceLook;
   assert.ok(pointRadius! < even.cornerRadius!);

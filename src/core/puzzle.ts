@@ -788,7 +788,10 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   id: "twist",
   name: "Twist Cube",
   // Measured by eye from photos: tight edges, with the tips cut well back.
-  pieceLook: { ...AXIS_CUBE.pieceLook, radius: 0.035, stickerInset: 0.012, stickerRadius: 0.073, cornerRadius: 0.085, pointRadius: 0.065, ridgeRadius: 0.06 },
+  pieceLook: { ...AXIS_CUBE.pieceLook, radius: 0.035, stickerInset: 0.012, stickerRadius: 0.073, cornerRadius: 0.085, pointRadius: 0.065, ridgeRadius: 0.06, gap: 0.0005 },
+  // Blocks the view through the holes where four pieces meet, and stays inside the pieces as layers turn.
+  visibleInterior: true,
+  interiorBall: 0.75,
   shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
   colors: CUBE3.colors,
   opposites: CUBE3.opposites,
