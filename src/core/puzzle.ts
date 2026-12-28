@@ -264,6 +264,10 @@ export interface PieceLook {
   /** A normal grid preserves the grid puzzles' corner glints; a ring rounds general corners. */
   cornerMesh: "normal-grid" | "ring";
   stickerInset: number;
+  /** How far a curved piece's corners are cut back, where that is more than `radius`. */
+  cornerRadius?: number;
+  /** The rounding between two stickered faces of a curved piece, where that isn't `radius`. */
+  ridgeRadius?: number;
   /** Each sticker corner is a circular arc of this radius, smaller where its sides are short. */
   stickerRadius: number;
   /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
@@ -765,6 +769,8 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   ...AXIS_CUBE,
   id: "twist",
   name: "Twist Cube",
+  // Measured by eye from photos: tight edges, with the tips cut well back.
+  pieceLook: { ...AXIS_CUBE.pieceLook, radius: 0.035, stickerInset: 0.012, stickerRadius: 0.073, cornerRadius: 0.085, ridgeRadius: 0.06 },
   shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
   colors: CUBE3.colors,
   opposites: CUBE3.opposites,

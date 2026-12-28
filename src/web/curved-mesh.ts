@@ -1,27 +1,29 @@
 // PROTOTYPE. Rounded bodies and stickers for pieces with curved faces.
 //
-// A piece is the solid inside a few surfaces. Each is set in by an amount of its own, and
-// `h` is the distance past the set-in surface. The rounded body is where the positive h
-// values have length `radius`: a face where one is positive, an edge where two are, and a
-// corner where three are. Every vertex is solved for from the h values it should have, so
-// the triangles follow the faces, edges and corners, however those run.
+// Each face of a piece gets an outline: its edges set in from the surfaces it meets, and its
+// corners rounded. A narrow roll joins the outlines of two faces along their shared edge, and
+// a smooth patch fills the hole left at each corner. The roll and the corners have radii of
+// their own, as on the real puzzle, whose edges are tight but whose tips are cut well back.
 import type * as Three from "three";
-import type { Vec3 } from "../core/geometry.ts";
+import { matVec, ROTATIONS, type Vec3 } from "../core/geometry.ts";
 import type { ShapeFace } from "../core/piece-faces.ts";
 import { centroid, cross, dot, subtract } from "../core/polyhedron.ts";
 import type { PieceLook } from "../core/puzzle.ts";
 import type { CurvedPiece, Surface } from "../core/twist-cube.ts";
+import { evenOut } from "./mesh-quality.ts";
 import { polygonSticker } from "./polyhedron-mesh.ts";
 
+/** A surface moved inward by `by`. A point's h value for it is its distance past that. */
 interface Inset { at: Surface; by: number }
 type Target = readonly [surface: number, h: number];
 interface Corner { point: Vec3; on: readonly [number, number, number] }
 
-/** Steps across an edge's rounding, along an edge, and from a curved face's middle to its rim. */
-const ACROSS = 6, ALONG = 12, RINGS = 4;
-
+/** Steps across a roll, around an outline's corner (even), and along an edge (even). */
+const ACROSS = 3, AROUND = 6, ALONG = 18;
 /** How far the plastic is sunk under a sticker, so that neither's triangles cut the other's. */
 const SINK = 0.01;
+/** Times a corner's points are spread out. */
+const SPREADING = 30;
 
 /** The nearest point (closely enough) where each listed surface has its h value. */
 function solve(surfaces: readonly Inset[], from: Vec3, targets: readonly Target[]): Vec3 | null {
@@ -88,166 +90,344 @@ const unit = (v: Vec3): Vec3 => {
   const length = Math.hypot(...v);
   return [v[0] / length, v[1] / length, v[2] / length];
 };
-/** h values for a step across a rounding, from all on the first surface to all on the second. */
-const turned = (step: number, radius: number): [number, number] => {
-  const t = step / ACROSS, length = Math.hypot(1 - t, t);
-  return [radius * (1 - t) / length, radius * t / length];
-};
+const scale = (v: Vec3, k: number): Vec3 => [v[0] * k, v[1] * k, v[2] * k];
+const plus = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+interface Point { p: Vec3; n: Vec3 }
+interface Outline {
+  points: Point[];
+  /** The straight part along each neighboring surface, as indices into `points`, both ends included. */
+  sides: Map<number, number[]>;
+}
+
+/**
+ * A face's outline, `inset` in from its edges (each edge's own amount). A sticker's corners
+ * are rounded; `inset` comes off that rounding, so its outlines match point for point. A
+ * cut's corners are left sharp, as the edge between two cuts has the rounding instead,
+ * except between two stickers. That way the rolls on both sides of a corner end squarely.
+ */
+function faceOutline(piece: CurvedPiece, face: number, look: PieceLook, inset: number): Outline {
+  const cut = (i: number) => piece.surfaces[i].sticker === null;
+  const tip = look.cornerRadius ?? look.radius, shrink = cut(face) ? 0 : tip;
+  const surfaces = piece.surfaces.map(({ at }, i): Inset => ({ at, by: (cut(i) ? look.gap : 0) + (i === face ? 0
+    : (cut(i) !== cut(face) ? look.radius : cut(i) ? look.radius + tip : look.ridgeRadius ?? look.radius) + shrink) }));
+  let loop = faceLoop(findCorners(surfaces), face);
+  // Counterclockwise as the face is seen, so two faces' sides along a shared edge run opposite ways.
+  const area = loop.reduce((sum, { corner: { point } }, i) => plus(sum, cross(point, loop[(i + 1) % loop.length].corner.point)), [0, 0, 0] as Vec3);
+  if (loop.length && dot(area, surfaces[face].at(loop[0].corner.point).n) < 0)
+    loop = loop.map((_, i) => ({ corner: loop.at(-1 - i)!.corner, next: loop[(2 * loop.length - 2 - i) % loop.length].next }));
+  const put = (from: Vec3, targets: Target[]): Point => {
+    const p = solve(surfaces, from, [[face, 0], ...targets]);
+    if (!p) throw new Error("a curved piece's surface could not be followed");
+    return { p, n: surfaces[face].at(p).n };
+  };
+  const arcs = loop.map(({ corner: at, next }, i) => {
+    const before = loop.at(i - 1)!.next;
+    if (cut(face) && (cut(before) || cut(next))) return [put(at.point, [[before, 0], [next, 0]])];
+    // The arc's middle is `shrink` in already on a sticker, and still to be taken in on a cut.
+    const middle = shrink - tip, round = tip - inset;
+    return Array.from({ length: AROUND + 1 }, (_, k) => {
+      const turn = k / AROUND * Math.PI / 2;
+      return put(at.point, [[before, middle + round * Math.cos(turn)], [next, middle + round * Math.sin(turn)]]);
+    });
+  });
+  const points: Point[] = [], sides = new Map<number, number[]>();
+  arcs.forEach((arc, i) => {
+    points.push(...arc);
+    const start = points.length - 1, from = arc.at(-1)!.p, to = arcs[(i + 1) % arcs.length][0].p;
+    for (let s = 1; s < ALONG; s++) points.push(put(mix(from, to, s / ALONG), [[loop[i].next, shrink - inset]]));
+    sides.set(loop[i].next, Array.from({ length: ALONG + 1 }, (_, s) => start + s));
+  });
+  for (const side of sides.values()) side[ALONG] %= points.length;
+  return { points, sides };
+}
+
+/** A place on the round arc between two points that leaves and meets their surfaces smoothly. */
+function onArc(A: Point, B: Point, t: number): Point {
+  const chord = subtract(B.p, A.p), length = Math.hypot(...chord);
+  const angle = Math.acos(Math.max(-1, Math.min(1, dot(A.n, B.n)))), half = Math.sin(angle / 2), s = Math.sin(angle);
+  const reach = half < 1e-3 ? length / 3 : length / (2 * half) * (4 / 3) * Math.tan(angle / 4);
+  const along = (n: Vec3) => unit(subtract(chord, scale(n, dot(chord, n))));
+  const c = plus(A.p, scale(along(A.n), reach)), d = plus(B.p, scale(along(B.n), -reach)), u = 1 - t;
+  return {
+    p: plus(plus(scale(A.p, u * u * u), scale(c, 3 * u * u * t)), plus(scale(d, 3 * u * t * t), scale(B.p, t * t * t))),
+    n: unit(s < 1e-3 ? mix(A.n, B.n, t) : plus(scale(A.n, Math.sin(u * angle) / s), scale(B.n, Math.sin(t * angle) / s))),
+  };
+}
+
+/** How deep a point is in the plastic, and which way that shrinks. */
+interface Depth { h: number; n: Vec3 }
+
+/** The depth in what several faces enclose, with the edges and corners between them rounded to `radius`. */
+function rounded(faces: readonly Depth[], radius: number): Depth {
+  const near = faces.map(({ h }) => Math.max(0, radius - h)), total = Math.hypot(...near);
+  if (total < 1e-12) return faces.reduce((least, face) => face.h < least.h ? face : least);
+  return { h: radius - total, n: faces.reduce((sum, { n }, i) => plus(sum, scale(n, near[i] / total)), [0, 0, 0] as Vec3) };
+}
+
+/**
+ * The piece's rounded shape, as a move onto it from nearby. As on the real puzzle's molds, the
+ * edges between cuts are rounded broadly, those between stickered faces less so, and then
+ * the rim where the two kinds meet is rolled tightly.
+ */
+function ontoPiece(piece: CurvedPiece, look: PieceLook) {
+  const depth = (p: Vec3): Depth => {
+    const [cuts, faces] = [true, false].map((cut) => piece.surfaces.filter(({ sticker }) => (sticker === null) === cut).map(({ at }): Depth => {
+      const { d, n } = at(p);
+      return { h: -d - (cut ? look.gap : 0), n };
+    }));
+    return rounded([rounded(cuts, look.radius + (look.cornerRadius ?? look.radius)), rounded(faces, look.ridgeRadius ?? look.radius)], look.radius);
+  };
+  return (from: Vec3): Point => {
+    let p = from, at = depth(p);
+    for (let step = 0; step < 12 && Math.abs(at.h) > 1e-7; step++) {
+      p = plus(p, scale(at.n, at.h / dot(at.n, at.n)));
+      at = depth(p);
+    }
+    return { p, n: unit(at.n) };
+  };
+}
 
 class Builder {
   readonly positions: number[] = [];
   readonly normals: number[] = [];
   readonly indices: number[] = [];
-  private seen = new Map<string, number>();
-  private surfaces: readonly Inset[];
-  private radius: number;
 
-  /** Points past the rounding of `radius`, where more surfaces blend than were asked for, are pulled back to it. */
-  constructor(surfaces: readonly Inset[], radius = Infinity) {
-    this.surfaces = surfaces;
-    this.radius = radius;
+  add({ p, n }: Point): number {
+    this.positions.push(...p);
+    this.normals.push(...n);
+    return this.positions.length / 3 - 1;
   }
 
-  /** The point on the rounded surface nearest this one, and its normal; null for one inside it unless `outward`. */
-  private pulled(from: Vec3, outward = false): { p: Vec3; n: Vec3 } | null {
-    let p = from;
-    for (let step = 0; ; step++) {
-      let g: Vec3 = [0, 0, 0], sum = 0;
-      for (const { at, by } of this.surfaces) {
-        const { d, n } = at(p), h = d + by;
-        if (h <= 0) continue;
-        g = [g[0] + h * n[0], g[1] + h * n[1], g[2] + h * n[2]];
-        sum += h * h;
-      }
-      const length = Math.sqrt(sum), past = length - this.radius;
-      if (step === 0 && past < 1e-7 && !outward) return null;
-      if (Math.abs(past) < 1e-9 || step === 40) return { p, n: unit(g) };
-      const k = past * length / dot(g, g);
-      p = [p[0] - k * g[0], p[1] - k * g[1], p[2] - k * g[2]];
+  at(i: number): Point {
+    const three = (a: number[]): Vec3 => [a[3 * i], a[3 * i + 1], a[3 * i + 2]];
+    return { p: three(this.positions), n: three(this.normals) };
+  }
+
+  /** A patch of quads, each going around the same way, wound as a whole to face the way its normals do. */
+  patch(quads: readonly (readonly [number, number, number, number])[]) {
+    const triangles = quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]).filter(([a, b, c]) => a !== b && b !== c && c !== a);
+    const facing = triangles.reduce((sum, corners) => {
+      const [A, B, C] = corners.map((i) => this.at(i));
+      return sum + dot(cross(subtract(B.p, A.p), subtract(C.p, A.p)), plus(plus(A.n, B.n), C.n));
+    }, 0);
+    for (const [a, b, c] of triangles) this.indices.push(...(facing >= 0 ? [a, b, c] : [a, c, b]));
+  }
+
+  band(a: readonly number[], b: readonly number[]) {
+    this.patch(a.map((v, i) => [v, a[(i + 1) % a.length], b[(i + 1) % a.length], b[i]]));
+  }
+
+  /** A patch from rows of vertices of the same length. */
+  sheet(rows: readonly (readonly number[])[]) {
+    this.patch(rows.slice(1).flatMap((row, i) => row.slice(1).map((v, k) => [rows[i][k], row[k], v, rows[i][k + 1]] as const)));
+  }
+
+  /**
+   * Fill a face's outline with grids, to keep the triangles from being long and thin: one
+   * for four corners, whose middles are the grid's, or else one from each corner to the middle.
+   */
+  face(rim: readonly number[], corners: number, onto: (p: Vec3) => Point) {
+    const n = rim.length / corners, ring = [...rim.slice(AROUND / 2), ...rim.slice(0, AROUND / 2)];
+    if (corners === 4) return this.grid([0, 1, 2, 3].map((c) => Array.from({ length: n + 1 }, (_, i) => ring[(c * n + i) % ring.length])), onto);
+    const half = n / 2, hub = this.add(onto(centroid(ring.map((i) => this.at(i).p))));
+    const spokes = Array.from({ length: corners }, (_, c) => {
+      const from = ring[c * n + half], [a, b] = [this.at(from).p, this.at(hub).p];
+      return Array.from({ length: half + 1 }, (_, k) => k === 0 ? from : k === half ? hub : this.add(onto(mix(a, b, k / half))));
+    });
+    for (let c = 0; c < corners; c++) {
+      const side = (from: number) => Array.from({ length: half + 1 }, (_, i) => ring[(from + i + ring.length) % ring.length]);
+      this.grid([side(c * n), spokes[c], [...spokes.at(c - 1)!].reverse(), side(c * n - half)], onto);
     }
   }
 
-  /** Add the point with these h values nearest `from`, facing as the surfaces blend there. */
-  add(from: Vec3, targets: readonly Target[], facing = targets): number {
-    let p = solve(this.surfaces, from, targets);
-    if (!p) throw new Error("a curved piece's surface could not be followed");
-    let n: Vec3 = [0, 0, 0];
-    for (const [i, h] of facing) n = mix(n, [n[0] + this.surfaces[i].at(p).n[0], n[1] + this.surfaces[i].at(p).n[1], n[2] + this.surfaces[i].at(p).n[2]], h);
-    n = unit(n);
-    const back = this.pulled(p);
-    if (back) ({ p, n } = back);
-    return this.vertex(p, n);
-  }
-
-  private vertex(p: Vec3, n: Vec3): number {
-    const key = [...p, ...n].map((v) => Math.round(v * 1e6) + 0).join();
-    let index = this.seen.get(key);
-    if (index === undefined) {
-      index = this.positions.length / 3;
-      this.seen.set(key, index);
-      this.positions.push(...p);
-      this.normals.push(...n);
-    }
-    return index;
-  }
-
-  at(i: number): Vec3 {
-    return [this.positions[3 * i], this.positions[3 * i + 1], this.positions[3 * i + 2]];
-  }
-
-  /** A triangle, wound to face the way its normals do. */
-  triangle(a: number, b: number, c: number) {
-    if (a === b || b === c || c === a) return;
-    const facing = cross(subtract(this.at(b), this.at(a)), subtract(this.at(c), this.at(a)));
-    const n: Vec3 = [0, 1, 2].map((k) => this.normals[3 * a + k] + this.normals[3 * b + k] + this.normals[3 * c + k]) as unknown as Vec3;
-    this.indices.push(...(dot(facing, n) >= 0 ? [a, b, c] : [a, c, b]));
-  }
-
-  quad(a: number, b: number, c: number, d: number) {
-    this.triangle(a, b, c);
-    this.triangle(a, c, d);
-  }
-
-  /** Fill a rim on one surface, whose corners are `sides` equal steps apart: four sides in a grid, any other number in rings. */
-  fill(rim: number[], sides: number, target: Target, rings: number) {
-    const facing: Target[] = [[target[0], 1]];
-    const inner = (p: Vec3) => this.add(p, [target], facing);
-    if (sides !== 4) return this.rings(rim, rings, inner);
-    const N = rim.length / 4, at = (i: number) => this.at(rim[i % rim.length]);
-    const sum = (...terms: [number, Vec3][]): Vec3 => [0, 1, 2].map((k) => terms.reduce((t, [w, v]) => t + w * v[k], 0)) as unknown as Vec3;
-    const grid = Array.from({ length: N + 1 }, (_, i) => Array.from({ length: N + 1 }, (_, j) => {
-      if (j === 0) return rim[i];
-      if (i === N) return rim[N + j];
-      if (j === N) return rim[3 * N - i];
-      if (i === 0) return rim[4 * N - j];
+  /** A grid inside four sides, each from one corner to the next. */
+  private grid([bottom, right, top, left]: number[][], onto: (p: Vec3) => Point) {
+    const N = bottom.length - 1, at = (i: number) => this.at(i).p;
+    const sum = (...terms: [number, Vec3][]) => terms.reduce((t, [w, v]) => plus(t, scale(v, w)), [0, 0, 0] as Vec3);
+    this.sheet(Array.from({ length: N + 1 }, (_, i) => Array.from({ length: N + 1 }, (_, j) => {
+      if (j === 0) return bottom[i];
+      if (i === N) return right[j];
+      if (j === N) return top[N - i];
+      if (i === 0) return left[N - j];
       const u = i / N, v = j / N;
-      return inner(sum([1 - v, at(i)], [v, at(3 * N - i)], [1 - u, at(4 * N - j)], [u, at(N + j)],
-        [-(1 - u) * (1 - v), at(0)], [-u * (1 - v), at(N)], [-u * v, at(2 * N)], [-(1 - u) * v, at(3 * N)]));
-    }));
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) this.quad(grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]);
+      return this.add(onto(sum([1 - v, at(bottom[i])], [v, at(top[N - i])], [1 - u, at(left[N - j])], [u, at(right[j])],
+        [-(1 - u) * (1 - v), at(bottom[0])], [-u * (1 - v), at(bottom[N])], [-u * v, at(top[0])], [-(1 - u) * v, at(left[0])])));
+    })));
   }
 
-  /** Fill a rim on a flat surface with one fan from its middle, where that doesn't fold. */
-  fillFlat(rim: number[], sides: number, target: Target) {
-    const middle = centroid(rim.map((i) => this.at(i))), { n } = this.surfaces[target[0]].at(middle);
-    const ways = rim.map((v, i) => dot(cross(subtract(this.at(v), middle), subtract(this.at(rim[(i + 1) % rim.length]), middle)), n));
-    this.fill(rim, ways.every((w) => w > 0) || ways.every((w) => w < 0) ? 0 : sides, target, 1);
+  /** Fill a flat outline, which can be concave, without vertices of its own. */
+  flat(rim: readonly number[], shapes: typeof Three.ShapeUtils, point: (x: number, y: number) => Three.Vector2) {
+    const { n } = this.at(rim[0]), along = unit(cross(n, Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), up = cross(n, along);
+    const outline = rim.map((i) => point(dot(this.at(i).p, along), dot(this.at(i).p, up)));
+    this.patch(shapes.triangulateShape(outline, []).map(([a, b, c]) => [rim[a], rim[b], rim[c], rim[c]]));
   }
 
-  /** Fill the holes left between faces and edges, on the rounded surface. `tips` gives each corner of a face that face, then the two it meets there. */
-  fillHoles(tips: ReadonlyMap<number, readonly number[]>, radius: number) {
+  /** The vertices of a round arc from one vertex to another. */
+  arc(a: number, b: number): number[] {
+    const A = this.at(a), B = this.at(b);
+    return Array.from({ length: ACROSS + 1 }, (_, k) => k === 0 ? a : k === ACROSS ? b : this.add(onArc(A, B, k / ACROSS)));
+  }
+
+  /**
+   * Fill the holes left at the corners. A hole's rim runs along one face after another, with
+   * a roll's end between each two. `faceAt` gives the face a rim vertex is on, and `cut`
+   * whether that face is one. A sheet of round arcs crosses from the stickered faces to the
+   * cuts, or from one face to the rest where they are all alike.
+   */
+  fillHoles(faceAt: ReadonlyMap<number, number>, cut: (face: number) => boolean) {
+    for (const rim of this.openLoops()) {
+      const faces = new Set(rim.flatMap((i) => faceAt.get(i) ?? []));
+      const mixed = [...faces].some(cut) && ![...faces].every(cut), first = Math.min(...faces);
+      const side = (i: number) => {
+        const face = faceAt.get(rim[i % rim.length]);
+        return face === undefined ? undefined : mixed ? cut(face) : face !== first;
+      };
+      // Where the rim leaves one side for the other: the last vertex on it, and the first across.
+      const crossings = rim.flatMap((_, i) => {
+        if (side(i) === undefined || side(i + 1) !== undefined) return [];
+        let to = i + 1;
+        while (side(to) === undefined) to++;
+        return side(to) === side(i) ? [] : [{ from: i, to }];
+      });
+      if (crossings.length !== 2) throw new Error("a curved piece's corner has no two sides");
+      const run = (from: number, to: number) => Array.from({ length: (to - from + rim.length) % rim.length + 1 }, (_, i) => rim[(from + i) % rim.length]);
+      const [one, two] = crossings;
+      this.span(run(two.to, one.from), run(one.to, two.from).reverse(), run(two.from, two.to).reverse(), run(one.from, one.to));
+    }
+  }
+
+  /** A sheet of arcs from one line of vertices to another; `start` and `end` are its first and last arcs. */
+  private span(near: number[], far: number[], start: readonly number[], end: readonly number[]) {
+    // Join each vertex of the longer line to the nearest place on the shorter, never going back
+    // along it, or part of the way to an even spacing where that comes out smoother.
+    const swap = near.length > far.length, [short, long] = swap ? [far, near] : [near, far];
+    const places = this.fractions(short), nearest = this.nearest(long, short, places), even = this.fractions(long);
+    const tries = [0, 0.25, 0.5, 0.75, 1].map((t) => this.arcs(short, long, places, nearest.map((n, i) => n + (even[i] - n) * t), swap, start, end));
+    this.patch(tries.reduce((best, quads) => this.unevenness(quads) < this.unevenness(best) ? quads : best));
+  }
+
+  /** How far a patch's triangles are from facing as their shading does. */
+  private unevenness(quads: readonly (readonly [number, number, number, number])[]): number {
+    const parts = quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]).map((corners) => {
+      const [A, B, C] = corners.map((i) => this.at(i)), facing = cross(subtract(B.p, A.p), subtract(C.p, A.p));
+      return { area: Math.hypot(...facing), along: dot(facing, unit(plus(plus(A.n, B.n), C.n))) };
+    });
+    const way = Math.sign(parts.reduce((sum, { along }) => sum + along, 0));
+    return parts.reduce((sum, { area, along }) => sum + area - way * along, 0);
+  }
+
+  /** The quads of a sheet of arcs, with each of `long`'s vertices joined to its place in `steps` along `short`. */
+  private arcs(short: number[], long: number[], places: number[], steps: number[], swap: boolean, start: readonly number[], end: readonly number[]) {
+    const rows = Array.from({ length: ACROSS - 1 }, (_, k) => {
+      const t = (swap ? ACROSS - 1 - k : k + 1) / ACROSS, at = Math.round(t * ACROSS);
+      const edge = (line: readonly number[]) => line[swap ? ACROSS - at : at];
+      return steps.map((place, i) => i === 0 ? edge(start) : i === steps.length - 1 ? edge(end) :
+        this.add(onArc(this.along(short, places, place), this.at(long[i]), t)));
+    });
+    if (swap) rows.reverse();
+    const lines = [short, ...rows, long], quads: [number, number, number, number][] = [];
+    for (let i = 0, j = 0; i < short.length - 1 || j < steps.length - 1;) {
+      // Along whichever line is behind, or both together.
+      const p = places[i + 1] ?? Infinity, q = steps[j + 1] ?? Infinity, both = Math.abs(p - q) < 1e-9;
+      const ni = both || p < q ? i + 1 : i, nj = both || q < p ? j + 1 : j;
+      quads.push([short[i], short[ni], lines[1][nj], lines[1][j]]);
+      [i, j] = [ni, nj];
+    }
+    for (let k = 1; k < ACROSS; k++) for (let j = 1; j < long.length; j++) quads.push([lines[k][j - 1], lines[k][j], lines[k + 1][j], lines[k + 1][j - 1]]);
+    return quads;
+  }
+
+  private nearest(from: readonly number[], line: readonly number[], places: readonly number[]): number[] {
+    let last = 0;
+    return from.map((v, i) => {
+      if (i === from.length - 1) return 1;
+      if (i === 0) return 0;
+      const { p } = this.at(v);
+      let best = Infinity, place = last;
+      for (let k = 1; k < line.length; k++) {
+        const a = this.at(line[k - 1]).p, b = this.at(line[k]).p, ab = subtract(b, a);
+        const u = Math.max(0, Math.min(1, dot(subtract(p, a), ab) / (dot(ab, ab) || 1))), away = Math.hypot(...subtract(p, mix(a, b, u)));
+        const at = places[k - 1] + (places[k] - places[k - 1]) * u;
+        if (away < best - 1e-9 && at >= last) [best, place] = [away, at];
+      }
+      return last = place;
+    });
+  }
+
+  /** How far along a line each of its vertices is, from 0 to 1. */
+  private fractions(line: readonly number[]): number[] {
+    const lengths = [0];
+    for (let i = 1; i < line.length; i++) lengths.push(lengths[i - 1] + Math.hypot(...subtract(this.at(line[i]).p, this.at(line[i - 1]).p)));
+    return lengths.map((l, i) => i === line.length - 1 ? 1 : l / lengths.at(-1)!);
+  }
+
+  private along(line: readonly number[], places: readonly number[], t: number): Point {
+    if (line.length === 1) return this.at(line[0]);
+    const i = Math.max(1, places.findIndex((p) => p >= t - 1e-12)), u = (t - places[i - 1]) / (places[i] - places[i - 1] || 1);
+    const a = this.at(line[i - 1]), b = this.at(line[i]);
+    return { p: mix(a.p, b.p, u), n: unit(mix(a.n, b.n, u)) };
+  }
+
+  move(i: number, { p, n }: Point) {
+    for (let k = 0; k < 3; k++) [this.positions[3 * i + k], this.normals[3 * i + k]] = [p[k], n[k]];
+  }
+
+  /** Spread the points from `first` to `end` evenly among their neighbors. */
+  spread(first: number, end: number, onto: (p: Vec3) => Point) {
+    const near = new Map<number, Set<number>>();
+    for (let i = 0; i < this.indices.length; i += 3) {
+      const triangle = this.indices.slice(i, i + 3);
+      for (const v of triangle) if (v >= first && v < end) near.set(v, new Set([...near.get(v) ?? [], ...triangle].filter((u) => u !== v)));
+    }
+    for (let round = 0; round < SPREADING; round++) for (const [v, around] of near) this.move(v, onto(centroid([...around].map((u) => this.at(u).p))));
+  }
+
+  turned(turn: (v: Vec3) => Vec3): Builder {
+    const other = new Builder();
+    for (let i = 0; i < this.count; i++) other.add({ p: turn(this.at(i).p), n: turn(this.at(i).n) });
+    other.indices.push(...this.indices);
+    return other;
+  }
+
+  get count() { return this.positions.length / 3; }
+
+  /** Even out the triangles from index `first` on, and drop those before it. */
+  evenOut(middle: (a: Point, b: Point) => Point, first = 0) {
+    const points = Array.from({ length: this.positions.length / 3 }, (_, i) => this.at(i));
+    const triangles: [number, number, number][] = [];
+    for (let i = first; i < this.indices.length; i += 3) triangles.push([this.indices[i], this.indices[i + 1], this.indices[i + 2]]);
+    const made = evenOut(points, triangles, middle);
+    // Keep only the points still used.
+    const used = new Map<number, number>();
+    this.positions.length = this.normals.length = this.indices.length = 0;
+    for (const v of made.flat()) {
+      if (!used.has(v)) used.set(v, this.add(points[v]));
+      this.indices.push(used.get(v)!);
+    }
+  }
+
+  /** The mesh's open edges as loops, each going the way that closes it. */
+  openLoops(): number[][] {
     const open = new Map<string, [number, number]>();
     for (let i = 0; i < this.indices.length; i += 3) for (const [j, k] of [[0, 1], [1, 2], [2, 0]]) {
       const a = this.indices[i + j], b = this.indices[i + k], key = a < b ? `${a},${b}` : `${b},${a}`;
       if (!open.delete(key)) open.set(key, [a, b]);
     }
-    const after = new Map([...open.values()].map(([a, b]) => [b, a]));
+    const after = new Map([...open.values()].map(([a, b]) => [b, a])), loops: number[][] = [];
     if (after.size !== open.size) throw new Error("a curved piece's holes touch");
-    const onto = (p: Vec3) => {
-      const on = this.pulled(p, true)!;
-      return this.vertex(on.p, on.n);
-    };
     while (after.size) {
-      const rim: number[] = [];
-      let v = [...after.keys()].find((i) => tips.has(i))!;
+      const loop: number[] = [];
+      let v = after.keys().next().value!;
       while (after.has(v)) {
-        rim.push(v);
+        loop.push(v);
         const next = after.get(v)!;
         after.delete(v);
         v = next;
       }
-      if (rim.length === 3 * ACROSS && [1, 2].every((side) => tips.has(rim[side * ACROSS]))) this.corner(rim, [0, 1, 2].map((side) => tips.get(rim[side * ACROSS])![0]), radius);
-      else this.rings(rim, RINGS, onto);
+      loops.push(loop);
     }
-  }
-
-  private corner(rim: number[], [a, b, c]: number[], radius: number) {
-    const N = ACROSS, middle = centroid(rim.map((i) => this.at(i)));
-    const grid = Array.from({ length: N + 1 }, (_, i) => Array.from({ length: N + 1 - i }, (_, j) => {
-      if (j === 0) return rim[i];
-      if (i + j === N) return rim[N + j];
-      if (i === 0) return rim[3 * N - j];
-      const h = unit([N - i - j, i, j]).map((v) => v * radius);
-      return this.add(middle, [[a, h[0]], [b, h[1]], [c, h[2]]]);
-    }));
-    for (let i = 0; i < N; i++) for (let j = 0; j < N - i; j++) {
-      this.triangle(grid[i][j], grid[i + 1][j], grid[i][j + 1]);
-      if (j < N - i - 1) this.triangle(grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]);
-    }
-  }
-
-  private rings(rim: number[], rings: number, add: (p: Vec3) => number) {
-    const points = rim.map((i) => this.at(i));
-    const hub = add(centroid(points));
-    let inner = rim.map(() => hub);
-    for (let k = 1; k <= rings; k++) {
-      const ring = k === rings ? rim : points.map((p) => add(mix(this.at(hub), p, k / rings)));
-      ring.forEach((_, i) => {
-        const j = (i + 1) % ring.length;
-        this.quad(inner[i], ring[i], ring[j], inner[j]);
-      });
-      inner = ring;
-    }
+    return loops;
   }
 
   geometry(THREE: typeof Three): Three.BufferGeometry {
@@ -259,101 +439,83 @@ class Builder {
   }
 }
 
+/** Moves a point onto a surface, `sink` under it. */
+const onSurface = (at: Surface, sink: number) => (from: Vec3): Point => {
+  const p = solve([{ at, by: sink }], from, [[0, 0]]);
+  if (!p) throw new Error("a curved piece's surface could not be followed");
+  return { p, n: at(p).n };
+};
+
+const SAMPLES: readonly Vec3[] = [[0, 0, 0], [0.31, 0.17, -0.23], [-0.11, 0.37, 0.29], [0.23, -0.41, 0.07]];
+
+/** Makes each shape once: a piece that is an earlier one turned gets that one's mesh, turned. */
+function sharedByShape(build: (THREE: typeof Three, piece: CurvedPiece, look: PieceLook, face: number) => Builder) {
+  const made = new Map<PieceLook, { piece: CurvedPiece; face: number; mesh: Builder }[]>();
+  return (THREE: typeof Three, piece: CurvedPiece, look: PieceLook, face = -1): Builder => {
+    if (!made.has(look)) made.set(look, []);
+    const same = (one: CurvedPiece["surfaces"][number], other: CurvedPiece["surfaces"][number], turn: (p: Vec3) => Vec3) =>
+      (one.sticker === null) === (other.sticker === null) && SAMPLES.every((p) => Math.abs(one.at(p).d - other.at(turn(p)).d) < 1e-9);
+    for (const earlier of made.get(look)!) for (const rotation of ROTATIONS) {
+      const turn = (p: Vec3) => matVec(rotation, p), { surfaces } = piece;
+      if (surfaces.length === earlier.piece.surfaces.length && (face < 0 || same(earlier.piece.surfaces[earlier.face], surfaces[face], turn))
+        && earlier.piece.surfaces.every((one) => surfaces.some((other) => same(one, other, turn)))) return earlier.mesh.turned(turn);
+    }
+    const mesh = build(THREE, piece, look, face);
+    made.get(look)!.push({ piece, face, mesh });
+    return mesh;
+  };
+}
+
 export function curvedBody(THREE: typeof Three, piece: CurvedPiece, look: PieceLook): Three.BufferGeometry {
-  const radius = look.radius;
-  const surfaces = piece.surfaces.map(({ at, sticker }) => ({ at, by: radius + (sticker === null ? look.gap : 0) }));
-  const mesh = new Builder(surfaces, radius);
-  // One face's corners where it is flat to its own surface and `past` the others.
-  const outline = (face: number, past: number) =>
-    findCorners(surfaces.map(({ at, by }, i) => ({ at, by: i === face ? by - radius : by + past })));
+  return bodyMesh(THREE, piece, look).geometry(THREE);
+}
 
-  const tips = new Map<number, number[]>(), sides = new Map<string, number[]>();
-  surfaces.forEach((_, face) => {
-    const loop = faceLoop(outline(face, 0), face), up: Target[] = [[face, 1]];
-    if (!loop.length) return;
-    const ends = loop.map(({ corner }) => mesh.add(corner.point, corner.on.map((i): Target => [i, i === face ? radius : 0]), up));
-    ends.forEach((v, i) => tips.set(v, [face, ...loop[i].corner.on.filter((other) => other !== face)]));
-    const rim = loop.flatMap(({ next }, i) => {
-      const from = ends[i], to = ends[(i + 1) % ends.length];
-      const side = Array.from({ length: ALONG + 1 }, (_, s) => s === 0 ? from : s === ALONG ? to :
-        mesh.add(mix(mesh.at(from), mesh.at(to), s / ALONG), [[face, radius], [next, 0]], up));
-      sides.set(`${face},${next}`, side);
-      return side.slice(0, -1);
-    });
-    if (piece.surfaces[face].sticker === null) return mesh.fillFlat(rim, loop.length, [face, radius]);
-
-    // A band out to the sticker's edge, then the part under it.
-    const inset = look.stickerInset, under = outline(face, inset);
-    // A very short edge of the body can be gone by there; its points all meet at the corner that takes its place.
-    const lasts = (i: number) => under.some(({ on }) => on.includes(face) && on.includes(loop.at(i % loop.length)!.next));
-    const corners = loop.map((_, i) => {
-      let after = i, before = i - 1;
-      while (!lasts(after)) after++;
-      while (!lasts(before)) before--;
-      const pair = [loop[after % loop.length].next, loop.at(before)!.next];
-      const corner = under.find(({ on }) => on.includes(face) && pair.every((side) => on.includes(side)));
-      if (!corner) throw new Error("a sticker's corner is missing");
-      return { point: corner.point, targets: [[face, radius], ...pair.map((side): Target => [side, -inset])] as Target[] };
-    });
-    const edge = loop.flatMap(({ next }, i) => Array.from({ length: ALONG }, (_, s) => {
-      const from = corners[i], to = corners[(i + 1) % corners.length];
-      return mesh.add(mix(from.point, to.point, s / ALONG), s && lasts(i) ? [[face, radius], [next, -inset]] : from.targets, up);
-    }));
-    rim.forEach((_, i) => {
-      const j = (i + 1) % rim.length;
-      mesh.quad(rim[i], rim[j], edge[j], edge[i]);
-    });
-    const inner = edge.filter((v, i) => v !== edge.at(i - 1));
-    mesh.fill(inner, inner.length / ALONG, [face, radius - SINK], RINGS);
+const bodyMesh = sharedByShape((THREE, piece, look) => {
+  const mesh = new Builder(), sides = new Map<string, number[]>(), faceAt = new Map<number, number>();
+  const cut = (face: number) => piece.surfaces[face].sticker === null;
+  const flat = (rim: readonly number[]) => mesh.flat(rim, THREE.ShapeUtils, (x, y) => new THREE.Vector2(x, y));
+  const faces = piece.surfaces.map((_, face) => {
+    const outline = faceOutline(piece, face, look, 0), rim = outline.points.map((point) => mesh.add(point));
+    for (const i of rim) faceAt.set(i, face);
+    for (const [next, side] of outline.sides) sides.set(`${face},${next}`, side.map((i) => rim[i]));
+    return { rim, corners: outline.sides.size, flat: outline.points.every(({ n }) => dot(n, outline.points[0].n) > 1 - 1e-9) };
   });
-
-  // The rounded edge between each two faces that meet.
+  // The flat faces stand in until the rest is evened out, then are filled again to match it.
+  // Their triangles can be long and thin: with one normal all over, they are shaded the same.
+  for (const face of faces) if (face.flat && face.rim.length) flat(face.rim);
+  const rest = mesh.indices.length;
+  faces.forEach(({ rim, corners, flat }, face) => { if (!flat) mesh.face(rim, corners, onSurface(piece.surfaces[face].at, SINK)); });
+  const rolls = mesh.count, onto = ontoPiece(piece, look);
   for (const [key, near] of sides) {
     const [f, g] = key.split(",").map(Number);
-    let far = sides.get(`${g},${f}`);
-    if (f > g || !far) continue;
-    const gap = (i: number) => Math.hypot(...subtract(mesh.at(near[0]), mesh.at(far![i])));
-    if (gap(ALONG) < gap(0)) far = [...far].reverse();
-    const rows = near.map((from, s) => {
-      // An end stops at the third surface there, when both faces' corners are on the same one.
-      const [third, other] = [from, far![s]].map((v) => tips.get(v)?.find((i) => i !== f && i !== g));
-      const stop: Target[] = third !== undefined && third === other ? [[third, 0]] : [];
-      return Array.from({ length: ACROSS + 1 }, (_, k) => {
-        const [a, b] = turned(k, radius);
-        return k === 0 ? from : k === ACROSS ? far![s] : mesh.add(mix(mesh.at(from), mesh.at(far![s]), k / ACROSS), [[f, a], [g, b], ...stop]);
-      });
-    });
-    for (let s = 0; s < ALONG; s++) for (let k = 0; k < ACROSS; k++) mesh.quad(rows[s][k], rows[s + 1][k], rows[s + 1][k + 1], rows[s][k + 1]);
+    const far = sides.get(`${g},${f}`);
+    if (f < g && far) mesh.sheet(near.map((from, s) => mesh.arc(from, far[ALONG - s])));
   }
-  mesh.fillHoles(tips, radius);
-  return mesh.geometry(THREE);
-}
+  const corners = mesh.count;
+  for (let i = rolls; i < corners; i++) mesh.move(i, onto(mesh.at(i).p));
+  mesh.fillHoles(faceAt, cut);
+  mesh.spread(corners, mesh.count, onto);
+  // Points under a sticker are sunk, so only those between others on the surface are put on it.
+  mesh.evenOut((a, b) => {
+    const between = onArc(a, b, 0.5), on = onto(between.p);
+    return Math.hypot(...subtract(on.p, between.p)) < SINK / 4 || dot(a.n, b.n) < 0.9 ? on : between;
+  }, rest);
+  mesh.openLoops().forEach(flat);
+  return mesh;
+});
+
+const stickerMesh = sharedByShape((_, piece, look, face) => {
+  const mesh = new Builder(), { points, sides } = faceOutline(piece, face, look, look.stickerInset);
+  mesh.face(points.map((point) => mesh.add(point)), sides.size, onSurface(piece.surfaces[face].at, 0));
+  mesh.evenOut((a, b) => onArc(a, b, 0.5));
+  return mesh;
+});
 
 /** A sticker lying on a curved face. Its frame, and the flat outline reflections use, are the flat stand-in's. */
 export function curvedSticker(THREE: typeof Three, piece: CurvedPiece, face: ShapeFace, look: PieceLook) {
   const flat = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
-  const own = piece.surfaces.findIndex((s) => s.sticker === face.sticker!.index), round = look.stickerRadius;
-  // The other surfaces set in to where the sticker's corners start to round.
-  const surfaces = piece.surfaces.map(({ at, sticker }, i) => ({ at,
-    by: i === own ? 0 : look.radius + look.stickerInset + round + (sticker === null ? look.gap : 0) }));
-  const mesh = new Builder(surfaces);
-  const up: Target[] = [[own, 1]];
-  const loop = faceLoop(findCorners(surfaces), own);
-  const arcs = loop.map(({ corner, next }, i) => {
-    const before = loop.at(i - 1)!.next;
-    return Array.from({ length: ACROSS + 1 }, (_, k) => {
-      const [f, g] = turned(k, round);
-      return mesh.add(corner.point, [[own, 0], [before, f], [next, g]], up);
-    });
-  });
-  const rim = arcs.flatMap((arc, i) => {
-    const from = mesh.at(arc[ACROSS]), to = mesh.at(arcs[(i + 1) % arcs.length][0]);
-    return [...arc, ...Array.from({ length: ALONG - 1 }, (_, s) => mesh.add(mix(from, to, (s + 1) / ALONG), [[own, 0], [loop[i].next, round]], up))];
-  });
-  // Its corners are the middles of the arcs.
-  mesh.fill([...rim.slice(ACROSS / 2), ...rim.slice(0, ACROSS / 2)], loop.length, [own, 0], RINGS);
-
-  const geometry = mesh.geometry(THREE);
+  const own = piece.surfaces.findIndex((s) => s.sticker === face.sticker!.index);
+  const geometry = stickerMesh(THREE, piece, look, own).geometry(THREE);
   const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal");
   const toLocal = flat.rotation.clone().invert(), p = new THREE.Vector3(), n = new THREE.Vector3();
   const uvs: number[] = [];
