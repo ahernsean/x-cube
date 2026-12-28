@@ -170,6 +170,9 @@ every operation, on every puzzle and device, including work that blocks the page
   and end-on axes are moved so their ink sits at the button's middle (`centerAxisLetters`): a
   lowercase letter's ink sits below its line box's middle by an amount that depends on
   the font, so it is measured, by canvas text metrics, from the font the button draws with.
+- **Turn amount:** ↻, ′ and 2, with 2 only on a puzzle that offers a double turn distinct
+  from its prime (`offersDoubleTurns`); the Pyraminx's turns come round in three, so it has
+  ↻ and ′, and Keep reads "Keep ′". Choosing a puzzle sets the amount back to ↻.
 - **Pickers answer on touch:** the turn amount and Edit puzzle's colors and Shape tool are
   picked the moment a finger touches them (`onPress`), not when it lifts, as picking changes
   nothing until a turn or a tap on a sticker. The turn buttons, the tabs, the turn amount and

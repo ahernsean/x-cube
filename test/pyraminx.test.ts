@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { PYRAMINX as P, XCUBE, State, applyTurn, applyTurns } from "../src/core/puzzle.ts";
+import { PYRAMINX as P, XCUBE, CUBE3, AXIS_CUBE, State, applyTurn, applyTurns, offersDoubleTurns } from "../src/core/puzzle.ts";
 import { parseAlg, formatAlg, notationHelp } from "../src/core/notation.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
 import { ROTATIONS, ROT_INV, matVec } from "../src/core/geometry.ts";
@@ -171,4 +171,9 @@ test("pyraminx: the solid uses the same model scale as the cube puzzles", () => 
   const extent = (puzzle: typeof P) => Math.max(...puzzle.pieces.flatMap(piece => piece.faces.flatMap(face =>
     face.vertices.flatMap(vertex => vertex.map((x, i) => Math.abs(x + puzzle.slotPos[piece.home][i]))))));
   assert.ok(extent(P) < extent(XCUBE));
+});
+
+test("pyraminx: no turn it offers has a double turn, unlike the cubes'", () => {
+  assert.equal(offersDoubleTurns(P), false);
+  for (const cube of [XCUBE, CUBE3, AXIS_CUBE]) assert.equal(offersDoubleTurns(cube), true, cube.name);
 });

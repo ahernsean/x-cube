@@ -929,6 +929,11 @@ export function turnName(t: Turn, puzzle: PuzzleDef = XCUBE): string {
 }
 
 /** Why a turn is not allowed in this state, or null if it is allowed. */
+/** Whether some turn the puzzle offers has a double turn that isn't also its prime: one that takes four or more to come round. */
+export function offersDoubleTurns(puzzle: PuzzleDef): boolean {
+  return puzzle.moves.some((move) => !move.typedOnly && move.order >= 4);
+}
+
 export function blockedReason(st: State, t: Turn): string | null {
   const d = st.puzzle.moves[t.def];
   if (!d.needsFull) return null;

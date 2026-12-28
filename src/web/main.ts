@@ -7,7 +7,7 @@ import { gridWidth, isSolved, isExposed, outerAvailability, shapeStatus } from "
 import { gridOf } from "../core/grid.ts";
 import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirIndex, matVec, type Vec3 } from "../core/geometry.ts";
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
-import { COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, type PieceLook, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
+import { offersDoubleTurns, COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, type PieceLook, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
 import { decodeState, encodeSlots, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
@@ -5589,6 +5589,12 @@ function buildViewButtons() {
 function updatePuzzleControls() {
   buildViewButtons();
   buildMoveButtons();
+  // A puzzle whose turns all come round in three (the Pyraminx) has no double turn: its 2 would be ′.
+  const doubles = offersDoubleTurns(P);
+  document.querySelector<HTMLElement>('[data-mod="2"]')!.hidden = !doubles;
+  const keep = doubles ? "Keep ′ or 2" : "Keep ′";
+  $("sticky-mod-text").textContent = keep;
+  $("sticky-mod").parentElement!.title = `${keep} selected after a turn`;
   const outer = P.moves.some((move) => move.needsFull);
   const palette = document.querySelector<HTMLElement>(".palette")!;
   for (const old of palette.querySelectorAll('[data-paint]:not([data-paint="shape"])')) old.remove();
