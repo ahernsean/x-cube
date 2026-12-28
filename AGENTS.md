@@ -136,6 +136,15 @@ These apply to every agent (Claude Code, Codex, or another), and most are adapte
 - An explicit request for a change is permission to make it. In a cloud session the owner
   can't see the container, so a change is done only when it is pushed to a pull request.
 
+### Write for someone who doesn't read the code
+
+The owner has never read the code and doesn't intend to, so a name from the code (a file,
+function, constant, type, field or setting key) means nothing to them. In everything
+written for the owner (messages, questions, pull request summaries, issues, review
+replies), say what the Lab does, shows or decides, in the words of `WORDING.md`, so it
+reads completely without the code names. Add a code name only after that plain
+description, in parentheses, as a pointer for another agent.
+
 ### Look at the repository before you start
 
 Run `git status` and `git branch --show-current` first. Another agent may be working in the
