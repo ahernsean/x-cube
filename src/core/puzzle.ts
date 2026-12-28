@@ -73,7 +73,7 @@ export type XCubeKind = "center" | "extCenter" | "coreCorner" | "singleEdge" | "
 export type CubeKind = "corner" | "edge" | "center";
 
 export interface Piece<K extends string = string> {
-  /** PROTOTYPE: true curved surfaces, drawn in place of `faces`, which then only stand in for them. */
+  /** True curved surfaces, drawn in place of `faces`, which then only stand in for them. */
   curved?: CurvedPiece;
   id: number;
   home: number; // slot index in the solved puzzle
@@ -782,7 +782,7 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   scratchOri: new Uint8Array(CUBE3.numSlots),
 };
 
-// PROTOTYPE: no editor, solver or notation words of its own yet.
+// ---------------------------------------------------------------- the Twist Cube
 const twistPieces = CUBE3.pieces.map((piece) => ({ ...piece, ...twistPiece(CUBE3.slotPos[piece.home]), stickers: DIRS.map(() => null) }));
 export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   ...AXIS_CUBE,
@@ -798,6 +798,8 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
   colors: CUBE3.colors,
   opposites: CUBE3.opposites,
+  // White and yellow have one-color centers, so a turn can't be named for its two colors.
+  moves: CUBE3.moves,
   stateCode: {
     ranking: cube3Ranking,
     index: { ...CUBE3.stateCode.index, prefix: "T2:", checkRemainder: 4n },

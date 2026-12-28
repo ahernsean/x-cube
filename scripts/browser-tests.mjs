@@ -2238,6 +2238,11 @@ const homeSwipes = {
     ["UFR", AXIS_PURPLE, 19, 26, "F"],
     ["F", AXIS_GREEN, -32, -12, "E'"],
   ],
+  twist: [
+    ["UFR", 2, 0, -30, "R"],
+    ["UF", 4, 40, 10, "U'"],
+    ["F", 4, -40, -10, "E'"],
+  ],
 };
 const puzzleIds = (page) => page.locator("#puzzle-picker").evaluate((picker) => [...picker.options].map((option) => option.value));
 
@@ -2263,6 +2268,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
+    twist: { palette: "W Y G B R O", edit: false, solve: false, flat: false, outer: false, shape: false },
     pyraminx: { palette: "Y G R B", edit: true, solve: false, flat: false, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
@@ -2395,7 +2401,7 @@ labTest("gestures: edge labels tap to look and pass drags to the puzzle", async 
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("busy: a puzzle switch shows a notice that waits before showing and goes once drawn", async ({ page, check, settle }) => {
-  for (const id of ["axis", "cube3", "xcube", "pyraminx"]) {
+  for (const id of ["axis", "cube3", "xcube", "twist", "pyraminx"]) {
     const at = await page.evaluate((id) => {
       const picker = document.getElementById("puzzle-picker");
       picker.value = id;
@@ -2404,7 +2410,7 @@ labTest("busy: a puzzle switch shows a notice that waits before showing and goes
       const style = getComputedStyle(pill);
       return { on: pill.classList.contains("on") && !pill.hidden, text: pill.textContent, opacity: style.opacity, delay: style.transitionDelay };
     }, id);
-    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube", pyraminx: "Pyraminx" }[id];
+    const name = { axis: "Axis Cube", cube3: "3x3x3", xcube: "X-Cube", twist: "Twist Cube", pyraminx: "Pyraminx" }[id];
     check(at.on && at.text === `Loading the ${name}…`, `${id}: the notice is on while the switch is drawn ("${at.text}")`);
     check(at.opacity === "0" && at.delay === "0.25s", `${id}: it starts transparent and fades in only after 250 ms (opacity ${at.opacity}, delay ${at.delay})`);
     await settle();
@@ -3357,7 +3363,9 @@ labTest("edge labels: each listed puzzle keeps its labels and a definition can h
     assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Right", "Left", "Up", "Down", "Front", "Back"]);
     const names = await labels.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     for (const [i, face] of [..."RLUDFB"].entries()) {
-      if (id === "axis") assert.match(names[i], new RegExp(`^Look along the ${face} axis, \\w+ and \\w+ center$`));
+      // The Twist Cube's white and yellow centers have one color, so their labels name none.
+      if (id === "twist" && "UD".includes(face)) assert.equal(names[i], `Look along the ${face} axis`);
+      else if (id === "axis" || id === "twist") assert.match(names[i], new RegExp(`^Look along the ${face} axis, \\w+ and \\w+ center$`));
       else assert.equal(names[i], `Look at the ${face} face`);
     }
   }
@@ -6486,7 +6494,7 @@ labTest("status chip: shows solved, in shape, tipped and out of shape for the pu
       solved: s.dataset.solved === "true",
     };
   });
-  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape", pyraminx: null };
+  const shapes = { xcube: "X shape", cube3: null, axis: "Cube shape", twist: "Twist shape", pyraminx: null };
   for (const puzzle of await puzzleIds(page)) {
     const name = shapes[puzzle];
     await page.selectOption("#puzzle-picker", puzzle);
@@ -6502,7 +6510,7 @@ labTest("status chip: shows solved, in shape, tipped and out of shape for the pu
       await probe("restoreDebug", JSON.stringify(debug));
       await settle();
     } else {
-      await play("U");
+      await play(puzzle === "twist" ? "U2" : "U"); // a quarter turn would change the Twist Cube's shape
     }
     const home = await chip();
     check(!home.solved && (name

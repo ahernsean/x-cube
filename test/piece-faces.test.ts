@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isExposed, isInShape, isSolved } from "../src/core/analyze.ts";
-import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROTATIONS, axisRotation, matVec } from "../src/core/geometry.ts";
+import { DIRS, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, axisRotation, matVec } from "../src/core/geometry.ts";
 import { looksLike } from "../src/core/goals.ts";
 import { buildAppearances } from "../src/core/piece-faces.ts";
-import { AXIS_CUBE, FACE_COLOR, PUZZLES, State, applyTurn, type Color, type Piece, type PuzzleDef, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, FACE_COLOR, PUZZLES, TWIST_CUBE, State, applyTurn, type Color, type Piece, type PuzzleDef, type Turn } from "../src/core/puzzle.ts";
 
 /** Reconstruct the grid colors from the original solved occupancy rule. */
 function legacyGridColors(puzzle: PuzzleDef): (Color | null)[][] {
@@ -33,14 +33,23 @@ function wholeRotation(puzzle: PuzzleDef, r: number): State {
   return state;
 }
 
+/** The turns of a piece in its solved spot that can't be seen: on the Twist Cube, a white or yellow center's spin and a side edge's flip. */
+function unseenTurns(puzzle: PuzzleDef, id: number): number[] {
+  const home = puzzle.slotPos[puzzle.pieces[id].home], { kind } = puzzle.pieces[id];
+  const unseen = puzzle === TWIST_CUBE && (kind === "center" ? home[1] !== 0 : kind === "edge" && home[1] === 0);
+  return ROTATIONS.flatMap((r, i) => i === 0 || unseen && matVec(r, home).every((x, k) => x === home[k]) ? [i] : []);
+}
+
 function legacyAppearanceAndSolved(puzzle: PuzzleDef) {
   if (!puzzle.gridFaces) {
+    const unseen = puzzle.pieces.map(({ id }) => unseenTurns(puzzle, id));
+    const seen = (id: number, r: number) => id < 0 ? -1 : Math.min(...unseen[id].map((turn) => ROT_MUL[r * NUM_ROT + turn]));
     return {
-      appearance: (st: State) => Array.from(st.occ, (id, s) => id * NUM_ROT + st.ori[s]).join(","),
+      appearance: (st: State) => Array.from(st.occ, (id, s) => id * NUM_ROT + seen(id, st.ori[s])).join(","),
       solved: (st: State) => puzzle.pieces.every(({ id, home }) => {
         const r = st.ori[0];
         const slot = puzzle.slotAt(matVec(ROTATIONS[r], puzzle.slotPos[home]));
-        return st.occ[slot] === id && st.ori[slot] === r;
+        return st.occ[slot] === id && seen(id, st.ori[slot]) === seen(id, r);
       }),
     };
   }

@@ -1,4 +1,4 @@
-// PROTOTYPE. The Twist Cube: the 3x3x3's mechanism in a shell whose side faces are ruled
+// The Twist Cube: the 3x3x3's mechanism in a shell whose side faces are ruled
 // surfaces. Each side sweeps a straight segment from one top edge of the cube to the
 // bottom edge a quarter turn counterclockwise from it, seen from above.
 import { DIRS, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";

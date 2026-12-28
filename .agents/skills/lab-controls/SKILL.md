@@ -204,8 +204,8 @@ every operation, on every puzzle and device, including work that blocks the page
   shows the chip only when solved. The X-Cube also has a 3 by 2 grid of one-letter
   chips for the outer turns (r l u / d f b), green when that turn can be made.
 - **Shape tests and status line:** `PuzzleDef.shape` gives the shape name and test.
-  The X-Cube compares occupied slots, while the Axis Cube checks that every piece
-  fits inside the solved shell. The CLI status line reports the shape name,
+  The X-Cube compares occupied slots, the Axis Cube checks that every piece
+  fits inside the solved shell, and the Twist Cube compares its outline with the solved one. The CLI status line reports the shape name,
   adds "(rotated)" when tipped, and uses "not" before the name when out of shape.
   The CLI's `encode` command reports whether the puzzle is in its home shape.
 - The **view buttons** show Home and the selected puzzle's named presets
@@ -217,7 +217,7 @@ every operation, on every puzzle and device, including work that blocks the page
   landmark colors up, toward you and on your right as they are now (slice turns move the side
   centers). The six edge labels appear when the definition enables `edgeLabels`. Tell the owner how to hold the cube from it, never from the solved colors.
   The Axis Cube names both colors of each center, as in "Hold: purple and white up,
-  green and white front, green and purple right". These names can wrap on narrow screens.
+  green and white front, green and purple right", and the Twist Cube those of its side centers. These names can wrap on narrow screens.
 - **Notation help:** the Turn panel's ⓘ, beside its heading, opens a panel over the turn
   buttons with rows from the offered moves' names and descriptions (`notationHelp`). Moves
   of one kind with the same description share a row. The definition supplies the standards

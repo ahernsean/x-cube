@@ -1,6 +1,6 @@
 ---
 name: puzzle-model
-description: The facts the X-Cube engine relies on and the state code formats (X2, X1, C2, C1, A2, A1, P2, P1) with the principles for a new puzzle's codes. Use before changing src/core/puzzle.ts, serialize.ts or state-index.ts, designing a state code, or reasoning about shape, legality or the outward-color rule.
+description: The facts the X-Cube engine relies on and the state code formats (X2, X1, C2, C1, A2, A1, T2, T1, P2, P1) with the principles for a new puzzle's codes. Use before changing src/core/puzzle.ts, serialize.ts or state-index.ts, designing a state code, or reasoning about shape, legality or the outward-color rule.
 ---
 
 ## Facts the engine relies on (all tested in `test/puzzle.test.ts`)
@@ -48,7 +48,7 @@ uses the tetrahedron enclosed by its four layer cuts.
 
 `src/core/serialize.ts` reads the prefixes, ranking, check prime and remainder,
 and slot validation rules from each puzzle's `PuzzleDef.stateCode`. The rankers
-are in `src/core/state-index.ts`. The 3x3x3 and Axis Cube use the same ranker.
+are in `src/core/state-index.ts`. The 3x3x3, Axis Cube and Twist Cube use the same ranker.
 Every code starts with a prefix that names its puzzle and format; one without is refused,
 even where the puzzle is known.
 
@@ -78,6 +78,10 @@ even where the puzzle is known.
 - **A1** (the Axis Cube's, written only for positions turns can't reach): `A1:` followed
   by the slot pairs for its 26 slots. C1 and A1 require every slot to hold a piece in
   an orientation that fits that slot.
+
+- **T2**, **T1** (the Twist Cube's): as A2 and A1, with remainder 4. T2 keeps the turns
+  that can't be seen (a white or yellow center's spin, a side edge's flip), so positions
+  that look the same can have different codes.
 
 - **P2**: 13 letters after `P2:`, ranking the 906,992,640 Pyraminx positions, including
   its 12 holds (75,582,720 positions per hold). Its

@@ -346,4 +346,4 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   250 ms if the search is still running. Elsewhere the interview takes one mistake,
   which keeps it short.
 
-The Pyraminx has no solve method, so the Solve panel and Lost? are hidden.
+The Pyraminx and the Twist Cube have no solve method, so the Solve panel and Lost? are hidden.

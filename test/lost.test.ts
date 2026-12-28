@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
@@ -14,6 +14,7 @@ test("lost: landmarks and questions follow the puzzle's faces", () => {
   const expected = new Map([
     [XCUBE, cube], [CUBE3, cube],
     [AXIS_CUBE, { first: "PW", all: ["GP", "BR", "PW", "RY", "GW", "BY"], next: ["GP", "BR", "GW", "BY"] }],
+    [TWIST_CUBE, { first: "W", all: ["GR", "BO", "W", "Y", "GO", "BR"], next: ["GR", "BO", "GO", "BR"] }],
     [PYRAMINX, { first: "Y", all: ["Y", "G", "R", "B"], next: ["G", "R", "B"] }],
   ]);
   for (const puzzle of PUZZLES) {

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, NUM_ROT, ROTATIONS } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, TWIST_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, positionAt, positionIndex, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, formatGrouped, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
@@ -124,6 +124,7 @@ test("notation: every listed puzzle keeps its exact help text", () => {
     rows: [{ notation: "R L U D F B", meaning: "One side's layer, clockwise, looking at that side." }, ...common],
     note,
   });
+  assert.deepEqual(notationHelp(TWIST_CUBE), notationHelp(CUBE3));
   assert.deepEqual(notationHelp(AXIS_CUBE), {
     rows: [{ notation: "R L U D F B", meaning: "One layer, named for its two-color center. Clockwise, looking along that center's turn axis." }, ...common],
     note,

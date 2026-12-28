@@ -296,7 +296,8 @@ test("notation: slices and rotations are named with the inner turn they turn lik
     assert.deepEqual(turnsLike(puzzle, "slice"), puzzle.moves.some(m => m.kind === "slice") ? [["M", "L"], ["E", "D"], ["S", "F"]] : [], `${puzzle.id} slices`);
     const rotations: Record<string, string[][]> = {
       xcube: [["x", "R"], ["y", "U"], ["z", "F"]], cube3: [["x", "R"], ["y", "U"], ["z", "F"]],
-      axis: [["x", "R"], ["y", "U"], ["z", "F"]], pyraminx: [["Uv", "U"], ["Lv", "L"], ["Rv", "R"], ["Bv", "B"]],
+      axis: [["x", "R"], ["y", "U"], ["z", "F"]], twist: [["x", "R"], ["y", "U"], ["z", "F"]],
+      pyraminx: [["Uv", "U"], ["Lv", "L"], ["Rv", "R"], ["Bv", "B"]],
     };
     assert.deepEqual(turnsLike(puzzle, "rotation"), rotations[puzzle.id], `${puzzle.id} rotations`);
   }
