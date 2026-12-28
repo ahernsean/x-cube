@@ -6212,6 +6212,20 @@ labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, che
   check(await page.locator("#status").getAttribute("data-solved") === "true", `the shuffled Pyraminx is solved in ${steps} steps`);
 });
 
+labTest("pyraminx solve: a tip rises away from the puzzle and shows the vertex it matches", async ({ page, check, probe, settle }) => {
+  // The reported iPhone position and the unplayed tip step.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "P2:NHIK MEEM SHTT T", turns: "b'", cursor: 0,
+    view: [0.282, 0.71544, 0.6283, 0.11773], zoom: 1.1210948478935008, solving: true, solveAnswers: {}, order: "kinds",
+    steps: [{ index: 1, stage: "pyraminxTips", start: 0, alg: "b'", shown: true }], lost: null, edit: null }));
+  let g = null;
+  for (let i = 0; i < 150 && !((g = await probe("guide"))?.twists?.length); i++) await page.waitForTimeout(100);
+  check(g?.alg === "b'" && g.focus.includes("B.tip") && g.focus.includes("B.axial"),
+    `the tip and the vertex it matches both keep their colors (${JSON.stringify(g?.focus)})`);
+  const twist = g?.twists.find(({ slot }) => slot === "B.tip");
+  check(!!twist && twist.lift.every((distance) => distance >= -0.001) && Math.max(...twist.lift) > 0.5,
+    `the flying tip rises away from the puzzle and returns (${JSON.stringify(twist?.lift)})`);
+}, { motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
+
 labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the other pieces", async ({ page, check, probe, settle, play, sweep3d, hold }) => {
   await page.selectOption("#puzzle-picker", "axis");
   await settle();

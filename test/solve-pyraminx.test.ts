@@ -132,6 +132,7 @@ test("pyraminx solve: a back vertex turn can begin with an easier hold", () => {
   const tipStep = nextStep(tip);
   assert.equal(tipStep?.stage, "pyraminxTips");
   assert.equal(tipStep?.alg, "b'");
+  assert.deepEqual(tipStep?.referencePieces, [tip.occ[5]], "the vertex below the tip stays in color");
 });
 
 test("pyraminx solve: replanning after each displayed step keeps the remaining guide", () => {

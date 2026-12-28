@@ -8087,8 +8087,8 @@ function stepColors(st: State, step: SolveStep): { focus: Set<number>; free: Set
   applyTurns(after, invertTurns(parseAlg(step.regrip, st.puzzle), st.puzzle));
   const changed = (s: number) => st.occ[s] >= 0 && (after.occ[s] !== st.occ[s] || after.ori[s] !== st.ori[s]);
   const focus = new Set(step.moved.filter(([from]) => changed(from)).flatMap(([from]) => [from, ...attached(st, from)]).map((s) => st.occ[s]));
-  // Reference centers need their own colors even when they stay in place.
-  for (const id of step.referenceCenterPieces ?? []) focus.add(id);
+  // Reference pieces keep their colors even when they stay in place.
+  for (const id of step.referencePieces ?? []) focus.add(id);
   for (let landmarkIndex = 0; landmarkIndex < st.puzzle.landmarkDirs.length; landmarkIndex++) {
     const center = st.puzzle.landmark(st, landmarkIndex);
     if (center?.colors.some((color) => step.referenceCenters?.includes(color))) focus.add(center.piece.id);
@@ -8892,8 +8892,13 @@ function makeArrows(paths: StickerPath[], st?: State) {
     if (reduceMotion) return;
     const copy = unitCopy(p);
     const home = new THREE.Vector3(...P.slotPos[p.from]);
-    // Just past the disc: far enough out that none of the unit's copy is behind it.
-    const above = center.clone().addScaledVector(axis, 0.55);
+    // The slot reference may lie well outside the piece. Move its nearest point,
+    // including any attached pieces, past the disc rather than moving its origin there.
+    const unit = [{ piece: p.piece, ori: p.fromOri, offset: [0, 0, 0] as Vec3 }, ...(p.unit ?? [])];
+    const near = Math.min(...unit.flatMap(({ piece, ori, offset }) =>
+      P.pieces[piece].faces.flatMap(({ vertices }) => vertices.map((vertex) =>
+        new THREE.Vector3(...vertex).applyQuaternion(oriQuaternion(ori)).add(new THREE.Vector3(...offset)).dot(axis)))));
+    const above = center.clone().addScaledVector(axis, 0.05 - near);
     const from = oriQuaternion(p.fromOri);
     // Out to past the disc, turn, and back, each eased at both its ends, by the loop's own time.
     const OUT = 0.3, BACK = 0.7, GAP = 0.04;

@@ -52,7 +52,8 @@ export interface SolveStep {
   label?: string;
   /** Center colors a person uses as references in this step. */
   referenceCenters?: Color[];
-  referenceCenterPieces?: number[];
+  /** Piece IDs a person compares against, kept in color even when they do not move. */
+  referencePieces?: number[];
   /** The color of the layer the step builds: a path follows a piece's sticker of this color where it has one. */
   followColor?: Color;
   /** Short checkpoints within one stage operation, in turn order. */

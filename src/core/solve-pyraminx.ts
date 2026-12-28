@@ -47,6 +47,7 @@ export function pyraminxEarlyStep(st: State): SolveStep | null {
         const changes = describeChanges(st, after, st.occ.keys(), (piece) => piece === id || (phase === "axial" && piece === tip), () => true);
         return { stage: phase === "tip" ? "pyraminxTips" : "pyraminxCenters", label: phase === "tip" ? "Tips" : "Centers",
           goal: phase === "tip" ? "Turn the tip to match the vertex below it" : "Turn the vertex to match the faces around it",
+          ...(phase === "tip" ? { referencePieces: [st.occ[slot + 4]] } : {}),
           alg: formatAlg(turns, P), turns, ...changes, regrip: "", parts: [{ name: "turns", turns: turns.length }] };
       }
       throw new Error("Could not align a vertex piece");
