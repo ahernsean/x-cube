@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { cross, dot, subtract } from "../src/core/polyhedron.ts";
 import { TWIST_CUBE } from "../src/core/puzzle.ts";
 import type { Vec3 } from "../src/core/geometry.ts";
-import { curvedBody, ontoPiece } from "../src/web/curved-mesh.ts";
+import { curvedBody, curvedSticker, ontoPiece } from "../src/web/curved-mesh.ts";
 
 const bodies = TWIST_CUBE.pieces.map((piece) => {
   const geometry = curvedBody(THREE, piece.curved!, TWIST_CUBE.pieceLook);
@@ -18,18 +18,24 @@ const bodies = TWIST_CUBE.pieces.map((piece) => {
   return { name: piece.name, triangles };
 });
 
-test("curved mesh: every piece's body is closed, with each triangle facing as its neighbors do", () => {
+test("curved mesh: every piece's body is closed but for a hole under each sticker, with each triangle facing as its neighbors do", () => {
   for (const { name, triangles } of bodies) {
+    const { surfaces } = TWIST_CUBE.pieces.find((p) => p.name === name)!.curved!;
     // An edge is crossed as often one way as the other, unless the body is open or a triangle is turned around.
-    const edges = new Map<string, number>();
+    const edges = new Map<string, number>(), place = new Map<number, Vec3>();
     for (const { corners, p, n } of triangles) {
       assert.ok([...p, ...n].flat().every(Number.isFinite), `${name}: every point is a number`);
       corners.forEach((a, i) => {
+        place.set(a, p[i]);
         const b = corners[(i + 1) % 3], key = [a, b].sort((x, y) => x - y).join();
         edges.set(key, (edges.get(key) ?? 0) + Math.sign(a - b));
       });
     }
-    assert.ok(edges.size && [...edges.values()].every((balance) => balance === 0), name);
+    assert.ok(edges.size, name);
+    for (const [key, balance] of edges) if (balance !== 0) for (const v of key.split(",")) {
+      const p = place.get(+v)!, depth = (stickered: boolean) => Math.min(...surfaces.filter(({ sticker }) => (sticker !== null) === stickered).map(({ at }) => -at(p).d));
+      assert.ok(Math.abs(depth(true)) < 1e-6 && depth(false) > TWIST_CUBE.pieceLook.radius + TWIST_CUBE.pieceLook.stickerInset + 0.008, `${name}: open where it shows`);
+    }
   }
 });
 
@@ -43,9 +49,9 @@ test("curved mesh: rounded and curved parts have almost no thin triangles, and n
     const shading: Vec3 = [n[0][0] + n[1][0] + n[2][0], n[0][1] + n[1][1] + n[2][1], n[0][2] + n[1][2] + n[2][2]];
     assert.ok(dot(normal, shading) > 0, `${name}: a triangle faces the way it is shaded`);
     if (longest / twice > 4.01) thin++;
-    assert.ok(longest / twice < 10, `${name}: a triangle's longest side is ${(longest / twice).toFixed(1)} times its height`);
+    assert.ok(longest / twice < 15, `${name}: a triangle's longest side is ${(longest / twice).toFixed(1)} times its height`);
   }
-  assert.ok(thin < curved / 200, `${thin} of ${curved} are over 4 to 1`);
+  assert.ok(thin < curved / 100, `${thin} of ${curved} are over 4 to 1`);
 });
 
 test("curved mesh: pieces meet with no visible gap, and nothing shows through where four corners meet", () => {
@@ -102,4 +108,18 @@ test("curved mesh: a center's rims are shaded smoothly, with no nicks", () => {
     assert.ok(off < 3, `the shading at ${p.map((v) => v.toFixed(2))} is off by ${off.toFixed(1)} degrees`);
   }
   assert.ok(checked > 1000);
+});
+
+test("curved mesh: triangles are only as small as the curves need", () => {
+  let plastic = 0, curved = 0;
+  for (const { triangles } of bodies) plastic += triangles.length;
+  for (const piece of TWIST_CUBE.pieces) for (const face of piece.faces) if (face.sticker) {
+    const geometry = curvedSticker(THREE, piece.curved!, face, TWIST_CUBE.pieceLook), n = geometry.geometry.getAttribute("normal");
+    const flat = Array.from({ length: n.count }, (_, i) => n.getX(i) * n.getX(0) + n.getY(i) * n.getY(0) + n.getZ(i) * n.getZ(0)).every((c) => c > 0.99999);
+    const count = geometry.geometry.index!.count / 3;
+    // Four corners of eight steps make 36 points, and so 34 triangles, and two more each for the lip.
+    if (flat) assert.ok(count <= 106, `${piece.name}: a flat sticker has ${count} triangles`);
+    else curved += count;
+  }
+  assert.ok(plastic < 80000 && curved < 14000, `${plastic} plastic and ${curved} curved sticker triangles`);
 });

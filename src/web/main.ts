@@ -627,6 +627,8 @@ function initScene(canvas: HTMLCanvasElement) {
     // The sticker's depth lets WebGL skip shading the plastic directly underneath.
     mesh.renderOrder = -1;
     mesh.receiveShadow = true;
+    // There is no plastic under a curved piece's sticker to cast its shadow.
+    mesh.castShadow = curved !== undefined;
     return mesh;
   };
   const glowMesh = (material: any, geometry: any) => {
@@ -775,7 +777,7 @@ function initScene(canvas: HTMLCanvasElement) {
       // A ball is a point-sized polyhedron expanded by its radius.
       const faces = interior.ball === undefined ? [...interiorShown] : ballFaces(1e-4);
       const radius = interior.ball ?? 0;
-      const body = pieceBody(roundedPolyhedron(THREE, faces, radius, interior.ball === undefined ? 1 : 10), false);
+      const body = pieceBody(roundedPolyhedron(THREE, faces, radius, interior.ball === undefined ? 1 : P.interiorBallSteps ?? 10), false);
       interiorMesh.add(body);
       pivot.add(interiorMesh);
       registerProbeMesh(body, -1, null, interiorMesh);

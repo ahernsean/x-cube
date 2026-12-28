@@ -341,6 +341,8 @@ export interface PuzzleDef<K extends string = string> {
   /** Draw the fixed interior as a ball of this radius at the center (the core of the
    * physical puzzle), in place of the interior's own solid. */
   interiorBall?: number;
+  /** Steps in each quarter of the ball's outline, where that isn't 10: fewer do where it only shows through small holes. */
+  interiorBallSteps?: number;
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -792,6 +794,7 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   // Blocks the view through the holes where four pieces meet, and stays inside the pieces as layers turn.
   visibleInterior: true,
   interiorBall: 0.75,
+  interiorBallSteps: 3,
   shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
   colors: CUBE3.colors,
   opposites: CUBE3.opposites,

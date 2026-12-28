@@ -13,6 +13,10 @@ const MERGE = Math.cos(0.5), FACING = Math.cos(0.7);
 const STRAYS = [0.001, 0.002, 0.004, 0.008, 0.016];
 /** The most the shading halfway along a new edge may be off the surface's own there (radians), unless it was already: more shows as a nick. */
 const BEND = 0.06;
+/** The most an edge may cut inside the surface when points are thinned out, where a piece is 1 wide, and turn along it (as a cosine). */
+const SAG = 0.0008, TURN = Math.cos(0.55);
+/** Badness past this means a triangle turned away from its shading. */
+const TURNED = 100;
 const ROUNDS = 20;
 /** A merge can leave the worst triangle this much worse: a run of thin triangles needs several before any improves. */
 const EASE = 1.6;
@@ -23,7 +27,7 @@ function badness(A: MeshPoint, B: MeshPoint, C: MeshPoint): number {
   if (twice < 1e-12) return 1e6;
   const n: Vec3 = [A.n[0] + B.n[0] + C.n[0], A.n[1] + B.n[1] + C.n[1], A.n[2] + B.n[2] + C.n[2]];
   const facing = dot(normal, n) / (twice * Math.hypot(...n)), aspect = Math.max(dot(ab, ab), dot(ac, ac), dot(bc, bc)) / twice;
-  return facing > FACING ? aspect : aspect + 100 * (1 + FACING - facing);
+  return facing > FACING ? aspect : aspect + TURNED * (1 + FACING - facing);
 }
 
 /** How far a point is from a triangle. */
@@ -41,7 +45,8 @@ function distance(p: Vec3, a: Vec3, b: Vec3, c: Vec3): number {
  * Improve a mesh by flipping, merging and splitting the edges of its bad triangles, each
  * step only where the worst triangle around it gets better. `middle` gives the point of the
  * surface halfway between two others. An open edge stays on its line, but its points can
- * merge or grow. Adds to `points`, and returns the new triangles.
+ * merge or grow. Then points are merged wherever the surface is flat enough to do without
+ * them. Adds to `points`, and returns the new triangles.
  */
 export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: (a: MeshPoint, b: MeshPoint) => MeshPoint): Triangle[] {
   const triangles = new Map<number, Triangle>(), around = new Map<number, Set<number>>();
@@ -66,17 +71,28 @@ export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: 
   };
   const others = (v: number) => new Set([...around.get(v)!].flatMap((id) => triangles.get(id)!).filter((u) => u !== v));
 
+  const edge = (a: number, b: number) => Math.min(a, b) * 2 ** 26 + Math.max(a, b);
+  const halves = new Map<number, MeshPoint>();
+  /** The point of the surface halfway between two of `points`, worked out once. */
+  const half = (a: number, b: number): MeshPoint => {
+    const key = edge(a, b), known = halves.get(key);
+    if (known) return known;
+    const made = middle(points[a], points[b]);
+    halves.set(key, made);
+    return made;
+  };
+
   let stray = 0;
   /** Whether losing a point for these triangles leaves it, or the middle of an edge it had, too far off them. */
-  const strays = (lose: number, made: readonly Triangle[]) => [points[lose].p, ...[...others(lose)].map((v) => middle(points[lose], points[v]).p)]
+  const strays = (lose: number, made: readonly Triangle[]) => [points[lose].p, ...[...others(lose)].map((v) => half(lose, v).p)]
     .some((p) => made.every(([a, b, c]) => distance(p, points[a].p, points[b].p, points[c].p) > stray));
 
-  const bends = new Map<string, number>();
+  const bends = new Map<number, number>();
   /** How far off the surface's shading is halfway along an edge. */
   const bend = (a: number, b: number): number => {
-    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    const key = edge(a, b);
     if (!bends.has(key)) {
-      const A = points[a].n, B = points[b].n, n: Vec3 = [A[0] + B[0], A[1] + B[1], A[2] + B[2]], m = middle(points[a], points[b]).n;
+      const A = points[a].n, B = points[b].n, n: Vec3 = [A[0] + B[0], A[1] + B[1], A[2] + B[2]], m = half(a, b).n;
       bends.set(key, Math.acos(Math.min(1, dot(n, m) / (Math.hypot(...n) * Math.hypot(...m)))));
     }
     return bends.get(key)!;
@@ -92,7 +108,7 @@ export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: 
       const after = worst(made), before = worst(gone.map((id) => triangles.get(id)!));
       if (point) points.pop();
       if (after < before * (made.length < gone.length ? EASE : 0.98) && (lose === undefined || !strays(lose, made))
-        && (point || bent(made) <= Math.max(BEND, bent(gone.map((id) => triangles.get(id)!))))) found.push({ gone, made, point, after });
+        && (point || before > TURNED || bent(made) <= Math.max(BEND, bent(gone.map((id) => triangles.get(id)!))))) found.push({ gone, made, point, after });
     };
     const swap = (t: Triangle, v: number, to: number) => t.map((u) => u === v ? to : u) as unknown as Triangle;
     if (beside.length === 2) {
@@ -133,6 +149,49 @@ export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: 
       changed = true;
     }
     if (!changed) break;
+  }
+
+  // Thin out: the triangles left are as large as the surface's curvature allows.
+  const across = (a: number, b: number) => subtract(points[a].p, points[b].p);
+  const follows = (a: number, b: number) => {
+    if (dot(points[a].n, points[b].n) <= TURN) return false;
+    const m = half(a, b).p, A = points[a].p, B = points[b].p;
+    return Math.hypot(m[0] - (A[0] + B[0]) / 2, m[1] - (A[1] + B[1]) / 2, m[2] - (A[2] + B[2]) / 2) < SAG && bend(a, b) < BEND;
+  };
+  /** The points an open edge now runs past. */
+  const passed = new Map<number, number[]>();
+  /** The points near the last changes: elsewhere, what couldn't be merged still can't. */
+  let moved = new Set(around.keys());
+  const thin = (lose: number, keep: number): boolean => {
+    const beside = onEdge(lose, keep);
+    if (!beside.length || dot(points[lose].n, points[keep].n) <= TURN) return false;
+    const near = others(lose), open = isOpen(lose);
+    if (open && beside.length === 2 || [...others(keep)].filter((v) => near.has(v)).length !== beside.length) return false;
+    let line: number[] = [], end = -1;
+    if (open) {
+      end = [...near].find((v) => v !== keep && onEdge(lose, v).length === 1)!;
+      line = [lose, ...passed.get(edge(lose, keep)) ?? [], ...passed.get(edge(lose, end)) ?? []];
+      const A = points[keep].p, along = across(end, keep), length = Math.hypot(...along);
+      if (line.some((v) => Math.hypot(...cross(subtract(points[v].p, A), along)) > SAG * length)) return false;
+    }
+    const gone = [...around.get(lose)!], made = gone.filter((id) => !beside.includes(id))
+      .map((id) => triangles.get(id)!.map((u) => u === lose ? keep : u) as unknown as Triangle);
+    if (!made.length || worst(made) > MAX_ASPECT) return false;
+    stray = SAG;
+    if (strays(lose, made) || ![...near].every((v) => v === keep || v === end || follows(keep, v))) return false;
+    gone.forEach(remove);
+    made.forEach(add);
+    for (const v of near) moved.add(v);
+    if (open) passed.set(edge(keep, end), line);
+    return true;
+  };
+  while (moved.size) {
+    const near = moved, edges = new Map<number, readonly [number, number]>();
+    moved = new Set();
+    for (const [a, b, c] of triangles.values()) for (const [u, v] of [[a, b], [b, c], [c, a]] as const)
+      if (near.has(u) || near.has(v)) edges.set(edge(u, v), [u, v]);
+    const byLength = [...edges.values()].map((pair) => ({ pair, length: Math.hypot(...across(...pair)) })).sort((s, t) => s.length - t.length);
+    for (const { pair: [a, b] } of byLength) if (!thin(a, b)) thin(b, a);
   }
   return [...triangles.values()];
 }

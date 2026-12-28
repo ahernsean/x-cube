@@ -20,10 +20,12 @@ interface Corner { point: Vec3; on: readonly [number, number, number] }
 
 /** Steps across a roll, around an outline's corner (even), and along an edge (even). */
 const ACROSS = 4, AROUND = 6, ALONG = 20;
-/** How far the plastic is sunk under a sticker, so that neither's triangles cut the other's. */
-const SINK = 0.01;
-/** Times a corner's points are spread out. */
-const SPREADING = 30;
+/** How far the plastic goes on under a sticker, and how far the sticker is above it. */
+const OVERLAP = 0.01, LIFT = 0.002;
+/** How far down a sticker's lip goes, into the plastic, so there is no looking under its edge. */
+const LIP = 0.004;
+/** Times a corner's points are spread out: more can push some over the edge of a corner that curves inward. */
+const SPREADING = 10;
 
 /** The nearest point (closely enough) where each listed surface has its h value. */
 function solve(surfaces: readonly Inset[], from: Vec3, targets: readonly Target[]): Vec3 | null {
@@ -255,6 +257,19 @@ class Builder {
     this.patch(a.map((v, i) => [v, a[(i + 1) % a.length], b[(i + 1) % a.length], b[i]]));
   }
 
+  /** Any triangles that close a rim. */
+  fan(rim: readonly number[]) {
+    for (let i = 2; i < rim.length; i++) this.indices.push(rim[0], rim[i - 1], rim[i]);
+  }
+
+  /** Fold the open edges down by `LIP`. */
+  lip() {
+    for (const loop of this.openLoops()) {
+      const low = loop.map((i) => { const { p, n } = this.at(i); return this.add({ p: plus(p, scale(n, -LIP)), n }); });
+      loop.forEach((u, i) => { const j = (i + 1) % loop.length; this.indices.push(u, loop[j], low[j], u, low[j], low[i]); });
+    }
+  }
+
   /** A patch from rows of vertices of the same length. */
   sheet(rows: readonly (readonly number[])[]) {
     this.patch(rows.slice(1).flatMap((row, i) => row.slice(1).map((v, k) => [rows[i][k], row[k], v, rows[i][k + 1]] as const)));
@@ -483,17 +498,6 @@ const onSurface = (at: Surface, sink: number) => (from: Vec3): Point => {
   return { p, n: at(p).n };
 };
 
-/** Moves a point onto the body: the piece's shape, sunk under each sticker from nothing at its edge to SINK a little way in. */
-function ontoBody(piece: CurvedPiece, look: PieceLook) {
-  const onto = ontoPiece(piece, look), inCuts = cutDepth(piece, look), ridge = look.ridgeRadius ?? look.radius;
-  const faces = piece.surfaces.filter(({ sticker }) => sticker !== null);
-  return (from: Vec3): Point => {
-    const { p, n } = onto(from), depths = faces.map(({ at }) => -at(p).d).sort((a, b) => a - b);
-    const covered = depths[0] > 1e-5 ? 0 : Math.min(inCuts(p).h - look.radius, (depths[1] ?? Infinity) - ridge) - look.stickerInset;
-    return { p: plus(p, scale(n, -Math.max(0, Math.min(SINK, covered / 2)))), n };
-  };
-}
-
 const SAMPLES: readonly Vec3[] = [[0, 0, 0], [0.31, 0.17, -0.23], [-0.11, 0.37, 0.29], [0.23, -0.41, 0.07]];
 
 /** Makes each shape once: a piece that is an earlier one turned gets that one's mesh, turned. */
@@ -522,25 +526,17 @@ const bodyMesh = sharedByShape((THREE, piece, look) => {
   const mesh = new Builder(), sides = new Map<string, number[]>(), faceAt = new Map<number, number>();
   const cut = (face: number) => piece.surfaces[face].sticker === null;
   const flat = (rim: readonly number[]) => mesh.flat(rim, THREE.ShapeUtils, (x, y) => new THREE.Vector2(x, y));
-  const faces = piece.surfaces.map((_, face) => {
+  const outlines = piece.surfaces.map((_, face) => {
     const outline = faceOutline(piece, face, look, 0), rim = outline.points.map((point) => mesh.add(point));
     for (const i of rim) faceAt.set(i, face);
     for (const [next, side] of outline.sides) sides.set(`${face},${next}`, side.map((i) => rim[i]));
-    return { rim, corners: outline.sides.size, flat: outline.points.every(({ n }) => dot(n, outline.points[0].n) > 1 - 1e-9) };
+    // Only a border of a stickered face is plastic: the sticker covers the rest.
+    return { rim, inner: cut(face) ? null : faceOutline(piece, face, look, look.stickerInset + OVERLAP).points.map((point) => mesh.add(point)) };
   });
-  // The flat faces stand in until the rest is evened out, then are filled again to match it.
-  // Their triangles can be long and thin: with one normal all over, they are shaded the same.
-  for (const face of faces) if (face.flat && face.rim.length) flat(face.rim);
-  const rest = mesh.indices.length, onto = ontoBody(piece, look);
-  faces.forEach(({ rim, corners, flat }, face) => { 
-    const onFace = onSurface(piece.surfaces[face].at, 0);
-    if (flat) return;
-    const first = mesh.count;
-    mesh.face(rim, corners, onFace);
-    // A side that curves inward has points of the grid pushed over it until they are spread out.
-    mesh.spread(first, mesh.count, onFace);
-    for (let i = first; i < mesh.count; i++) mesh.move(i, onto(mesh.at(i).p));
-  });
+  // These stand in for the cuts and the covered parts until the rest is evened out.
+  for (const { rim, inner } of outlines) mesh.fan(inner ?? rim);
+  const rest = mesh.indices.length, onto = ontoPiece(piece, look);
+  for (const { rim, inner } of outlines) if (inner) mesh.band(rim, inner);
   const rolls = mesh.count;
   for (const [key, near] of sides) {
     const [f, g] = key.split(",").map(Number);
@@ -552,14 +548,27 @@ const bodyMesh = sharedByShape((THREE, piece, look) => {
   mesh.fillHoles(faceAt, cut);
   mesh.spread(corners, mesh.count, onto);
   mesh.evenOut((a, b) => onto(onArc(a, b, 0.5).p), rest);
-  mesh.openLoops().forEach(flat);
+  // What is left open is the cuts, and under each sticker a hole that stays.
+  for (const loop of mesh.openLoops())
+    if (piece.surfaces.some(({ at }, face) => cut(face) && loop.every((i) => Math.abs(at(mesh.at(i).p).d + look.gap) < 1e-6))) flat(loop);
   return mesh;
 });
 
-const stickerMesh = sharedByShape((_, piece, look, face) => {
+const stickerMesh = sharedByShape((THREE, piece, look, face) => {
   const mesh = new Builder(), { points, sides } = faceOutline(piece, face, look, look.stickerInset);
+  if (points.every(({ n }) => dot(n, points[0].n) > 1 - 1e-9)) {
+    // A flat one needs only its corners' points.
+    const turns = points.filter(({ p }, i) => {
+      const a = subtract(p, points.at(i - 1)!.p), b = subtract(points[(i + 1) % points.length].p, p);
+      return Math.hypot(...cross(a, b)) > 1e-3 * Math.hypot(...a) * Math.hypot(...b);
+    });
+    mesh.flat(turns.map((point) => mesh.add(point)), THREE.ShapeUtils, (x, y) => new THREE.Vector2(x, y));
+    mesh.lip();
+    return mesh;
+  }
   mesh.face(points.map((point) => mesh.add(point)), sides.size, onSurface(piece.surfaces[face].at, 0));
   mesh.evenOut((a, b) => onArc(a, b, 0.5));
+  mesh.lip();
   return mesh;
 });
 
@@ -573,7 +582,7 @@ export function curvedSticker(THREE: typeof Three, piece: CurvedPiece, face: Sha
   const uvs: number[] = [];
   for (let i = 0; i < position.count; i++) {
     n.fromBufferAttribute(normal, i);
-    p.fromBufferAttribute(position, i).addScaledVector(n, 0.002).sub(flat.position).applyQuaternion(toLocal);
+    p.fromBufferAttribute(position, i).addScaledVector(n, LIFT).sub(flat.position).applyQuaternion(toLocal);
     n.applyQuaternion(toLocal);
     position.setXYZ(i, p.x, p.y, p.z);
     normal.setXYZ(i, n.x, n.y, n.z);
