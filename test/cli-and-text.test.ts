@@ -7,7 +7,7 @@ import { readFileSync, realpathSync, lstatSync } from "node:fs";
 import { effect, faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
-import { PIECES, NUM_SLOTS, PUZZLES, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
+import { PUZZLES, XCUBE, State, applyTurns } from "../src/core/puzzle.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
 
@@ -234,7 +234,7 @@ test("state: appearanceKey makes look-alike twins compare equal, other pieces do
   const solved = State.solved(XCUBE);
   const swapped = (kind: string, sameColor: boolean) => {
     const st = solved.clone();
-    const [a, b] = PIECES.filter((c) => c.kind === kind && (!sameColor || c.stickers.join() === PIECES.find((x) => x.kind === kind)!.stickers.join()))
+    const [a, b] = XCUBE.pieces.filter((c) => c.kind === kind && (!sameColor || c.stickers.join() === XCUBE.pieces.find((x) => x.kind === kind)!.stickers.join()))
       .slice(0, 2)
       .map((c) => st.occ.indexOf(c.id));
     [st.occ[a], st.occ[b]] = [st.occ[b], st.occ[a]];
@@ -252,8 +252,8 @@ test("state codes: malformed X1 codes are refused with a reason", () => {
   assert.throws(() => decodeState(good.slice(0, -2)), /wrong length/);
   assert.throws(() => decodeState(good.slice(0, 3) + "!a" + good.slice(5)), /bad entry at slot 0/);
   assert.throws(() => decodeState(good.slice(0, 3) + good[3] + "z" + good.slice(5)), /bad entry at slot 0/);
-  const firstFilled = [...Array(NUM_SLOTS).keys()].find((s) => good[3 + 2 * s] !== ".")!;
-  const secondFilled = [...Array(NUM_SLOTS).keys()].find((s) => s > firstFilled && good[3 + 2 * s] !== ".")!;
+  const firstFilled = [...Array(XCUBE.numSlots).keys()].find((s) => good[3 + 2 * s] !== ".")!;
+  const secondFilled = [...Array(XCUBE.numSlots).keys()].find((s) => s > firstFilled && good[3 + 2 * s] !== ".")!;
   const dup = good.slice(0, 3 + 2 * secondFilled) + good.slice(3 + 2 * firstFilled, 5 + 2 * firstFilled) + good.slice(5 + 2 * secondFilled);
   assert.throws(() => decodeState(dup), /appears twice/);
   const missing = good.slice(0, 3 + 2 * firstFilled) + ".." + good.slice(5 + 2 * firstFilled);

@@ -65,7 +65,7 @@ export function centerOnAxis(st: State, direction: number) {
  * - outerCorner: 16 ("X-face corners"), 3 stickers
  * - outerEdge: 16, 2 stickers (8 "X-face edges" + 8 "extension side edges")
  */
-export type Kind = "center" | "extCenter" | "coreCorner" | "singleEdge" | "doubleEdge" | "outerCorner" | "outerEdge";
+export type XCubeKind = "center" | "extCenter" | "coreCorner" | "singleEdge" | "doubleEdge" | "outerCorner" | "outerEdge";
 
 /** A 3x3x3's piece kinds. */
 export type CubeKind = "corner" | "edge" | "center";
@@ -579,10 +579,10 @@ function matchesSolvedOccupancy(st: State, homeOnly = false): boolean {
   return homeOnly ? key === homeShapes[0] : homeShapes.includes(key);
 }
 
-const xCubeGrid = buildPuzzle<Kind>({
+const xCubeGrid = buildPuzzle<XCubeKind>({
   id: "xcube",
   name: "X-Cube",
-  ...gridSlots<Kind>({
+  ...gridSlots<XCubeKind>({
     range: 2,
     step: 1,
     isSlot: (p) => twos(p) <= 1 && !isOrigin(p) && p.every((c) => Math.abs(c) <= 2),
@@ -636,7 +636,7 @@ const gridPieceLook: PieceLook = {
   gap: 0.0075, gapOnStickers: true, radius: 0.07, segments: 2, cornerMesh: "normal-grid",
   stickerInset: 0.0125, stickerRadius: 0.07,
 };
-export const XCUBE: PuzzleDef<Kind> = {
+export const XCUBE: PuzzleDef<XCubeKind> = {
   ...xCubeGrid,
   views: CUBE_VIEWS,
   pieceLook: gridPieceLook,
@@ -757,19 +757,6 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
 };
 
 export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE];
-
-// The X-Cube's tables by their own names, for code that is the X-Cube's alone (its state
-// codes, its editor, its solver). Code for any puzzle reads them from a State's `puzzle`.
-export const SLOT_POS = XCUBE.slotPos;
-export const NUM_SLOTS = XCUBE.numSlots; // 80
-export const SLOT_NEIGHBOR = gridOf(XCUBE).slotNeighbor;
-export const PIECES = XCUBE.pieces;
-export const NUM_PIECES = XCUBE.numPieces; // 62 (52 that matter + 6 centers + 4 extension centers)
-export const MOVE_DEFS = XCUBE.moves;
-export const MOVE_BY_NAME = XCUBE.moveByName;
-export const slotAt = XCUBE.slotAt;
-export const slotAtXYZ = XCUBE.slotAtXYZ;
-export const slotName = XCUBE.slotName;
 
 // ---------------------------------------------------------------- state
 

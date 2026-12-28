@@ -1,6 +1,7 @@
 // Only the X-Cube changes shape; its editor follows the rules of its core and extensions.
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
-import { NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color } from "./puzzle.ts";
+import { XCUBE, State, type Color } from "./puzzle.ts";
+import { gridOf } from "./grid.ts";
 import { UNPAINTED, outwardDir, cap, problem, numberWord, ALL_ROTS, CENTER_SLOTS, draftFilled, type Draft } from "./edit-common.ts";
 import type { FaceColors, Problem } from "./edit.ts";
 
@@ -16,12 +17,12 @@ import type { FaceColors, Problem } from "./edit.ts";
 // reachableXCube reports.
 
 /** The core slot the piece in outer slot s rests against. */
-const coreOf = (s: number) => SLOT_NEIGHBOR[s * 6 + (outwardDir(s) ^ 1)];
+const coreOf = (s: number) => gridOf(XCUBE).slotNeighbor[s * 6 + (outwardDir(s) ^ 1)];
 /** The outer slots against core slot c. */
-const outerOf = (c: number) => [0, 1, 2, 3, 4, 5].map((d) => SLOT_NEIGHBOR[c * 6 + d]).filter((n) => n >= 0 && outwardDir(n) >= 0);
+const outerOf = (c: number) => [0, 1, 2, 3, 4, 5].map((d) => gridOf(XCUBE).slotNeighbor[c * 6 + d]).filter((n) => n >= 0 && outwardDir(n) >= 0);
 /** How many coordinates of slot s are not zero: 3 for a corner, 2 for an edge, 1 for a center. */
-const span = (s: number) => SLOT_POS[s].filter((c) => c !== 0).length;
-const carries = (r: number, from: number, to: number) => slotAt(matVec(ROTATIONS[r], SLOT_POS[from])) === to;
+const span = (s: number) => XCUBE.slotPos[s].filter((c) => c !== 0).length;
+const carries = (r: number, from: number, to: number) => XCUBE.slotAt(matVec(ROTATIONS[r], XCUBE.slotPos[from])) === to;
 
 /** One piece's part in a shape edit: from a slot to a slot, turned by rotation `rot`. */
 export interface Carry {
@@ -43,7 +44,7 @@ function shapeTap(shape: State, s: number): { kind: "swing" } | { kind: "lift"; 
   const c = coreOf(s);
   if (span(c) !== 2 || outerOf(c).some((n) => shape.occ[n] < 0)) return { kind: "swing" };
   const targets: number[] = [];
-  for (let e = 0; e < NUM_SLOTS; e++) {
+  for (let e = 0; e < XCUBE.numSlots; e++) {
     if (outwardDir(e) >= 0 || span(e) !== 2) continue;
     const bare = outerOf(e).filter((n) => shape.occ[n] < 0);
     if (bare.length === 1) targets.push(bare[0]);
@@ -68,17 +69,17 @@ function carriesFor(shape: State, s: number, target?: number): Carry[] | null {
   }
   if (span(c) === 1) {
     // A quarter turn of all the centers about the axis that keeps its extension centers.
-    const axis = [0, 1, 2].find((a) => a !== outwardDir(s) >> 1 && shape.occ[SLOT_NEIGHBOR[CENTER_SLOTS[a * 2] * 6 + a * 2]] >= 0);
+    const axis = [0, 1, 2].find((a) => a !== outwardDir(s) >> 1 && shape.occ[gridOf(XCUBE).slotNeighbor[CENTER_SLOTS[a * 2] * 6 + a * 2]] >= 0);
     if (axis === undefined) return null;
     const rot = axisRotation(axis, 1);
-    const moved = CENTER_SLOTS.flatMap((x, d) => [x, SLOT_NEIGHBOR[x * 6 + d]]).filter((x) => x >= 0 && shape.occ[x] >= 0);
-    return moved.map((from) => ({ from, to: slotAt(matVec(ROTATIONS[rot], SLOT_POS[from])), rot }));
+    const moved = CENTER_SLOTS.flatMap((x, d) => [x, gridOf(XCUBE).slotNeighbor[x * 6 + d]]).filter((x) => x >= 0 && shape.occ[x] >= 0);
+    return moved.map((from) => ({ from, to: XCUBE.slotAt(matVec(ROTATIONS[rot], XCUBE.slotPos[from])), rot }));
   }
   // A turn of the core piece, with the outer pieces on it, that leaves side s bare.
   const bare = outerOf(c).find((n) => shape.occ[n] < 0);
   if (bare === undefined) return null;
   const rot = ALL_ROTS.find((r) => carries(r, c, c) && carries(r, bare, s))!;
-  return [c, ...outerOf(c).filter((n) => shape.occ[n] >= 0)].map((from) => ({ from, to: slotAt(matVec(ROTATIONS[rot], SLOT_POS[from])), rot }));
+  return [c, ...outerOf(c).filter((n) => shape.occ[n] >= 0)].map((from) => ({ from, to: XCUBE.slotAt(matVec(ROTATIONS[rot], XCUBE.slotPos[from])), rot }));
 }
 
 /** The position after the piece in slot s moves (see shapeTap), or null if it can't; `target` is where a lifted piece goes. */
@@ -96,7 +97,7 @@ function editShape(shape: State, s: number, target?: number): { shape: State; ca
 
 const EDGE_SLOTS = ALL_SLOTS().filter((s) => outwardDir(s) < 0 && span(s) === 2);
 function ALL_SLOTS() {
-  return [...Array(NUM_SLOTS).keys()];
+  return [...Array(XCUBE.numSlots).keys()];
 }
 const filledOn = (d: Draft, c: number) => outerOf(c).filter((n) => draftFilled(d, n));
 
@@ -148,7 +149,7 @@ export function draftProblems(d: Draft): Problem[] {
  */
 function cornerTwist(c: number, bare: number): number {
   const axis = outwardDir(bare) >> 1;
-  const [x, y, z] = SLOT_POS[c];
+  const [x, y, z] = XCUBE.slotPos[c];
   return axis === 1 ? 0 : (axis === 0) === x * y * z > 0 ? 1 : 2;
 }
 
@@ -272,7 +273,7 @@ export function draftTap(d: Draft, s: number): TapResult | null {
     const on = filledOn(d, s);
     if (outerOf(s).some((n) => d.removed.has(n) || d.added.has(n))) return null;
     const [bare] = outerOf(s).filter((n) => !draftFilled(d, n));
-    const p = SLOT_POS[s];
+    const p = XCUBE.slotPos[s];
     const clockwise = (n: number) => {
       const a = DIRS[outwardDir(bare)], b = DIRS[outwardDir(n)];
       return (a[1] * b[2] - a[2] * b[1]) * p[0] + (a[2] * b[0] - a[0] * b[2]) * p[1] + (a[0] * b[1] - a[1] * b[0]) * p[2] < 0;
@@ -298,7 +299,7 @@ export function draftTap(d: Draft, s: number): TapResult | null {
   const out = outwardDir(s);
   const pairs: [number, number][] = [];
   for (let k = 0; k < 6; k++) {
-    const n = SLOT_NEIGHBOR[s * 6 + (k ^ 1)];
+    const n = gridOf(XCUBE).slotNeighbor[s * 6 + (k ^ 1)];
     if (n >= 0 && draftFilled(d, n) && k !== out) pairs.push([n * 6 + k, s * 6 + k]);
   }
   set(s, comes);
@@ -353,18 +354,18 @@ function unitOf(s: number): number[] {
  * pieces on both sides has none). A sticker without paint is UNPAINTED.
  */
 export function shapeDraftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
-  const out: FaceColors = new Array(NUM_SLOTS * 6).fill(undefined);
+  const out: FaceColors = new Array(XCUBE.numSlots * 6).fill(undefined);
   const hinted = hintedSpots(d);
   for (const s of ALL_SLOTS()) {
     if (!draftFilled(d, s)) continue;
     const outer = outwardDir(s) >= 0;
     const open = (dir: number) => {
-      const n = SLOT_NEIGHBOR[s * 6 + dir];
+      const n = gridOf(XCUBE).slotNeighbor[s * 6 + dir];
       return n !== -2 && !(n >= 0 && draftFilled(d, n));
     };
     const spot = outer ? -1 : stickerSpot(d, s, hinted);
     for (let dir = 0; dir < 6; dir++) {
-      const n = SLOT_NEIGHBOR[s * 6 + dir];
+      const n = gridOf(XCUBE).slotNeighbor[s * 6 + dir];
       if (!open(dir)) continue;
       const sticker = outer ? n === -1 : n === spot;
       out[s * 6 + dir] = sticker ? (paint[s * 6 + dir] ?? UNPAINTED) : null;
@@ -387,7 +388,7 @@ function stickerSpot(d: Draft, s: number, hinted: Map<number, number>): number {
   const hint = hinted.get(s);
   if (hint !== undefined && bare.includes(hint)) return hint;
   if (d.shape.occ[s] >= 0) {
-    const was = bare.find((n) => d.shape.colorAt(s, [0, 1, 2, 3, 4, 5].find((dir) => SLOT_NEIGHBOR[s * 6 + dir] === n)!) !== null);
+    const was = bare.find((n) => d.shape.colorAt(s, [0, 1, 2, 3, 4, 5].find((dir) => gridOf(XCUBE).slotNeighbor[s * 6 + dir] === n)!) !== null);
     if (was !== undefined) return was;
   }
   return bare.length === 1 ? bare[0] : -1;
@@ -417,7 +418,7 @@ function hintedSpots(d: Draft): Map<number, number> {
  */
 export function stickerChoice(d: Draft, s: number, dir: number): number {
   if (!d.shape.puzzle.editableShape || outwardDir(s) >= 0 || !draftFilled(d, s)) return -1;
-  const n = SLOT_NEIGHBOR[s * 6 + dir];
+  const n = gridOf(XCUBE).slotNeighbor[s * 6 + dir];
   const bare = outerOf(s).filter((t) => !draftFilled(d, t));
   return bare.length > 1 && bare.includes(n) ? n : -1;
 }

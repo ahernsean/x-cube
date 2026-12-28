@@ -5,19 +5,20 @@ import { test } from "node:test";
 import { CUBE3_ALGORITHMS, KNOWN_ALGORITHMS } from "../src/core/algorithms.ts";
 import { axisRotation, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, type Vec3 } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { PIECES, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_NEIGHBOR, SLOT_POS, XCUBE, State, applyTurn, applyTurns, blockedReason } from "../src/core/puzzle.ts";
+import { PUZZLES, XCUBE, State, applyTurn, applyTurns, blockedReason } from "../src/core/puzzle.ts";
+import { gridOf } from "../src/core/grid.ts";
 import {
-  CHECK_PRIME,
-  X2_POSITIONS,
   decodeState,
   encodeState,
   encodeSlots,
-  encodeX2,
   positionAt,
   positionIndex,
   stateCodePuzzle,
   unreachableReason,
 } from "../src/core/serialize.ts";
+
+const X2_POSITIONS = XCUBE.stateCode.ranking.positions;
+const X2_CHECK_PRIME = XCUBE.stateCode.index.checkPrime;
 
 test("state codes: every puzzle keeps its index codes and slot-by-slot codes from main", () => {
   // Recorded from main at 639c727 and 9362a8b, before the formats and faces changed.
@@ -106,7 +107,7 @@ function scrambled(rand: () => number, n: number): State {
   const st = State.solved(XCUBE);
   for (let i = 0; i < n; i++) {
     let t;
-    do t = { def: pick(rand, MOVE_DEFS.length), amount: (1 + pick(rand, 3)) as 1 | 2 | 3 };
+    do t = { def: pick(rand, XCUBE.moves.length), amount: (1 + pick(rand, 3)) as 1 | 2 | 3 };
     while (blockedReason(st, t));
     applyTurn(st, t);
   }
@@ -145,13 +146,13 @@ test("state codes: X2 is 44 letters in groups of 4, and every scrambled position
 
 test("state codes: the X2 index is a one-to-one numbering of positions, solved is 0", () => {
   assert.equal(positionIndex(State.solved(XCUBE)), 0n);
-  assert.ok(positionAt(0n).equals(State.solved(XCUBE)));
+  assert.ok(positionAt(0n, XCUBE).equals(State.solved(XCUBE)));
   const rand = rng(12);
   for (let i = 0; i < 150; i++) {
     const n = randomIndex(rand);
-    assert.equal(positionIndex(positionAt(n)), n);
+    assert.equal(positionIndex(positionAt(n, XCUBE)), n);
   }
-  assert.throws(() => positionAt(X2_POSITIONS), RangeError);
+  assert.throws(() => positionAt(X2_POSITIONS, XCUBE), RangeError);
 });
 
 test("state codes: in X2, twins and center spins that look the same get different codes", () => {
@@ -228,17 +229,17 @@ test("state codes: the number of X2 indexes is exactly the number of reachable p
   // Reachable positions = core positions (inner turns, slices, rotations) times the
   // arrangements of outer pieces on their sites (outer turns), since inner turns leave
   // sites alone. Both groups are built from the engine's own turns.
-  const isCore = (s: number) => SLOT_POS[s].every((c) => Math.abs(c) < 2);
-  const core = [...Array(NUM_SLOTS).keys()].filter(isCore);
+  const isCore = (s: number) => XCUBE.slotPos[s].every((c) => Math.abs(c) < 2);
+  const core = [...Array(XCUBE.numSlots).keys()].filter(isCore);
   const coreIdx = new Map(core.map((s, i) => [s, i]));
-  const coreGens = MOVE_DEFS.filter((d) => d.kind !== "outer").map((d) => {
+  const coreGens = XCUBE.moves.filter((d) => d.kind !== "outer").map((d) => {
     const g = new Int32Array(core.length * NUM_ROT);
     for (const s of core)
       for (let r = 0; r < NUM_ROT; r++) {
         const st = State.solved(XCUBE);
         const id = st.occ[s];
         st.ori[s] = r;
-        applyTurn(st, { def: MOVE_DEFS.indexOf(d), amount: 1 });
+        applyTurn(st, { def: XCUBE.moves.indexOf(d), amount: 1 });
         const to = st.occ.indexOf(id);
         g[coreIdx.get(s)! * NUM_ROT + r] = coreIdx.get(to)! * NUM_ROT + st.ori[to];
       }
@@ -249,12 +250,12 @@ test("state codes: the number of X2 indexes is exactly the number of reachable p
   // Outer pieces as (site, rotation relative to the core piece behind it).
   const sites = (st: State) => {
     const m = new Map<number, { site: number; rel: number }>();
-    for (let s = 0; s < NUM_SLOTS; s++) {
+    for (let s = 0; s < XCUBE.numSlots; s++) {
       const id = st.occ[s];
       if (id < 0 || isCore(s)) continue;
-      const axis = SLOT_POS[s].findIndex((c) => Math.abs(c) === 2);
-      const d = axis * 2 + (SLOT_POS[s][axis] > 0 ? 0 : 1);
-      const inward = SLOT_NEIGHBOR[s * 6 + (d ^ 1)];
+      const axis = XCUBE.slotPos[s].findIndex((c) => Math.abs(c) === 2);
+      const d = axis * 2 + (XCUBE.slotPos[s][axis] > 0 ? 0 : 1);
+      const inward = gridOf(XCUBE).slotNeighbor[s * 6 + (d ^ 1)];
       const k = st.occ[inward];
       const q = st.ori[inward];
       const local = ROT_DIR[ROT_INV[q] * 6 + d];
@@ -272,9 +273,9 @@ test("state codes: the number of X2 indexes is exactly the number of reachable p
     const st = State.solved(XCUBE);
     for (let i = 0; i < 300; i++) {
       let t;
-      do t = { def: pick(rand, MOVE_DEFS.length), amount: (1 + pick(rand, 3)) as 1 | 2 | 3 };
+      do t = { def: pick(rand, XCUBE.moves.length), amount: (1 + pick(rand, 3)) as 1 | 2 | 3 };
       while (blockedReason(st, t));
-      const before = MOVE_DEFS[t.def].kind === "outer" ? sites(st) : null;
+      const before = XCUBE.moves[t.def].kind === "outer" ? sites(st) : null;
       applyTurn(st, t);
       if (!before) continue;
       const now = sites(st);
@@ -297,16 +298,16 @@ test("state codes: the X2 check's prime is the largest that fits, and its guaran
     for (let d = 2n; d * d <= n; d++) if (n % d === 0n) return false;
     return n > 1n;
   };
-  assert.ok(isPrime(CHECK_PRIME));
-  for (let p = CHECK_PRIME + 1n; p <= 26n ** 44n / X2_POSITIONS; p++) assert.ok(!isPrime(p), `${p} is a larger prime that fits`);
-  assert.ok((X2_POSITIONS - 1n) * CHECK_PRIME + CHECK_PRIME - 1n < 26n ** 44n, "every value fits in 44 letters");
+  assert.ok(isPrime(X2_CHECK_PRIME));
+  for (let p = X2_CHECK_PRIME + 1n; p <= 26n ** 44n / X2_POSITIONS; p++) assert.ok(!isPrime(p), `${p} is a larger prime that fits`);
+  assert.ok((X2_POSITIONS - 1n) * X2_CHECK_PRIME + X2_CHECK_PRIME - 1n < 26n ** 44n, "every value fits in 44 letters");
   // Any change confined to 6 neighboring letters alters the value by less than 26^6 < p
   // times a power of 26, which p can't divide.
-  assert.ok(26n ** 6n < CHECK_PRIME);
+  assert.ok(26n ** 6n < X2_CHECK_PRIME);
   // A swap of letters d apart alters it by a multiple of 26^d - 1; p divides none for d < 44.
   let x = 1n;
   for (let d = 1; d < 44; d++) {
-    x = (x * 26n) % CHECK_PRIME;
+    x = (x * 26n) % X2_CHECK_PRIME;
     assert.notEqual(x, 1n, `26^${d} = 1 mod p`);
   }
 });
@@ -351,28 +352,28 @@ test("state codes: X1 codes still read, and convert to X2 when turns can reach t
     "X1:7k4qIb6h5hYwwc2kTc......qhphZcMaNalsskthukFm0hzhkrWaXa............chbhaaor8pgefeendsDjVrjcihhh........vb..GvnaLdKh1rOkPkQqRcHfAjUryaxr3p......9e..CoBqEhScmmruJm",
   );
   assert.equal(unreachableReason(owner), null);
-  assert.ok(decodeState(encodeX2(owner)).equals(owner));
+  assert.ok(decodeState(encodeState(owner)).equals(owner));
   const st = scrambled(rng(15), 120);
   assert.ok(decodeState(encodeSlots(st)).equals(st));
-  assert.equal(encodeState(decodeState(encodeSlots(st))), encodeX2(st));
+  assert.equal(encodeState(decodeState(encodeSlots(st))), encodeState(st));
 });
 
 test("state codes: positions turns can't reach are refused by X2 with a reason, kept as X1", () => {
   const swapTwins = State.solved(XCUBE);
-  const [a, b] = PIECES.filter((c) => c.kind === "coreCorner" && c.stickers[2]).slice(0, 2).map((c) => swapTwins.occ.indexOf(c.id));
+  const [a, b] = XCUBE.pieces.filter((c) => c.kind === "coreCorner" && c.stickers[2]).slice(0, 2).map((c) => swapTwins.occ.indexOf(c.id));
   [swapTwins.occ[a], swapTwins.occ[b]] = [swapTwins.occ[b], swapTwins.occ[a]];
   // Each keeps white up: turned about the vertical axis onto the other's spot.
   for (const s of [a, b]) {
-    const from = SLOT_POS[PIECES[swapTwins.occ[s]].home];
-    swapTwins.ori[s] = [0, 1, 2, 3].map((k) => axisRotation(1, k)).find((r) => positionsMatchTo(r, from, SLOT_POS[s]))!;
+    const from = XCUBE.slotPos[XCUBE.pieces[swapTwins.occ[s]].home];
+    swapTwins.ori[s] = [0, 1, 2, 3].map((k) => axisRotation(1, k)).find((r) => positionsMatchTo(r, from, XCUBE.slotPos[s]))!;
   }
   assert.match(unreachableReason(swapTwins)!, /swapped/);
-  assert.throws(() => encodeX2(swapTwins), /swapped/);
+  assert.throws(() => positionIndex(swapTwins), /swapped/);
   assert.equal(encodeState(swapTwins), encodeSlots(swapTwins));
   assert.ok(decodeState(encodeState(swapTwins)).equals(swapTwins));
 
   const twisted = State.solved(XCUBE);
-  const s = PIECES.find((c) => c.kind === "coreCorner")!.home;
+  const s = XCUBE.pieces.find((c) => c.kind === "coreCorner")!.home;
   twisted.ori[s] = [...Array(NUM_ROT).keys()].find((r) => r !== 0 && positionsMatch(r, s))!;
   assert.match(unreachableReason(twisted)!, /twisted/);
 });
@@ -382,7 +383,7 @@ function positionsMatchTo(r: number, p: readonly number[], q: readonly number[])
   const m = ROTATIONS[r];
   return [0, 1, 2].every((i) => m[i * 3] * p[0] + m[i * 3 + 1] * p[1] + m[i * 3 + 2] * p[2] === q[i]);
 }
-const positionsMatch = (r: number, s: number) => positionsMatchTo(r, SLOT_POS[s], SLOT_POS[s]);
+const positionsMatch = (r: number, s: number) => positionsMatchTo(r, XCUBE.slotPos[s], XCUBE.slotPos[s]);
 
 test("state codes: every known algorithm starts from a position turns can reach, so it has an X2 code", () => {
   for (const a of [...KNOWN_ALGORITHMS, ...Object.values(CUBE3_ALGORITHMS)]) assert.equal(unreachableReason(a.start()), null, a.name);

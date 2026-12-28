@@ -5,13 +5,16 @@ import assert from "node:assert/strict";
 import { fitColors, visibleColors, UNPAINTED } from "../src/core/edit.ts";
 import { matVec, NUM_ROT, ROTATIONS } from "../src/core/geometry.ts";
 import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns, type Turn } from "../src/core/puzzle.ts";
-import { C2_CHECK_PRIME, C2_POSITIONS, cube3At, cube3Index, decodeState, encodeState, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
+import { decodeState, encodeState, positionAt, positionIndex, stateCodePuzzle, unreachableReason } from "../src/core/serialize.ts";
 import { formatAlg, formatGrouped, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { CUBE3_ALGORITHMS } from "../src/core/algorithms.ts";
 import { effect, faceView, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { search } from "../src/core/search.ts";
 import { METHODS, planSteps, planLessons, readSolveAnswers, solveContext, solveSteps, type SolveStep } from "../src/core/solve.ts";
 import { looksLike } from "../src/core/goals.ts";
+
+const C2_POSITIONS = CUBE3.stateCode.ranking.positions;
+const C2_CHECK_PRIME = CUBE3.stateCode.index.checkPrime;
 
 const after = (alg: string) => {
   const st = State.solved(CUBE3);
@@ -154,8 +157,8 @@ test("cube3: C2 codes keep slots and orientations after face, slice and wide tur
 
 test("cube3: the C2 index numbers exactly the reachable positions", () => {
   assert.equal(C2_POSITIONS, 24n * 43252003274489856000n * 2048n);
-  for (const i of [0n, 1n, 12345678901234567n, C2_POSITIONS - 1n]) assert.equal(cube3Index(cube3At(i)), i);
-  assert.throws(() => cube3At(C2_POSITIONS), /out of range/);
+  for (const i of [0n, 1n, 12345678901234567n, C2_POSITIONS - 1n]) assert.equal(positionIndex(positionAt(i, CUBE3)), i);
+  assert.throws(() => positionAt(C2_POSITIONS, CUBE3), /out of range/);
 });
 
 test("cube3: the C2 check's prime is the largest that fits, and its guarantees hold", () => {

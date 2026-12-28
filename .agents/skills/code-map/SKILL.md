@@ -12,8 +12,8 @@ description: Where each part of the code lives and what it does, module by modul
   X-Cube and `CUBE3` a traditional 3x3x3 on its core grid. `AXIS_CUBE` shares `CUBE3`'s
   slots and turn tables and supplies its own piece faces and colors. Every `State` carries its
   `puzzle`, so code reads the slots, pieces and moves from it. Notation takes the puzzle
-  too. The module's `PIECES`, `SLOT_POS` and `MOVE_DEFS` aliases belong to the X-Cube,
-  whose codes, shape editor and solve operations use them. The Lab reads the selected
+  too. No table is exported for one puzzle under a general name: code that is the X-Cube's
+  own says `XCUBE.pieces`. The Lab reads the selected
   definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
   codes can switch it.
   Each definition supplies its colors, opposite colors, center-label wording, flat

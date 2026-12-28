@@ -3,22 +3,7 @@ import { test } from "node:test";
 import { NUM_ROT, ROT_DIR, ROT_MUL } from "../src/core/geometry.ts";
 import { effect, isExposed, isHomeX, isSolved, isXShape, outerAvailability } from "../src/core/analyze.ts";
 import { formatAlg, formatGrouped, parseAlg, turnsLike } from "../src/core/notation.ts";
-import {
-  PIECES,
-  PUZZLES,
-  AXIS_CUBE,
-  CUBE3,
-  XCUBE,
-  MOVE_DEFS,
-  NUM_SLOTS,
-  SLOT_POS,
-  State,
-  applyTurn,
-  applyTurns,
-  blockedReason,
-  slotAt,
-  type Turn,
-} from "../src/core/puzzle.ts";
+import { PUZZLES, AXIS_CUBE, CUBE3, XCUBE, State, applyTurn, applyTurns, blockedReason, type Turn } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 const run = (alg: string, from = State.solved(XCUBE)) => {
@@ -38,8 +23,8 @@ function rng(seed: number) {
 function randomLegalScramble(st: State, n: number, rand: () => number, kinds = ["inner", "outer", "slice"]) {
   const turns: Turn[] = [];
   while (turns.length < n) {
-    const def = Math.floor(rand() * MOVE_DEFS.length);
-    if (!kinds.includes(MOVE_DEFS[def].kind)) continue;
+    const def = Math.floor(rand() * XCUBE.moves.length);
+    if (!kinds.includes(XCUBE.moves[def].kind)) continue;
     const t: Turn = { def, amount: (1 + Math.floor(rand() * 3)) as 1 | 2 | 3 };
     if (blockedReason(st, t)) continue;
     applyTurn(st, t);
@@ -57,10 +42,10 @@ test("geometry: 24 rotations form a group", () => {
 });
 
 test("inventory: 80 slots, 62 pieces, counts by kind match the agreed inventory", () => {
-  assert.equal(NUM_SLOTS, 80);
-  assert.equal(PIECES.length, 62);
+  assert.equal(XCUBE.numSlots, 80);
+  assert.equal(XCUBE.pieces.length, 62);
   const count: Record<string, number> = {};
-  for (const c of PIECES) count[c.kind] = (count[c.kind] ?? 0) + 1;
+  for (const c of XCUBE.pieces) count[c.kind] = (count[c.kind] ?? 0) + 1;
   assert.deepEqual(count, {
     center: 6,
     extCenter: 4,
@@ -70,7 +55,7 @@ test("inventory: 80 slots, 62 pieces, counts by kind match the agreed inventory"
     outerCorner: 16,
     outerEdge: 16,
   });
-  const stickers = (k: string) => [...new Set(PIECES.filter((c) => c.kind === k).map((c) => c.stickers.filter(Boolean).length))];
+  const stickers = (k: string) => [...new Set(XCUBE.pieces.filter((c) => c.kind === k).map((c) => c.stickers.filter(Boolean).length))];
   assert.deepEqual(stickers("coreCorner"), [1]);
   assert.deepEqual(stickers("singleEdge"), [1]);
   assert.deepEqual(stickers("doubleEdge"), [0]);
@@ -78,7 +63,7 @@ test("inventory: 80 slots, 62 pieces, counts by kind match the agreed inventory"
   assert.deepEqual(stickers("outerEdge"), [2]);
   assert.deepEqual(stickers("extCenter"), [1]);
   // 18 core stickers: 8 corners + 8 single edges + 2 X-face centers
-  const core = PIECES.filter((c) => !["outerCorner", "outerEdge", "extCenter"].includes(c.kind));
+  const core = XCUBE.pieces.filter((c) => !["outerCorner", "outerEdge", "extCenter"].includes(c.kind));
   assert.equal(core.reduce((n, c) => n + c.stickers.filter(Boolean).length, 0), 18);
 });
 
@@ -92,16 +77,16 @@ test("moves: every move, four times, is the identity; every move then its invers
   const rand = rng(1);
   const st = State.solved(XCUBE);
   randomLegalScramble(st, 40, rand);
-  for (let def = 0; def < MOVE_DEFS.length; def++) {
+  for (let def = 0; def < XCUBE.moves.length; def++) {
     const t: Turn = { def, amount: 1 };
     if (blockedReason(st, t)) continue;
     const a = st.clone();
     for (let k = 0; k < 4; k++) applyTurn(a, t);
-    assert.ok(a.equals(st), MOVE_DEFS[def].name);
+    assert.ok(a.equals(st), XCUBE.moves[def].name);
     const b = st.clone();
     applyTurn(b, t);
     applyTurn(b, { def, amount: 3 });
-    assert.ok(b.equals(st), MOVE_DEFS[def].name + "'");
+    assert.ok(b.equals(st), XCUBE.moves[def].name + "'");
   }
 });
 
@@ -137,16 +122,16 @@ test("stickers: no sticker is ever covered by another piece, in or out of shape"
 test("fused centers: an extension center always stays next to its core face center", () => {
   const rand = rng(7);
   const st = State.solved(XCUBE);
-  const ext = PIECES.filter((c) => c.kind === "extCenter");
+  const ext = XCUBE.pieces.filter((c) => c.kind === "extCenter");
   for (let i = 0; i < 300; i++) {
     randomLegalScramble(st, 1, rand);
     for (const e of ext) {
-      const p = SLOT_POS[e.home];
-      const coreHome = slotAt([p[0] / 2, p[1] / 2, p[2] / 2]);
-      const coreId = PIECES.find((c) => c.home === coreHome)!.id;
+      const p = XCUBE.slotPos[e.home];
+      const coreHome = XCUBE.slotAt([p[0] / 2, p[1] / 2, p[2] / 2]);
+      const coreId = XCUBE.pieces.find((c) => c.home === coreHome)!.id;
       const se = st.occ.indexOf(e.id);
       const sc = st.occ.indexOf(coreId);
-      const pe = SLOT_POS[se], pc = SLOT_POS[sc];
+      const pe = XCUBE.slotPos[se], pc = XCUBE.slotPos[sc];
       assert.deepEqual([pe[0] - pc[0], pe[1] - pc[1], pe[2] - pc[2]], [pc[0], pc[1], pc[2]]);
     }
   }
@@ -157,13 +142,13 @@ test("outer pieces: the outward-facing color never changes (so look-alike twins 
   const st = State.solved(XCUBE);
   for (let i = 0; i < 400; i++) {
     randomLegalScramble(st, 1, rand);
-    for (let s = 0; s < NUM_SLOTS; s++) {
+    for (let s = 0; s < XCUBE.numSlots; s++) {
       const id = st.occ[s];
       if (id < 0) continue;
-      const c = PIECES[id];
+      const c = XCUBE.pieces[id];
       if (c.outward === null) continue;
       // the piece's outward face must point away from the core: the axis where |coord| == 2
-      const p = SLOT_POS[s];
+      const p = XCUBE.slotPos[s];
       const axis = p.findIndex((v) => Math.abs(v) === 2);
       const worldOut = axis * 2 + (p[axis] > 0 ? 0 : 1);
       assert.equal(ROT_DIR[st.ori[s] * 6 + c.outward], worldOut);
@@ -177,8 +162,8 @@ test("shape: outer turns never change the shape", () => {
   for (let i = 0; i < 300; i++) {
     randomLegalScramble(st, 1, rand, ["inner", "slice"]);
     const before = st.shapeKey();
-    for (let def = 0; def < MOVE_DEFS.length; def++) {
-      if (MOVE_DEFS[def].kind !== "outer") continue;
+    for (let def = 0; def < XCUBE.moves.length; def++) {
+      if (XCUBE.moves[def].kind !== "outer") continue;
       const t: Turn = { def, amount: 1 };
       if (blockedReason(st, t)) continue;
       const a = st.clone();

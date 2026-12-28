@@ -60,7 +60,7 @@ codes select the X-Cube.
   spots and orientations that turns cannot reach. Older saved states and test files hold X1 codes.
 - **C2** (the 3x3x3's, for every position turns can reach): `C2:` and 24 letters in 6
   groups of 4, e.g. solved is `C2:NKID DJIB PENZ YRJU IMTM WLXQ`. Made as X2 is, from the
-  index of the core alone (`cube3Index`, `cube3At`; the X-Cube's core and the 3x3x3 share
+  index of the core alone (the X-Cube's core and the 3x3x3 share
   that numbering, center spins and the whole puzzle's rotation included). Its check prime is
   about 4.3 billion, with X2's guarantees. The prefix may be left out: 24 letters alone are
   read as C2.

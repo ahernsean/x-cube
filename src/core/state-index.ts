@@ -16,7 +16,7 @@
 
 import { axisRotation, matVec, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, type Vec3 } from "./geometry.ts";
 import { gridOf } from "./grid.ts";
-import type { Kind, PuzzleDef, State } from "./puzzle.ts";
+import type { XCubeKind, PuzzleDef, State } from "./puzzle.ts";
 
 export interface PositionRanking {
   positions: bigint;
@@ -238,7 +238,7 @@ interface Site {
 export function buildXCubeRanking(puzzle: Grid) {
   const { pieces, numSlots, slotPos } = puzzle;
   const { slotNeighbor } = gridOf(puzzle);
-  const ids = (kind: Kind) => pieces.filter((piece) => piece.kind === kind).map((piece) => piece.id);
+  const ids = (kind: XCubeKind) => pieces.filter((piece) => piece.kind === kind).map((piece) => piece.id);
   const outerCorners = ids("outerCorner");
   const outerEdges = ids("outerEdge");
   const extCenters = ids("extCenter");

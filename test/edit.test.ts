@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
 import { NUM_ROT, ROT_INV } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, PUZZLES, SLOT_POS, XCUBE, State, applyTurn, applyTurns, slotAt, slotName, type Color, type Kind } from "../src/core/puzzle.ts";
-import { decodeState, encodeState, rotsTo, unreachableReason } from "../src/core/serialize.ts";
+import { AXIS_CUBE, CUBE3, FACE_COLOR, PUZZLES, XCUBE, State, applyTurn, applyTurns, type Color, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
+import { decodeState, encodeState, unreachableReason } from "../src/core/serialize.ts";
 
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
 const after = (alg: string) => {
@@ -15,7 +15,7 @@ const after = (alg: string) => {
   assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
 };
-const at = (x: number, y: number, z: number) => slotAt([x, y, z]);
+const at = (x: number, y: number, z: number) => XCUBE.slotAt([x, y, z]);
 
 test("edit: center placement checks only slot symmetries", () => {
   const puzzle = { ...AXIS_CUBE, symmetries: [0] };
@@ -426,7 +426,7 @@ test("edit: two spots wanting the one piece with a color pointing out are named 
 });
 
 test("edit: no piece has opposite colors or two of one color (the reasons problems give)", () => {
-  for (const c of PIECES) {
+  for (const c of XCUBE.pieces) {
     const cs = c.stickers.filter((x) => x);
     assert.equal(new Set(cs).size, cs.length);
     for (let k = 0; k < 6; k += 2) assert.ok(!(cs.includes(FACE_COLOR[k]) && cs.includes(FACE_COLOR[k + 1])), `${c.name} has opposite colors`);
@@ -438,7 +438,7 @@ test("edit: no piece has opposite colors or two of one color (the reasons proble
 /** Trades the pieces in two slots as taking them out and putting them back would, each turned the one way turns allow there. */
 const tradeOuter = (st: State, a: number, b: number) => {
   const [ia, ib] = [st.occ[a], st.occ[b]];
-  [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, rotsTo(ib, a)[0], ia, rotsTo(ia, b)[0]];
+  [st.occ[a], st.ori[a], st.occ[b], st.ori[b]] = [ib, xCubeRanking.rotsTo(ib, a)[0], ia, xCubeRanking.rotsTo(ia, b)[0]];
 };
 
 test("edit: when the first fit can't be reached but another can, the colors are valid", () => {
@@ -454,8 +454,8 @@ test("edit: when the first fit can't be reached but another can, the colors are 
   assert.equal(unreachableReason(fit.state!), null);
   assert.deepEqual(visibleColors(fit.state!), colors, "shows exactly the painted colors");
   assert.ok(!fit.state!.equals(st), "by a state other than the first fit");
-  const moved = [...Array(NUM_SLOTS).keys()].filter((s) => fit.state!.occ[s] !== st.occ[s] || fit.state!.ori[s] !== st.ori[s]);
-  assert.ok(moved.every((s) => !["outerCorner", "outerEdge"].includes(PIECES[st.occ[s]].kind)), "leaving every outer corner and edge where it was painted");
+  const moved = [...Array(XCUBE.numSlots).keys()].filter((s) => fit.state!.occ[s] !== st.occ[s] || fit.state!.ori[s] !== st.ori[s]);
+  assert.ok(moved.every((s) => !["outerCorner", "outerEdge"].includes(XCUBE.pieces[st.occ[s]].kind)), "leaving every outer corner and edge where it was painted");
 });
 
 test("edit: any outer pieces traded, in or out of shape, leave colors turns can reach", () => {
@@ -466,9 +466,9 @@ test("edit: any outer pieces traded, in or out of shape, leave colors turns can 
   let unreachableFirst = 0;
   for (let trial = 0; trial < 200; trial++) {
     const st = State.solved(XCUBE);
-    for (let i = rnd(25); i > 0; i--) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
-    for (const kind of ["outerCorner", "outerEdge"] as Kind[]) {
-      const slots = [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind);
+    for (let i = rnd(25); i > 0; i--) applyTurn(st, { def: rnd(XCUBE.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+    for (const kind of ["outerCorner", "outerEdge"] as XCubeKind[]) {
+      const slots = [...Array(XCUBE.numSlots).keys()].filter((s) => st.occ[s] >= 0 && XCUBE.pieces[st.occ[s]].kind === kind);
       for (let i = rnd(4); i > 0; i--) {
         const [a, b] = [slots[rnd(slots.length)], slots[rnd(slots.length)]];
         if (a !== b) tradeOuter(st, a, b);
@@ -523,7 +523,7 @@ test("edit: center colors arranged as no turns arrange them can't be reached", (
 test("edit: core corners twisted as no turns twist them are refused, naming none", () => {
   const st = State.solved(XCUBE);
   const corner = at(1, 1, 1);
-  st.ori[corner] = rotsTo(st.occ[corner], corner).find((o) => o !== st.ori[corner])!; // a core corner twisted in place
+  st.ori[corner] = xCubeRanking.rotsTo(st.occ[corner], corner).find((o) => o !== st.ori[corner])!; // a core corner twisted in place
   const fit = fitColors(st, visibleColors(st));
   assert.equal(fit.level, "possible");
   assert.deepEqual(fit.problems, [{ text: "The core corners can't all be oriented as they are now. One of them needs to be rotated", slots: [] }]);
@@ -532,9 +532,9 @@ test("edit: core corners twisted as no turns twist them are refused, naming none
 // ---------------------------------------------------------------- shape editing
 
 const draft = (st = State.solved(XCUBE)): Draft => ({ shape: st.clone(), removed: new Set(), added: new Set() });
-const OUTER = [...Array(NUM_SLOTS).keys()].filter((s) => SLOT_POS[s].some((c) => Math.abs(c) === 2));
+const OUTER = [...Array(XCUBE.numSlots).keys()].filter((s) => XCUBE.slotPos[s].some((c) => Math.abs(c) === 2));
 /** The bare outer spots against core slot c. */
-const bareOf = (d: Draft, c: number) => OUTER.filter((n) => !draftFilled(d, n) && SLOT_POS[n].every((v, i) => v === SLOT_POS[c][i] || (Math.abs(v) === 2 && SLOT_POS[c][i] === Math.sign(v))));
+const bareOf = (d: Draft, c: number) => OUTER.filter((n) => !draftFilled(d, n) && XCUBE.slotPos[n].every((v, i) => v === XCUBE.slotPos[c][i] || (Math.abs(v) === 2 && XCUBE.slotPos[c][i] === Math.sign(v))));
 const texts = (d: Draft) => draftProblems(d).map((p) => p.text);
 /** The paint a draft's shape shows, every sticker of it as on a solved puzzle. */
 const solvedPaint = (d: Draft): (Color | undefined)[] => draftColors(d, []).map((c, i) => (c === UNPAINTED ? (FACE_COLOR[i % 6] as Color) : undefined));
@@ -666,7 +666,7 @@ test("edit: extension centers come and go alone, and the two faces without one m
   draftTap(d, at(0, -2, 0));
   assert.deepEqual(texts(d), []);
   assert.equal(d.removed.size + d.added.size, 0);
-  assert.equal(PIECES[d.shape.occ[at(0, 2, 0)]].kind, "extCenter", "a real extension center is there");
+  assert.equal(XCUBE.pieces[d.shape.occ[at(0, 2, 0)]].kind, "extCenter", "a real extension center is there");
 });
 
 test("edit: the stickers a shape shows follow from each piece's own spot, right or wrong", () => {
@@ -719,7 +719,7 @@ test("edit: any shape is reached by tapping only what differs, and then fits wha
   })();
   const scramble = () => {
     const st = State.solved(XCUBE);
-    for (let i = 0; i < 25; i++) applyTurn(st, { def: rnd(MOVE_DEFS.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+    for (let i = 0; i < 25; i++) applyTurn(st, { def: rnd(XCUBE.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
     return st;
   };
   for (let n = 0; n < 30; n++) {
@@ -804,7 +804,7 @@ test("edit: a core piece with two bare faces has its sticker where the shape hin
   // The owner's edit: a core corner with one extension, its old sticker face where the hint
   // says to add the second. The sticker was drawn there, under the hint's glass box, and
   // the face it will end up on was plastic that no color could be put on.
-  const byName = (n: string) => [...Array(NUM_SLOTS).keys()].find((t) => slotName(t) === n)!;
+  const byName = (n: string) => [...Array(XCUBE.numSlots).keys()].find((t) => XCUBE.slotName(t) === n)!;
   const d: Draft = {
     shape: decodeState("ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS"),
     removed: new Set(["Bx.UL", "Bx.UR", "Fx.L", "Fx.DL", "Fx.D", "Fx.DR", "Fx.R"].map(byName)),

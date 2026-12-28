@@ -39,8 +39,8 @@ import { gridOf } from "./grid.ts";
 import { gridStickerColor, hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
 import { fixedOrbitReachability } from "./edit-reachability.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, PIECES, FACE_COLOR, NUM_SLOTS, SLOT_NEIGHBOR, SLOT_POS, State, slotAt, type Color, type Kind, type PuzzleDef } from "./puzzle.ts";
-import { rotsTo, unreachableReason } from "./serialize.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, FACE_COLOR, State, type Color, type XCubeKind, type PuzzleDef, xCubeRanking } from "./puzzle.ts";
+import { unreachableReason } from "./serialize.ts";
 
 /** A sticker that hasn't been painted: it may be any color. */
 export { UNPAINTED, draftFilled } from "./edit-common.ts";
@@ -292,12 +292,12 @@ type MatchedFit = ReturnType<typeof attempt> & { state: State };
 
 const SOLVED = State.solved(XCUBE);
 /** The core center each extension center is fused to. */
-const FUSED_TO = new Map(PIECES.filter((c) => c.kind === "extCenter").map((c) => [c.id, SOLVED.occ[SLOT_NEIGHBOR[c.home * 6 + (c.outward! ^ 1)]]]));
+const FUSED_TO = new Map(XCUBE.pieces.filter((c) => c.kind === "extCenter").map((c) => [c.id, SOLVED.occ[gridOf(XCUBE).slotNeighbor[c.home * 6 + (c.outward! ^ 1)]]]));
 /** The core center slot in each direction. */
 
 /** Slots of `st` holding pieces of this kind, optionally only those with this sticker color. */
-const slotsOf = (st: State, kind: Kind, color?: Color) =>
-  [...Array(NUM_SLOTS).keys()].filter((s) => st.occ[s] >= 0 && PIECES[st.occ[s]].kind === kind && (!color || hasColor(PIECES[st.occ[s]], color)));
+const slotsOf = (st: State, kind: XCubeKind, color?: Color) =>
+  [...Array(XCUBE.numSlots).keys()].filter((s) => st.occ[s] >= 0 && XCUBE.pieces[st.occ[s]].kind === kind && (!color || hasColor(XCUBE.pieces[st.occ[s]], color)));
 
 /** Trades the pieces in slots a and b, each turned to show what the other showed. False if they can't. */
 function trade(st: State, a: number, b: number): boolean {
@@ -305,7 +305,7 @@ function trade(st: State, a: number, b: number): boolean {
   const [la, lb, ia, ib] = [look(a), look(b), st.occ[a], st.occ[b]];
   const put = (s: number, id: number, want: string) => {
     st.occ[s] = id;
-    for (const o of rotsTo(id, s)) {
+    for (const o of xCubeRanking.rotsTo(id, s)) {
       st.ori[s] = o;
       if (look(s) === want) return true;
     }
@@ -316,7 +316,7 @@ function trade(st: State, a: number, b: number): boolean {
 
 /** Gives the piece in slot s a quarter turn about the axis its slot is on (a center's spin). */
 function spin(st: State, s: number) {
-  const axis = SLOT_POS[s].findIndex((c) => c !== 0);
+  const axis = XCUBE.slotPos[s].findIndex((c) => c !== 0);
   st.ori[s] = ROT_MUL[axisRotation(axis, 1) * NUM_ROT + st.ori[s]];
 }
 
@@ -329,7 +329,7 @@ const UNSEEN_CHANGES: ((st: State) => boolean)[] = [
   (st) => {
     const [s] = slotsOf(st, "doubleEdge");
     if (s === undefined) return false;
-    const other = rotsTo(st.occ[s], s).find((o) => o !== st.ori[s]);
+    const other = xCubeRanking.rotsTo(st.occ[s], s).find((o) => o !== st.ori[s]);
     if (other === undefined) return false;
     st.ori[s] = other;
     return true;
@@ -344,7 +344,7 @@ const UNSEEN_CHANGES: ((st: State) => boolean)[] = [
   }),
   // Spin a white or yellow center, or an extension center: only the face on its axis has a sticker.
   ...(["center", "extCenter"] as const).map((kind) => (st: State) => {
-    const s = slotsOf(st, kind).find((s) => PIECES[st.occ[s]].faces.some(({ sticker }) => sticker));
+    const s = slotsOf(st, kind).find((s) => XCUBE.pieces[st.occ[s]].faces.some(({ sticker }) => sticker));
     if (s === undefined) return false;
     spin(st, s);
     return true;
@@ -370,11 +370,11 @@ function centerProblem(puzzle: PuzzleDef, home: number[], spot: (d: number) => n
 
 function xCenterProblem(st: State): Problem | null {
   const ids = CENTER_SLOTS.map((s) => st.occ[s]);
-  if (ids.some((id) => id < 0 || PIECES[id].kind !== "center")) return null;
-  const home = ids.map((id) => CENTER_SLOTS.indexOf(PIECES[id].home));
+  if (ids.some((id) => id < 0 || XCUBE.pieces[id].kind !== "center")) return null;
+  const home = ids.map((id) => CENTER_SLOTS.indexOf(XCUBE.pieces[id].home));
   // An extension center shows the color for the fused core center behind it.
   const spot = (d: number) => {
-    const out = SLOT_NEIGHBOR[CENTER_SLOTS[d] * 6 + d];
+    const out = gridOf(XCUBE).slotNeighbor[CENTER_SLOTS[d] * 6 + d];
     return out >= 0 && st.occ[out] >= 0 ? out : CENTER_SLOTS[d];
   };
   return centerProblem(st.puzzle, home, spot, (h, d) => (h === 2 || h === 3) === (spot(d) === CENTER_SLOTS[d]));
@@ -429,10 +429,10 @@ function reachableXCube(shape: State, colors: FaceColors): ReachableFit {
   // A side core center has no stickers, so any of them fits behind any extension center.
   // Only the one fused to it is ever there.
   for (const s of slotsOf(st, "extCenter")) {
-    const behind = SLOT_NEIGHBOR[s * 6 + (outwardDir(s) ^ 1)];
+    const behind = gridOf(XCUBE).slotNeighbor[s * 6 + (outwardDir(s) ^ 1)];
     const own = FUSED_TO.get(st.occ[s])!;
     const at = st.occ.indexOf(own);
-    if (behind < 0 || st.occ[behind] < 0 || PIECES[st.occ[behind]].kind !== "center") return { state: null, problem: problem(start, []) };
+    if (behind < 0 || st.occ[behind] < 0 || XCUBE.pieces[st.occ[behind]].kind !== "center") return { state: null, problem: problem(start, []) };
     if (at !== behind && !trade(st, at, behind)) return { state: null, problem: problem(start, []) };
   }
   const centers = xCenterProblem(st);
@@ -744,9 +744,9 @@ function fixesText(colors: FaceColors, spots: number[], options: { spot: number;
  */
 function outwardProblems(shape: State, colors: FaceColors): Problem[] {
   const facing: Problem[] = [];
-  for (let s = 0; s < NUM_SLOTS; s++) {
+  for (let s = 0; s < XCUBE.numSlots; s++) {
     const id = shape.occ[s], out = outwardDir(s);
-    if (id < 0 || out < 0 || !["outerCorner", "outerEdge"].includes(PIECES[id].kind)) continue;
+    if (id < 0 || out < 0 || !["outerCorner", "outerEdge"].includes(XCUBE.pieces[id].kind)) continue;
     const c = colors[s * 6 + out];
     if (c !== "W" && c !== "Y") continue;
     const counted = missingColors(shape, colors, [s]);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXIS_CUBE, MOVE_DEFS, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, PUZZLES, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { solveSteps } from "../src/core/solve.ts";
@@ -287,7 +287,7 @@ test("lost: a candidate's turns and its way back hold only turns the puzzle take
     checked++;
   }
   const f2 = cands.find((c) => c.at === 0 && c.as[0]?.amount === 2);
-  assert.ok(f2 && !f2.made.some((t) => MOVE_DEFS[t.def].kind === "outer"), "with F2 first, the refused r turns are left out");
+  assert.ok(f2 && !f2.made.some((t) => XCUBE.moves[t.def].kind === "outer"), "with F2 first, the refused r turns are left out");
   assert.ok(checked > 10);
 });
 

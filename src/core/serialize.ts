@@ -27,7 +27,7 @@
 // A1 uses the same slot pairs.
 //
 import { matVec, NUM_ROT, ROTATIONS } from "./geometry.ts";
-import { CUBE3, PUZZLES, XCUBE, State, cube3Ranking, xCubeRanking, type PuzzleDef, type StateCodeFormat } from "./puzzle.ts";
+import { CUBE3, PUZZLES, XCUBE, State, type PuzzleDef, type StateCodeFormat } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- slot pairs
 
@@ -225,36 +225,13 @@ export function decodeState(code: string, expectedPuzzle?: PuzzleDef): State {
   return stateAt(indexCodec(format).decode(c.slice(prefix.length)), puzzle);
 }
 
-// ---------------------------------------------------------------- format-specific entry points
+// ---------------------------------------------------------------- the index alone
 
-export const rotsTo = xCubeRanking.rotsTo;
-export const X2_POSITIONS = xCubeRanking.positions;
-export const CHECK_PRIME = XCUBE.stateCode.index.checkPrime;
-export const C2_POSITIONS = cube3Ranking.positions;
-export const C2_CHECK_PRIME = CUBE3.stateCode.index.checkPrime;
-
-/** The X2 index of a state; throws with the reason if turns can't reach it. */
+/** The number of a state among its puzzle's positions; throws with the reason if turns can't reach it. */
 export function positionIndex(st: State): bigint {
-  const ranking = st.puzzle.stateCode.ranking;
-  if (ranking !== xCubeRanking) throw new Error("X2 is an X-Cube state code");
-  return ranking.rank(st);
+  return st.puzzle.stateCode.ranking.rank(st);
 }
 
-export function positionAt(i: bigint): State {
-  return stateAt(i, XCUBE);
-}
-
-export function encodeX2(st: State): string {
-  return indexCodec(XCUBE.stateCode).encode(positionIndex(st));
-}
-
-/** The index of a state on the 3x3x3 mechanism; throws if turns can't reach it. */
-export function cube3Index(st: State): bigint {
-  const ranking = st.puzzle.stateCode.ranking;
-  if (ranking !== cube3Ranking) throw new Error("this puzzle does not use the 3x3x3 mechanism");
-  return ranking.rank(st);
-}
-
-export function cube3At(i: bigint): State {
-  return stateAt(i, CUBE3);
+export function positionAt(i: bigint, puzzle: PuzzleDef): State {
+  return stateAt(i, puzzle);
 }
