@@ -177,6 +177,15 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   supplies its central tetrahedron, and `interiorBall` draws a ball of that radius in its
   place, like the physical puzzle's core, filling the holes a turn opens at the face
   centers. Nothing fills the seams between rounded pieces, so they stay deep and dark.
+- **Curved pieces:** a piece with `curved` surfaces (the Twist Cube's) is drawn by
+  `curved-mesh.ts` instead. Its plastic stops just inside each sticker's edge, so the
+  sticker casts the shadow there and a missing sticker would leave a hole. Triangles
+  follow the curvature, kept near 4 to 1 or squatter, because long thin ones showed as
+  waves in the highlights. Its flat `faces` still stand in for it in the glow, shading
+  and reflections. `cornerRadius`, `pointRadius` and `ridgeRadius` in `pieceLook` round
+  its corners, long points and the edges between stickers, and `interiorBallSteps` sets
+  how finely the ball inside is divided. The shapes are made when the page is built, as
+  making them takes about a second and would hold up the page before the busy notice shows.
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,

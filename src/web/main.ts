@@ -13,7 +13,7 @@ import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacem
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
-import { curvedBody, curvedSticker } from "./curved-mesh.ts";
+import { curvedBody, curvedSticker, useStoredShapes } from "./curved-mesh.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron, ballFaces } from "./polyhedron-mesh.ts";
@@ -34,6 +34,10 @@ import { axisQuat, type ViewOrientation as Quat } from "../core/views.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
+
+/** The curved pieces' shapes, made and put in by scripts/build-web.ts. */
+declare const CURVED_SHAPES: Record<string, string>;
+useStoredShapes(PUZZLES, CURVED_SHAPES);
 
 /** The puzzle the Lab shows. Its tables (slots, pieces, moves) are read from here. */
 /** The puzzle a first visit opens on. */

@@ -1,4 +1,4 @@
-// PROTOTYPE. Rounded bodies and stickers for pieces with curved faces.
+// Rounded bodies and stickers for pieces with curved faces.
 //
 // Each face of a piece gets an outline: its edges set in from the surfaces it meets, and its
 // corners rounded. A narrow roll joins the outlines of two faces along their shared edge, and
@@ -500,8 +500,68 @@ const onSurface = (at: Surface, sink: number) => (from: Vec3): Point => {
 
 const SAMPLES: readonly Vec3[] = [[0, 0, 0], [0.31, 0.17, -0.23], [-0.11, 0.37, 0.29], [0.23, -0.41, 0.07]];
 
+type ShapeBuild = (THREE: typeof Three, piece: CurvedPiece, look: PieceLook, face: number) => Builder;
+
+/** Steps in a unit of a stored shape's positions and of its normals. */
+const POSITION_STEPS = 40000, NORMAL_STEPS = 32767;
+
+/** A mesh as text: its vertex count, positions, normals and corners, each number two bytes. */
+function pack({ positions, normals, indices, count }: Builder): string {
+  const whole = (values: readonly number[], steps: number) => values.map((v) => {
+    const n = Math.round(v * steps);
+    if (Math.abs(n) > 32767) throw new Error("a curved piece is too big to store");
+    return n;
+  });
+  const numbers = Uint16Array.from([count, ...whole(positions, POSITION_STEPS), ...whole(normals, NORMAL_STEPS), ...indices]);
+  const bytes = new Uint8Array(numbers.buffer);
+  let text = "";
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return btoa(text);
+}
+
+function unpack(stored: string): Builder {
+  const { buffer } = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+  const [count] = new Uint16Array(buffer, 0, 1), mesh = new Builder();
+  for (const v of new Int16Array(buffer, 2, 3 * count)) mesh.positions.push(v / POSITION_STEPS);
+  for (const v of new Int16Array(buffer, 2 + 6 * count, 3 * count)) mesh.normals.push(v / NORMAL_STEPS);
+  for (const v of new Uint16Array(buffer, 2 + 12 * count)) mesh.indices.push(v);
+  return mesh;
+}
+
+type CurvedPuzzle = { id: string; pieceLook: PieceLook; pieces: readonly { id: number; curved?: CurvedPiece }[] };
+const shapeKey = (puzzle: CurvedPuzzle, piece: number, face: number) => `${puzzle.id} ${piece} ${face}`;
+/** Finds a shape made ahead of time, if there is one for this look. */
+let storedShape = (_piece: CurvedPiece, _look: PieceLook, _face: number): string | undefined => undefined;
+
+/** Every shape the puzzles' curved pieces need, for the page to be built with: making them takes a second or more. */
+export function shapesToStore(THREE: typeof Three, puzzles: readonly CurvedPuzzle[]): Record<string, string> {
+  const shapes: Record<string, string> = {};
+  for (const puzzle of puzzles) {
+    const store = (build: ShapeBuild) => sharedByShape((_, piece, look, face) => {
+      const mesh = build(THREE, piece, look, face);
+      shapes[shapeKey(puzzle, puzzle.pieces.find(({ curved }) => curved === piece)!.id, face)] = pack(mesh);
+      return mesh;
+    });
+    const body = store(buildBody), sticker = store(buildSticker);
+    for (const { curved } of puzzle.pieces) if (curved) {
+      body(THREE, curved, puzzle.pieceLook);
+      curved.surfaces.forEach((surface, face) => { if (surface.sticker !== null) sticker(THREE, curved, puzzle.pieceLook, face); });
+    }
+  }
+  return shapes;
+}
+
+/** Take shapes from `shapesToStore`'s. Any it lacks are made when they are needed. */
+export function useStoredShapes(puzzles: readonly CurvedPuzzle[], shapes: Readonly<Record<string, string>>) {
+  const owners = new Map(puzzles.flatMap((puzzle) => puzzle.pieces.flatMap(({ id, curved }) => curved ? [[curved, { puzzle, id }] as const] : [])));
+  storedShape = (piece, look, face) => {
+    const owner = owners.get(piece);
+    return owner && JSON.stringify(look) === JSON.stringify(owner.puzzle.pieceLook) ? shapes[shapeKey(owner.puzzle, owner.id, face)] : undefined;
+  };
+}
+
 /** Makes each shape once: a piece that is an earlier one turned gets that one's mesh, turned. */
-function sharedByShape(build: (THREE: typeof Three, piece: CurvedPiece, look: PieceLook, face: number) => Builder) {
+function sharedByShape(build: ShapeBuild) {
   const made = new Map<PieceLook, { piece: CurvedPiece; face: number; mesh: Builder }[]>();
   return (THREE: typeof Three, piece: CurvedPiece, look: PieceLook, face = -1): Builder => {
     if (!made.has(look)) made.set(look, []);
@@ -522,7 +582,7 @@ export function curvedBody(THREE: typeof Three, piece: CurvedPiece, look: PieceL
   return bodyMesh(THREE, piece, look).geometry(THREE);
 }
 
-const bodyMesh = sharedByShape((THREE, piece, look) => {
+const buildBody: ShapeBuild = (THREE, piece, look) => {
   const mesh = new Builder(), sides = new Map<string, number[]>(), faceAt = new Map<number, number>();
   const cut = (face: number) => piece.surfaces[face].sticker === null;
   const flat = (rim: readonly number[]) => mesh.flat(rim, THREE.ShapeUtils, (x, y) => new THREE.Vector2(x, y));
@@ -552,9 +612,9 @@ const bodyMesh = sharedByShape((THREE, piece, look) => {
   for (const loop of mesh.openLoops())
     if (piece.surfaces.some(({ at }, face) => cut(face) && loop.every((i) => Math.abs(at(mesh.at(i).p).d + look.gap) < 1e-6))) flat(loop);
   return mesh;
-});
+};
 
-const stickerMesh = sharedByShape((THREE, piece, look, face) => {
+const buildSticker: ShapeBuild = (THREE, piece, look, face) => {
   const mesh = new Builder(), { points, sides } = faceOutline(piece, face, look, look.stickerInset);
   if (points.every(({ n }) => dot(n, points[0].n) > 1 - 1e-9)) {
     // A flat one needs only its corners' points.
@@ -570,7 +630,13 @@ const stickerMesh = sharedByShape((THREE, piece, look, face) => {
   mesh.evenOut((a, b) => onArc(a, b, 0.5));
   mesh.lip();
   return mesh;
-});
+};
+
+const storedOr = (build: ShapeBuild): ShapeBuild => (THREE, piece, look, face) => {
+  const stored = storedShape(piece, look, face);
+  return stored === undefined ? build(THREE, piece, look, face) : unpack(stored);
+};
+const bodyMesh = sharedByShape(storedOr(buildBody)), stickerMesh = sharedByShape(storedOr(buildSticker));
 
 /** A sticker lying on a curved face. Its frame, and the flat outline reflections use, are the flat stand-in's. */
 export function curvedSticker(THREE: typeof Three, piece: CurvedPiece, face: ShapeFace, look: PieceLook) {
