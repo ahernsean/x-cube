@@ -1925,6 +1925,15 @@ const fasterMotionSpec = {
 };
 const fasterMotion = tunable("debug.fasterMotion", fasterMotionSpec);
 let fasterMotionOn = fasterMotion.value;
+/** Off by default: with one ray, a reflection's edge is sharp and follows the film's bumps, so it looks blotchy. */
+const oneRay = tunable("debug.oneRay", {
+  label: "One ray in motion", group: "Drawing", default: false,
+  help: "Reflect other pieces in the stickers with one ray instead of five while anything moves. Faster, but blotchy.",
+  onChange: (enabled: boolean) => {
+    puzzleReflections?.setQuality({ oneRay: enabled });
+    requestDraw();
+  },
+});
 let lastViewMotion = -Infinity;
 let viewWasMoving = false;
 
@@ -2146,7 +2155,7 @@ function auditRocking(plan: AuditPlan) {
 function auditSteps(on: string[], full: number) {
   const ratios = AUDIT_RATIOS.filter((r) => r < full).length;
   const motions = 1 + on.filter((id) => AUDIT_MOTION_EFFECTS.has(id)).length + 1 + (full > 1 ? 1 : 0);
-  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length + 1 : 0) + 1 + ratios + 2 * motions;
+  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length + 2 : 0) + 1 + ratios + 2 * motions;
 }
 
 async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
@@ -2171,7 +2180,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     return input ? [[id, input.checked]] : [];
   })) as Record<string, boolean>;
   const fasterMotionWas = fasterMotion.value, speedWas = speedMs, variantWas = puzzleReflections.currentVariant;
-  const motionHeldWas = reflectionMotionHeld;
+  const motionHeldWas = reflectionMotionHeld, oneRayWas = oneRay.value;
   // The height kept on the device stays, for a reload while it runs.
   const heightWas = sceneHeightWanted, scrollWas = window.scrollY;
   // What to put back: the position, turns and view as debug info has them, the other
@@ -2191,13 +2200,13 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   const gl = renderer.getContext();
   const debugInfoExt = gl.getExtension("WEBGL_debug_renderer_info");
   const audit: TimingAudit = {
-    lab: "x-cube timing 4",
+    lab: "x-cube timing 5",
     at: new Date().toISOString(),
     device: {
       agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
       gpu: debugInfoExt ? String(gl.getParameter(debugInfoExt.UNMASKED_RENDERER_WEBGL)) : null,
     },
-    effects, fasterMotion: fasterMotionWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
+    effects, fasterMotion: fasterMotionWas, oneRay: oneRayWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
   };
   let failed: unknown = null;
   try {
@@ -2234,9 +2243,14 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       if (effects["local-reflections"]) result.reflectionLists = Object.fromEntries(Object.entries(puzzleReflections.lists).map(([k, v]) => [k, Math.round(v * 10) / 10])) as PuzzleAudit["reflectionLists"];
       result.frames.push({ label: "As set", ...await auditFrames(plan) });
       if (effects["local-reflections"]) {
-        await say(`${name}, drawn as in motion`);
         holdReflectionMotion(true);
-        result.frames.push({ label: "In motion", ...await auditFrames(plan) });
+        for (const one of [false, true]) {
+          const label = one ? "In motion, one ray" : "In motion, five rays";
+          await say(`${name}, drawn as ${label.toLowerCase()}`);
+          setTunable("debug.oneRay", one);
+          result.frames.push({ label, ...await auditFrames(plan) });
+        }
+        setTunable("debug.oneRay", oneRayWas);
         holdReflectionMotion(false);
       }
       for (const [id, effect] of on) {
@@ -2296,6 +2310,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     tween = null;
     puzzleReflections.setVariant(variantWas);
     holdReflectionMotion(motionHeldWas);
+    setTunable("debug.oneRay", oneRayWas);
     atRatio(full);
     if (heightWas != null) {
       setSceneHeight(heightWas);
@@ -10628,6 +10643,9 @@ function installProbe() {
     reflectionEnabled(enabled: boolean) {
       puzzleReflections.setMode(enabled ? 1 : 0);
       requestDraw();
+    },
+    oneRayInMotion(enabled: boolean) {
+      setTunable("debug.oneRay", enabled);
     },
     motionResolutionEnabled(enabled: boolean) {
       setTunable("debug.fasterMotion", enabled);

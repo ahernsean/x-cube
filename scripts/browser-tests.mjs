@@ -1184,7 +1184,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
     check(frames[0] === "As set" && frames.includes("Reflections off") && frames.includes("Every effect off") && !frames.includes("Glow off") && p.frames.every((f) => f.frame.ms > 0),
       `${p.puzzle}: whole frames as set and with each effect that is on switched off (${frames.join(", ")})`);
     check(["shadingUpdate", "reflectionUpdate", "draw"].every((part) => p.parts[part]?.ms >= 0), `${p.puzzle}: each part of a frame (${Object.keys(p.parts).join(", ")})`);
-    check(["In motion", "Sticker reflections only", "Plastic reflections only"].every((label) => frames.includes(label)),
+    check(["In motion, five rays", "In motion, one ray", "Sticker reflections only", "Plastic reflections only"].every((label) => frames.includes(label)),
       `${p.puzzle}: the reflections in part, to tell their costs apart`);
     const lists = p.reflectionLists;
     check(lists && lists.plastic > 0 && lists.stickerNear >= 0 && lists.stickerAll >= lists.stickerNear, `${p.puzzle}: how many pieces the reflections check for a pixel (${JSON.stringify(lists)})`);
@@ -1206,7 +1206,7 @@ labTest("timing: the audit times each puzzle's frames and motion, puts everythin
   await page.click("#audit-copy");
   await page.waitForFunction(() => window.copied);
   const copied = JSON.parse(await page.evaluate(() => window.copied));
-  check(copied.lab === "x-cube timing 4" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
+  check(copied.lab === "x-cube timing 5" && copied.puzzles.length === 2 && await page.$eval("#audit-status", (e) => e.textContent) === "Results copied.", "Copy results copies them as JSON");
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true }));
   await page.click("#audit-copy");
   await page.waitForFunction(() => !document.getElementById("audit-text").hidden || /copied/.test(document.getElementById("audit-status").textContent));
@@ -4164,7 +4164,7 @@ labTest("reflections: plastic checking only the pieces in front of its face, edg
   await gesture([["pointermove", at.x, at.y], ["pointerup", at.x, at.y]]);
 }, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
 
-labTest("reflections: in motion the view leaves out the rounded plastic's and the stickers' blurred reflections, and draws them once it is still", async ({ page, probe, check, settle, gesture }) => {
+labTest("reflections: in motion the view leaves out the rounded plastic's reflections, and draws them once it is still", async ({ page, probe, check, settle, gesture }) => {
   await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
   await settle();
   check((await probe("reflectionMotion")).motion === false, "still, the view draws every reflection");
@@ -4191,18 +4191,23 @@ labTest("reflections: in motion the view leaves out the rounded plastic's and th
     const rest = p.reflectionFrame(2, 240, 240);
     p.reflectionMotion(true);
     const moving = p.reflectionFrame(2, 240, 240);
+    p.oneRayInMotion(true);
+    const oneRay = p.reflectionFrame(2, 240, 240);
+    p.oneRayInMotion(false);
     p.reflectionMotion(null);
-    let gone = 0, changed = 0, gained = 0, lit = 0;
+    let gone = 0, changed = 0, gained = 0, lit = 0, oneRayChanged = 0;
     for (let i = 3; i < rest.length; i += 4) {
       if (rest[i] > 0) lit++;
       if (rest[i] > 0 && moving[i] === 0) gone++;
       else if (rest[i] > 0 && (rest[i - 3] !== moving[i - 3] || rest[i - 2] !== moving[i - 2] || rest[i - 1] !== moving[i - 1] || rest[i] !== moving[i])) changed++;
       if (rest[i] === 0 && moving[i] > 0) gained++;
+      if ([0, 1, 2, 3].some((k) => moving[i - k] !== oneRay[i - k])) oneRayChanged++;
     }
-    return { gone, changed, gained, lit };
+    return { gone, changed, gained, lit, oneRayChanged };
   });
   check(r.gone > 200 && r.gone < r.lit / 2 && r.gained === 0, `in motion, the rounded plastic stops reflecting pieces, most pixels keep theirs and none gains (${r.gone} of ${r.lit} stop)`);
-  check(r.changed > 100, `in motion, the stickers' reflections are drawn with one ray (${r.changed} pixels change)`);
+  check(r.changed === 0, `in motion, the stickers' reflections are the same as at rest (${r.changed} pixels change)`);
+  check(r.oneRayChanged > 100, `One ray in motion changes them (${r.oneRayChanged} pixels)`);
   // A layer held part-way is motion; let go, the view is drawn again once it is still.
   await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
   await settle();
@@ -4378,6 +4383,8 @@ labTest("reflections: faster motion restores full resolution while guide arrows 
   await page.click("#debug-panel-on");
   const switcher = page.locator('[data-tune="debug.fasterMotion"] input');
   check(await switcher.isVisible(), "Faster motion has its own Debug switch");
+  const oneRay = page.locator('[data-tune="debug.oneRay"] input');
+  check(await oneRay.isVisible() && !(await oneRay.isChecked()), "One ray in motion has its own Debug switch, off by default");
   await switcher.check();
   await page.click("#info-btn");
   await probe("restoreDebug", JSON.stringify({
