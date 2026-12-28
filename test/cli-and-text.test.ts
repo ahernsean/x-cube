@@ -7,7 +7,7 @@ import { readFileSync, realpathSync, lstatSync } from "node:fs";
 import { effect, faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
-import { PUZZLES, XCUBE, CUBE3, AXIS_CUBE, PYRAMINX, State, applyTurns } from "../src/core/puzzle.ts";
+import { PUZZLES, XCUBE, CUBE3, AXIS_CUBE, TWIST_CUBE, PYRAMINX, State, applyTurns } from "../src/core/puzzle.ts";
 import { METHODS } from "../src/core/solve.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
@@ -25,7 +25,7 @@ const xc = (...args: string[]) => {
 };
 
 test("effect: a center spin counts only when the turned faces look different", () => {
-  const expected = new Map([[XCUBE, []], [CUBE3, []], [AXIS_CUBE, ["U"]], [PYRAMINX, ["U.tip", "U.axial"]]]);
+  const expected = new Map([[XCUBE, []], [CUBE3, []], [AXIS_CUBE, ["U"]], [TWIST_CUBE, []], [PYRAMINX, ["U.tip", "U.axial"]]]);
   for (const puzzle of PUZZLES) {
     assert.ok(expected.has(puzzle), `${puzzle.name}: add its expected twists`);
     const solved = State.solved(puzzle);
@@ -163,6 +163,13 @@ test("shape: status lines and CLI encoding use the puzzle's shape rule", () => {
       tippedLine: "Cube shape (rotated)",
       outLine: "not Cube shape",
       encodeTipped: "\n(not Cube shape)",
+    },
+    twist: {
+      inShape: "U2", // a half turn of the top layer keeps the outline
+      homeLine: "Twist shape",
+      tippedLine: "Twist shape (rotated)",
+      outLine: "not Twist shape",
+      encodeTipped: "\n(not Twist shape)",
     },
   };
 

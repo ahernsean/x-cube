@@ -34,6 +34,9 @@ description: Where each part of the code lives and what it does, module by modul
   and the precomputed appearance of the faces under each rotation.
 - `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
   mechanism, and the Axis Cube's shape test.
+- `src/core/twist-cube.ts`: the Twist Cube's curved shell (each side sweeps a straight
+  segment from a top edge to the bottom edge a quarter turn from it), its pieces' surfaces
+  (`CurvedPiece`) with flat faces standing in for them, and its shape test.
 - `src/core/polyhedron.ts`: intersects half-spaces to generate the ordered polygon faces
   of a convex solid.
 - `src/core/notation.ts`: parser and formatter.
@@ -80,6 +83,11 @@ description: Where each part of the code lives and what it does, module by modul
 - `src/cli/xc.ts`: agents’ tool with JSON output; see `.agents/skills/puzzle-analysis/SKILL.md`.
 - `src/web/polyhedron-mesh.ts`: rounded convex plastic meshes, a ball's faces for a
   puzzle's core, and inset polygonal stickers with rounded corners.
+- `src/web/curved-mesh.ts`: the same for a piece with curved surfaces (`Piece.curved`).
+  Each shape is made once, and pieces that are it turned share it. `scripts/build-web.ts`
+  makes them all (`shapesToStore`) and puts them in the page.
+- `src/web/mesh-quality.ts`: evens out a curved piece's triangles, then merges them
+  wherever the surface is flat enough.
 - `src/web/tuning.ts`: settings being tuned by eye (`tunable`: sliders, switches and menus), which the Debug panel lists.
 - `src/web/volume-occlusion.ts`: ambient occlusion from the puzzle's occupied volume,
   with field bounds sized from the pieces, visible interior and their turn sweeps; it updates as layers turn.

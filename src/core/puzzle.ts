@@ -7,6 +7,7 @@ import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, type PositionRanking } from "./state-index.ts";
+import { TWIST_COLORS, twistPiece, twistShapeTest, type CurvedPiece } from "./twist-cube.ts";
 import { CUBE_VIEWS, tetrahedronViews, type PuzzleViews } from "./views.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
@@ -72,6 +73,8 @@ export type XCubeKind = "center" | "extCenter" | "coreCorner" | "singleEdge" | "
 export type CubeKind = "corner" | "edge" | "center";
 
 export interface Piece<K extends string = string> {
+  /** True curved surfaces, drawn in place of `faces`, which then only stand in for them. */
+  curved?: CurvedPiece;
   id: number;
   home: number; // slot index in the solved puzzle
   kind: K;
@@ -260,6 +263,12 @@ export interface PieceLook {
   /** A normal grid preserves the grid puzzles' corner glints; a ring rounds general corners. */
   cornerMesh: "normal-grid" | "ring";
   stickerInset: number;
+  /** How far a curved piece's corners are cut back, where that is more than `radius`. */
+  cornerRadius?: number;
+  /** The same at a corner under 60 degrees, a piece's long point, where that isn't `cornerRadius`. */
+  pointRadius?: number;
+  /** The rounding between two stickered faces of a curved piece, where that isn't `radius`. */
+  ridgeRadius?: number;
   /** Each sticker corner is a circular arc of this radius, smaller where its sides are short. */
   stickerRadius: number;
   /** Optional multiplier on the volume shading for a puzzle's contacts and recesses. */
@@ -330,6 +339,10 @@ export interface PuzzleDef<K extends string = string> {
   /** Draw the fixed interior as a ball of this radius at the center (the core of the
    * physical puzzle), in place of the interior's own solid. */
   interiorBall?: number;
+  /** Steps in each quarter of the ball's outline, where that isn't 10: fewer do where it only shows through small holes. */
+  interiorBallSteps?: number;
+  /** How far the farthest corner is from the middle, where curved pieces' `faces`, which only stand in, don't reach it. */
+  reach?: number;
   numPieces: number;
   faceColor: readonly Color[];
   moves: readonly MoveDef[];
@@ -769,6 +782,36 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   scratchOri: new Uint8Array(CUBE3.numSlots),
 };
 
+// ---------------------------------------------------------------- the Twist Cube
+const twistPieces = CUBE3.pieces.map((piece) => ({ ...piece, ...twistPiece(CUBE3.slotPos[piece.home]), stickers: DIRS.map(() => null) }));
+export const TWIST_CUBE: PuzzleDef<CubeKind> = {
+  ...AXIS_CUBE,
+  id: "twist",
+  name: "Twist Cube",
+  // Measured by eye from photos: tight edges, with the tips cut well back.
+  pieceLook: { ...AXIS_CUBE.pieceLook, radius: 0.035, stickerInset: 0.012, stickerRadius: 0.073, cornerRadius: 0.085, pointRadius: 0.065, ridgeRadius: 0.06, gap: 0.0005 },
+  // Blocks the view through the holes where four pieces meet, and stays inside the pieces as layers turn.
+  visibleInterior: true,
+  interiorBall: 0.75,
+  interiorBallSteps: 3,
+  reach: Math.sqrt(3) * 1.5,
+  shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
+  colors: CUBE3.colors,
+  opposites: CUBE3.opposites,
+  // White and yellow have one-color centers, so a turn can't be named for its two colors.
+  moves: CUBE3.moves,
+  stateCode: {
+    ranking: cube3Ranking,
+    index: { ...CUBE3.stateCode.index, prefix: "T2:", checkRemainder: 4n },
+    slots: { prefix: "T1:" },
+  },
+  faceColor: TWIST_COLORS,
+  pieces: twistPieces,
+  orientedAppearance: buildAppearances(twistPieces),
+  scratchOcc: new Int16Array(CUBE3.numSlots),
+  scratchOri: new Uint8Array(CUBE3.numSlots),
+};
+
 // ---------------------------------------------------------------- the Pyraminx
 const vertexNames = ["U", "B", "L", "R"];
 const tetraSlots: SlotSpec[] = [
@@ -832,7 +875,7 @@ export const PYRAMINX: PuzzleDef = {
   stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 13, checkPrime: 2735582117n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
 };
 
-export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX];
+export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX, TWIST_CUBE];
 
 // ---------------------------------------------------------------- state
 

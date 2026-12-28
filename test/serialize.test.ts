@@ -69,6 +69,20 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
         reason: "a core center is turned",
       },
     },
+    twist: {
+      turns: [
+        ["", "T2:NKID DJIB PENZ YRJU IMTM WLXS"],
+        ["R U R' F2", "T2:RTAV BPLM RKVX ZCSW SDIK VXSQ"],
+        ["x M E' S2 z'", "T2:MAOQ JEPY WCLB UHKO LIAQ DSIL"],
+        ["M E M' U2 M E' M' U2", "T2:PCRB ZUXS JLWB DOHZ PVSW FYHZ"],
+      ],
+      slotDraft: {
+        point: [0, 1, 0],
+        axis: 1,
+        code: "T1:AaBaCaDaEaFaGaHaIaJaKaLaMaNaOaPcQaRaSaTaUaVaWaXaYaZa",
+        reason: "a core center is turned",
+      },
+    },
     pyraminx: {
       turns: [["", "P2:JIHF MEAK ZYXH Z"], ["U L", "P2:VMWU QKTS SFFB H"]],
       slotDraft: {point: [2, 0, 0], axis: 0, code: "P1:AaBaCaDaEaFaGaHaIbJaKaLaMaNa", reason: "an edge does not fit its spot"},

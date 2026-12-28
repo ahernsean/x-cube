@@ -13,6 +13,7 @@ import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacem
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
+import { curvedBody, curvedSticker, useStoredShapes } from "./curved-mesh.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetPieceFaces, polygonSticker, roundedPolyhedron, ballFaces } from "./polyhedron-mesh.ts";
@@ -33,6 +34,10 @@ import { axisQuat, type ViewOrientation as Quat } from "../core/views.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
+
+/** The curved pieces' shapes, made and put in by scripts/build-web.ts. */
+declare const CURVED_SHAPES: Record<string, string>;
+useStoredShapes(PUZZLES, CURVED_SHAPES);
 
 /** The puzzle the Lab shows. Its tables (slots, pieces, moves) are read from here. */
 /** The puzzle a first visit opens on. */
@@ -618,15 +623,18 @@ function initScene(canvas: HTMLCanvasElement) {
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   };
-  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number) => {
+  const pieceSticker = (look: PuzzleDef["pieceLook"], face: ShapeFace, piece: number, curvedOf?: (id: number) => PuzzleDef["pieces"][number]["curved"]) => {
     const { color, index } = face.sticker!;
-    const made = polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
+    const curved = curvedOf?.(piece);
+    const made = curved ? curvedSticker(THREE, curved, face, look) : polygonSticker(THREE, face, look.radius, look.stickerInset, look.stickerRadius);
     const mesh = new THREE.Mesh(varyFilm(made.geometry, piece * 6 + index), matFor(color));
     mesh.position.copy(made.position);
     mesh.quaternion.copy(made.rotation);
     // The sticker's depth lets WebGL skip shading the plastic directly underneath.
     mesh.renderOrder = -1;
     mesh.receiveShadow = true;
+    // There is no plastic under a curved piece's sticker to cast its shadow.
+    mesh.castShadow = curved !== undefined;
     return mesh;
   };
   const glowMesh = (material: any, geometry: any) => {
@@ -674,7 +682,7 @@ function initScene(canvas: HTMLCanvasElement) {
       const key = JSON.stringify(faces.map(({ normal, vertices }) => [normal, vertices]));
       let geometry = generated.get(key);
       if (!geometry) {
-        geometry = roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
+        geometry = c.curved ? curvedBody(THREE, c.curved, look) : roundedPolyhedron(THREE, faces, look.radius, look.segments, look.cornerMesh);
         generated.set(key, geometry);
       }
       if (grid && c.id === 0) {
@@ -698,7 +706,7 @@ function initScene(canvas: HTMLCanvasElement) {
       for (const [faceIndex, face] of faces.entries()) {
         if (!face.sticker) continue;
         const { index } = face.sticker;
-        const sticker = pieceSticker(look, face, c.id);
+        const sticker = pieceSticker(look, face, c.id, (id) => P.pieces[id].curved);
         registerProbeMesh(sticker, c.id, c.faces.find((f) => f.sticker?.index === index)!);
         g.add(sticker);
         reflections.sticker(owner, faceIndex, sticker);
@@ -775,7 +783,7 @@ function initScene(canvas: HTMLCanvasElement) {
       // A ball is a point-sized polyhedron expanded by its radius.
       const faces = interior.ball === undefined ? [...interiorShown] : ballFaces(1e-4);
       const radius = interior.ball ?? 0;
-      const body = pieceBody(roundedPolyhedron(THREE, faces, radius, interior.ball === undefined ? 1 : 10), false);
+      const body = pieceBody(roundedPolyhedron(THREE, faces, radius, interior.ball === undefined ? 1 : P.interiorBallSteps ?? 10), false);
       interiorMesh.add(body);
       pivot.add(interiorMesh);
       registerProbeMesh(body, -1, null, interiorMesh);
@@ -1539,8 +1547,8 @@ function resize() {
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
   // are the largest glow reach measured across the puzzles at phone size; the glow
   // differs between polygonal and square stickers. Labels have no reserved band.
-  let radius = 0;
-  for (const piece of P.pieces) {
+  let radius = P.reach ?? 0;
+  if (!radius) for (const piece of P.pieces) {
     const home = P.slotPos[piece.home];
     for (const face of piece.faces) for (const v of face.vertices)
       radius = Math.max(radius, Math.hypot(home[0] + v[0], home[1] + v[1], home[2] + v[2]));
@@ -1917,6 +1925,15 @@ const fasterMotionSpec = {
 };
 const fasterMotion = tunable("debug.fasterMotion", fasterMotionSpec);
 let fasterMotionOn = fasterMotion.value;
+/** Off by default: with one ray, a reflection's edge is sharp and follows the film's bumps, so it looks blotchy. */
+const oneRay = tunable("debug.oneRay", {
+  label: "Simpler reflections in motion", group: "Drawing", default: false,
+  help: "Reflect other pieces in the stickers with one ray instead of five while anything moves. Faster, but blotchy.",
+  onChange: (enabled: boolean) => {
+    puzzleReflections?.setQuality({ oneRay: enabled });
+    requestDraw();
+  },
+});
 let lastViewMotion = -Infinity;
 let viewWasMoving = false;
 
@@ -2138,7 +2155,7 @@ function auditRocking(plan: AuditPlan) {
 function auditSteps(on: string[], full: number) {
   const ratios = AUDIT_RATIOS.filter((r) => r < full).length;
   const motions = 1 + on.filter((id) => AUDIT_MOTION_EFFECTS.has(id)).length + 1 + (full > 1 ? 1 : 0);
-  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length + 1 : 0) + 1 + ratios + 2 * motions;
+  return 1 + on.length + (on.includes("local-reflections") ? AUDIT_REFLECTION_PARTS.length + 2 : 0) + 1 + ratios + 2 * motions;
 }
 
 async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
@@ -2163,7 +2180,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     return input ? [[id, input.checked]] : [];
   })) as Record<string, boolean>;
   const fasterMotionWas = fasterMotion.value, speedWas = speedMs, variantWas = puzzleReflections.currentVariant;
-  const motionHeldWas = reflectionMotionHeld;
+  const motionHeldWas = reflectionMotionHeld, oneRayWas = oneRay.value;
   // The height kept on the device stays, for a reload while it runs.
   const heightWas = sceneHeightWanted, scrollWas = window.scrollY;
   // What to put back: the position, turns and view as debug info has them, the other
@@ -2183,13 +2200,13 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   const gl = renderer.getContext();
   const debugInfoExt = gl.getExtension("WEBGL_debug_renderer_info");
   const audit: TimingAudit = {
-    lab: "x-cube timing 4",
+    lab: "x-cube timing 5",
     at: new Date().toISOString(),
     device: {
       agent: navigator.userAgent, touch: navigator.maxTouchPoints ?? 0, width: window.innerWidth, height: window.innerHeight, ratio: full,
       gpu: debugInfoExt ? String(gl.getParameter(debugInfoExt.UNMASKED_RENDERER_WEBGL)) : null,
     },
-    effects, fasterMotion: fasterMotionWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
+    effects, fasterMotion: fasterMotionWas, oneRay: oneRayWas, msPerTurn: plan.ms, puzzles: [], seconds: 0,
   };
   let failed: unknown = null;
   try {
@@ -2226,9 +2243,14 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
       if (effects["local-reflections"]) result.reflectionLists = Object.fromEntries(Object.entries(puzzleReflections.lists).map(([k, v]) => [k, Math.round(v * 10) / 10])) as PuzzleAudit["reflectionLists"];
       result.frames.push({ label: "As set", ...await auditFrames(plan) });
       if (effects["local-reflections"]) {
-        await say(`${name}, drawn as in motion`);
         holdReflectionMotion(true);
-        result.frames.push({ label: "In motion", ...await auditFrames(plan) });
+        for (const one of [false, true]) {
+          const label = one ? "In motion, one ray" : "In motion, five rays";
+          await say(`${name}, drawn as ${label.toLowerCase()}`);
+          setTunable("debug.oneRay", one);
+          result.frames.push({ label, ...await auditFrames(plan) });
+        }
+        setTunable("debug.oneRay", oneRayWas);
         holdReflectionMotion(false);
       }
       for (const [id, effect] of on) {
@@ -2288,6 +2310,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     tween = null;
     puzzleReflections.setVariant(variantWas);
     holdReflectionMotion(motionHeldWas);
+    setTunable("debug.oneRay", oneRayWas);
     atRatio(full);
     if (heightWas != null) {
       setSceneHeight(heightWas);
@@ -10415,10 +10438,32 @@ function probeFaceAt(st: State, s: number, face: string | number): ShapeFace | u
 
 function probeFacePose(st: State, s: number, face: ShapeFace) {
   const rotation = ROTATIONS[st.ori[s]];
-  const normal = new THREE.Vector3(...matVec(rotation, face.normal));
-  const point = new THREE.Vector3(...matVec(rotation, centroid(face.vertices)))
+  let middle = centroid(face.vertices), facing = face.normal;
+  // A curved piece's face only stands in for its surface: go to the surface nearest its middle.
+  const surface = P.pieces[st.occ[s]]?.curved?.surfaces.find(({ sticker }) => sticker !== null && sticker === face.sticker?.index);
+  if (surface) for (let i = 0; i < 4; i++) {
+    const { d, n } = surface.at(middle);
+    middle = [middle[0] - d * n[0], middle[1] - d * n[1], middle[2] - d * n[2]];
+    facing = n;
+  }
+  const normal = new THREE.Vector3(...matVec(rotation, facing));
+  const point = new THREE.Vector3(...matVec(rotation, middle))
     .add(new THREE.Vector3(...st.puzzle.slotPos[s]));
   return { point: pivot.localToWorld(point), normal: normal.applyQuaternion(pivot.quaternion) };
+}
+
+/** Whether a curved piece comes between the camera and a point of its own surface, as a piece with flat faces can't. */
+function hidesItself(st: State, s: number, point: any): boolean {
+  const curved = P.pieces[st.occ[s]].curved;
+  if (!curved) return false;
+  const local = (world: any) => matVec(ROTATIONS[ROT_INV[st.ori[s]]], subtract(pivot.worldToLocal(world.clone()).toArray(), P.slotPos[s]));
+  const from = local(point), eye = subtract(local(camera.position), from), length = Math.hypot(...eye);
+  // Two units reach past the far side of any piece.
+  for (let far = 0.01; far < 2; far += 0.01) {
+    const at: Vec3 = [from[0] + eye[0] / length * far, from[1] + eye[1] / length * far, from[2] + eye[2] / length * far];
+    if (curved.surfaces.every((surface) => surface.at(at).d < -0.001)) return true;
+  }
+  return false;
 }
 
 function probeScreen(point: any, r: DOMRect) {
@@ -10598,6 +10643,9 @@ function installProbe() {
     reflectionEnabled(enabled: boolean) {
       puzzleReflections.setMode(enabled ? 1 : 0);
       requestDraw();
+    },
+    oneRayInMotion(enabled: boolean) {
+      setTunable("debug.oneRay", enabled);
     },
     motionResolutionEnabled(enabled: boolean) {
       setTunable("debug.fasterMotion", enabled);
@@ -11254,7 +11302,7 @@ function installProbe() {
           if (!face.sticker) continue;
           const address = face.sticker.index;
           const { point, normal } = probeFacePose(st, s, face);
-          if (normal.dot(camera.position.clone().sub(point)) <= 0) continue; // faces away
+          if (normal.dot(camera.position.clone().sub(point)) <= 0 || hidesItself(st, s, point)) continue; // faces away
           const p = probeScreen(point, r);
           const h = at(p.x, p.y);
           const slot = P.slotName(s), name = `${slot}/${address}`;

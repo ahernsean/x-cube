@@ -91,12 +91,14 @@ export interface PuzzleAudit {
 }
 
 export interface TimingAudit {
-  lab: "x-cube timing 4";
+  lab: "x-cube timing 5";
   at: string;
   device: { agent: string; touch: number; width: number; height: number; ratio: number; gpu: string | null };
   /** The Display switches as the person had them; each is timed off in turn from there. */
   effects: Record<string, boolean>;
   fasterMotion: boolean;
+  /** Whether the stickers' reflections took one ray in motion, for the motion rows. */
+  oneRay: boolean;
   msPerTurn: number;
   puzzles: PuzzleAudit[];
   /** How long the audit took, in seconds. */

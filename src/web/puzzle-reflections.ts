@@ -37,10 +37,10 @@ type Piece = {
 };
 export type ReflectionVariant = { stickers: boolean; plastic: boolean; faceLists: boolean; wash: boolean };
 /**
- * How much of the reflections a frame draws: in motion, a sticker's blurred trace takes one
- * ray and the plastic's rounded edges and corners reflect only the room.
+ * How much of the reflections a frame draws: in motion, the plastic's rounded edges and corners
+ * reflect only the room, and with `oneRay` a sticker's blurred trace takes one ray, not five.
  */
-export type ReflectionQuality = { motion: boolean };
+export type ReflectionQuality = { motion: boolean; oneRay: boolean };
 type Outline = { edges: number[][]; samples: Three.Vector3[] };
 
 // The body of the loops over the pieces a ray may hit (localReflection): checks piece `id`
@@ -334,7 +334,7 @@ export class PuzzleReflections {
   private reflectionMode: { value: 0 | 1 | 2 }; // 0: room only, 1: clear coat, 2: near reflection probe
   private roundedPlastic = { value: 1 };
   private stickerRays = { value: 5 };
-  private drawing: ReflectionQuality = { motion: false };
+  private drawing: ReflectionQuality = { motion: false, oneRay: false };
   private materials = new Set<Three.MeshPhysicalMaterial>();
   private dirty = true;
   private matrix: Three.Matrix4;
@@ -406,9 +406,9 @@ export class PuzzleReflections {
 
   setQuality(quality: Partial<ReflectionQuality>) {
     this.drawing = { ...this.drawing, ...quality };
-    const { motion } = this.drawing;
+    const { motion, oneRay } = this.drawing;
     this.roundedPlastic.value = motion ? 0 : 1;
-    this.stickerRays.value = motion ? 1 : 5;
+    this.stickerRays.value = motion && oneRay ? 1 : 5;
   }
 
   setMode(mode: 0 | 1 | 2) {
@@ -811,6 +811,7 @@ if (localReflectionMode == 2) {
   private outline(geometry: Three.BufferGeometry): Outline {
     const cached = this.outlines.get(geometry);
     if (cached) return cached;
+    if (geometry.userData.reflectionOutline) return this.outline(geometry.userData.reflectionOutline);
     const p = geometry.getAttribute("position");
     // ShapeGeometry stores the perimeter in order. Use the same rounded polygon
     // the rasterizer draws. Its plane geometry counterpart is the editor overlay.

@@ -65,6 +65,7 @@ same device.
   the X-Cube from 20 to 40 or more frames a second) draws the 3D view at a pixel ratio of at
   most 1.25 while the puzzle or the view moves with the zoom past 1.25, and at full
   resolution again 120 ms after it stops.
+  **Simpler reflections in motion** (`debug.oneRay`, off by default) is there for good too (the `lab-drawing` skill, Reflections).
   The comment at the top of `src/web/tuning.ts` shows how to declare each kind (a slider,
   a switch, a menu).
   At the top of the panel, **Run timing audit** times the drawing on the device it runs
@@ -78,7 +79,7 @@ same device.
   reflection updates, the glow light's depth pass, the drawing, the flat view); then whole
   frames, three at a time back to back with one wait (an iPhone's GPU slows its clock
   between single frames, and a light frame timed as slow as a heavy one), as set (drawn
-  at rest), drawn as in motion (below, Reflections), with each Display effect that is on
+  at rest), drawn as in motion with five rays for a sticker's reflections and with one (below, Reflections), with each Display effect that is on
   switched off in turn, with the reflections on stickers only and on plastic only
   (`PuzzleReflections.setVariant`), with every effect off, and at lower resolutions. It
   also gives how many pieces the reflections' shader checks for a pixel, on average
@@ -87,7 +88,7 @@ same device.
   Shading, Glow), with all off and at a resolution of 1 (Faster motion off), timed by the gaps between frames drawn as the FPS
   readout counts them (turns play even where the device asks for reduced motion). It
   then puts back the puzzle, every puzzle's position and turns, the view, the zoom, the
-  switches, Faster motion and the turn speed. It takes a couple of minutes on a phone. It
+  switches, Faster motion, Simpler reflections in motion and the turn speed. It takes a couple of minutes on a phone. It
   won't start during turns, a solve, an edit or Lost?. The panel shows only how far it has
   got and when it is done; the results are what Copy results gives. `src/web/timing-audit.ts`
   has its statistics; the probe's `runTimingAudit` runs a short one for

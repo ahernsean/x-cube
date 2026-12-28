@@ -196,6 +196,20 @@ Its turn letters use the 3x3x3's mechanism, with each layer named for its two-co
 Shuffle, Undo, playback and saved positions work as on the other puzzles. Axis Cube state
 codes are 24 letters after `A2:`, and keep each center's orientation.
 
+### Twist Cube
+
+Choose **Twist Cube** in the puzzle picker for the 3x3x3 whose side faces twist a quarter
+turn from top to bottom. Hold it white up, with the center that shows green and orange
+toward you. It turns like the 3x3x3, with the same letters.
+
+Each side center shows two colors, so how it is turned matters. The white and yellow
+centers look the same however they are turned, and so does a side edge (`FR`, `FL`, `BR`,
+`BL`) flipped in place. The puzzle counts as solved whenever it looks solved. Its state
+codes, 24 letters after `T2:`, keep the turns that can't be seen.
+
+Shuffle, Undo, playback and saved positions work as on the other puzzles. It has no step
+guide, Lost? or Edit puzzle yet.
+
 
 ### Pyraminx
 
