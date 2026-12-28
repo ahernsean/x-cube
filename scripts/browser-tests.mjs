@@ -4207,7 +4207,7 @@ labTest("reflections: in motion the view leaves out the rounded plastic's reflec
   });
   check(r.gone > 200 && r.gone < r.lit / 2 && r.gained === 0, `in motion, the rounded plastic stops reflecting pieces, most pixels keep theirs and none gains (${r.gone} of ${r.lit} stop)`);
   check(r.changed === 0, `in motion, the stickers' reflections are the same as at rest (${r.changed} pixels change)`);
-  check(r.oneRayChanged > 100, `One ray in motion changes them (${r.oneRayChanged} pixels)`);
+  check(r.oneRayChanged > 100, `Simpler reflections in motion changes them (${r.oneRayChanged} pixels)`);
   // A layer held part-way is motion; let go, the view is drawn again once it is still.
   await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
   await settle();
@@ -4384,7 +4384,7 @@ labTest("reflections: faster motion restores full resolution while guide arrows 
   const switcher = page.locator('[data-tune="debug.fasterMotion"] input');
   check(await switcher.isVisible(), "Faster motion has its own Debug switch");
   const oneRay = page.locator('[data-tune="debug.oneRay"] input');
-  check(await oneRay.isVisible() && !(await oneRay.isChecked()), "One ray in motion has its own Debug switch, off by default");
+  check(await oneRay.isVisible() && !(await oneRay.isChecked()), "Simpler reflections in motion has its own Debug switch, off by default");
   await switcher.check();
   await page.click("#info-btn");
   await probe("restoreDebug", JSON.stringify({

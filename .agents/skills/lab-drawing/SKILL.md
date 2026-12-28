@@ -215,7 +215,7 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   and corners reflect only the room (the owner saw their reflections of pieces as very
   subtle; on an iPad they were a third of a frame). The stickers keep their five blurred
   rays: with one, a neighbor's reflection had a sharp, ragged edge that vanished at rest,
-  plain on the Twist Cube's curved faces. **One ray in motion** (Debug panel, off by default)
+  plain on the Twist Cube's curved faces. **Simpler reflections in motion** (Debug panel, off by default)
   brings that back, to compare. Then,
   once the view has been still for `REFLECTION_REST_MS` (150 ms) it is drawn again with
   them (`ReflectionQuality`, uniforms, so the change costs no shader). The flat view goes

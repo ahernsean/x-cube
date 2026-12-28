@@ -65,7 +65,7 @@ same device.
   the X-Cube from 20 to 40 or more frames a second) draws the 3D view at a pixel ratio of at
   most 1.25 while the puzzle or the view moves with the zoom past 1.25, and at full
   resolution again 120 ms after it stops.
-  **One ray in motion** (`debug.oneRay`, off by default) is there for good too (the `lab-drawing` skill, Reflections).
+  **Simpler reflections in motion** (`debug.oneRay`, off by default) is there for good too (the `lab-drawing` skill, Reflections).
   The comment at the top of `src/web/tuning.ts` shows how to declare each kind (a slider,
   a switch, a menu).
   At the top of the panel, **Run timing audit** times the drawing on the device it runs
@@ -88,7 +88,7 @@ same device.
   Shading, Glow), with all off and at a resolution of 1 (Faster motion off), timed by the gaps between frames drawn as the FPS
   readout counts them (turns play even where the device asks for reduced motion). It
   then puts back the puzzle, every puzzle's position and turns, the view, the zoom, the
-  switches, Faster motion, One ray in motion and the turn speed. It takes a couple of minutes on a phone. It
+  switches, Faster motion, Simpler reflections in motion and the turn speed. It takes a couple of minutes on a phone. It
   won't start during turns, a solve, an edit or Lost?. The panel shows only how far it has
   got and when it is done; the results are what Copy results gives. `src/web/timing-audit.ts`
   has its statistics; the probe's `runTimingAudit` runs a short one for

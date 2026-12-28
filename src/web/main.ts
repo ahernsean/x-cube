@@ -1927,7 +1927,7 @@ const fasterMotion = tunable("debug.fasterMotion", fasterMotionSpec);
 let fasterMotionOn = fasterMotion.value;
 /** Off by default: with one ray, a reflection's edge is sharp and follows the film's bumps, so it looks blotchy. */
 const oneRay = tunable("debug.oneRay", {
-  label: "One ray in motion", group: "Drawing", default: false,
+  label: "Simpler reflections in motion", group: "Drawing", default: false,
   help: "Reflect other pieces in the stickers with one ray instead of five while anything moves. Faster, but blotchy.",
   onChange: (enabled: boolean) => {
     puzzleReflections?.setQuality({ oneRay: enabled });
