@@ -248,7 +248,7 @@ test("state: appearanceKey makes look-alike twins compare equal, other pieces do
 
 test("state codes: malformed X1 codes are refused with a reason", () => {
   const good = encodeSlots(State.solved(XCUBE));
-  assert.throws(() => decodeState("Y1:" + good.slice(3)), /not an X-Cube state code/);
+  assert.throws(() => decodeState("Y1:" + good.slice(3)), /starts with its puzzle/);
   assert.throws(() => decodeState(good.slice(0, -2)), /wrong length/);
   assert.throws(() => decodeState(good.slice(0, 3) + "!a" + good.slice(5)), /bad entry at slot 0/);
   assert.throws(() => decodeState(good.slice(0, 3) + good[3] + "z" + good.slice(5)), /bad entry at slot 0/);

@@ -1,8 +1,10 @@
 // Text encodings of a state, for saving, sharing and typing by hand.
 //
-// X2 (written by encodeState): 44 letters A-Z in groups of 4, for example
-//   "KOBR OMQX DWGW SCPY DMHJ LJLN WVLK WBDH RYWZ QQIS MZBR".
-// Case, spaces, dashes and a leading "X2:" are ignored on input. It holds every position
+// Every code starts with a prefix that names its puzzle and format; a code without one is refused.
+//
+// X2 (the X-Cube's, for every position turns can reach): "X2:" and 44 letters A-Z in groups of 4, for example
+//   "X2:KOBR OMQX DWGW SCPY DMHJ LJLN WVLK WBDH RYWZ QQIS MZBR".
+// Case, spaces and dashes are ignored on input. It holds every position
 // that turns can reach, losslessly (look-alike twins and center spins included), and
 // nothing else. The letters are one base-26 number:
 //   value = mix(index) * CHECK_PRIME + CHECK_REMAINDER
@@ -19,7 +21,7 @@
 //
 // C2 (the 3x3x3's, for every position turns can reach): "C2:" and 24 letters in groups of 4,
 // made as X2 is from the index of the core alone.
-// The prefix may be left out. Its check prime is about 4.3 billion, with X2's guarantees
+// Its check prime is about 4.3 billion, with X2's guarantees
 // (6 neighboring letters, any swap).
 // A2 uses the same ranking and check prime as C2, with its own prefix and remainder.
 // C1 (the 3x3x3's, written only for positions turns can't reach): "C1:" and the same
@@ -27,7 +29,7 @@
 // A1 uses the same slot pairs.
 //
 import { matVec, NUM_ROT, ROTATIONS } from "./geometry.ts";
-import { CUBE3, PUZZLES, XCUBE, State, type PuzzleDef, type StateCodeFormat } from "./puzzle.ts";
+import { PUZZLES, State, type PuzzleDef, type StateCodeFormat } from "./puzzle.ts";
 
 // ---------------------------------------------------------------- slot pairs
 
@@ -173,19 +175,13 @@ function stateAt(index: bigint, puzzle: PuzzleDef): State {
 
 // ---------------------------------------------------------------- either format
 
-// Keep reading codes already saved without prefixes: 24 letters were C2, and
-// the original unprefixed format was X2.
-function legacyUnprefixedPuzzle(code: string): PuzzleDef {
-  return /^[A-Z]{24}$/.test(bare(code)) ? CUBE3 : XCUBE;
-}
-
 const prefixOf = (code: string) => code.slice(0, code.indexOf(":") + 1);
 
-/** The prefix identifies the puzzle, including for codes that fail validation. */
-export function stateCodePuzzle(code: string): PuzzleDef {
+/** The puzzle a code's prefix names, including for codes that fail validation; null if it names none. */
+export function stateCodePuzzle(code: string): PuzzleDef | null {
   const prefix = prefixOf(code.trim()).toUpperCase();
   return PUZZLES.find(({ stateCode }) => stateCode.index.prefix === prefix || stateCode.slots.prefix === prefix)
-    ?? legacyUnprefixedPuzzle(code);
+    ?? null;
 }
 
 /** Why a state can't be reached by turning, or null if it can. */
@@ -207,22 +203,18 @@ export function encodeState(st: State): string {
   } catch {
     return encodeSlots(st);
   }
-  const { prefix, omitPrefixOnWrite } = format.index;
-  return (omitPrefixOnWrite ? "" : prefix) + indexCodec(format).encode(rank);
+  return format.index.prefix + indexCodec(format).encode(rank);
 }
 
 /** Read a state code, checking its puzzle when one is expected. */
 export function decodeState(code: string, expectedPuzzle?: PuzzleDef): State {
   const c = code.trim();
   const puzzle = stateCodePuzzle(c);
+  if (!puzzle) throw new Error(`a state code starts with its puzzle, one of ${PUZZLES.map((p) => p.stateCode.index.prefix).join(" ")}`);
   if (expectedPuzzle && puzzle !== expectedPuzzle) throw new Error(`the state code is for ${puzzle.name}`);
-  const format = puzzle.stateCode;
   const prefix = prefixOf(c);
-  const upper = prefix.toUpperCase();
-  if ((format.slots.caseSensitivePrefix ? prefix : upper) === format.slots.prefix)
-    return decodeSlots(c.slice(prefix.length), puzzle);
-  if (prefix && upper !== format.index.prefix) throw new Error("not an X-Cube state code");
-  return stateAt(indexCodec(format).decode(c.slice(prefix.length)), puzzle);
+  const body = c.slice(prefix.length);
+  return prefix.toUpperCase() === puzzle.stateCode.slots.prefix ? decodeSlots(body, puzzle) : stateAt(indexCodec(puzzle.stateCode).decode(body), puzzle);
 }
 
 // ---------------------------------------------------------------- the index alone

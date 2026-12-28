@@ -79,7 +79,7 @@ const bowIn = (paths: StickerPath[]) =>
 
 // Out of shape; top to bottom, the first step is R2, which takes a white core edge from the
 // bottom of the right side to its top.
-const OWNER = "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL";
+const OWNER = "X2:QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL";
 
 test("guide paths: a path goes the short way around the puzzle, at an even speed", () => {
   const st = decodeState(OWNER);

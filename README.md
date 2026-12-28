@@ -185,7 +185,7 @@ The guide pauses after short positioning sequences and teaches each standard alg
 in its own step. On the X-Cube, longer shape and core corrections get checkpoints,
 and cycle steps explain their setup, 3-cycle and undo.
 3x3x3 state codes are 24 letters, written after `C2:` (solved is `C2:NKID DJIB PENZ YRJU
-IMTM WLXQ`); like the X-Cube's, a typo is refused rather than read as another position.
+IMTM WLXQ`); like the X-Cube's (44 letters after `X2:`), a typo is refused rather than read as another position.
 Loading a code selects its puzzle.
 
 Choose **Axis Cube** in the puzzle picker for the shape-changing puzzle with a tilted shell.
@@ -194,7 +194,7 @@ zoom button to return to the fitted view. The zoom ranges from half the normal s
 twice as large. Use the **Turn** buttons or turn field to move the pieces.
 Its turn letters use the 3x3x3's mechanism, with each layer named for its two-color center.
 Shuffle, Undo, playback and saved positions work as on the other puzzles. Axis Cube state
-codes use a required `A2:` prefix and 24 letters, and keep each center's orientation.
+codes are 24 letters after `A2:`, and keep each center's orientation.
 
 
 The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).

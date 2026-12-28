@@ -246,7 +246,7 @@ test("edit: once every sticker of a kind has a color, the counts say what an ext
 
 test("edit: each problem in a play-tester's edit names what a wrong spot should probably be", () => {
   // From the Lab's Copy debug info: one character per face, "." for none.
-  const st = decodeState("MBFV RRHB EEWZ YJGF IQHJ IJGI MRLQ JDLT DNOI PDYD AEZZ");
+  const st = decodeState("X2:MBFV RRHB EEWZ YJGF IQHJ IJGI MRLQ JDLT DNOI PDYD AEZZ");
   const colors = [...".G.W.R.Y.G...............B.....B..O........RW....OW.G........R.G...W.BO..G.W.R...W.........Y.....Y.BR..Y...O.Y.................B..Y..YR..G.Y......W.....Y....OW.G..YR..G...............R.Y.........BR............Y...Y...........RB......O................R...W..O..W.....Y.....W.....R.B...................Y..G.OW..B..B..RW.Y..G.OY.....W.........W..................W..........Y..................W......Y.....W.R.B.W.R..GO.G...Y.O.B.............B..OY.G....WO.....G...O.O.B..WO.G........."].map((c) => (c === "." ? undefined : c)) as (Color | undefined)[];
   assert.deepEqual(fitColors(st, colors).problems.map((p) => p.text), [
     "This piece's yellow sticker has the wrong color. Its yellow sticker should probably be red",
@@ -310,7 +310,7 @@ test("edit: a white or yellow sticker facing away from the core is told first", 
 test("edit: a white or yellow sticker facing away from the core, beside another of its color, is called the circled one", () => {
   // From a play-tester's edit: an extension edge in the down extension's back spot with
   // both stickers white. "Its white sticker" could have been either.
-  const st = decodeState("TGRG UQCB UYCK WHKG FGYC CXWP AIIE ZVZG HHHM QVNA TWUJ");
+  const st = decodeState("X2:TGRG UQCB UYCK WHKG FGYC CXWP AIIE ZVZG HHHM QVNA TWUJ");
   const paint = [...".O.Y.B.......O.YG..G...O.B.....B..R..GW..O.......GW.R........W.G.........O.Y.B...Y...W.......Y...O.YG..G...O...................G..R..GW..O..W....W......W....GW.R........WB............W.W.................B...Y.W...W.....Y.....YG....Y.O................R............W..Y.....Y.Y...R.G......W........R.....................R..Y.B...Y.....W.....Y..R..YG.B....O..................B...R.B.W..O..W.....Y.....W...B.W.R...................R..Y.BR..W..R..YG.B....OG.........O.B.W..OO.Y...B.W.R."].map((c) => (c === "." ? undefined : c)) as (Color | undefined)[];
   const spot = at(0, -2, -1); // Dx.B
   const p = fitColors(st, draftColors({ shape: st, removed: new Set(), added: new Set() }, paint)).problems.find((q) => q.slots.includes(spot))!;
@@ -752,7 +752,7 @@ test("edit: a hint offers only the fixes that fit the likeliest fix of every spo
   // From a play-tester's edit. Alone, each of these spots could be fixed four ways, each
   // recoloring all three stickers; counting every X-face corner together leaves one way,
   // recoloring one sticker, or two trading places.
-  const st = decodeState("LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF");
+  const st = decodeState("X2:LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF");
   const colors = [...".O.W.G.......R.WG..G...R.......O..Y........GY....OB.W........Y.O.........R.Y.G...Y...W.......Y...Y.OB..G...O.......Y...........B..R..YG..O.Y......W.......W........YR..B.......BR.W..........Y.....OY....Y.G...O.................WR......G................B............Y........G.....R.R...G..O..G.........G..W.YG..R........W..R.BY..............O..Y..GR.W....RW.....W.........Y.......O.Y..B..W.....R.....Y...O.Y.G.........................W..G..B..YR.............O...W.Y.W..OB.O...G.W.R."].map((c) => (c === "." ? undefined : c)) as (Color | undefined)[];
   const texts = fitColors(st, colors).problems.map((p) => p.text);
   assert.ok(texts.includes("No piece has yellow, blue, and red arranged this way. Its red sticker should probably be orange"), texts.join("\n"));
@@ -775,7 +775,7 @@ test("edit: one sticker's colors merge, up to three", () => {
 test("edit: a center's hint names only a color its kind of center can have", () => {
   // From a play-tester's edit: no center shows blue, but the core center painted red can
   // only be white or yellow, and the other core center is white.
-  const st = decodeState("ENXT MPGI RKFS LMAK NOZS GBQQ CXFR GDCZ LLFV QQCA IFKP");
+  const st = decodeState("X2:ENXT MPGI RKFS LMAK NOZS GBQQ CXFR GDCZ LLFV QQCA IFKP");
   const colors = [...".R.B.Y.O.G...R.BW........G.....O..Y..GW..O.OG....BO.Y....................Y.O.G...Y.....W.....Y...W.BO..B...O.Y.................R..B..YG..O..W...........Y....RW.B........WB............O.Y...R...................Y.........W.....YO............R....W..................Y..............G.W...R..B..Y.....O.W.W..B.RR..G........G..W.YO..............W..O..WB.O....BW...............W..................R..Y...Y.....B.Y.O.Y.G..R......W.B.O.......O..W..G..BR.......O.....R...W.O.Y..BB.B........."].map((c) => (c === "." ? undefined : c)) as (Color | undefined)[];
   const texts = fitColors(st, colors).problems.map((p) => p.text);
   assert.ok(texts.includes("This core center's sticker must be white or yellow, never red. This sticker should be yellow"), texts.join("\n"));
@@ -785,7 +785,7 @@ test("edit: a center's hint names only a color its kind of center can have", () 
 test("edit: several wrong centers are each given a different missing color", () => {
   // From a play-tester's edit: every extension center painted red. Three must change, to
   // the three colors no center shows, not all to the one opposite their red neighbors.
-  const st = decodeState("VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS");
+  const st = decodeState("X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS");
   const colors = [...".R.Y.G.B.R...O.YG..G...Y.R.....O..G..OW..B.GW....OW.G....................O.Y.B...Y.....Y.....W...O.YG..O...W...................B..O..OW..B..Y.....Y.....W....OW.G........................................G.R...W.....Y.....W.....YR......R................R...R..Y..W.....W.....W.....W.B.....................................R..Y.B...W.....Y.....W..R..YG.R....B..................R...G.G.W..R..Y.....Y.....Y...R.W.G...................R..Y.BB..O..O..YB.B....YR.....G...O.R.W..BO.Y...B.W.R."].map((c) => (c === "." ? undefined : c)) as (Color | undefined)[];
   assert.ok(fitColors(st, colors).problems.some((p) => p.text === "Four centers are red, but there can be only one like that. Three of these should be green, blue, and orange, one each"));
 });
@@ -806,7 +806,7 @@ test("edit: a core piece with two bare faces has its sticker where the shape hin
   // the face it will end up on was plastic that no color could be put on.
   const byName = (n: string) => [...Array(XCUBE.numSlots).keys()].find((t) => XCUBE.slotName(t) === n)!;
   const d: Draft = {
-    shape: decodeState("ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS"),
+    shape: decodeState("X2:ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS"),
     removed: new Set(["Bx.UL", "Bx.UR", "Fx.L", "Fx.DL", "Fx.D", "Fx.DR", "Fx.R"].map(byName)),
     added: new Set(["Ux.L", "Ux.BL", "Ux.B", "Ux.BR", "Ux.F", "Dx.F", "Dx.FR"].map(byName)),
   };

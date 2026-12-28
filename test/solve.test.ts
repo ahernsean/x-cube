@@ -273,7 +273,7 @@ test("solve: two outer edges traded alone are solved through the U parity step",
 
 test("solve: an outer step flips the puzzle over when the pieces it cycles are on the bottom", () => {
   // Shape and core done; the first corners to cycle are three yellow X-face corners.
-  const st = decodeState("GAQB MAQZ OPMU ADTJ BUGX BTTM REMC BKDW RYUV XEPY LUSB");
+  const st = decodeState("X2:GAQB MAQZ OPMU ADTJ BUGX BTTM REMC BKDW RYUV XEPY LUSB");
   for (const mode of ["kinds", "layers"] as Mode[]) {
     const steps = solveSteps(st, mode);
     assert.ok(isSolved(play(st, steps, mode)), mode);
@@ -296,7 +296,7 @@ test("solve: an outer step flips the puzzle over when the pieces it cycles are o
 
 test("solve: a layer core step flips the puzzle over for yellow core pieces on the bottom, and the next goes on yellow up", () => {
   // Layer by layer, at the yellow core corners, all four of them still to place.
-  const st = decodeState("GWSV OIRU LSII FXSG YHCO UAHZ SCBW RRHP LSSB IWGO GTNA");
+  const st = decodeState("X2:GWSV OIRU LSII FXSG YHCO UAHZ SCBW RRHP LSSB IWGO GTNA");
   const flip = nextStep(st, "layers")!;
   assert.equal(flip.stage, "regrip");
   assert.ok(flip.alg.startsWith("x2"), `it flips the puzzle over, in a step of its own (${flip.alg})`);

@@ -232,13 +232,11 @@ export interface StateCodeFormat {
     letters: number;
     checkPrime: bigint;
     checkRemainder: bigint;
-    omitPrefixOnWrite?: boolean;
   };
   slots: {
     prefix: string;
     allowEmpty?: boolean;
     allowOrientationMismatch?: boolean;
-    caseSensitivePrefix?: boolean;
     legacyCrc32?: boolean;
   };
 }
@@ -656,10 +654,9 @@ export const XCUBE: PuzzleDef<XCubeKind> = {
   turnButtons: ["U", "D", "F", "B", "L", "R", "f", "b", "l", "r", "u", "d", "M", "E", "S", "x", "y", "z"],
   stateCode: {
     ranking: xCubeRanking,
-    // Keep the unprefixed form already used for saved X2 codes.
-    index: { prefix: "X2:", letters: 44, checkPrime: 3046917721n, checkRemainder: 1n, omitPrefixOnWrite: true },
+    index: { prefix: "X2:", letters: 44, checkPrime: 3046917721n, checkRemainder: 1n },
     // X1 holds empty spots and editor positions with pieces in arbitrary spots and orientations.
-    slots: { prefix: "X1:", allowEmpty: true, allowOrientationMismatch: true, caseSensitivePrefix: true },
+    slots: { prefix: "X1:", allowEmpty: true, allowOrientationMismatch: true },
   },
 };
 

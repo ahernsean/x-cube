@@ -28,11 +28,11 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
   }> = {
     xcube: {
       turns: [
-        ["", "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS"],
-        ["R U R' F2", "GOGH WWGS KTBN NLRH NWGG CDIM QFGF VZPW ITPZ YOGT DYOE"],
-        ["x M E' S2 z'", "QNDS FFFK IUEK LHDN KMNN NQFK QHXY WEQJ JLIV EPLW UFVA"],
-        ["F f R U r", "ZOYH ERHU EHVY LJWP MWZV NNDJ PTTZ JJHS ATTM MPNX JUUG"],
-        ["M E M' U2 M E' M' U2", "ZWVQ APHX XMRW HWIW LUDH ZNKZ LFJK IHIB WLGG TFYZ POYB"],
+        ["", "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS"],
+        ["R U R' F2", "X2:GOGH WWGS KTBN NLRH NWGG CDIM QFGF VZPW ITPZ YOGT DYOE"],
+        ["x M E' S2 z'", "X2:QNDS FFFK IUEK LHDN KMNN NQFK QHXY WEQJ JLIV EPLW UFVA"],
+        ["F f R U r", "X2:ZOYH ERHU EHVY LJWP MWZV NNDJ PTTZ JJHS ATTM MPNX JUUG"],
+        ["M E M' U2 M E' M' U2", "X2:ZWVQ APHX XMRW HWIW LUDH ZNKZ LFJK IHIB WLGG TFYZ POYB"],
       ],
       slotDraft: {
         point: [1, 1, 1],
@@ -123,13 +123,16 @@ const randomIndex = (rand: () => number) => {
   for (let k = 0; k < 6; k++) r = (r << 32n) | BigInt(pick(rand, 2 ** 32));
   return r % X2_POSITIONS;
 };
-const letters = (code: string) => code.replace(/ /g, "");
+/** An X2 code's 44 letters alone. */
+const letters = (code: string) => code.replace(/^X2:| /g, "");
 const withLetter = (code: string, i: number, ch: string) => code.slice(0, i) + ch + code.slice(i + 1);
+/** Whether the check refuses these letters as a typo, or their number. */
 const refused = (code: string) => {
   try {
-    decodeState(code);
+    decodeState("X2:" + code);
     return false;
-  } catch {
+  } catch (e) {
+    assert.match((e as Error).message, /typo|has 44 letters/);
     return true;
   }
 };
@@ -139,7 +142,7 @@ test("state codes: X2 is 44 letters in groups of 4, and every scrambled position
   for (let i = 0; i < 150; i++) {
     const st = scrambled(rand, 1 + pick(rand, 300));
     const code = encodeState(st);
-    assert.match(code, /^[A-Z]{4}( [A-Z]{4}){10}$/);
+    assert.match(code, /^X2:[A-Z]{4}( [A-Z]{4}){10}$/);
     assert.ok(decodeState(code).equals(st), code);
   }
 });
@@ -334,16 +337,31 @@ test("state codes: the X2 check refuses typos", () => {
   assert.ok(refused(code.slice(1)) && refused(code + "A"), "a missing or extra letter");
 });
 
-test("state codes: X2 input ignores case, spaces, dashes and an X2: prefix; other errors say what is wrong", () => {
+test("state codes: X2 input ignores case, spaces and dashes; other errors say what is wrong", () => {
   const st = after("F f U R");
   const code = encodeState(st);
-  for (const form of [code.toLowerCase(), letters(code), code.replace(/ /g, "-"), "X2: " + code, `\n  ${code}  \n`])
+  for (const form of [code.toLowerCase(), "X2:" + letters(code), code.replace(/ /g, "-"), code.replace("X2:", "x2: "), `\n  ${code}  \n`])
     assert.ok(decodeState(form).equals(st), form);
   assert.throws(() => decodeState(code.slice(0, -1)), /has 44 letters, this has 43/);
-  assert.throws(() => decodeState(withLetter(code, 0, "1")), /"1" is not a letter/);
-  const wrong = withLetter(code, 0, code[0] === "A" ? "B" : "A");
+  assert.throws(() => decodeState(withLetter(code, 3, "1")), /"1" is not a letter/);
+  const wrong = withLetter(code, 3, code[3] === "A" ? "B" : "A");
   assert.throws(() => decodeState(wrong), /typo/);
-  assert.throws(() => decodeState("Y1:" + code), /not an X-Cube state code/);
+  assert.throws(() => decodeState("Y1:" + code.slice(3)), /starts with its puzzle, one of X2: C2: A2:/);
+});
+
+test("state codes: every puzzle's codes start with its prefix, and a code without one is refused", () => {
+  for (const puzzle of PUZZLES) {
+    const solved = State.solved(puzzle);
+    const { index, slots } = puzzle.stateCode;
+    for (const [code, prefix] of [[encodeState(solved), index.prefix], [encodeSlots(solved), slots.prefix]]) {
+      assert.ok(code.startsWith(prefix), code);
+      assert.ok(decodeState(prefix.toLowerCase() + code.slice(prefix.length)).equals(solved), "the prefix in lowercase");
+      const bare = code.slice(prefix.length);
+      assert.equal(stateCodePuzzle(bare), null, bare);
+      assert.throws(() => decodeState(bare), /starts with its puzzle/, bare);
+      assert.throws(() => decodeState(bare, puzzle), /starts with its puzzle/, "even where the puzzle is known");
+    }
+  }
 });
 
 test("state codes: X1 codes still read, and convert to X2 when turns can reach them", () => {

@@ -145,7 +145,7 @@ test("cube3: C2 codes keep slots and orientations after face, slice and wide tur
   const code = encodeState(state);
   assert.match(code, /^C2:(?:[A-Z]{4} ){5}[A-Z]{4}$/);
   assert.equal(encodeState(solved), "C2:NKID DJIB PENZ YRJU IMTM WLXQ");
-  for (const typed of [code, `  c2:${code.slice(3).toLowerCase()}  `, code.slice(3).replace(/ /g, "-"), code.slice(3).replace(/ /g, "")]) {
+  for (const typed of [code, `  c2:${code.slice(3).toLowerCase()}  `, code.replace(/ /g, "-"), code.replace(/ /g, "")]) {
     const decoded = decodeState(typed);
     assert.equal(decoded.puzzle, CUBE3, typed);
     assert.ok(decoded.equals(state), typed);
@@ -183,11 +183,11 @@ test("cube3: the C2 check refuses one wrong letter and any swap", () => {
   for (let i = 0; i < 24; i++)
     for (let c = 65; c < 91; c++) {
       const ch = String.fromCharCode(c);
-      if (ch !== code[i]) assert.throws(() => decodeState(at(code, i, ch)), /typo/, `one wrong letter at ${i}`);
+      if (ch !== code[i]) assert.throws(() => decodeState("C2:" + at(code, i, ch)), /typo/, `one wrong letter at ${i}`);
     }
   for (let i = 0; i < 24; i++)
     for (let j = i + 1; j < 24; j++)
-      if (code[i] !== code[j]) assert.throws(() => decodeState(at(at(code, i, code[j]), j, code[i])), /typo/, `swap of ${i} and ${j}`);
+      if (code[i] !== code[j]) assert.throws(() => decodeState("C2:" + at(at(code, i, code[j]), j, code[i])), /typo/, `swap of ${i} and ${j}`);
 });
 
 test("cube3: positions turns can't reach are written as C1, slot by slot, and read back", () => {
