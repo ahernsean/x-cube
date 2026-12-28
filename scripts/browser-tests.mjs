@@ -1087,6 +1087,31 @@ labTest("timing: while the audit runs, the copy kept on the device for a reload 
   check(after?.base === before.base && after?.turns === "R U F", `after it, the position is kept as before (${after?.base}, ${after?.turns})`);
 }, { context: { viewport: { width: 390, height: 844 } } });
 
+labTest("timing: the audit draws at the 3D view's default height, and puts a dragged height back", async ({ page, probe, check, settle }) => {
+  const height = () => page.$eval("#scene", (e) => e.clientHeight);
+  const usual = await height();
+  const drag = async (by) => {
+    const grip = await page.locator("#scene-size").boundingBox();
+    const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x, y + by, { steps: 4 }); await page.mouse.up();
+  };
+  const kept = () => page.evaluate(() => localStorage.getItem("xcube-lab-scene-height"));
+  await drag(120);
+  await settle();
+  const dragged = await height(), keptBefore = await kept();
+  check(Math.abs(dragged - usual - 120) < 2, `the view is dragged taller (${usual} to ${dragged})`);
+  await page.evaluate(() => { window.__audit = window.xcubeProbe.runTimingAudit(["cube3"]); });
+  await page.waitForFunction(() => /^Timing \d/.test(document.querySelector("#audit-status").textContent));
+  await drag(60);
+  check(await height() === usual && await kept() === keptBefore, `while it runs the view has its default height, which a drag doesn't change, and the dragged one stays on the device (${await height()}, ${await kept()})`);
+  await page.evaluate(() => window.__audit);
+  const { view } = (await probe("timingAudit")).puzzles[0];
+  check(view.height === usual, `it timed the view at its default height (${view.height})`);
+  await settle();
+  check(await height() === dragged && await kept() === keptBefore, `the dragged height is back after it (${await height()}, ${await kept()})`);
+});
+
 labTest("timing: the audit scrambles each puzzle with its own turns, the Pyraminx included", async ({ page, probe, check }) => {
   await probe("runTimingAudit", ["pyraminx"]);
   const audit = await probe("timingAudit");
@@ -5652,6 +5677,7 @@ labTest("info: the help says what taps and drags do in each mode, and Copy debug
     /Swipe on the puzzle to turn a layer/.test(plain) && !/During a solve step/.test(plain) && /During a solve step/.test(solve) && /Editing the puzzle\. Tap a sticker to give it the picked color/.test(paint) && !/Swipe on the puzzle/.test(paint) && /Tap a piece to remove it, or tap a gray box to add one/.test(shape),
     `the help follows the mode (${[plain, solve, paint, shape].map((t) => t.slice(0, 40)).join(" | ")})`,
   );
+  check([plain, solve].every((t) => /Double tap the grip to reset it back to the default/.test(t)), "the help says how to put back the 3D view's height");
   check(/circled has a purple ring around it/.test(paint) && !/white ring/.test(paint), "the editing help gives the circling ring's color, purple");
   // An edit whose shape isn't valid, copied and put back.
   const at = await probe("sticker", "Fx.U", "F");

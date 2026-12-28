@@ -1490,6 +1490,8 @@ function setupSceneResize() {
   let lastTap = 0;
   grip.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    // The timing audit draws at the default height throughout.
+    if (auditing) return;
     try {
       grip.setPointerCapture(e.pointerId);
     } catch {
@@ -1934,8 +1936,9 @@ function puzzleIsMoving() {
 /**
  * The Debug panel's timing audit (timing-audit.ts says what it measures): run on a phone or
  * a tablet, it times the drawing there, for a developer to read from its Copy results. Each
- * puzzle is timed from the same position, view and zoom on every device; afterwards the
- * puzzle, its position and turns, the view, the switches, the resolution and the turn speed
+ * puzzle is timed from the same position, view and zoom on every device, with the 3D view at
+ * the layout's own height, so audits on one device can be compared; afterwards the puzzle, its
+ * position and turns, the view and its height, the switches, the resolution and the turn speed
  * are put back as they were.
  */
 let lastAudit: TimingAudit | null = null;
@@ -2161,6 +2164,8 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   })) as Record<string, boolean>;
   const fasterMotionWas = fasterMotion.value, speedWas = speedMs, variantWas = puzzleReflections.currentVariant;
   const motionHeldWas = reflectionMotionHeld;
+  // The height kept on the device stays, for a reload while it runs.
+  const heightWas = sceneHeightWanted, scrollWas = window.scrollY;
   // What to put back: the position, turns and view as debug info has them, the other
   // puzzles' positions, and the start's label (debug info has no label).
   const was = debugInfo(), sessionsWas = new Map(puzzleSessions), labelWas = app.baseLabel;
@@ -2188,6 +2193,7 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
   };
   let failed: unknown = null;
   try {
+    if (heightWas != null) setSceneHeight(null);
     speedMs = plan.ms;
     for (const puzzle of plan.puzzles) {
       const position = State.solved(puzzle);
@@ -2283,6 +2289,10 @@ async function runTimingAudit(plan: AuditPlan = AUDIT_PLAN) {
     puzzleReflections.setVariant(variantWas);
     holdReflectionMotion(motionHeldWas);
     atRatio(full);
+    if (heightWas != null) {
+      setSceneHeight(heightWas);
+      window.scrollTo({ top: scrollWas, behavior: "auto" });
+    }
     for (const [id, on] of Object.entries(effects)) setAuditSwitch(id, on);
     speedMs = speedWas;
     setTunable("debug.fasterMotion", fasterMotionWas);
@@ -4755,7 +4765,8 @@ function infoHelp(): string[] {
   const labels = P.landmarkColors === "two-color"
     ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun}. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
-  const controls = P.edgeLabels ? [gestures, labels] : [gestures];
+  const height = "Drag the grip on the bottom edge of the 3D view to change its height. Double tap the grip to reset it back to the default.";
+  const controls = P.edgeLabels ? [gestures, labels, height] : [gestures, height];
   if (!solving) return controls;
   return [
     ...controls,
