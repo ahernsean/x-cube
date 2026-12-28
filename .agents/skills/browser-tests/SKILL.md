@@ -39,6 +39,7 @@ not a screenshot.
 - Name it `<topic>: <what it checks>`, with the topic its area shares.
 - `labTest` opens the Lab in its own browser context, so the test sets up everything it
   needs and can run alone.
+- A test that reloads the page passes `url: hostedUrl`; a file URL can lose what was just stored.
 - The page asks for reduced motion, so turns and the view turning take no time. A test that
   checks something while it moves (a turn part-way, a flying piece, a pause) passes
   `motion: true`.

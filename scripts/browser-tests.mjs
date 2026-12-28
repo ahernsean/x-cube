@@ -47,7 +47,8 @@ if (!["chromium", "webkit"].includes(engine)) throw new Error(`unknown BROWSER "
 const here = dirname(fileURLToPath(import.meta.url));
 const pageUrl = pathToFileURL(resolve(here, "../dist/x-cube-lab.html")).href;
 const standaloneUrl = pathToFileURL(resolve(here, "../dist/index.html")).href;
-// Storage across reloads needs a stable origin because file URLs have browser-specific storage.
+// A test that reloads the page opens this one: at a file URL, what the page stored just before
+// a reload is sometimes missing after it.
 const hostedUrl = "https://x-cube.test/";
 
 // Coverage, Chromium only: with COVERAGE_DIR set, V8 records which code each page ran,
@@ -468,7 +469,7 @@ labTest("appearance: Light, Dark and Auto set the page's colors, and the choice 
   check(await bg() === dark, "Auto follows a change in the device's setting");
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
   check(scrollWidth <= clientWidth, `the page does not scroll sideways (${scrollWidth} > ${clientWidth})`);
-});
+}, { url: hostedUrl });
 
 labTest(
   "layout: panels and messages open over the page without moving it",
@@ -684,7 +685,7 @@ labTest(
     const reloaded = await state();
     check(reloaded.sel === "algs" && reloaded.inView === "algs", `the panel shown is kept after a reload (${JSON.stringify(reloaded)})`);
   },
-  { expand: false },
+  { url: hostedUrl, expand: false },
 );
 
 labTest(
@@ -1037,7 +1038,7 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(sel === "debug", `its tab, selected, is the one shown after a reload, as any panel's is (${sel})`);
   check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "a value is not kept: the Lab opens at the defaults");
   check(!(await page.evaluate(() => "tuning" in JSON.parse(window.xcubeProbe.debugInfo()))), "with nothing changed, debug info has no tuning");
-});
+}, { url: hostedUrl });
 
 labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a menu, each reset by a tap", async ({ page, check, probe }) => {
   await probe("declareTunable", "test.switch", { label: "A switch", group: "Kinds", help: "A test setting.", default: true });
@@ -1372,7 +1373,7 @@ labTest("view: dragging the grip under the 3D view changes its height, kept on t
   await page.mouse.dblclick(g.x + g.width / 2, g.y + g.height / 2);
   await settle();
   check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
-}, { context: { viewport: { width: 390, height: 844 } } });
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 } } });
 
 labTest("view: a 3D view dragged tall lets the page scroll to the controls under it, even from a panel, and fits the screen again when it turns", async ({ page, check, settle }) => {
   const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
@@ -1823,7 +1824,7 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   await page.click("#last");
   await settle();
   check(await page.locator("#status").getAttribute("data-solved") === "true", "playing the built-in Sune solves the example");
-});
+}, { url: hostedUrl });
 
 /** Next step during a solve, or a failure that says why it stayed grayed out (the cursor against the turns, the step's line, whether the Lab is idle). */
 async function nextStepOrSay(page) {
@@ -2382,7 +2383,7 @@ labTest("busy: Shadows and Gloss show the notice before drawing the new variant"
     check(notice === `Updating ${id}…`, `${id}: the notice is up before drawing`);
     await page.waitForFunction(() => document.getElementById("busy").hidden);
   }
-});
+}, { url: hostedUrl });
 
 labTest("busy: enabling Shading after loading with it off gives the first draw a notice", async ({ page, check, flip }) => {
   await page.waitForFunction(() => document.getElementById("busy").hidden);
@@ -4644,7 +4645,7 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   check(await glow.isChecked() && !(await savedGlow()), "turning on glow in the edit keeps the saved off setting");
   await page.click("#edit-cancel");
   check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && !(await savedGlow()), "Cancel restores the saved off setting");
-});
+}, { url: hostedUrl });
 
 labTest("edit: Next spot stays near the last piece and rotates slowly when it needs another view", async ({ page, check, probe, settle }) => {
   const puzzle = AXIS_CUBE;
@@ -4778,7 +4779,7 @@ labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async 
   check((await probe("state")) !== solved && await page.locator("#base-label").innerText() === "Edited", "Done makes the edited colors the start");
   await page.click("#edit-start");
   check(JSON.parse(await probe("debugInfo")).edit.colors === target, "the applied position shows the requested colors");
-});
+}, { url: hostedUrl });
 
 labTest("color editing: 3x3x3 correction hints highlight pieces and Show reveals the circled sticker", async ({ page, check, probe, settle, gesture }) => {
   await page.selectOption("#puzzle-picker", "cube3");
@@ -5126,7 +5127,7 @@ labTest("info: debug info records the last taps, and those from before a reload"
   const before = after.earlierTaps?.taps ?? [];
   check(before.filter((t) => t.e === "click" && t.on.endsWith("#info-btn")).map((t) => t.info).join() === "true,false",
     `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
-});
+}, { url: hostedUrl });
 
 labTest("info: debug info put back gives the same debug info, on every puzzle", async ({ page, check, probe, settle, play }) => {
   // Debug info is a restart dump: copied (A), put back, and copied again (B), A equals B, but
@@ -5228,7 +5229,7 @@ labTest("info: debug info put back gives the same debug info, on every puzzle", 
   await page.click("#placement-next");
   await page.locator("#placement-list [data-piece]").first().click();
   await roundTrip("an Axis Cube edit");
-});
+}, { url: hostedUrl });
 
 labTest("info: Paste debug info puts back an edit that isn't valid", async ({ page, check, probe, settle, gesture }) => {
   // An edit whose shape isn't valid has no state code; its debug info is the way back to it.
@@ -6592,7 +6593,7 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
   await settle();
   await page.click("#guide-colors");
   check(!(await page.$eval("#guide-colors", (b) => b.classList.contains("sel"))), "a second tap turns it off");
-});
+}, { url: hostedUrl });
 
 async function checkLostLandmarkNoun(probe, text) {
   assert.match(text, /\bcenter\b/);
@@ -7368,7 +7369,7 @@ labTest("session: after a reload the Lab offers to pick up where it left off, so
   await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
   check(await page.$eval("#resume", (e) => e.hidden), "with nothing worth keeping (solved, no turns), a reload offers nothing");
-});
+}, { url: hostedUrl });
 
 labTest(
   "session: a republish during a solve goes on from the same step, and an older page's handover offers the kept copy",
@@ -7410,6 +7411,7 @@ labTest(
     },
   },
 );
+    url: hostedUrl,
 
 labTest("session: a reload picks up a 3x3x3 solve, and an Axis Cube solve, Lost? and edit", async ({ page, check, probe, settle, play }) => {
   // The restart dump holds each puzzle's own state codes, solve answers, interview and edit.
@@ -7501,7 +7503,7 @@ labTest("session: an edit is kept on the device as it changes, not only when the
   await page.waitForTimeout(1800);
   const tool = (await saved())?.tool;
   check(!!opened && tool === "Y", `opening Edit puzzle and picking a color are each saved a moment later (${JSON.stringify({ opened: !!opened, tool })})`);
-});
+}, { url: hostedUrl });
 
 labTest("lost: a slip, then two more while putting it right, is still found (two stacked mistakes)", async ({ page, check, probe, settle }) => {
   // A play-tester's solve: a slip in step 13, found; then, following the Back on track step, two more.
