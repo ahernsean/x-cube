@@ -1,6 +1,6 @@
 // Shared draft state and helpers for the color and shape editors.
-import { DIRS, NUM_ROT } from "./geometry.ts";
-import { XCUBE, type State } from "./puzzle.ts";
+import { NUM_ROT } from "./geometry.ts";
+import type { State } from "./puzzle.ts";
 import type { Problem } from "./edit.ts";
 
 export const UNPAINTED = "?";
@@ -27,15 +27,7 @@ export interface Draft {
 /** Whether slot s is filled in the draft's shape. */
 export const draftFilled = (d: Draft, s: number) => (d.shape.occ[s] >= 0 && !d.removed.has(s)) || d.added.has(s);
 
-/** Direction pointing away from the core for an outer (extension) slot, or -1. */
-export function outwardDir(s: number): number {
-  const p = XCUBE.slotPos[s];
-  const axis = p.findIndex((c) => Math.abs(c) === 2);
-  return axis < 0 ? -1 : axis * 2 + (p[axis] > 0 ? 0 : 1);
-}
-
 export const ALL_ROTS = [...Array(NUM_ROT).keys()];
-export const CENTER_SLOTS = DIRS.map((d) => XCUBE.slotAt(d));
 export const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 export const problem = (text: string, slots: number[]): Problem => ({ text, slots });

@@ -41,6 +41,8 @@ description: Where each part of the code lives and what it does, module by modul
 - `src/core/edit.ts`: the Lab's editor: fitting sticker colors to real pieces
   (`fitColors`) for the X-Cube and 3x3x3, and checking the Axis Cube's chosen pieces
   and orientations (`fitPlacements`).
+- `src/core/edit-xcube.ts`: the X-Cube's own rules for painted colors: the outward-color rule and
+  which colors turns can reach.
 - `src/core/edit-shape.ts`: the X-Cube shape editor (`draftTap` and the other shape draft functions).
 - `src/core/edit-common.ts`: draft state and helpers shared by the color and shape editors.
 - `src/core/edit-reachability.ts` computes the joint permutation parities and orientation

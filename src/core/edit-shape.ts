@@ -2,9 +2,18 @@
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { XCUBE, State, type Color } from "./puzzle.ts";
 import { gridOf } from "./grid.ts";
-import { UNPAINTED, outwardDir, cap, problem, numberWord, ALL_ROTS, CENTER_SLOTS, draftFilled, type Draft } from "./edit-common.ts";
+import { UNPAINTED, cap, problem, numberWord, ALL_ROTS, draftFilled, type Draft } from "./edit-common.ts";
 import type { FaceColors, Problem } from "./edit.ts";
 
+/** Direction pointing away from the core for an outer (extension) slot, or -1. */
+export function outwardDir(s: number): number {
+  const p = XCUBE.slotPos[s];
+  const axis = p.findIndex((c) => Math.abs(c) === 2);
+  return axis < 0 ? -1 : axis * 2 + (p[axis] > 0 ? 0 : 1);
+}
+
+/** The core center slot in each direction. */
+export const CENTER_SLOTS = DIRS.map((d) => XCUBE.slotAt(d));
 
 // ---------------------------------------------------------------- shape editing
 //

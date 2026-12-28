@@ -207,7 +207,7 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   be reached by turning, and Done gives that position (X2 on the X-Cube, C2 on the 3x3x3).
   On the X-Cube, many positions show the same paint because look-alike core pieces can trade
   places and core double edges are never seen. Those choices absorb every swap and flip
-  parity (the argument is at the top of `src/core/edit.ts`, and `test/edit.test.ts` samples it).
+  parity (the argument is at the top of `src/core/edit-xcube.ts`, and `test/edit.test.ts` samples it).
   So two outer pieces
   painted as each other are valid, and beyond the problems above the paint can be
   unreachable in only one way: the center colors arranged as no turns arrange them, either
