@@ -1,6 +1,7 @@
 // The Pyraminx layer method. The vertex pieces determine a
 // fixed frame even when the whole puzzle has been turned in the person's hands.
 import { formatAlg, parseAlg } from "./notation.ts";
+import { isSolved } from "./analyze.ts";
 import { NUM_ROT, ROT_MUL } from "./geometry.ts";
 import { COLOR_NAME, applyTurns, rotationOf, type State, type Turn } from "./puzzle.ts";
 import { PYRAMINX_ALGORITHMS, PYRAMINX_INSERTIONS } from "./algorithms.ts";
@@ -31,6 +32,7 @@ function position(st: State) {
 export function pyraminxEarlyStep(st: State): SolveStep | null {
   const { P, frame, appearance } = position(st);
   const names = ["U", "B", "L", "R"];
+  const places = ["top", "back", "front-left", "front-right"];
   for (const phase of ["tip", "axial"] as const) {
     for (let slot = 0; slot < 4; slot++) {
       const pieceSlot = slot + (phase === "axial" ? 4 : 0);
@@ -46,7 +48,7 @@ export function pyraminxEarlyStep(st: State): SolveStep | null {
         const tip = st.occ[slot];
         const changes = describeChanges(st, after, st.occ.keys(), (piece) => piece === id || (phase === "axial" && piece === tip), () => true);
         return { stage: phase === "tip" ? "pyraminxTips" : "pyraminxCenters", label: phase === "tip" ? "Tips" : "Centers",
-          goal: phase === "tip" ? "Turn the tip to match the vertex below it" : "Turn the vertex to match the faces around it",
+          goal: phase === "tip" ? `Turn the ${places[slot]} tip to match the vertex below it` : `Turn the ${places[slot]} vertex to match the faces around it`,
           ...(phase === "tip" ? { referencePieces: [st.occ[slot + 4]] } : {}),
           alg: formatAlg(turns, P), turns, ...changes, regrip: "", parts: [{ name: "turns", turns: turns.length }] };
       }
@@ -128,18 +130,34 @@ export const pyraminxMethod: SolveMethod = {
   },
   *operations(st) {
     yield () => {
-      const find = (position: State) => pyraminxEarlyStep(position) ?? pyraminxFirstLayerStep(position) ?? pyraminxLastLayerStep(position);
-      const step = find(st);
-      if (!step || !step.turns.some((turn) => st.puzzle.moves[turn.def].name === "B")) return step;
+      const early = pyraminxEarlyStep(st);
+      if (early) return early;
+      if (isSolved(st)) return null;
       const cost = (turns: readonly Turn[]) => turns.reduce((sum, turn) => sum + EASE[st.puzzle.moves[turn.def].name], 0);
+      // Work the first and last layers with yellow on the bottom, as the
+      // algorithm instructions describe. This remains true when replanning.
+      if (!st.puzzle.landmark(st, 0)?.colors.includes("Y")) {
+        const holds = st.puzzle.symmetryTurns.filter(({ turns }) => {
+          const held = st.clone();
+          applyTurns(held, turns);
+          return held.puzzle.landmark(held, 0)?.colors.includes("Y");
+        });
+        holds.sort((a, b) => cost(a.turns) - cost(b.turns));
+        if (!holds.length) throw new Error("Could not hold yellow on the bottom");
+        return { grip: [...holds[0].turns] };
+      }
+      const find = (state: State) => pyraminxFirstLayerStep(state) ?? pyraminxLastLayerStep(state);
+      const step = find(st);
+      if (!step || step.turns.length <= 1 || !step.turns.some((turn) => st.puzzle.moves[turn.def].name === "B")) return step;
       let best = cost(step.turns), selected: typeof step.turns | undefined;
-      for (const { turns } of st.puzzle.symmetryTurns) {
-        if (!turns.length) continue;
+      for (const alg of ["Uv", "Uv'"]) {
+        const turns = parseAlg(alg, st.puzzle);
         const held = st.clone();
         applyTurns(held, turns);
         const next = find(held);
-        if (next && cost(turns) + cost(next.turns) < best) {
-          best = cost(turns) + cost(next.turns);
+        const effort = next ? cost(turns) + 8 + cost(next.turns) : Infinity;
+        if (effort < best) {
+          best = effort;
           selected = [...turns];
         }
       }
