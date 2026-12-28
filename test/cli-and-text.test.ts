@@ -60,7 +60,7 @@ test("cli: status identifies the shape and whether it is present", () => {
 });
 
 test("cli: outer turn availability includes filled and total slots", () => {
-  const status = JSON.parse(xc("show", "R").out).status;
+  const status = JSON.parse(xc("show", "R", "--puzzle", "xcube").out).status;
   assert.deepEqual(status.outerTurns, {
     r: { pieces: 9, of: 9, allowed: true }, l: { pieces: 9, of: 9, allowed: true },
     u: { pieces: 3, of: 9, allowed: false }, d: { pieces: 3, of: 9, allowed: false },
@@ -70,22 +70,24 @@ test("cli: outer turn availability includes filled and total slots", () => {
 });
 
 test("cli: cycles, notation, steps, order and solve", () => {
-  const show = JSON.parse(xc("show", "R' S' R b R' S R b'").out);
+  const show = JSON.parse(xc("show", "R' S' R b R' S R b'", "--puzzle", "xcube").out);
   assert.equal(show.moved.length, 3); assert.equal(show.cycles.length, 1);
-  assert.equal(JSON.parse(xc("effect", "[R' F' R, b]").out).moved.length, 3);
+  assert.equal(JSON.parse(xc("effect", "[R' F' R, b]", "--puzzle", "xcube").out).moved.length, 3);
   assert.equal(JSON.parse(xc("show", "Rw U2", "--puzzle", "cube3").out).alg, "Rw U2");
   assert.equal(JSON.parse(xc("order", "R U", "--puzzle", "cube3").out).repetitions, 105);
-  const steps = JSON.parse(xc("steps", "R f U").out).steps;
+  const steps = JSON.parse(xc("steps", "R f U", "--puzzle", "xcube").out).steps;
   assert.equal(steps.length, 2); assert.equal(steps[1].ok, false);
   assert.match(steps[1].error, /^turn 2 \(f\): .*6\/9/);
-  for (const puzzle of PUZZLES) assert.ok(JSON.parse(xc("solve", "R", "--puzzle", puzzle.id).out).steps.length);
-  assert.equal(JSON.parse(xc("solve", "").out).solved, true);
+  for (const puzzle of PUZZLES) {
+    assert.ok(JSON.parse(xc("solve", "R", "--puzzle", puzzle.id).out).steps.length);
+    assert.equal(JSON.parse(xc("solve", "", "--puzzle", puzzle.id).out).solved, true, puzzle.name);
+  }
 });
 
 test("cli: codes select puzzles and invalid inputs fail on stdout", () => {
   const code = JSON.parse(xc("encode", "Rw E2", "--puzzle", "cube3").out).code;
   assert.equal(JSON.parse(xc("show", "2Uw", "--state", code).out).puzzle, "cube3");
-  for (const args of [["show", "R", "--puzzle", "bad"], ["show", "bad"], ["show", "R", "--state", code, "--puzzle", "axis"], ["show", "U", "--from", "R f"]]) {
+  for (const args of [["show", "R", "--puzzle", "bad"], ["show", "bad"], ["show", "R", "--state", code, "--puzzle", "axis"], ["show", "U", "--from", "R f", "--puzzle", "xcube"]]) {
     const r = xc(...args); assert.equal(r.status, 1); assert.equal(r.err, ""); assert.equal(JSON.parse(r.out).ok, false);
   }
 });

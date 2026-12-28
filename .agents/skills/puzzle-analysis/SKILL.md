@@ -7,8 +7,8 @@ Run from the repository root. Commands return one JSON object: `ok`, `command`, 
 
 ```sh
 node src/cli/xc.ts show "R U"
-node src/cli/xc.ts steps "R f U"
-node src/cli/xc.ts effect "[R' F' R, b]"
+node src/cli/xc.ts steps "R f U" --puzzle xcube
+node src/cli/xc.ts effect "[R' F' R, b]" --puzzle xcube
 node src/cli/xc.ts order "R U" --puzzle cube3
 node src/cli/xc.ts encode "Rw U" --puzzle cube3
 node src/cli/xc.ts solve "R" --puzzle axis

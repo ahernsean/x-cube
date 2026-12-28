@@ -137,7 +137,10 @@ const labContext = () =>
 // the view turning and the guide's flying pieces take no time, which roughly halves the
 // run. A test that checks something while it moves (a turn part-way, a flying piece, a
 // pause) sets `motion: true`.
-async function openLab({ url = pageUrl, context: contextOptions = labContext(), expand = true, initScript, motion = false, ready = () => window.xcubeProbe?.idle() } = {}) {
+//
+// The Lab opens on `puzzle` (an id), as if it had been picked on an earlier visit, so no test
+// depends on which puzzle a first visit opens on. A test of that first visit sets `puzzle: null`.
+async function openLab({ url = pageUrl, context: contextOptions = labContext(), expand = true, initScript, puzzle = "xcube", motion = false, ready = () => window.xcubeProbe?.idle() } = {}) {
   const context = await browser.newContext({ reducedMotion: motion ? "no-preference" : "reduce", ...contextOptions });
   await serveCdnFromMemory(context);
   if (url === hostedUrl) await context.route(hostedUrl, (route) => route.fulfill({ path: fileURLToPath(standaloneUrl), contentType: "text/html" }));
@@ -149,10 +152,15 @@ async function openLab({ url = pageUrl, context: contextOptions = labContext(), 
     // Software-rendering GPU chatter is not a page error.
     if (m.type() === "error" && !/GPU stall|GL Driver|WebGL/.test(m.text())) errors.push(m.text());
   });
+  // Runs on every load, so it leaves alone a puzzle picked during the test, for a reload.
+  if (puzzle) await page.addInitScript((id) => {
+    if (localStorage.getItem("xcube-lab-puzzle") === null) localStorage.setItem("xcube-lab-puzzle", id);
+  }, puzzle);
   if (initScript) await page.addInitScript(initScript);
   await page.goto(url);
   await page.waitForFunction(ready, null, { timeout: 60000 });
   await page.waitForTimeout(100);
+  if (puzzle) assert.equal(await page.inputValue("#puzzle-picker"), puzzle, "the Lab opens on the test's puzzle");
   const h = helpers(page);
   if (expand) {
     await page.evaluate(() => document.querySelectorAll("[data-sec].collapsed").forEach((s) => s.classList.remove("collapsed")));
@@ -1556,7 +1564,8 @@ const AXIS_GREEN = 4, AXIS_PURPLE = 0;
 labTest("views: each puzzle's named buttons and Home select the defined views", async ({ page, check, probe, settle }) => {
   const sameView = (actual, expected) =>
     Math.abs(actual.reduce((dot, v, i) => dot + v * expected[i], 0)) > 1 - 1e-8;
-  check(sameView(await probe("view"), PUZZLES[0].views.home), "the default puzzle starts in Home");
+  const firstId = await page.inputValue("#puzzle-picker");
+  check(sameView(await probe("view"), PUZZLES.find((p) => p.id === firstId).views.home), `the default puzzle (${firstId}) starts in Home`);
   for (const puzzle of PUZZLES) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await settle();
@@ -1571,7 +1580,7 @@ labTest("views: each puzzle's named buttons and Home select the defined views", 
       check(sameView(await probe("view"), orientation), `${puzzle.id}: ${id} selects its defined orientation`);
     }
   }
-}, { context: { viewport: { width: 900, height: 900 } } });
+}, { puzzle: null, context: { viewport: { width: 900, height: 900 } } });
 
 labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async ({ page, check, probe, play, settle, hold, counter, gesture }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
@@ -2369,7 +2378,7 @@ labTest("busy: opening the page on a remembered puzzle shows the notice until it
   // animation frame.
   const log = await probe("busyLog");
   check(log.slice(0, 4).join(" ") === "show skip skip draw", `the notice is up, and painted, before the first drawing (${log.slice(0, 6).join(" ")})`);
-});
+}, { url: hostedUrl });
 
 labTest("busy: Shadows and Gloss show the notice before drawing the new variant", async ({ page, check }) => {
   for (const id of ["shadows", "gloss"]) {
@@ -2383,7 +2392,7 @@ labTest("busy: Shadows and Gloss show the notice before drawing the new variant"
     check(notice === `Updating ${id}…`, `${id}: the notice is up before drawing`);
     await page.waitForFunction(() => document.getElementById("busy").hidden);
   }
-}, { url: hostedUrl });
+});
 
 labTest("busy: enabling Shading after loading with it off gives the first draw a notice", async ({ page, check, flip }) => {
   await page.waitForFunction(() => document.getElementById("busy").hidden);
@@ -2440,7 +2449,8 @@ for (const startup of ["xcube", "axis"]) {
   }, {
     url: hostedUrl,
     expand: false,
-    initScript: `localStorage.setItem("xcube-lab-puzzle", "${startup}"); localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
+    puzzle: startup,
+    initScript: `localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
   });
 }
 
@@ -3791,7 +3801,7 @@ for (const [puzzle, grip, gap, open, gapBrightness] of [
     motion: true,
     url: hostedUrl,
     context: { ...labContext(), viewport: { width: 390, height: 844 } },
-    initScript: `localStorage.setItem("xcube-lab-puzzle", "${puzzle}")`,
+    puzzle,
   });
 }
 
@@ -7401,6 +7411,7 @@ labTest(
     check(offer.shown && /^Solving, step 1 · /.test(offer.what), `an older page's handover offers the copy kept on the device (${JSON.stringify(offer)})`);
   },
   {
+    url: hostedUrl,
     initScript: () => {
       window.claude = {
         hot: {
@@ -7411,7 +7422,6 @@ labTest(
     },
   },
 );
-    url: hostedUrl,
 
 labTest("session: a reload picks up a 3x3x3 solve, and an Axis Cube solve, Lost? and edit", async ({ page, check, probe, settle, play }) => {
   // The restart dump holds each puzzle's own state codes, solve answers, interview and edit.
@@ -7488,7 +7498,7 @@ labTest("session: a reload picks up a 3x3x3 solve, and an Axis Cube solve, Lost?
   ({ before, after } = await pickUp("Edit puzzle"));
   check(choices?.length === 1 && JSON.stringify(after.edit?.placement) === JSON.stringify(before.edit.placement) && after.edit.spot === before.edit.spot,
     `the Axis Cube edit comes back with its confirmed piece (${JSON.stringify(after.edit?.placement)})`);
-});
+}, { url: hostedUrl });
 
 labTest("session: an edit is kept on the device as it changes, not only when the page is hidden", async ({ page, check, play, settle }) => {
   await play("R U");
@@ -7503,7 +7513,7 @@ labTest("session: an edit is kept on the device as it changes, not only when the
   await page.waitForTimeout(1800);
   const tool = (await saved())?.tool;
   check(!!opened && tool === "Y", `opening Edit puzzle and picking a color are each saved a moment later (${JSON.stringify({ opened: !!opened, tool })})`);
-}, { url: hostedUrl });
+});
 
 labTest("lost: a slip, then two more while putting it right, is still found (two stacked mistakes)", async ({ page, check, probe, settle }) => {
   // A play-tester's solve: a slip in step 13, found; then, following the Back on track step, two more.
