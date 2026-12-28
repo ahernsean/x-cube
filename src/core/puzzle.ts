@@ -267,6 +267,8 @@ export interface PieceLook {
   stickerInset: number;
   /** How far a curved piece's corners are cut back, where that is more than `radius`. */
   cornerRadius?: number;
+  /** The same at a corner under 60 degrees, a piece's long point, where that isn't `cornerRadius`. */
+  pointRadius?: number;
   /** The rounding between two stickered faces of a curved piece, where that isn't `radius`. */
   ridgeRadius?: number;
   /** Each sticker corner is a circular arc of this radius, smaller where its sides are short. */
@@ -786,7 +788,7 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   id: "twist",
   name: "Twist Cube",
   // Measured by eye from photos: tight edges, with the tips cut well back.
-  pieceLook: { ...AXIS_CUBE.pieceLook, radius: 0.035, stickerInset: 0.012, stickerRadius: 0.073, cornerRadius: 0.085, ridgeRadius: 0.06 },
+  pieceLook: { ...AXIS_CUBE.pieceLook, radius: 0.035, stickerInset: 0.012, stickerRadius: 0.073, cornerRadius: 0.085, pointRadius: 0.065, ridgeRadius: 0.06 },
   shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
   colors: CUBE3.colors,
   opposites: CUBE3.opposites,

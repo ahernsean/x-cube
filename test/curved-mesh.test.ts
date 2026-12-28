@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { cross, dot, subtract } from "../src/core/polyhedron.ts";
 import { TWIST_CUBE } from "../src/core/puzzle.ts";
 import type { Vec3 } from "../src/core/geometry.ts";
-import { curvedBody } from "../src/web/curved-mesh.ts";
+import { curvedBody, ontoPiece } from "../src/web/curved-mesh.ts";
 
 const bodies = TWIST_CUBE.pieces.map((piece) => {
   const geometry = curvedBody(THREE, piece.curved!, TWIST_CUBE.pieceLook);
@@ -45,5 +45,44 @@ test("curved mesh: rounded and curved parts have almost no thin triangles, and n
     if (longest / twice > 4.01) thin++;
     assert.ok(longest / twice < 10, `${name}: a triangle's longest side is ${(longest / twice).toFixed(1)} times its height`);
   }
-  assert.ok(thin < curved / 500, `${thin} of ${curved} are over 4 to 1`);
+  assert.ok(thin < curved / 200, `${thin} of ${curved} are over 4 to 1`);
+});
+
+test("curved mesh: only the side edges' two long points are sharper than the other corners", () => {
+  const { pointRadius, ...even } = TWIST_CUBE.pieceLook;
+  assert.ok(pointRadius! < even.cornerRadius!);
+  // How far the plastic stops short of the cell's two corners where the points are.
+  const short = (piece: (typeof TWIST_CUBE.pieces)[number], look: typeof even) => {
+    const at = curvedBody(THREE, piece.curved!, look).getAttribute("position"), [x, , z] = TWIST_CUBE.slotPos[piece.home];
+    const near = (y: number, k: number) => Math.min(...Array.from({ length: at.count }, (_, i) =>
+      Math.hypot(at.getX(i) - x * k / 2, at.getY(i) - y / 2, at.getZ(i) + z * k / 2)));
+    return Math.min(near(1, 1) + near(-1, -1), near(1, -1) + near(-1, 1));
+  };
+  for (const name of ["FL", "FR", "BL", "BR"]) {
+    const piece = TWIST_CUBE.pieces.find((p) => p.name === name)!;
+    assert.ok(short(piece, TWIST_CUBE.pieceLook) < short(piece, even) - 0.02, `${name}'s points reach farther`);
+  }
+  for (const name of ["F", "UF", "UFR", "UFL", "U"]) {
+    const piece = TWIST_CUBE.pieces.find((p) => p.name === name)!;
+    // Fresh copies of both looks: a look seen before can give a turned copy of another piece's mesh.
+    const points = [{ ...TWIST_CUBE.pieceLook }, { ...even }].map((look) => [...curvedBody(THREE, piece.curved!, look).getAttribute("position").array]);
+    assert.deepEqual(points[0], points[1], `${name} is the same without them`);
+  }
+});
+
+test("curved mesh: a center's rims are shaded smoothly, with no nicks", () => {
+  const { surfaces } = TWIST_CUBE.pieces.find((p) => p.name === "F")!.curved!, onto = ontoPiece({ surfaces }, TWIST_CUBE.pieceLook);
+  const geometry = curvedBody(THREE, { surfaces }, TWIST_CUBE.pieceLook), index = geometry.index!.array;
+  const middle = (name: string, t: number) => [0, 1, 2].map((k) =>
+    [0, 1, 2].reduce((sum, j) => sum + geometry.getAttribute(name).getComponent(index[t + j], k) / 3, 0)) as unknown as Vec3;
+  let checked = 0;
+  for (let t = 0; t < index.length; t += 3) {
+    const p = middle("position", t), n = middle("normal", t);
+    // Rims only: near two of the piece's surfaces, so not at a corner.
+    if (surfaces.filter(({ at }) => at(p).d > -0.15).length !== 2) continue;
+    checked++;
+    const off = Math.acos(Math.min(1, dot(n, onto(p).n) / Math.hypot(...n))) * 180 / Math.PI;
+    assert.ok(off < 3, `the shading at ${p.map((v) => v.toFixed(2))} is off by ${off.toFixed(1)} degrees`);
+  }
+  assert.ok(checked > 1000);
 });

@@ -11,6 +11,8 @@ export const MAX_ASPECT = 4;
 const MERGE = Math.cos(0.5), FACING = Math.cos(0.7);
 /** How far a merge may move the surface, where a piece is 1 wide: little at first, and more for what is still bad after that. */
 const STRAYS = [0.001, 0.002, 0.004, 0.008, 0.016];
+/** The most the shading halfway along a new edge may be off the surface's own there (radians), unless it was already: more shows as a nick. */
+const BEND = 0.06;
 const ROUNDS = 20;
 /** A merge can leave the worst triangle this much worse: a run of thin triangles needs several before any improves. */
 const EASE = 1.6;
@@ -69,6 +71,18 @@ export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: 
   const strays = (lose: number, made: readonly Triangle[]) => [points[lose].p, ...[...others(lose)].map((v) => middle(points[lose], points[v]).p)]
     .some((p) => made.every(([a, b, c]) => distance(p, points[a].p, points[b].p, points[c].p) > stray));
 
+  const bends = new Map<string, number>();
+  /** How far off the surface's shading is halfway along an edge. */
+  const bend = (a: number, b: number): number => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    if (!bends.has(key)) {
+      const A = points[a].n, B = points[b].n, n: Vec3 = [A[0] + B[0], A[1] + B[1], A[2] + B[2]], m = middle(points[a], points[b]).n;
+      bends.set(key, Math.acos(Math.min(1, dot(n, m) / (Math.hypot(...n) * Math.hypot(...m)))));
+    }
+    return bends.get(key)!;
+  };
+  const bent = (list: readonly Triangle[]) => list.reduce((most, [a, b, c]) => Math.max(most, bend(a, b), bend(b, c), bend(c, a)), 0);
+
   interface Change { gone: number[]; made: Triangle[]; point?: MeshPoint; after: number }
   /** Replacements for the triangles beside edge a-b, with how bad the worst would be. */
   const changes = (a: number, b: number): Change[] => {
@@ -77,7 +91,8 @@ export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: 
       if (point) points.push(point);
       const after = worst(made), before = worst(gone.map((id) => triangles.get(id)!));
       if (point) points.pop();
-      if (after < before * (made.length < gone.length ? EASE : 0.98) && (lose === undefined || !strays(lose, made))) found.push({ gone, made, point, after });
+      if (after < before * (made.length < gone.length ? EASE : 0.98) && (lose === undefined || !strays(lose, made))
+        && (point || bent(made) <= Math.max(BEND, bent(gone.map((id) => triangles.get(id)!))))) found.push({ gone, made, point, after });
     };
     const swap = (t: Triangle, v: number, to: number) => t.map((u) => u === v ? to : u) as unknown as Triangle;
     if (beside.length === 2) {

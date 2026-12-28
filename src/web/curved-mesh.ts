@@ -19,7 +19,7 @@ type Target = readonly [surface: number, h: number];
 interface Corner { point: Vec3; on: readonly [number, number, number] }
 
 /** Steps across a roll, around an outline's corner (even), and along an edge (even). */
-const ACROSS = 3, AROUND = 6, ALONG = 18;
+const ACROSS = 4, AROUND = 6, ALONG = 20;
 /** How far the plastic is sunk under a sticker, so that neither's triangles cut the other's. */
 const SINK = 0.01;
 /** Times a corner's points are spread out. */
@@ -94,6 +94,23 @@ const scale = (v: Vec3, k: number): Vec3 => [v[0] * k, v[1] * k, v[2] * k];
 const plus = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 interface Point { p: Vec3; n: Vec3 }
+
+/** A corner of a face sharper than this (its angle's cosine) is one of the piece's long points. */
+const LONG_POINT = Math.cos(Math.PI / 3);
+
+/** How far the edge between two cuts is rounded, past the rim's own roll: less where it ends in a long point. */
+function cutRounding(piece: CurvedPiece, look: PieceLook): (a: number, b: number) => number {
+  const broad = look.cornerRadius ?? look.radius, long = new Set<string>();
+  const corners = findCorners(piece.surfaces.map(({ at }) => ({ at, by: 0 })));
+  for (const { point, on } of corners) {
+    const cuts = on.filter((i) => piece.surfaces[i].sticker === null), face = on.find((i) => piece.surfaces[i].sticker !== null);
+    if (cuts.length !== 2 || face === undefined) continue;
+    const n = piece.surfaces[face].at(point).n, [a, b] = cuts.map((i) => dot(piece.surfaces[i].at(point).n, n));
+    // The cuts are square to each other, so this is the cosine of the angle they make on the face.
+    if (a * b > LONG_POINT * Math.sqrt((1 - a * a) * (1 - b * b))) long.add(cuts.join());
+  }
+  return (a, b) => long.has(a < b ? `${a},${b}` : `${b},${a}`) ? look.pointRadius ?? broad : broad;
+}
 interface Outline {
   points: Point[];
   /** The straight part along each neighboring surface, as indices into `points`, both ends included. */
@@ -108,9 +125,9 @@ interface Outline {
  */
 function faceOutline(piece: CurvedPiece, face: number, look: PieceLook, inset: number): Outline {
   const cut = (i: number) => piece.surfaces[i].sticker === null;
-  const tip = look.cornerRadius ?? look.radius, shrink = cut(face) ? 0 : tip;
+  const tip = look.cornerRadius ?? look.radius, shrink = cut(face) ? 0 : tip, rounding = cutRounding(piece, look);
   const surfaces = piece.surfaces.map(({ at }, i): Inset => ({ at, by: (cut(i) ? look.gap : 0) + (i === face ? 0
-    : (cut(i) !== cut(face) ? look.radius : cut(i) ? look.radius + tip : look.ridgeRadius ?? look.radius) + shrink) }));
+    : (cut(i) !== cut(face) ? look.radius : cut(i) ? look.radius + rounding(face, i) : look.ridgeRadius ?? look.radius) + shrink) }));
   let loop = faceLoop(findCorners(surfaces), face);
   // Counterclockwise as the face is seen, so two faces' sides along a shared edge run opposite ways.
   const area = loop.reduce((sum, { corner: { point } }, i) => plus(sum, cross(point, loop[(i + 1) % loop.length].corner.point)), [0, 0, 0] as Vec3);
@@ -125,7 +142,7 @@ function faceOutline(piece: CurvedPiece, face: number, look: PieceLook, inset: n
     const before = loop.at(i - 1)!.next;
     if (cut(face) && (cut(before) || cut(next))) return [put(at.point, [[before, 0], [next, 0]])];
     // The arc's middle is `shrink` in already on a sticker, and still to be taken in on a cut.
-    const middle = shrink - tip, round = tip - inset;
+    const own = cut(before) && cut(next) ? rounding(before, next) : tip, middle = shrink - own, round = own - inset;
     return Array.from({ length: AROUND + 1 }, (_, k) => {
       const turn = k / AROUND * Math.PI / 2;
       return put(at.point, [[before, middle + round * Math.cos(turn)], [next, middle + round * Math.sin(turn)]]);
@@ -166,18 +183,38 @@ function rounded(faces: readonly Depth[], radius: number): Depth {
 }
 
 /**
- * The piece's rounded shape, as a move onto it from nearby. As on the real puzzle's molds, the
- * edges between cuts are rounded broadly, those between stickered faces less so, and then
- * the rim where the two kinds meet is rolled tightly.
+ * The depth in what the cuts enclose. Each edge between two is rounded by its own radius,
+ * blended where edges meet.
  */
-function ontoPiece(piece: CurvedPiece, look: PieceLook) {
-  const depth = (p: Vec3): Depth => {
-    const [cuts, faces] = [true, false].map((cut) => piece.surfaces.filter(({ sticker }) => (sticker === null) === cut).map(({ at }): Depth => {
-      const { d, n } = at(p);
-      return { h: -d - (cut ? look.gap : 0), n };
-    }));
-    return rounded([rounded(cuts, look.radius + (look.cornerRadius ?? look.radius)), rounded(faces, look.ridgeRadius ?? look.radius)], look.radius);
+function cutDepth(piece: CurvedPiece, look: PieceLook): (p: Vec3) => Depth {
+  const cuts = piece.surfaces.flatMap(({ sticker }, i) => sticker === null ? [i] : []);
+  const rounding = cutRounding(piece, look), broad = look.radius + (look.cornerRadius ?? look.radius);
+  return (p) => {
+    const depths = cuts.map((i): Depth => {
+      const { d, n } = piece.surfaces[i].at(p);
+      return { h: -d - look.gap, n };
+    });
+    const near = depths.map(({ h }) => Math.max(0, broad - h));
+    let total = 0, sum = 0;
+    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      total += near[i] * near[j];
+      sum += near[i] * near[j] * (look.radius + rounding(cuts[i], cuts[j]));
+    }
+    return rounded(depths, total > 1e-12 ? sum / total : broad);
   };
+}
+
+/**
+ * The piece's rounded shape, as a move onto it from nearby. As on the real puzzle's molds, the
+ * edges between cuts are rounded broadly (less at a long point), those between stickered faces
+ * less so, and then the rim where the two kinds meet is rolled tightly.
+ */
+export function ontoPiece(piece: CurvedPiece, look: PieceLook) {
+  const inCuts = cutDepth(piece, look), faces = piece.surfaces.filter(({ sticker }) => sticker !== null);
+  const depth = (p: Vec3): Depth => rounded([inCuts(p), rounded(faces.map(({ at }): Depth => {
+    const { d, n } = at(p);
+    return { h: -d, n };
+  }), look.ridgeRadius ?? look.radius)], look.radius);
   return (from: Vec3): Point => {
     let p = from, at = depth(p);
     for (let step = 0; step < 12 && Math.abs(at.h) > 1e-7; step++) {
@@ -446,6 +483,17 @@ const onSurface = (at: Surface, sink: number) => (from: Vec3): Point => {
   return { p, n: at(p).n };
 };
 
+/** Moves a point onto the body: the piece's shape, sunk under each sticker from nothing at its edge to SINK a little way in. */
+function ontoBody(piece: CurvedPiece, look: PieceLook) {
+  const onto = ontoPiece(piece, look), inCuts = cutDepth(piece, look), ridge = look.ridgeRadius ?? look.radius;
+  const faces = piece.surfaces.filter(({ sticker }) => sticker !== null);
+  return (from: Vec3): Point => {
+    const { p, n } = onto(from), depths = faces.map(({ at }) => -at(p).d).sort((a, b) => a - b);
+    const covered = depths[0] > 1e-5 ? 0 : Math.min(inCuts(p).h - look.radius, (depths[1] ?? Infinity) - ridge) - look.stickerInset;
+    return { p: plus(p, scale(n, -Math.max(0, Math.min(SINK, covered / 2)))), n };
+  };
+}
+
 const SAMPLES: readonly Vec3[] = [[0, 0, 0], [0.31, 0.17, -0.23], [-0.11, 0.37, 0.29], [0.23, -0.41, 0.07]];
 
 /** Makes each shape once: a piece that is an earlier one turned gets that one's mesh, turned. */
@@ -483,9 +531,17 @@ const bodyMesh = sharedByShape((THREE, piece, look) => {
   // The flat faces stand in until the rest is evened out, then are filled again to match it.
   // Their triangles can be long and thin: with one normal all over, they are shaded the same.
   for (const face of faces) if (face.flat && face.rim.length) flat(face.rim);
-  const rest = mesh.indices.length;
-  faces.forEach(({ rim, corners, flat }, face) => { if (!flat) mesh.face(rim, corners, onSurface(piece.surfaces[face].at, SINK)); });
-  const rolls = mesh.count, onto = ontoPiece(piece, look);
+  const rest = mesh.indices.length, onto = ontoBody(piece, look);
+  faces.forEach(({ rim, corners, flat }, face) => { 
+    const onFace = onSurface(piece.surfaces[face].at, 0);
+    if (flat) return;
+    const first = mesh.count;
+    mesh.face(rim, corners, onFace);
+    // A side that curves inward has points of the grid pushed over it until they are spread out.
+    mesh.spread(first, mesh.count, onFace);
+    for (let i = first; i < mesh.count; i++) mesh.move(i, onto(mesh.at(i).p));
+  });
+  const rolls = mesh.count;
   for (const [key, near] of sides) {
     const [f, g] = key.split(",").map(Number);
     const far = sides.get(`${g},${f}`);
@@ -495,11 +551,7 @@ const bodyMesh = sharedByShape((THREE, piece, look) => {
   for (let i = rolls; i < corners; i++) mesh.move(i, onto(mesh.at(i).p));
   mesh.fillHoles(faceAt, cut);
   mesh.spread(corners, mesh.count, onto);
-  // Points under a sticker are sunk, so only those between others on the surface are put on it.
-  mesh.evenOut((a, b) => {
-    const between = onArc(a, b, 0.5), on = onto(between.p);
-    return Math.hypot(...subtract(on.p, between.p)) < SINK / 4 || dot(a.n, b.n) < 0.9 ? on : between;
-  }, rest);
+  mesh.evenOut((a, b) => onto(onArc(a, b, 0.5).p), rest);
   mesh.openLoops().forEach(flat);
   return mesh;
 });
