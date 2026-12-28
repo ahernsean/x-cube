@@ -16,8 +16,8 @@ test("swipe: smallest layers match the existing cube selections without ties", (
       const selected = swipeLayers(puzzle, slot);
       for (let axis = 0; axis < 3; axis++) {
         const expected = puzzle.moveByName.get(table[axis][pos[axis]]);
-        const actual = selected.filter((i) => puzzle.moves[i].axis[axis] === 1);
-        assert.deepEqual(actual, expected === undefined ? [] : [expected], `${puzzle.id} slot ${slot} axis ${axis}`);
+        const actual = selected.filter(({def}) => puzzle.moves[def].axis[axis] === 1);
+        assert.deepEqual(actual, expected === undefined ? [] : [{def: expected, complement: false}], `${puzzle.id} slot ${slot} axis ${axis}`);
         if (expected === undefined) continue;
         count++;
         const move = puzzle.moves[expected];
@@ -40,8 +40,8 @@ test("swipe: diagonal axes select the smallest offered layer and ties use puzzle
     { ...base, axis, slots: [0], typedOnly: true },
   ];
   const puzzle = { ...XCUBE, moves };
-  assert.deepEqual(swipeLayers(puzzle, 0), [1]);
-  assert.deepEqual(swipeLayers(puzzle, 1), [0]);
+  assert.deepEqual(swipeLayers(puzzle, 0), [{def: 1, complement: false}]);
+  assert.deepEqual(swipeLayers(puzzle, 1), [{def: 0, complement: false}]);
   assert.deepEqual(swipeLayers(puzzle, -1), []);
 });
 
@@ -57,4 +57,18 @@ test("swipe: on a tilted face the motion stays in the face's plane", () => {
   const n = [0, Math.SQRT1_2, Math.SQRT1_2];
   const t = surfaceTangent([1, 0, 0], [0.3, 1.2, 0.4], n);
   assert.ok(Math.abs(t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) < 1e-12);
+});
+
+test("swipe: an axis without the touched slot uses the nearest offered layer", () => {
+  const base = XCUBE.moves.find(m => m.kind === "inner")!;
+  const axis: [number, number, number] = [1, 0, 0];
+  const puzzle = { ...XCUBE, slotPos: [[0,0,0], [1,0,0], [2,0,0], [3,0,0]] as const,
+    moves: [
+      { ...base, axis, slots: [3] },
+      { ...base, axis, slots: [1,2] },
+    ],
+  };
+  assert.deepEqual(swipeLayers(puzzle, 0), [{def: 1, complement: true}]);
+  assert.deepEqual(swipeLayers(puzzle, 3), [{def: 0, complement: false}]);
+  assert.deepEqual(swipeLayers({ ...puzzle, symmetries: [] }, 0), [], "a non-symmetrical rotation cannot represent a complement");
 });

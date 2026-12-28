@@ -21,7 +21,7 @@ import { gridOf } from "./grid.ts";
 import { gridStickerColor, hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { isExposed } from "./analyze.ts";
 import { fixedOrbitReachability } from "./edit-reachability.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, FACE_COLOR, State, type Color, type PuzzleDef } from "./puzzle.ts";
+import { AXIS_CUBE, PYRAMINX, COLOR_NAME, CUBE3, XCUBE, FACE_COLOR, State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 /** A sticker that hasn't been painted: it may be any color. */
 export { UNPAINTED, draftFilled } from "./edit-common.ts";
@@ -709,6 +709,15 @@ export const EDITOR_RULES = new Map<PuzzleDef, ColorRules | PlacementRules>([
     centerKinds: ["center"],
     reachable: reachableCube3,
     needsEveryColor: true,
+  }],
+  [PYRAMINX, {
+    tool: "placements",
+    kindNames: {tip: ["tip", "tips"], axial: ["axial", "axials"], edge: ["edge", "edges"]},
+    pose: (puzzle, s, id, ori) => puzzle.symmetries.includes(ori) && turnedPose(puzzle, s, id, ori),
+    reachable: (st) => {
+      try { st.puzzle.stateCode.ranking.rank(st); return null; }
+      catch (e) { const message = e instanceof Error ? e.message : "the pieces cannot reach these spots"; return problem(cap(message), []); }
+    },
   }],
   [AXIS_CUBE, {
     tool: "placements",

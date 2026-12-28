@@ -366,6 +366,7 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 @media (prefers-reduced-motion: reduce) { .code-box .field.replaced input { animation: none; } }
 .mods { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .mods button { font: 600 15px var(--f-mono); padding: 6px 14px; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; min-height: 38px; }
+.mods button[hidden] { display: none; }
 .mods button.sel { background: var(--accent); color: var(--accent-ink); }
 .pad { display: grid; gap: 10px; margin-top: 10px; }
 #outer-grid[hidden], #shape-chip[hidden] { display: none; }
@@ -428,6 +429,12 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .step-tag { font: 700 11px var(--f-body); border: 0; background: none; color: var(--accent); padding: 3px 4px; cursor: pointer; white-space: nowrap; }
 .tok.done { background: var(--good-bg); color: var(--good); }
 .tok.cur { box-shadow: inset 0 0 0 2px var(--good); } /* inside the chip: .history clips anything drawn outside */
+/* The turns of one gesture touch, under one outline when current. */
+.tok.join-prev { margin-left: -2px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.tok.join-next { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.tok.cur.join-next { box-shadow: inset 2px 0 0 var(--good), inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good); }
+.tok.cur.join-prev { box-shadow: inset -2px 0 0 var(--good), inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good); }
+.tok.cur.join-prev.join-next { box-shadow: inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good); }
 .transport { display: flex; gap: 6px; align-items: center; }
 .counter { flex: none; white-space: nowrap; font: 13px var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .hint { color: var(--muted); font-size: 13px; }
@@ -771,7 +778,7 @@ details[open] summary { margin-bottom: 8px; }
         <button class="btn small tool-btn info" id="turn-info-btn" aria-label="How turns are written" aria-expanded="false" aria-controls="turn-info-pop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="7.4" r="1.3" fill="currentColor"/><path d="M12 10.6v6.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
         <div class="pop notation-pop" id="turn-info-pop" hidden></div>
         <div class="mod-col">
-          <label class="hint keep" for="sticky-mod" title="Keep ′ or 2 selected after a turn"><input type="checkbox" id="sticky-mod"> Keep ′ or 2</label>
+          <label class="hint keep" for="sticky-mod" title="Keep ′ or 2 selected after a turn"><input type="checkbox" id="sticky-mod"> <span id="sticky-mod-text">Keep ′ or 2</span></label>
           <div class="mods" role="group" aria-label="Turn amount">
             <button data-mod="1" aria-label="Clockwise">↻</button><button data-mod="3" aria-label="Counterclockwise">′</button><button data-mod="2" aria-label="Half turn">2</button>
           </div>

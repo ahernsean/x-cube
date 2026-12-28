@@ -327,7 +327,7 @@ test("puzzle: the Pyraminx's turns reach 75,582,720 positions", () => {
 });
 
 test("centers: slot rays match a grid walk through turns on every cube puzzle", () => {
-  for (const P of PUZZLES) {
+  for (const P of PUZZLES.filter(p => p.grid)) {
     const st = State.solved(P);
     const walk = (d: number) => {
       const [x, y, z] = DIRS[d];
@@ -361,7 +361,7 @@ test("puzzle: a gridless puzzle supplies its own landmark", () => {
 });
 
 test("puzzle: cube grips name up, front and right for every current puzzle", () => {
-  for (const P of PUZZLES) {
+  for (const P of PUZZLES.filter(p => p.grips[0].directions.length === 3)) {
     assert.deepEqual(P.grips[0].directions.map(({ direction, word }) => [direction, word]), [[2, "up"], [4, "front"], [0, "right"]]);
     assert.deepEqual(P.grips[0].directions[0].question, "is on top");
     assert.deepEqual(P.grips[0].directions[0].position, "on top");
@@ -372,8 +372,8 @@ test("puzzle: cube grips name up, front and right for every current puzzle", () 
 
 test("puzzle: rotation turns cover each symmetry once, including tetrahedral slots", () => {
   for (const P of PUZZLES) {
-    assert.deepEqual(new Set(P.symmetryTurns.map(({ rotation }) => rotation)), new Set(P.symmetries));
-    assert.equal(P.symmetryTurns.length, P.symmetries.length);
+    assert.deepEqual(new Set(P.symmetryTurns.map(({ rotation }) => rotation)), new Set(P.moves.some(m => m.kind === "rotation") ? P.symmetries : []));
+    assert.equal(P.symmetryTurns.length, P.moves.some(m => m.kind === "rotation") ? P.symmetries.length : 0);
     for (const { rotation, turns } of P.symmetryTurns) assert.equal(rotationOf(P, turns), rotation);
   }
   const tetraTurns = CUBE3.symmetryTurns.filter(({ rotation }) => TETRA.symmetries.includes(rotation));

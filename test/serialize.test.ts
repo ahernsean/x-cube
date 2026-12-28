@@ -69,6 +69,10 @@ test("state codes: every puzzle keeps its index codes and slot-by-slot codes fro
         reason: "a core center is turned",
       },
     },
+    pyraminx: {
+      turns: [["", "P2:JIHF MEAK ZYXH Z"], ["U L", "P2:VMWU QKTS SFFB H"]],
+      slotDraft: {point: [2, 0, 0], axis: 0, code: "P1:AaBaCaDaEaFaGaHaIbJaKaLaMaNa", reason: "an edge does not fit its spot"},
+    },
   };
 
   for (const puzzle of PUZZLES) {
@@ -346,7 +350,7 @@ test("state codes: X2 input ignores case, spaces and dashes; other errors say wh
   assert.throws(() => decodeState(withLetter(code, 3, "1")), /"1" is not a letter/);
   const wrong = withLetter(code, 3, code[3] === "A" ? "B" : "A");
   assert.throws(() => decodeState(wrong), /typo/);
-  assert.throws(() => decodeState("Y1:" + code.slice(3)), /starts with its puzzle, one of X2: C2: A2:/);
+  assert.throws(() => decodeState("Y1:" + code.slice(3)), /starts with its puzzle, one of X2: C2: A2: P2:/);
 });
 
 test("state codes: every puzzle's codes start with its prefix, and a code without one is refused", () => {

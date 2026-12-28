@@ -21,7 +21,7 @@ description: How to let the owner tune a setting by eye in the Lab's Debug panel
 
 The owner taps **Run timing audit** at the top of the Debug panel on an iPad or iPhone, then
 **Copy results** (also saved with the debug info as `timingAudit`). It times each puzzle from
-`AUDIT_SCRAMBLE` frame by frame and part by part, then whole frames with each Display effect
+the same scramble of its own turns (`AUDIT_SEED`) frame by frame and part by part, then whole frames with each Display effect
 off in turn and at lower resolutions, then turns and view motion. `src/web/timing-audit.ts`
 has its statistics. Compare like with like: the same puzzle, part and resolution, on the
 same device.
@@ -72,7 +72,7 @@ same device.
   results**, which copies them as JSON (where the browser won't, they show selected to
   copy by hand); with the shared database they are also kept with the debug info
   (`timingAudit`). It drives the Lab by itself, so nothing depends on a finger: for each
-  puzzle, from the same position (`AUDIT_SCRAMBLE`), the Home view and zoom 1.5, it draws
+  puzzle, from the same scramble of its own turns (`AUDIT_SEED`), the Home view and zoom 1.5, it draws
   frames one at a time, waiting for the GPU after each part (`parts`: the CPU's shading and
   reflection updates, the glow light's depth pass, the drawing, the flat view); then whole
   frames, three at a time back to back with one wait (an iPhone's GPU slows its clock

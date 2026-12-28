@@ -345,3 +345,5 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   replaying a saved interview let a frame paint before the search. **Looking for your puzzle…** appears after
   250 ms if the search is still running. Elsewhere the interview takes one mistake,
   which keeps it short.
+
+The Pyraminx has no solve method, so the Solve panel and Lost? are hidden.
