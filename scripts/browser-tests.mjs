@@ -2208,18 +2208,19 @@ const puzzleIds = (page) => page.locator("#puzzle-picker").evaluate((picker) => 
 
 labTest("puzzle controls: the turn amount offers 2 only on a puzzle with double turns", async ({ page, check, settle }) => {
   const amounts = () => page.evaluate(() => ({
-    shown: [...document.querySelectorAll(".mods [data-mod]")].filter((b) => getComputedStyle(b).display !== "none").map((b) => b.textContent).join(" "),
-    selected: document.querySelector(".mods .sel")?.textContent,
+    // By amount, not by text: WebKit in CI read the page's ↻ and ′ in another encoding.
+    shown: [...document.querySelectorAll(".mods [data-mod]")].filter((b) => getComputedStyle(b).display !== "none").map((b) => b.dataset.mod).join(" "),
+    selected: document.querySelector(".mods .sel")?.dataset.mod,
     keep: document.getElementById("sticky-mod-text").textContent,
   }));
   await page.selectOption("#puzzle-picker", "cube3"); await settle();
   let now = await amounts();
-  check(now.shown === "↻ ′ 2" && now.keep === "Keep ′ or 2", `the 3x3x3 offers ↻, ′ and 2 (${JSON.stringify(now)})`);
+  check(now.shown === "1 3 2" && now.keep === "Keep ′ or 2", `the 3x3x3 offers ↻, ′ and 2 (${JSON.stringify(now)})`);
   await page.click('.mods [data-mod="2"]');
   await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
   now = await amounts();
-  check(now.shown === "↻ ′" && now.keep === "Keep ′", `the Pyraminx offers only ↻ and ′ (${JSON.stringify(now)})`);
-  check(now.selected === "↻", `a 2 picked on the 3x3x3 becomes ↻ on the Pyraminx (${now.selected})`);
+  check(now.shown === "1 3" && now.keep === "Keep ′", `the Pyraminx offers only ↻ and ′ (${JSON.stringify(now)})`);
+  check(now.selected === "1", `a 2 picked on the 3x3x3 becomes ↻ on the Pyraminx (${now.selected})`);
 });
 
 labTest("puzzle controls: capabilities, palette and camera match the chosen puzzle", async ({ page, check, probe, settle }) => {
