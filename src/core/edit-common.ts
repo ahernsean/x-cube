@@ -1,9 +1,41 @@
-// Shared draft state and helpers for the color and shape editors.
+// Draft state, problems and helpers shared by every part of the editor.
 import { NUM_ROT } from "./geometry.ts";
-import type { State } from "./puzzle.ts";
-import type { Problem } from "./edit.ts";
+import type { Color, State } from "./puzzle.ts";
 
+/** A sticker that hasn't been painted: it may be any color. */
 export const UNPAINTED = "?";
+
+/**
+ * The grid editor paints square cells, indexed by slot * 6 + direction: a color for a visible sticker, UNPAINTED for a
+ * sticker of any color, null for a visible face without a sticker (black plastic),
+ * undefined for a face that can't be seen.
+ */
+export type FaceColors = (Color | typeof UNPAINTED | null | undefined)[];
+
+export interface Problem {
+  /** What's wrong, in the owner's terms. It doesn't say where: the Lab points the slots out. */
+  text: string;
+  /** The slots it is about. */
+  slots: number[];
+  /**
+   * What its hint calls "circled": stickers (slot, grid direction or index into the piece's faces) its colors can't tell
+   * apart, or whole pieces (face -1) its halo can't tell apart.
+   */
+  marks?: { slot: number; face: number }[];
+  /** For a shape problem, the spots its hint says to tap: extensions to take away or empty spots to fill. */
+  taps?: number[];
+}
+
+/** What a problem's spots should probably show instead: its words, and where it means. */
+export interface Hint {
+  text: string;
+  /** The one spot the hint is about, when the problem names several. */
+  slots?: number[];
+  marks?: { slot: number; face: number }[];
+  /** Said on to the problem's sentence after a comma, not as a sentence of its own. */
+  clause?: boolean;
+}
+
 // A shape being edited may be wrong for a while, as paint may. A draft is a real position
 // (`shape`) and the changes tapped since that no moves of real pieces
 // account for yet: extension pieces taken away (`removed`) and blank ones put in

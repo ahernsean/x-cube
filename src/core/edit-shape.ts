@@ -2,8 +2,7 @@
 import { axisRotation, DIRS, matVec, NUM_ROT, ROT_DIR, ROT_MUL, ROTATIONS } from "./geometry.ts";
 import { XCUBE, State, type Color } from "./puzzle.ts";
 import { gridOf } from "./grid.ts";
-import { UNPAINTED, cap, problem, numberWord, ALL_ROTS, draftFilled, type Draft } from "./edit-common.ts";
-import type { FaceColors, Problem } from "./edit.ts";
+import { UNPAINTED, cap, problem, numberWord, ALL_ROTS, draftFilled, type Draft, type FaceColors, type Problem } from "./edit-common.ts";
 
 /** Direction pointing away from the core for an outer (extension) slot, or -1. */
 export function outwardDir(s: number): number {

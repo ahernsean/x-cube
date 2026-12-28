@@ -1,4 +1,4 @@
-// The X-Cube's rules for painting colors in the editor (edit.ts): how its pieces can sit,
+// The X-Cube's rules for painting colors in the editor: how its pieces can sit,
 // which color can face away from the core, and which colors turns can reach.
 //
 // Reachable. Many states show the same colors: look-alike core pieces can trade places,
@@ -22,41 +22,35 @@
 // right. reachableXCube doesn't rely on that argument: it builds the state and has
 // unreachableReason check it.
 
-import { UNPAINTED, problem } from "./edit-common.ts";
-import { CENTER_SLOTS, outwardDir } from "./edit-shape.ts";
+import { UNPAINTED, problem, type FaceColors, type Hint, type Problem } from "./edit-common.ts";
 import {
   COLOR_ORDER, attempt, candidates, centerProblem, hinted, listColors, missingColors, swapHint, turnedPose,
-  type ColorRules, type FaceColors, type Hint, type Problem, type ReachableFit,
-} from "./edit.ts";
+  type ColorRules, type ReachableFit,
+} from "./edit-fit.ts";
+import { CENTER_SLOTS, outwardDir } from "./edit-shape.ts";
 import { axisRotation, NUM_ROT, ROT_DIR, ROT_MUL } from "./geometry.ts";
 import { gridOf } from "./grid.ts";
 import { hasColor } from "./piece-faces.ts";
 import { COLOR_NAME, State, XCUBE, xCubeRanking, type Color, type PuzzleDef, type XCubeKind } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 
-/**
- * A function, so that this module and edit.ts can import each other: edit.ts calls it as
- * it loads, when this module's own constants may not be set yet.
- */
-export function xcubeRules(): ColorRules {
-  return {
-    tool: "colors",
-    kindNames: {
-      center: ["core center", "centers"],
-      extCenter: ["extension center", "centers"],
-      coreCorner: ["core corner", "core corners"],
-      singleEdge: ["core single edge", "core single edges"],
-      doubleEdge: ["core double edge", "core double edges"],
-      outerCorner: ["X-face corner", "X-face corners"],
-      outerEdge: ["extension edge", "extension edges"],
-    },
-    pose: outwardPose,
-    colorRuleFace: outwardDir,
-    centerKinds: ["center", "extCenter"],
-    priorityProblems: outwardProblems,
-    reachable: reachableXCube,
-  };
-}
+export const xcubeRules: ColorRules = {
+  tool: "colors",
+  kindNames: {
+    center: ["core center", "centers"],
+    extCenter: ["extension center", "centers"],
+    coreCorner: ["core corner", "core corners"],
+    singleEdge: ["core single edge", "core single edges"],
+    doubleEdge: ["core double edge", "core double edges"],
+    outerCorner: ["X-face corner", "X-face corners"],
+    outerEdge: ["extension edge", "extension edges"],
+  },
+  pose: outwardPose,
+  colorRuleFace: outwardDir,
+  centerKinds: ["center", "extCenter"],
+  priorityProblems: outwardProblems,
+  reachable: reachableXCube,
+};
 
 function outwardPose(puzzle: PuzzleDef, s: number, id: number, ori: number): boolean {
   const outward = puzzle.pieces[id].outward;
@@ -185,7 +179,7 @@ function outwardProblems(shape: State, colors: FaceColors): Problem[] {
     if (id < 0 || out < 0 || !["outerCorner", "outerEdge"].includes(XCUBE.pieces[id].kind)) continue;
     const c = colors[s * 6 + out];
     if (c !== "W" && c !== "Y") continue;
-    const counted = missingColors(shape, colors, [s]);
+    const counted = missingColors(xcubeRules, shape, colors, [s]);
     // With another sticker of the same color on the piece, "its white sticker" could be
     // either: the one meant is circled, and called the circled one.
     const twin = [0, 1, 2, 3, 4, 5].some((d) => d !== out && colors[s * 6 + d] === c);

@@ -40,11 +40,14 @@ description: Where each part of the code lives and what it does, module by modul
 - `src/core/analyze.ts`: shape and solved tests, effect (cycles and twists), text face views,
   flat-view rim data (`faceRimView`).
 - `src/core/algorithms.ts`: the known algorithms the Lab lists, each with an example position.
-- `src/core/edit.ts`: the Lab's editor: fitting sticker colors to real pieces
-  (`fitColors`) for the X-Cube and 3x3x3, and checking the Axis Cube's chosen pieces
-  and orientations (`fitPlacements`).
-- `src/core/edit-xcube.ts`: the X-Cube's own rules for painted colors: the outward-color rule and
-  which colors turns can reach.
+- `src/core/edit.ts`: the Lab's editor, the same for every puzzle: fitting sticker colors to
+  real pieces (`fitColors`) and checking chosen pieces and orientations (`fitPlacements`).
+- `src/core/edit-rules.ts`: `EDITOR_RULES`, the puzzles that can be edited, each with its rules
+  from its own file: `edit-xcube.ts` (the outward-color rule and which colors turns can
+  reach), `edit-cube3.ts`, `edit-axis.ts` and `edit-pyraminx.ts`. `edit-cube.ts` holds what the
+  3x3x3 and the Axis Cube share.
+- `src/core/edit-fit.ts`: the form rules take (`EditorRules`), and the color matching and hints
+  that they and the editor use. It never looks up a puzzle's rules, so the rules can import it.
 - `src/core/edit-shape.ts`: the X-Cube shape editor (`draftTap` and the other shape draft functions).
 - `src/core/edit-common.ts`: draft state and helpers shared by the color and shape editors.
 - `src/core/edit-reachability.ts` computes the joint permutation parities and orientation
