@@ -1,25 +1,62 @@
-# X-Cube simulator
+# X-Cube Lab
 
-This file is for anyone using the puzzle or the Lab: how to hold the
-puzzle, the notation, slot names, where the Lab runs and the commands. **Agents (and
-anyone changing the code) also read [AGENTS.md](AGENTS.md)** for the vocabulary, the piece
-kinds and the working rules, and the skills in `.agents/skills` for the model, the code
-map and how each part of the Lab works. Solving algorithms are in [ALGORITHMS.md](ALGORITHMS.md).
+X-Cube Lab lets you turn, shuffle, edit and solve twisty puzzles in a browser, on a phone,
+tablet or computer. It started with the X-Cube and now has five puzzles. This file is for
+anyone using the puzzles or the Lab: what each puzzle has, how to hold it, its notation and
+slot names, where the Lab runs and the commands. **Agents (and anyone changing the code)
+also read [AGENTS.md](AGENTS.md)** for the vocabulary, the piece kinds and the working
+rules, and the skills in `.agents/skills` for the model, the code map and how each part of
+the Lab works. Solving algorithms are in [ALGORITHMS.md](ALGORITHMS.md).
 
-A simulator and algorithm-search toolkit for the X-Cube (Moving Parts, 2013): a 3x3x3
-with 3x3 extensions on four sides that turn on their own only when complete.
+## The puzzles
 
-- `src/core/` is the engine (TypeScript, no dependencies). The CLI and the browser viewer share it.
-- `src/web/` is the browser viewer ("X-Cube Lab"). It is built into one HTML file.
-- `test/` holds the tests. They encode the behavior confirmed on the physical puzzle.
+Choose a puzzle with **Puzzle** in the Lab's **Start** panel. On every puzzle you can turn
+with the turn buttons, the turn field or swipes, shuffle, undo and redo, play turns back,
+and save positions. Drag the 3D view to look around, use two fingers to spin it and pinch
+to zoom, then tap the zoom button to return to the fitted view.
 
-## Holding the puzzle
+| Puzzle | Step guide | Lost? | Edit puzzle | Flat view | Algorithms list | State code |
+|---|---|---|---|---|---|---|
+| X-Cube | Yes | Yes | Colors, and the Shape tool | Yes | Yes | `X2:` and 44 letters |
+| 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
+| Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
+| Twist Cube | Not yet | Not yet | Not yet | No | No | `T2:` and 24 letters |
+| Pyraminx | Not yet | Not yet | Placing pieces | No | No | `P2:` and 13 letters |
 
-Hold the puzzle with the X-faces up and down: white up, green front. That leaves
-red right, orange left and blue back. The colors are set in `FACE_COLOR` in
-`src/core/puzzle.ts`, so change them there if your puzzle differs.
+- **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
+  could follow, each with its turns, the pieces it moves and where they go. It skips stages
+  that are already done, suggests a rotation of the whole puzzle when that makes the turns
+  easier or brings the working pieces into view, and teaches each named algorithm in a
+  step of its own.
+- **Lost?** is for a puzzle in your hand that doesn't match the screen. It asks where a few
+  pieces are, finds the position, and gives steps back on track.
+- **Edit puzzle** sets a position by hand: coloring stickers on the X-Cube and 3x3x3, or
+  choosing each piece and which way it faces on the Axis Cube and Pyraminx. It says what is
+  wrong with a position that can't be reached, and how to fix it. Debug info can save and
+  restore an unfinished or invalid edit.
+- **State codes** copy a position from one place to another. A typo is refused rather than
+  read as another position, and loading a code selects its puzzle. Positions that turns
+  can't reach, such as some edits, get a longer code that lists every spot (`X1:`, `C1:`,
+  `A1:`, `T1:`, `P1:`).
 
-## Notation
+## X-Cube
+
+The **X-Cube** (Moving Parts, 2013) is a 3x3x3 with a 3x3 extension on four sides. An
+extension turns on its own only when it is complete. Turning layers moves extension pieces
+onto other faces, so the puzzle changes shape. Solved, it is an X shape: three layers tall,
+and from above a 5x5 grid without its corners.
+
+Before **Start solving**, choose the **Order**: **Corners, then edges** or **Top to bottom**. The
+Lab remembers the choice on this device. Stop solving to change it. Long shape and core
+corrections get checkpoints, and each cycle step explains its setup, its 3-cycle and the
+undo.
+
+### Holding the puzzle
+
+Hold the puzzle with the X-faces up and down: white up, green front. That leaves red right,
+orange left and blue back.
+
+### Notation
 
 | Notation | Meaning |
 |---|---|
@@ -42,12 +79,6 @@ Regulations](https://www.worldcubeassociation.org/regulations/full), Article 12,
 not in the Regulations; they are the usual names for the middle slices. No standard covers the X-Cube's
 extensions, so `r l u d f b` are this project's own.
 
-On the 3x3x3 (choose **Puzzle** in the Lab’s **Start** panel), lowercase letters are refused. The WCA has no
-lowercase wide turns (it reads `r` as `R`, Regulation E2c6+), and on the X-Cube `r` is an
-outer turn. The WCA's wide turns `Rw` (`R M'`, or `L x`) and `2Rw` (the same turn on a
-3x3x3, Regulation 12a2+) are accepted when typed, so standard algorithms paste as written;
-the Lab never offers them.
-
 **Grip difference from Dave Baum's page.** Baum holds the X-faces front and back, so his
 letters name different layers. Translated to the white-up grip:
 - his `F U B D` are our `U B D F`, and `L R` are unchanged;
@@ -57,26 +88,84 @@ letters name different layers. Translated to the white-up grip:
 His edge 3-cycle becomes `R' S' R b R' S R b'`, and his corner 3-cycle becomes
 `R' F' R b R' F R b'`. Both are verified in the tests.
 
-## Slot names
+### Slot names
 
 A slot is a place a piece can be. Core slots use standard names: `UFR`, `UF`, `U`.
 Extension slots are named `<face>x.<position>`: `Fx.UR` is the up-right piece of the front
 extension, `Fx` its center, and `Ux.F` the front spot of the (normally empty) up extension.
 In cycle output, `A -> B` means the piece that was in slot A is now in slot B.
 
+## 3x3x3
+
+The standard 3x3x3, held white up and green front like the X-Cube. Its turns are the
+X-Cube's `R L U D F B`, `M E S` and `x y z`. Lowercase letters are refused. The WCA has no
+lowercase wide turns (it reads `r` as `R`, Regulation E2c6+), and on the X-Cube `r` is an
+outer turn. The WCA's wide turns `Rw` (`R M'`, or `L x`) and `2Rw` (the same turn on a
+3x3x3, Regulation 12a2+) are accepted when typed, so standard algorithms paste as written;
+the Lab never offers them.
+
+Before **Start solving**, choose the **First layer**: **White** (the default) or **The color
+on top now**. The Lab remembers the choice on this device. Stop solving to change it. The
+guide solves the first layer's edges one at a time and then its corners, then the side
+edges. On the last layer it orients the edges, places and orients the corners, then places
+the edges. Solved, its state code is `C2:NKID DJIB PENZ YRJU IMTM WLXQ`.
+
+## Axis Cube
+
+The **Axis Cube** is a 3x3x3 with a tilted shell, so it changes shape as it turns. It turns
+with the 3x3x3's mechanism and letters, with each layer named for its two-color center.
+Its centers show which way they are turned, so its state codes keep each center's
+orientation, and its step guide turns them into place with their own algorithms.
+
+## Twist Cube
+
+The **Twist Cube** is a 3x3x3 whose side faces twist a quarter turn from top to bottom. Hold it white up, with the center that shows green and orange
+toward you. It turns like the 3x3x3, with the same letters.
+
+Each side center shows two colors, so how it is turned matters. The white and yellow
+centers look the same however they are turned, and so does a side edge (`FR`, `FL`, `BR`,
+`BL`) flipped in place. The puzzle counts as solved whenever it looks solved. Its state
+codes, 24 letters after `T2:`, keep the turns that can't be seen.
+
+## Pyraminx
+
+The **Pyraminx** is a four-sided pyramid. Hold it with a vertex up, a face flat on the
+bottom and a face toward you. With the placeholder colors, the Hold line reads yellow
+bottom, green front. U is the top vertex, L and R are the front-left and front-right
+vertices, and B is the back vertex. `U L R B` turn the two layers at a vertex; lowercase
+`u l r b` turn only the tip. Each turn is 120° clockwise looking at its vertex; a prime
+reverses it (WCA Regulations 12e2 and 12e3). Colors are placeholders pending a check
+against the physical puzzle. `Uv Lv Rv Bv` rotate the whole puzzle like the named
+vertex; they are not WCA notation. A swipe on the opposite side of a cut records a
+vertex turn and a rotation together. Undo takes back both, and the forward-one button
+can redo them as one operation.
+
+Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
+`UL` is the edge between U and L. Cycle output follows pieces between those names.
+`P2:` codes hold reachable positions, including the hold, in 13 letters; `P1:` codes hold slot-by-slot
+positions that turns cannot reach. The placement editor lets you choose pieces and their
+orientations. Its look without stickers waits on the same check of the physical puzzle.
+
 ## Where to run it
 
-X-Cube Lab runs in three places. 
+X-Cube Lab runs in four places.
 
 | | Saved states | Best for |
 |---|---|---|
 | **claude.ai artifact** | Shared list, kept in the artifact's database | Working with Claude: it can read and add saved states |
 | **GitHub Pages**: https://ahernsean.github.io/x-cube/ | In that browser only | Any browser or phone, nothing to install |
+| **Test site for a pull request**: https://pr-NUMBER.ahernsean-x-cube-test.pages.dev | In that browser only | Trying a change before it merges |
 | **Your own copy** | In that browser only | Trying changes to the code |
 
 Outside the artifact the Saved states badge reads "This device only". To move a position
-between places, copy its state code (44 letters, short enough to type by hand) and paste
+between places, copy its state code (13 to 44 letters, short enough to type by hand) and paste
 or type it where you need it.
+
+### Test sites
+
+Each pull request gets its own copy of the Lab, built from its latest push, at
+`https://pr-<number>.ahernsean-x-cube-test.pages.dev`, where the number is the pull
+request's. A comment on the pull request links it. The site is deleted when the pull request closes.
 
 ### GitHub Pages
 
@@ -168,74 +257,3 @@ node scripts/build-web.ts                         # build dist/index.html and di
 node --test scripts/browser-tests.mjs             # browser tests of the built Lab (needs Playwright;
                                                   # BROWSER=webkit for WebKit)
 ```
-
-The Lab supports turning, shuffling, 3D and flat views, and saving positions and algorithms
-for the X-Cube and 3x3x3. **Edit puzzle** lets you set their sticker colors. The X-Cube
-also has the Shape tool. Debug info can save and restore an unfinished or invalid edit.
-Before selecting **Start solving**, choose the X-Cube's **Order** or the 3x3x3's **First layer**.
-The 3x3x3 defaults to **White**. Choose **The color on top now** to start with the center
-color facing up. The Lab remembers each puzzle's answer on this device. Stop solving to
-change it.
-
-The 3x3x3 guide solves the starting layer's edges and corners, then the side edges.
-It orients the bottom edges, places and orients the
-bottom corners, then places the bottom edges. It skips completed stages and suggests
-separate regrips when they make the turns easier or bring the working pieces into view.
-The guide pauses after short positioning sequences and teaches each standard algorithm
-in its own step. On the X-Cube, longer shape and core corrections get checkpoints,
-and cycle steps explain their setup, 3-cycle and undo.
-3x3x3 state codes are 24 letters, written after `C2:` (solved is `C2:NKID DJIB PENZ YRJU
-IMTM WLXQ`); like the X-Cube's (44 letters after `X2:`), a typo is refused rather than read as another position.
-Loading a code selects its puzzle.
-
-Choose **Axis Cube** in the puzzle picker for the shape-changing puzzle with a tilted shell.
-Drag the 3D view to look around; use two fingers to spin and pinch to zoom, then tap the
-zoom button to return to the fitted view. The zoom ranges from half the normal size to
-twice as large. Use the **Turn** buttons or turn field to move the pieces.
-Its turn letters use the 3x3x3's mechanism, with each layer named for its two-color center.
-Shuffle, Undo, playback and saved positions work as on the other puzzles. Axis Cube state
-codes are 24 letters after `A2:`, and keep each center's orientation.
-
-### Twist Cube
-
-Choose **Twist Cube** in the puzzle picker for the 3x3x3 whose side faces twist a quarter
-turn from top to bottom. Hold it white up, with the center that shows green and orange
-toward you. It turns like the 3x3x3, with the same letters.
-
-Each side center shows two colors, so how it is turned matters. The white and yellow
-centers look the same however they are turned, and so does a side edge (`FR`, `FL`, `BR`,
-`BL`) flipped in place. The puzzle counts as solved whenever it looks solved. Its state
-codes, 24 letters after `T2:`, keep the turns that can't be seen.
-
-Shuffle, Undo, playback and saved positions work as on the other puzzles. It has no step
-guide, Lost? or Edit puzzle yet.
-
-
-### Pyraminx
-
-Choose **Pyraminx** in the puzzle picker. Hold it with a vertex up, a face flat on the
-bottom and a face toward you. With the placeholder colors, the Hold line reads yellow
-bottom, green front. U is the top vertex, L and R are the front-left and front-right
-vertices, and B is the back vertex. `U L R B` turn the two layers at a vertex; lowercase
-`u l r b` turn only the tip. Each turn is 120° clockwise looking at its vertex; a prime
-reverses it (WCA Regulations 12e2 and 12e3). Colors are placeholders pending a check
-against the physical puzzle. `Uv Lv Rv Bv` rotate the whole puzzle like the named
-vertex; they are not WCA notation. A swipe on the opposite side of a cut records a
-vertex turn and a rotation together. Undo takes back both, and the forward-one button
-can redo them as one operation.
-
-Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
-`UL` is the edge between U and L. Cycle output follows pieces between those names.
-`P2:` codes hold reachable positions, including the hold, in 13 letters; `P1:` codes hold slot-by-slot
-positions that turns cannot reach. The placement editor lets you choose pieces and their
-orientations. The guide, Lost?, Flat view and stickerless appearance are not yet available.
-
-The notation and slot names are under [Notation](#notation) and [Slot names](#slot-names).
-
-## Search
-
-`src/core/search.ts` is an iterative-deepening search that only tries same-axis turns in
-one order. Goals come from `src/core/goals.ts`, which compares how slots look, so you can
-leave "don't care" regions out of the mask. It runs at roughly 2 to 3 million positions per
-second in Node, which is practical to about 7 turns. Deeper searches will need distance
-tables or meet-in-the-middle.
