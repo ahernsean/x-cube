@@ -2922,72 +2922,72 @@ async function readTurnPad(page) {
   ]));
 }
 
-labTest("turn buttons: every puzzle offers and turns exactly its defined moves", async ({ page, check, probe, settle }) => {
+// A test for each puzzle, as a slow machine takes minutes over them all.
+for (const { id, name } of PUZZLES) labTest(`turn buttons: the ${name} offers and turns exactly its defined moves`, async ({ page, check, probe, settle }) => {
   const sort = (items) => [...items].sort().join(" ");
-  for (const id of await puzzleIds(page)) {
-    await page.selectOption("#puzzle-picker", id);
-    await settle();
-    await page.click('[data-tab="turn"]');
-    await page.waitForTimeout(400);
-    const definitions = await probe("moveDefinitions");
-    const offered = definitions.filter((move) => !move.typedOnly);
-    const expected = offered.map((move) => move.name);
-    const actual = await page.$$eval("[data-move]", (buttons) => buttons.map((button) => button.dataset.move));
-    const help = (await probe("notationRows")).flatMap((row) => row.split(/\s+/)).filter((name) => expected.includes(name));
-    const shuffle = await probe("shuffleChoices");
-    check(sort(actual) === sort(expected), `${id}: buttons are exactly the offered turns (${actual.join(" ")})`);
-    check(actual.join(" ") === (await probe("turnButtons")).join(" "), `${id}: buttons are in the definition's order (${actual.join(" ")})`);
-    const groups = await readTurnPad(page);
-    const definition = PUZZLES.find(p => p.id === id);
-    const expectedGroups = [];
-    for (const name of definition.turnButtons) {
-      const move = definition.moves.find(m => m.name === name), group = move.turnPadGroup;
-      let row = expectedGroups.find(r => r.id === group.id);
-      if (!row) expectedGroups.push(row = {id: group.id, label: group.label, names: [], dashed: []});
-      row.names.push(name); if (group.refusable) row.dashed.push(name);
-    }
-    const expectedRows = expectedGroups.map(r => [r.label, r.names.join(" "), r.dashed.join(" ")]);
-    assert.deepEqual(groups, expectedRows, `${id}: rows, buttons and dashed borders`);
-    const notes = await page.$$eval("#turn-pad .pad-note", (els) => els.map((e) => e.textContent));
-    const expectedNotes = expectedGroups.flatMap(({id: group}) => {
-      const style = definition.moves.find(m => m.turnPadGroup.id === group).turnPadGroup;
-      if (!style.axisMark) return [];
-      const pairs = turnsLike(definition, group);
-      return pairs.length ? [pairs.map(([name, like], i) => `${name} ${style.axisMark === "slice" && i === 0 ? "turns like" : "like"} ${like}`).join(", ")] : [];
-    });
-    check(JSON.stringify(notes) === JSON.stringify(expectedNotes), `${id}: the notes say what the marked turns turn like (${notes.join(" / ")})`);
-    check(sort(new Set(help)) === sort(expected), `${id}: notation help names the same offered turns`);
-    check(sort(shuffle) === sort(offered.filter((move) => move.kind !== "rotation").map((move) => move.name)), `${id}: shuffle chooses the same offered layers, excluding rotations`);
-    const marks = await page.$$eval("[data-move]", (buttons) => buttons.map((b) => ({ name: b.dataset.move, axis: b.dataset.axis, kind: b.dataset.kind })));
-    check(offered.every((move) => {
-      const mark = marks.find((entry) => entry.name === move.name);
-      const style = definition.moves.find(m => m.name === move.name).turnPadGroup;
-      return style.axisMark ? mark?.axis === String(move.axis) && mark.kind === style.axisMark : mark?.axis === undefined;
-    }), `${id}: every slice and rotation mark follows its defined axis`);
-    const saved = await probe("debugInfo");
-    for (const move of offered) {
-      // Turns follow one another; only a turn the position refuses starts again from the start.
-      const button = page.locator(`[data-move="${move.name}"]`);
-      if (await button.evaluate((b) => b.classList.contains("blocked"))) {
-        await probe("restoreDebug", saved);
-        await settle();
-      }
-      if (await button.evaluate((b) => b.classList.contains("blocked"))) {
-        await page.locator('[data-move="x"]').click();
-        await settle();
-      }
-      const ready = !(await button.evaluate((b) => b.classList.contains("blocked")));
-      const before = await probe("turns");
-      await button.click();
-      await settle();
-      const after = await probe("turns");
-      check(ready && after === [before, move.name].filter(Boolean).join(" "), `${id}: tapping ${move.name} makes that turn (${after})`);
-    }
-    await page.evaluate(() => document.getElementById("shuffle").click());
-    await settle();
-    const shuffled = (await probe("shuffleTurns")).split(" ");
-    check(shuffled.length === 30 && shuffled.every((turn) => shuffle.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
+  await page.selectOption("#puzzle-picker", id);
+  await settle();
+  await page.click('[data-tab="turn"]');
+  await page.waitForTimeout(400);
+  const definitions = await probe("moveDefinitions");
+  const offered = definitions.filter((move) => !move.typedOnly);
+  const expected = offered.map((move) => move.name);
+  const actual = await page.$$eval("[data-move]", (buttons) => buttons.map((button) => button.dataset.move));
+  const help = (await probe("notationRows")).flatMap((row) => row.split(/\s+/)).filter((name) => expected.includes(name));
+  const shuffle = await probe("shuffleChoices");
+  check(sort(actual) === sort(expected), `${id}: buttons are exactly the offered turns (${actual.join(" ")})`);
+  check(actual.join(" ") === (await probe("turnButtons")).join(" "), `${id}: buttons are in the definition's order (${actual.join(" ")})`);
+  const groups = await readTurnPad(page);
+  const definition = PUZZLES.find(p => p.id === id);
+  const expectedGroups = [];
+  for (const name of definition.turnButtons) {
+    const move = definition.moves.find(m => m.name === name), group = move.turnPadGroup;
+    let row = expectedGroups.find(r => r.id === group.id);
+    if (!row) expectedGroups.push(row = {id: group.id, label: group.label, names: [], dashed: []});
+    row.names.push(name); if (group.refusable) row.dashed.push(name);
   }
+  const expectedRows = expectedGroups.map(r => [r.label, r.names.join(" "), r.dashed.join(" ")]);
+  assert.deepEqual(groups, expectedRows, `${id}: rows, buttons and dashed borders`);
+  const notes = await page.$$eval("#turn-pad .pad-note", (els) => els.map((e) => e.textContent));
+  const expectedNotes = expectedGroups.flatMap(({id: group}) => {
+    const style = definition.moves.find(m => m.turnPadGroup.id === group).turnPadGroup;
+    if (!style.axisMark) return [];
+    const pairs = turnsLike(definition, group);
+    return pairs.length ? [pairs.map(([name, like], i) => `${name} ${style.axisMark === "slice" && i === 0 ? "turns like" : "like"} ${like}`).join(", ")] : [];
+  });
+  check(JSON.stringify(notes) === JSON.stringify(expectedNotes), `${id}: the notes say what the marked turns turn like (${notes.join(" / ")})`);
+  check(sort(new Set(help)) === sort(expected), `${id}: notation help names the same offered turns`);
+  check(sort(shuffle) === sort(offered.filter((move) => move.kind !== "rotation").map((move) => move.name)), `${id}: shuffle chooses the same offered layers, excluding rotations`);
+  const marks = await page.$$eval("[data-move]", (buttons) => buttons.map((b) => ({ name: b.dataset.move, axis: b.dataset.axis, kind: b.dataset.kind })));
+  check(offered.every((move) => {
+    const mark = marks.find((entry) => entry.name === move.name);
+    const style = definition.moves.find(m => m.name === move.name).turnPadGroup;
+    return style.axisMark ? mark?.axis === String(move.axis) && mark.kind === style.axisMark : mark?.axis === undefined;
+  }), `${id}: every slice and rotation mark follows its defined axis`);
+  const saved = await probe("debugInfo");
+  for (const move of offered) {
+    // Turns follow one another; only a turn the position refuses starts again from the start.
+    const button = page.locator(`[data-move="${move.name}"]`);
+    if (await button.evaluate((b) => b.classList.contains("blocked"))) {
+      await probe("restoreDebug", saved);
+      await settle();
+    }
+    if (await button.evaluate((b) => b.classList.contains("blocked"))) {
+      await page.locator('[data-move="x"]').click();
+      await settle();
+    }
+    const ready = !(await button.evaluate((b) => b.classList.contains("blocked")));
+    const before = await probe("turns");
+    await button.click();
+    await settle();
+    const after = await probe("turns");
+    check(ready && after === [before, move.name].filter(Boolean).join(" "), `${id}: tapping ${move.name} makes that turn (${after})`);
+  }
+  await page.evaluate(() => document.getElementById("shuffle").click());
+  // Thirty turns of curved pieces take most of a minute to draw where there is no GPU.
+  await settle(120000);
+  const shuffled = (await probe("shuffleTurns")).split(" ");
+  check(shuffled.length === 30 && shuffled.every((turn) => shuffle.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("turn buttons: the Pyraminx rotations turn and fit on a phone", async ({page, check, probe, settle}) => {
