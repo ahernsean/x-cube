@@ -1,4 +1,4 @@
-// PROTOTYPE. Evens out a triangle mesh: no long, thin triangles, and none folded over.
+// Evens out a triangle mesh: no long, thin triangles, and none folded over.
 import type { Vec3 } from "../core/geometry.ts";
 import { cross, dot, subtract } from "../core/polyhedron.ts";
 
@@ -50,14 +50,24 @@ function distance(p: Vec3, a: Vec3, b: Vec3, c: Vec3): number {
  */
 export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: (a: MeshPoint, b: MeshPoint) => MeshPoint): Triangle[] {
   const triangles = new Map<number, Triangle>(), around = new Map<number, Set<number>>();
-  let nextId = 0;
+  /** When a triangle at each point last came or went, counted in triangles. */
+  const touched: number[] = [];
+  let nextId = 0, clock = 0;
   const add = (t: Triangle) => {
+    clock++;
     triangles.set(nextId, t);
-    for (const v of t) around.has(v) ? around.get(v)!.add(nextId) : around.set(v, new Set([nextId]));
+    for (const v of t) {
+      touched[v] = clock;
+      around.has(v) ? around.get(v)!.add(nextId) : around.set(v, new Set([nextId]));
+    }
     return nextId++;
   };
   const remove = (id: number) => {
-    for (const v of triangles.get(id)!) around.get(v)!.delete(id);
+    clock++;
+    for (const v of triangles.get(id)!) {
+      touched[v] = clock;
+      around.get(v)!.delete(id);
+    }
     triangles.delete(id);
   };
   for (const t of from) add(t);
@@ -65,11 +75,15 @@ export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: 
   const worst = (list: readonly Triangle[]) => list.reduce((most, t) => Math.max(most, bad(t)), 0);
   const onEdge = (a: number, b: number) => [...around.get(a)!].filter((id) => around.get(b)!.has(id));
   const isOpen = (v: number) => {
-    const count = new Map<number, number>();
-    for (const id of around.get(v)!) for (const u of triangles.get(id)!) if (u !== v) count.set(u, (count.get(u) ?? 0) + 1);
-    return [...count.values()].some((c) => c === 1);
+    const once = new Set<number>();
+    for (const id of around.get(v)!) for (const u of triangles.get(id)!) if (u !== v && !once.delete(u)) once.add(u);
+    return once.size > 0;
   };
-  const others = (v: number) => new Set([...around.get(v)!].flatMap((id) => triangles.get(id)!).filter((u) => u !== v));
+  const others = (v: number) => {
+    const found = new Set<number>();
+    for (const id of around.get(v)!) for (const u of triangles.get(id)!) if (u !== v) found.add(u);
+    return found;
+  };
 
   const edge = (a: number, b: number) => Math.min(a, b) * 2 ** 26 + Math.max(a, b);
   const halves = new Map<number, MeshPoint>();
@@ -134,21 +148,29 @@ export function evenOut(points: MeshPoint[], from: readonly Triangle[], middle: 
     return found;
   };
 
-  for (stray of STRAYS) for (let round = 0; round < ROUNDS; round++) {
-    const queue = [...triangles].map(([id, t]) => [id, bad(t)] as const).filter(([, q]) => q > MAX_ASPECT).sort((s, t) => t[1] - s[1]);
-    let changed = false;
-    for (const [id] of queue) {
-      const t = triangles.get(id);
-      if (!t) continue;
-      const best = [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]].flatMap(([a, b]) => changes(a, b))
-        .reduce<Change | null>((least, change) => !least || change.after < least.after ? change : least, null);
-      if (!best) continue;
-      if (best.point) points.push(best.point);
-      best.gone.forEach(remove);
-      best.made.forEach(add);
-      changed = true;
+  for (stray of STRAYS) {
+    /** The triangles nothing could improve, and when. Until something near one changes, nothing can. */
+    const stuck = new Map<number, number>();
+    const isStuck = (id: number, t: Triangle) => stuck.has(id) && t.every((v) => [v, ...others(v)].every((u) => touched[u] <= stuck.get(id)!));
+    for (let round = 0; round < ROUNDS; round++) {
+      const queue = [...triangles].map(([id, t]) => [id, bad(t)] as const).filter(([, q]) => q > MAX_ASPECT).sort((s, t) => t[1] - s[1]);
+      let changed = false;
+      for (const [id] of queue) {
+        const t = triangles.get(id);
+        if (!t || isStuck(id, t)) continue;
+        const best = [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]].flatMap(([a, b]) => changes(a, b))
+          .reduce<Change | null>((least, change) => !least || change.after < least.after ? change : least, null);
+        if (!best) {
+          stuck.set(id, clock);
+          continue;
+        }
+        if (best.point) points.push(best.point);
+        best.gone.forEach(remove);
+        best.made.forEach(add);
+        changed = true;
+      }
+      if (!changed) break;
     }
-    if (!changed) break;
   }
 
   // Thin out: the triangles left are as large as the surface's curvature allows.
