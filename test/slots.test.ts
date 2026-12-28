@@ -9,7 +9,7 @@ import { FACE_EASE, rotatedSlots, solveMotion } from "../src/core/solve-ease.ts"
 import { centerChoices, centerColor, holdAs, slipCandidates } from "../src/core/lost.ts";
 import { formatAlg, notationHelp, parseAlg } from "../src/core/notation.ts";
 import { NUM_ROT, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, centerOnAxis, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, PYRAMINX, PUZZLES, XCUBE, State, applyTurn, applyTurns, buildPuzzle, centerOnAxis, rotationOf, type MoveSpec, type PuzzleDef } from "../src/core/puzzle.ts";
 import { encodeState } from "../src/core/serialize.ts";
 import { METHODS, planLessons } from "../src/core/solve.ts";
 
@@ -87,6 +87,13 @@ test("solve: a grip is accepted by its final rotation", () => {
   assert.ok(!puzzle.symmetries.includes(rotationOf(puzzle, turns.slice(0, 1))));
   const grip = solveMotion(puzzle, FACE_EASE).grips.find((g) => g.rotation === rotation);
   assert.deepEqual(grip?.turns, turns);
+});
+
+test("pyraminx solve: grip choices use the puzzle's own rotations and costs", () => {
+  const grips = ["", "Uv", "Lv'"].map((alg) => ({ turns: parseAlg(alg, PYRAMINX) }));
+  const motion = solveMotion(PYRAMINX, { Uv: 4, Lv: 5 }, grips);
+  assert.deepEqual(motion.grips.map((grip) => grip.cost), [0, 4, 5]);
+  assert.deepEqual(motion.grips.map((grip) => grip.rotation), grips.map(({ turns }) => rotationOf(PYRAMINX, turns)));
 });
 
 test("puzzle: indexed center frames use slot symmetries", () => {
