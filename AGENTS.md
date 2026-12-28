@@ -59,8 +59,8 @@ colors are **not** interchangeable, because of the outward-color rule (the `puzz
 
 ## Moves and notation
 
-The notation, which of it is the WCA's standard, and Baum's grip are in `README.md`,
-"Notation". What working on the code adds:
+The notation and which of it is the WCA's standard are in `README.md`, "Notation";
+Baum's grip, translated to ours, is in `ALGORITHMS.md`. What working on the code adds:
 
 - **Inner turn** `R L U D F B`: the 3x3x3 layer plus everything beyond it (for R: every
   slot with x >= 1). **Outer turn** `r l u d f b`: the extension layer alone (for r:

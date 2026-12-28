@@ -79,15 +79,6 @@ Regulations](https://www.worldcubeassociation.org/regulations/full), Article 12,
 not in the Regulations; they are the usual names for the middle slices. No standard covers the X-Cube's
 extensions, so `r l u d f b` are this project's own.
 
-**Grip difference from Dave Baum's page.** Baum holds the X-faces front and back, so his
-letters name different layers. Translated to the white-up grip:
-- his `F U B D` are our `U B D F`, and `L R` are unchanged;
-- his `u` is our `b`;
-- his `H` is our `S'`.
-
-His edge 3-cycle becomes `R' S' R b R' S R b'`, and his corner 3-cycle becomes
-`R' F' R b R' F R b'`. Both are verified in the tests.
-
 ### Slot names
 
 A slot is a place a piece can be. Core slots use standard names: `UFR`, `UF`, `U`.
