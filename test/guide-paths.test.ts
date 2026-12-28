@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { DIRS, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
 import { axisQuat } from "../src/core/views.ts";
 import { decodeState } from "../src/core/serialize.ts";
 import { parseAlg } from "../src/core/notation.ts";
@@ -82,7 +82,7 @@ const bowIn = (paths: StickerPath[]) =>
 
 // Out of shape; top to bottom, the first step is R2, which takes a white core edge from the
 // bottom of the right side to its top.
-const OWNER = "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL";
+const OWNER = "X2:QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL";
 
 test("guide paths: a path goes the short way around the puzzle, at an even speed", () => {
   const st = decodeState(OWNER);
@@ -135,7 +135,7 @@ test("guide paths: paths leave and arrive nearly straight out, and never bow in"
 });
 
 test("guide paths: a corner cycle from solved hops a white corner along the top, white up at both ends", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   applyTurns(st, parseAlg("(F' L' F) r (F' L F) r'", st.puzzle));
   const { from, step } = lessons(st).next().value!;
   const paths = stickerPaths(from, step);

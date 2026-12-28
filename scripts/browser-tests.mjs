@@ -47,7 +47,8 @@ if (!["chromium", "webkit"].includes(engine)) throw new Error(`unknown BROWSER "
 const here = dirname(fileURLToPath(import.meta.url));
 const pageUrl = pathToFileURL(resolve(here, "../dist/x-cube-lab.html")).href;
 const standaloneUrl = pathToFileURL(resolve(here, "../dist/index.html")).href;
-// Storage across reloads needs a stable origin because file URLs have browser-specific storage.
+// A test that reloads the page opens this one: at a file URL, what the page stored just before
+// a reload is sometimes missing after it.
 const hostedUrl = "https://x-cube.test/";
 
 // Coverage, Chromium only: with COVERAGE_DIR set, V8 records which code each page ran,
@@ -136,7 +137,10 @@ const labContext = () =>
 // the view turning and the guide's flying pieces take no time, which roughly halves the
 // run. A test that checks something while it moves (a turn part-way, a flying piece, a
 // pause) sets `motion: true`.
-async function openLab({ url = pageUrl, context: contextOptions = labContext(), expand = true, initScript, motion = false, ready = () => window.xcubeProbe?.idle() } = {}) {
+//
+// The Lab opens on `puzzle` (an id), as if it had been picked on an earlier visit, so no test
+// depends on which puzzle a first visit opens on. A test of that first visit sets `puzzle: null`.
+async function openLab({ url = pageUrl, context: contextOptions = labContext(), expand = true, initScript, puzzle = "xcube", motion = false, ready = () => window.xcubeProbe?.idle() } = {}) {
   const context = await browser.newContext({ reducedMotion: motion ? "no-preference" : "reduce", ...contextOptions });
   await serveCdnFromMemory(context);
   if (url === hostedUrl) await context.route(hostedUrl, (route) => route.fulfill({ path: fileURLToPath(standaloneUrl), contentType: "text/html" }));
@@ -148,10 +152,15 @@ async function openLab({ url = pageUrl, context: contextOptions = labContext(), 
     // Software-rendering GPU chatter is not a page error.
     if (m.type() === "error" && !/GPU stall|GL Driver|WebGL/.test(m.text())) errors.push(m.text());
   });
+  // Runs on every load, so it leaves alone a puzzle picked during the test, for a reload.
+  if (puzzle) await page.addInitScript((id) => {
+    if (localStorage.getItem("xcube-lab-puzzle") === null) localStorage.setItem("xcube-lab-puzzle", id);
+  }, puzzle);
   if (initScript) await page.addInitScript(initScript);
   await page.goto(url);
   await page.waitForFunction(ready, null, { timeout: 60000 });
   await page.waitForTimeout(100);
+  if (puzzle) assert.equal(await page.inputValue("#puzzle-picker"), puzzle, "the Lab opens on the test's puzzle");
   const h = helpers(page);
   if (expand) {
     await page.evaluate(() => document.querySelectorAll("[data-sec].collapsed").forEach((s) => s.classList.remove("collapsed")));
@@ -468,7 +477,7 @@ labTest("appearance: Light, Dark and Auto set the page's colors, and the choice 
   check(await bg() === dark, "Auto follows a change in the device's setting");
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
   check(scrollWidth <= clientWidth, `the page does not scroll sideways (${scrollWidth} > ${clientWidth})`);
-});
+}, { url: hostedUrl });
 
 labTest(
   "layout: panels and messages open over the page without moving it",
@@ -684,7 +693,7 @@ labTest(
     const reloaded = await state();
     check(reloaded.sel === "algs" && reloaded.inView === "algs", `the panel shown is kept after a reload (${JSON.stringify(reloaded)})`);
   },
-  { expand: false },
+  { url: hostedUrl, expand: false },
 );
 
 labTest(
@@ -1039,7 +1048,7 @@ labTest("tuning: the Debug panel, shown by a switch under the 3D view's help, se
   check(sel === "debug", `its tab, selected, is the one shown after a reload, as any panel's is (${sel})`);
   check(!(await page.$eval("#tune-debug-fps", (e) => e.checked)), "a value is not kept: the Lab opens at the defaults");
   check(!(await page.evaluate(() => "tuning" in JSON.parse(window.xcubeProbe.debugInfo()))), "with nothing changed, debug info has no tuning");
-});
+}, { url: hostedUrl });
 
 labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a menu, each reset by a tap", async ({ page, check, probe }) => {
   await probe("declareTunable", "test.switch", { label: "A switch", group: "Kinds", help: "A test setting.", default: true });
@@ -1070,7 +1079,7 @@ labTest("tuning: the Debug panel shows a switch as a checkbox and a menu as a me
 }, { context: { viewport: { width: 390, height: 844 } } });
 
 labTest("timing: while the audit runs, the copy kept on the device for a reload is the position from before it", async ({ page, probe, check, settle }) => {
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U F", cursor: 2 }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U F", cursor: 2 }));
   await settle();
   const kept = () => page.evaluate(() => JSON.parse(JSON.parse(localStorage.getItem("xcube.session") ?? "null")?.json ?? "null"));
   await page.evaluate(() => dispatchEvent(new Event("pagehide")));
@@ -1288,7 +1297,7 @@ labTest("drawing: the flat view is redrawn when what it shows changes, not when 
   await page.locator('[data-tab="turn"]').click();
   await page.locator('[data-tab="flat"]').click();
   const shown = (await probe("drawCount")).flat;
-  await page.evaluate(() => window.xcubeProbe.restoreDebug(JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R", cursor: 0 })));
+  await page.evaluate(() => window.xcubeProbe.restoreDebug(JSON.stringify({ lab: "x-cube debug 1", base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R", cursor: 0 })));
   await page.locator("#last").click();
   await settle();
   const turned = (await probe("drawCount")).flat - shown;
@@ -1298,7 +1307,7 @@ labTest("drawing: the flat view is redrawn when what it shows changes, not when 
 labTest("drawing: the flat view on screen is what a fresh drawing shows, after each change to it", async ({ page, check, probe, settle, flip }) => {
   // Tall enough that the flat view stays on screen beside the 3D view throughout: a panel
   // coming into view is drawn afresh anyway, which would hide a picture gone stale.
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", turns: "", cursor: 0 }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", turns: "", cursor: 0 }));
   await page.locator("#net-canvas").scrollIntoViewIfNeeded();
   await settle();
   const net = page.locator("#net-canvas");
@@ -1408,7 +1417,7 @@ labTest("view: dragging the grip under the 3D view changes its height, kept on t
   await page.mouse.dblclick(g.x + g.width / 2, g.y + g.height / 2);
   await settle();
   check(Math.abs(await height() - before) < 2, `a double tap puts back the usual height (${await height()})`);
-}, { context: { viewport: { width: 390, height: 844 } } });
+}, { url: hostedUrl, context: { viewport: { width: 390, height: 844 } } });
 
 labTest("view: a 3D view dragged tall lets the page scroll to the controls under it, even from a panel, and fits the screen again when it turns", async ({ page, check, settle }) => {
   const height = () => page.$eval("#scene", (e) => e.getBoundingClientRect().height);
@@ -1591,7 +1600,8 @@ const AXIS_GREEN = 4, AXIS_PURPLE = 0;
 labTest("views: each puzzle's named buttons and Home select the defined views", async ({ page, check, probe, settle }) => {
   const sameView = (actual, expected) =>
     Math.abs(actual.reduce((dot, v, i) => dot + v * expected[i], 0)) > 1 - 1e-8;
-  check(sameView(await probe("view"), PUZZLES[0].views.home), "the default puzzle starts in Home");
+  const firstId = await page.inputValue("#puzzle-picker");
+  check(sameView(await probe("view"), PUZZLES.find((p) => p.id === firstId).views.home), `the default puzzle (${firstId}) starts in Home`);
   for (const puzzle of PUZZLES) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await settle();
@@ -1606,7 +1616,7 @@ labTest("views: each puzzle's named buttons and Home select the defined views", 
       check(sameView(await probe("view"), orientation), `${puzzle.id}: ${id} selects its defined orientation`);
     }
   }
-}, { context: { viewport: { width: 900, height: 900 } } });
+}, { puzzle: null, context: { viewport: { width: 900, height: 900 } } });
 
 labTest("axis: the Lab draws, turns, shuffles and restores the Axis Cube", async ({ page, check, probe, play, settle, hold, counter, gesture }) => {
   const pick = (id) => page.selectOption("#puzzle-picker", id);
@@ -1859,7 +1869,7 @@ labTest("multi-puzzle: the 3x3x3 plays, draws and restores its own turns and pos
   await page.click("#last");
   await settle();
   check(await page.locator("#status").getAttribute("data-solved") === "true", "playing the built-in Sune solves the example");
-});
+}, { url: hostedUrl });
 
 /** Next step during a solve, or a failure that says why it stayed grayed out (the cursor against the turns, the step's line, whether the Lab is idle). */
 async function nextStepOrSay(page) {
@@ -2424,7 +2434,7 @@ labTest("busy: opening the page on a remembered puzzle shows the notice until it
   // animation frame.
   const log = await probe("busyLog");
   check(log.slice(0, 4).join(" ") === "show skip skip draw", `the notice is up, and painted, before the first drawing (${log.slice(0, 6).join(" ")})`);
-});
+}, { url: hostedUrl });
 
 labTest("busy: Shadows and Gloss show the notice before drawing the new variant", async ({ page, check }) => {
   for (const id of ["shadows", "gloss"]) {
@@ -2495,7 +2505,8 @@ for (const startup of ["xcube", "axis"]) {
   }, {
     url: hostedUrl,
     expand: false,
-    initScript: `localStorage.setItem("xcube-lab-puzzle", "${startup}"); localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
+    puzzle: startup,
+    initScript: `localStorage.setItem("xcube-lab-glow", '{"3d":false,"flat":false}')`,
   });
 }
 
@@ -3181,7 +3192,7 @@ labTest("edge labels: a face 26 degrees from head-on still has an arrow; the hel
   // The owner's view, with the right face 26 degrees from pointing straight at the viewer:
   // a red disc with a dot there read as a record button, not as a direction.
   const view = [-0.07815, 0.81378, 0.11261, -0.56478];
-  const solved = "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS";
+  const solved = "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS";
   await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({ lab: "x-cube debug 1", base: solved, turns: "", cursor: 0, current: solved, view, solving: false, order: "kinds", steps: [], lost: null, edit: null }));
   await settle();
   const marks = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".cmp")].map((el) => {
@@ -3198,7 +3209,7 @@ labTest("edge labels: an arrow is drawn in perspective, its head wider than its 
   // The owner's view: Up tips 28 degrees toward the viewer, which a flat arrow showed only as
   // a little shorter, as if it pointed straight up. Each arrow's widths: across its head's
   // barbs and across its tail.
-  const solved = "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS";
+  const solved = "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS";
   await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({ lab: "x-cube debug 1", base: solved, turns: "", cursor: 0, current: solved, view: [0.21975, -0.39139, -0.09682, 0.88834], solving: false, order: "kinds", steps: [], lost: null, edit: null }));
   await settle();
   const taper = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".cmp")].map((el) => {
@@ -3215,11 +3226,11 @@ labTest("edge labels: each arrow runs along its face's axis where the arrow is, 
   // Display. In the second, Left's axis points well away, so its vanishing point is near the
   // label and the arrow, above the word once it is spelled out, needs its own angle.
   await page.setViewportSize({ width: 440, height: 956 });
-  const solved = "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS";
+  const solved = "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS";
   const off = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
   const views = [
     { turns: "R R'", cursor: 2, current: solved, view: [-0.24385, 0.41303, 0.11579, -0.86979], slid: "LR" },
-    { turns: "R' S' R b R' S R b' y r F' M' F r' F' M F", cursor: 17, current: "NWPD MOED TCWD UTUM IXBH LIEA SVBG RWHC YIQX QCDI ICUS", view: [-0.19057, 0.52563, 0.12215, -0.82005], slid: null },
+    { turns: "R' S' R b R' S R b' y r F' M' F r' F' M F", cursor: 17, current: "X2:NWPD MOED TCWD UTUM IXBH LIEA SVBG RWHC YIQX QCDI ICUS", view: [-0.19057, 0.52563, 0.12215, -0.82005], slid: null },
   ];
   for (const v of views) {
     const before = await page.evaluate((j) => {
@@ -3258,7 +3269,7 @@ labTest("edge labels: a label sliding clear of another stays on its own side of 
   // The owner's iPhone views. In the third, Right's spot is just right of Down and Left's just
   // left of Up: each once slid over that label to the other half of the view.
   await page.setViewportSize({ width: 440, height: 956 });
-  const solved = "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", scrambled = "NWPD MOED TCWD UTUM IXBH LIEA SVBG RWHC YIQX QCDI ICUS";
+  const solved = "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", scrambled = "X2:NWPD MOED TCWD UTUM IXBH LIEA SVBG RWHC YIQX QCDI ICUS";
   const turns = "R' S' R b R' S R b' y r F' M' F r' F' M F";
   const views = [
     { turns: "R R'", cursor: 2, current: solved, view: [-0.24385, 0.41303, 0.11579, -0.86979] },
@@ -3708,7 +3719,7 @@ labTest("state codes: one field shows the current position's code and takes a co
   await page.locator("summary", { hasText: "State code" }).click(); // the codes sit in a closed disclosure
   const shown = await page.$eval("#code", (t) => t.value);
   check(shown === ruState, "the state code shown is the current position's");
-  check(/^[A-Z]{4}( [A-Z]{4}){10}$/.test(shown) && (await page.$eval("#code-note", (n) => n.textContent === "")), `the code is 44 letters in groups of 4, with no note (${shown})`);
+  check(/^X2:[A-Z]{4}( [A-Z]{4}){10}$/.test(shown) && (await page.$eval("#code-note", (n) => n.textContent === "")), `the code is X2: and 44 letters in groups of 4, with no note (${shown})`);
   const fit = await page.$eval("#code-readout", (r) => ({ text: r.textContent, fits: r.scrollWidth <= r.clientWidth + 1, px: parseFloat(getComputedStyle(r).fontSize), sw: r.scrollWidth, cw: r.clientWidth }));
   check(fit.text === shown && fit.fits && fit.px >= 8, `the code shows whole on one line at phone width (${fit.px.toFixed(1)}px, ${fit.sw} of ${fit.cw} px)`);
   await page.click("#copy-code");
@@ -3734,10 +3745,16 @@ labTest("state codes: one field shows the current position's code and takes a co
   await page.fill("#code", ruState.toLowerCase().replace(/ /g, "-"));
   await page.click("#import");
   check((await probe("state")) === ruState, "a code typed in lower case with dashes imports the same position");
-  const typo = (ruState[0] === "A" ? "B" : "A") + ruState.slice(1);
+  const typo = ruState.slice(0, 3) + (ruState[3] === "A" ? "B" : "A") + ruState.slice(4);
   await page.fill("#code", typo);
   const typoOff = await page.$eval("#import", (b) => b.disabled);
   check((await probe("state")) === ruState && typoOff, "a code with a typo can't be loaded and changes nothing");
+  await page.fill("#code", ruState.slice(3));
+  const bare = await page.evaluate(() => {
+    const note = document.getElementById("code-note");
+    return { off: document.getElementById("import").disabled, note: note.textContent, fits: note.scrollWidth <= note.clientWidth };
+  });
+  check(bare.off && /^Start the code with its puzzle: X2: C2: A2: P2:/.test(bare.note) && bare.fits, `a code without its puzzle's letters can't be loaded, and the note says why (${JSON.stringify(bare)})`);
   // A position turns can't reach (solved, with the right extension center turned a quarter
   // by hand) has no letter code: it keeps its X1 code, with a note saying why.
   const turnedCenter =
@@ -3751,6 +3768,24 @@ labTest("state codes: one field shows the current position's code and takes a co
   const sw = await sweep3d();
   check(sw.wrong.length === 0, `the imported position is drawn as the model has it${sw.wrong.length ? ": " + sw.wrong.slice(0, 3).join("; ") : ""}`);
 });
+
+labTest("state codes: a saved position or algorithm whose code can't be read is still listed, and Load says why", async ({ page, check, probe }) => {
+  const code = "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS"; // no puzzle named
+  await page.evaluate((code) => {
+    const entry = { code, note: "", savedAt: 1, source: "page" };
+    localStorage.setItem("xcube-lab-saved", JSON.stringify([{ id: "old-state", name: "Old position", ...entry }]));
+    localStorage.setItem("xcube-lab-algorithms", JSON.stringify([{ id: "old-alg", name: "Old algorithm", alg: "R U", ...entry }]));
+  }, code);
+  await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  const before = await probe("state");
+  for (const button of ['[data-load="old-state"]', '[data-alg-load="old-alg"]']) {
+    await page.waitForSelector(button, { state: "attached" });
+    await page.$eval(button, (b) => b.click());
+    const msg = await page.$eval("#message", (m) => m.textContent);
+    check(/a state code starts with its puzzle, one of X2: C2: A2: P2:/.test(msg) && (await probe("state")) === before, `${button} changes nothing and says why ("${msg}")`);
+  }
+}, { url: hostedUrl });
 
 labTest("state codes: tapping in empties the field; bad text is marked and can't load; turning replaces typed text; ✕ clears", async ({ page, check, probe, play }) => {
   await page.locator("summary", { hasText: "State code" }).click();
@@ -3936,10 +3971,10 @@ labTest("shading: the shadow fades across a sticker beside a taller extension", 
 labTest("shading: a recessed sticker shades smoothly in the reported close-up", async ({ check, probe, settle }) => {
   const debug = {
     lab: "x-cube debug 1",
-    base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS",
+    base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS",
     turns: "E' M' E",
     cursor: 3,
-    current: "IOIT HNPV ISJE NTHG IDGS ZEFN EXJZ MNQN FQGZ GHSQ GFTR",
+    current: "X2:IOIT HNPV ISJE NTHG IDGS ZEFN EXJZ MNQN FQGZ GHSQ GFTR",
     view: [-0.02496, 0.99685, 0.07516, -0.00307],
     zoom: 2,
   };
@@ -4003,7 +4038,7 @@ for (const [puzzle, grip, gap, open, gapBrightness] of [
     motion: true,
     url: hostedUrl,
     context: { ...labContext(), viewport: { width: 390, height: 844 } },
-    initScript: `localStorage.setItem("xcube-lab-puzzle", "${puzzle}")`,
+    puzzle,
   });
 }
 
@@ -4102,8 +4137,8 @@ labTest("reflections: plastic checking only the pieces in front of its face, edg
     check(r.differ === 0 && r.lit > 1000 && r.failed === 0, `${what}: the same near reflections (${r.differ} values differ, ${r.lit} pixels reflect a piece)`);
   };
   for (const [base, view] of [
-    ["GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", [0.17376, 0.2271, 0.03934, 0.95744]],
-    ["WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", [0.7, 0.1, -0.2, 0.68]],
+    ["X2:GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", [0.17376, 0.2271, 0.03934, 0.95744]],
+    ["X2:WDXH IIEI BDIN JQDE LBPE AJHL FXPQ MKXP LQAS AFET RHWO", [0.7, 0.1, -0.2, 0.68]],
     ["C2:YTTK UBVU VUFH GROQ HWDZ AGIF", [0.18255, -0.30201, 0.00604, 0.93564]],
     ["A2:YTTK UBVU VUFH GROQ HWDZ AGIG", [-0.3, 0.6, 0.2, 0.71]],
   ]) {
@@ -4112,7 +4147,7 @@ labTest("reflections: plastic checking only the pieces in front of its face, edg
     await same(base.slice(0, 9));
   }
   // Part-way through a turn, where the pieces' faces no longer line up.
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
   await settle();
   const at = await probe("sticker", "Fx.R", "F");
   await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
@@ -4122,7 +4157,7 @@ labTest("reflections: plastic checking only the pieces in front of its face, edg
 }, { motion: true, url: hostedUrl, context: { ...labContext(), viewport: { width: 390, height: 844 } } });
 
 labTest("reflections: in motion the view leaves out the rounded plastic's and the stickers' blurred reflections, and draws them once it is still", async ({ page, probe, check, settle, gesture }) => {
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:GYHN ISEM NSCY DHUB SSKH JSGI LLOP YPJW GCKB CLJW KBNW", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1.6 }));
   await settle();
   check((await probe("reflectionMotion")).motion === false, "still, the view draws every reflection");
   // The edge labels spelling out their faces are page elements: the puzzle isn't drawn again.
@@ -4161,7 +4196,7 @@ labTest("reflections: in motion the view leaves out the rounded plastic's and th
   check(r.gone > 200 && r.gone < r.lit / 2 && r.gained === 0, `in motion, the rounded plastic stops reflecting pieces, most pixels keep theirs and none gains (${r.gone} of ${r.lit} stop)`);
   check(r.changed > 100, `in motion, the stickers' reflections are drawn with one ray (${r.changed} pixels change)`);
   // A layer held part-way is motion; let go, the view is drawn again once it is still.
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", view: [0.17376, 0.2271, 0.03934, 0.95744], zoom: 1 }));
   await settle();
   const at = await probe("sticker", "Fx.R", "F");
   await gesture([["pointerdown", at.x, at.y], ["pointermove", at.x, at.y - 38]], false);
@@ -4174,7 +4209,7 @@ labTest("reflections: in motion the view leaves out the rounded plastic's and th
   const still = await probe("reflectionMotion");
   check(still.motion === false && still.drawnMoving === false, `once still, the view is drawn again with every reflection (${JSON.stringify(still)})`);
   // The step guide's flying pieces are motion too.
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U", cursor: 2 }));
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS", turns: "R U", cursor: 2 }));
   await settle();
   await page.locator("#next-step").click();
   await page.waitForFunction(() => window.xcubeProbe.guide()?.stage, null, { timeout: 60000 });
@@ -4185,7 +4220,7 @@ labTest("reflections: in motion the view leaves out the rounded plastic's and th
 labTest("reflections: X-Cube plastic still reflects yellow farther from the seam", async ({ page, probe, check, settle }) => {
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1",
-    base: "SVAR FUNY CCSA HIOB ZAYY KETZ MZUE DAJZ NPHA GPCG ZWDX",
+    base: "X2:SVAR FUNY CCSA HIOB ZAYY KETZ MZUE DAJZ NPHA GPCG ZWDX",
     view: [0.18255, -0.30201, 0.00604, 0.93564],
     zoom: 2,
   }));
@@ -4210,7 +4245,7 @@ labTest("reflections: X-Cube plastic still reflects yellow farther from the seam
 labTest("reflections: the white reflection in a shaded X-Cube corner stays subdued", async ({ page, probe, check, settle }) => {
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1",
-    base: "FCSI ETKZ BGPE KAZD BDCF IWLY EMIX RWFD NFYI UCUE LXLH",
+    base: "X2:FCSI ETKZ BGPE KAZD BDCF IWLY EMIX RWFD NFYI UCUE LXLH",
     view: [0.19153, 0.50546, -0.05313, -0.83965],
     zoom: 1.9851005688048453,
   }));
@@ -4339,7 +4374,7 @@ labTest("reflections: faster motion restores full resolution while guide arrows 
   await page.click("#info-btn");
   await probe("restoreDebug", JSON.stringify({
     lab: "x-cube debug 1",
-    base: "QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL",
+    base: "X2:QDUL LPPC IPNH GUJH BHFQ ITOS NYEX YSZU JMWD ZIHV DGEL",
     zoom: 2, solveAnswers: { order: "layers" },
   }));
   await settle();
@@ -4373,7 +4408,7 @@ labTest("reflections: faster motion restores full resolution while guide arrows 
 labTest("reflections: the orange seam softens during a tilt and is sharp with the bump map off", async ({ page, probe, check, settle, flip }) => {
   const debug = {
     lab: "x-cube debug 1",
-    base: "DXRT TXDP WSAD DXUT EXPR HHZC GOES JKKN MEKN ODWI GRYS",
+    base: "X2:DXRT TXDP WSAD DXUT EXPR HHZC GOES JKKN MEKN ODWI GRYS",
     view: [0.19083, 0.29747, -0.02837, 0.93503],
     zoom: 1.9959939696212057,
   };
@@ -4906,7 +4941,7 @@ labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and resto
   check(await glow.isChecked() && !(await savedGlow()), "turning on glow in the edit keeps the saved off setting");
   await page.click("#edit-cancel");
   check(!(await glow.isChecked()) && !(await probe("effects")).glow3d && !(await savedGlow()), "Cancel restores the saved off setting");
-});
+}, { url: hostedUrl });
 
 labTest("edit: Next spot stays near the last piece and rotates slowly when it needs another view", async ({ page, check, probe, settle }) => {
   const puzzle = AXIS_CUBE;
@@ -5040,7 +5075,7 @@ labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async 
   check((await probe("state")) !== solved && await page.locator("#base-label").innerText() === "Edited", "Done makes the edited colors the start");
   await page.click("#edit-start");
   check(JSON.parse(await probe("debugInfo")).edit.colors === target, "the applied position shows the requested colors");
-});
+}, { url: hostedUrl });
 
 labTest("color editing: 3x3x3 correction hints highlight pieces and Show reveals the circled sticker", async ({ page, check, probe, settle, gesture }) => {
   await page.selectOption("#puzzle-picker", "cube3");
@@ -5388,7 +5423,7 @@ labTest("info: debug info records the last taps, and those from before a reload"
   const before = after.earlierTaps?.taps ?? [];
   check(before.filter((t) => t.e === "click" && t.on.endsWith("#info-btn")).map((t) => t.info).join() === "true,false",
     `after a reload, the taps from before it come back as earlierTaps (${JSON.stringify(before)})`);
-});
+}, { url: hostedUrl });
 
 labTest("info: debug info restores a paused turn and its remaining playback", async ({ page, check, probe, settle }) => {
   const pause = async () => {
@@ -5533,7 +5568,7 @@ labTest("info: debug info put back gives the same debug info, on every puzzle", 
   await page.click("#placement-next");
   await page.locator("#placement-list [data-piece]").first().click();
   await roundTrip("an Axis Cube edit");
-});
+}, { url: hostedUrl });
 
 labTest("info: Paste debug info puts back an edit that isn't valid", async ({ page, check, probe, settle, gesture }) => {
   // An edit whose shape isn't valid has no state code; its debug info is the way back to it.
@@ -5632,7 +5667,7 @@ labTest("info: a restored solve whose steps the solver no longer plans can go on
 
 labTest("info: Paste debug info puts a solve's steps back, so Next step and Lost? go on from there", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, ten steps in (corners, then edges), with the last step shown.
-  const debug = {"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null};
+  const debug = {"lab":"x-cube debug 1","base":"X2:ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"X2:RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null};
   await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(debug));
   const back = await page.waitForFunction(() => {
     const steps = JSON.parse(window.xcubeProbe.debugInfo()).steps;
@@ -5866,7 +5901,7 @@ labTest("color editing: the halo's outline is bold whatever is around the piece"
   // Two play-testers' edits: a core corner set back between extension pieces standing in
   // front of it, and a core edge flush with its neighbors, where only seams lie beside it.
   // The outline is a band on screen around the part the view shows, so both get a full one.
-  for (const [name, debug] of [["set back", {"lab":"x-cube debug 1","base":"LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","turns":"","cursor":0,"current":"LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","view":[0.19084,-0.80226,0.45429,-0.33702],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","removed":[],"added":[],"colors":".O.W.G.......R.WG..G...R.......G..O........GY....OG.Y........W.O.........B.Y.R...O...W.......R...R.YG..G...O.......Y...........B..R..YG..O.W......W.......W........YO..B.......BO.W..........G.....OB....Y.B...Y.................WY......G................G............Y........Y.....R.B...R..O..R.........B..R.GY..O........W..R.BG..............Y..Y..GR.W....YW.....W.........Y.......O.Y..B..G.....W.....Y...O.Y.O.........................R..G..B..RR.............G...W.B.R..OB.O...R.W.G.","tool":"R","problems":[],"selected":"A core corner must be white or yellow, never orange. This sticker should maybe be yellow or white|13","hidden":null}}], ["flush", {"lab":"x-cube debug 1","base":"LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","turns":"","cursor":0,"current":"LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","view":[0.35003,-0.51635,-0.24334,0.74273],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","removed":[],"added":[],"colors":".R.W.G.......W.WG..G...O.......R..Y........GY....OB.R........W.O.........W.R.G...W...W.......Y...R.WG..G...B.......R...........B..W..YG..O.W......W.......W........YO..G.......BR.W..........O.....OB....Y.G...R.................WG......O................G............Y........O.....R.B...G..O..G.........B..R.YW..R........B..R.BW..............Y..Y..GG.W....BG.....W.........G.......O.Y..B..O.....G.....G...O.Y.G.........................R..G..B..YR.............G...R.B.W..OB.O...G.W.G.","tool":"B","problems":[],"selected":"x|65","hidden":null}}]]) {
+  for (const [name, debug] of [["set back", {"lab":"x-cube debug 1","base":"X2:LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","turns":"","cursor":0,"current":"X2:LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","view":[0.19084,-0.80226,0.45429,-0.33702],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X2:LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","removed":[],"added":[],"colors":".O.W.G.......R.WG..G...R.......G..O........GY....OG.Y........W.O.........B.Y.R...O...W.......R...R.YG..G...O.......Y...........B..R..YG..O.W......W.......W........YO..B.......BO.W..........G.....OB....Y.B...Y.................WY......G................G............Y........Y.....R.B...R..O..R.........B..R.GY..O........W..R.BG..............Y..Y..GR.W....YW.....W.........Y.......O.Y..B..G.....W.....Y...O.Y.O.........................R..G..B..RR.............G...W.B.R..OB.O...R.W.G.","tool":"R","problems":[],"selected":"A core corner must be white or yellow, never orange. This sticker should maybe be yellow or white|13","hidden":null}}], ["flush", {"lab":"x-cube debug 1","base":"X2:LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","turns":"","cursor":0,"current":"X2:LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","view":[0.35003,-0.51635,-0.24334,0.74273],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X2:LPFF UPQE WAIR CZWC MYKV WRAT NOOA IIFW ANYV TTXT JMFF","removed":[],"added":[],"colors":".R.W.G.......W.WG..G...O.......R..Y........GY....OB.R........W.O.........W.R.G...W...W.......Y...R.WG..G...B.......R...........B..W..YG..O.W......W.......W........YO..G.......BR.W..........O.....OB....Y.G...R.................WG......O................G............Y........O.....R.B...G..O..G.........B..R.YW..R........B..R.BW..............Y..Y..GG.W....BG.....W.........G.......O.Y..B..O.....G.....G...O.Y.G.........................R..G..B..YR.............G...R.B.W..OB.O...G.W.G.","tool":"B","problems":[],"selected":"x|65","hidden":null}}]]) {
     await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(debug));
     await settle();
     const ring = await probe("outlineOver");
@@ -5877,7 +5912,7 @@ labTest("color editing: the halo's outline is bold whatever is around the piece"
 labTest("color editing: a hint circles the sticker it means when its color can't say which", async ({ page, check, probe, settle }) => {
   // A front extension corner painted with two orange stickers: the hint means the one that
   // should be green, and circles it in the view.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.2,0.3,0.05,0.93],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":[],"added":[],"colors":".O.Y.B.O.Y...O.YG..O...B.O.....O..G..OW..B.OW....OW.G....................O.Y.B...Y.....Y.....Y...O.YG..O...B...................O..G..OW..B..W.....W.....W....OW.O........................................Y.B...Y.....Y.....Y.....YG......B................G...W..B..W.....W.....W.....W.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R....B..................R...G.R.W..B..W.....W.....W...R.W.G...................R..Y.BR..Y..R..YG.R....BR.....R...G.R.W..BR.W...R.W.G.","tool":"W","problems":[],"selected":"","hidden":null}}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.2,0.3,0.05,0.93],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":[],"added":[],"colors":".O.Y.B.O.Y...O.YG..O...B.O.....O..G..OW..B.OW....OW.G....................O.Y.B...Y.....Y.....Y...O.YG..O...B...................O..G..OW..B..W.....W.....W....OW.O........................................Y.B...Y.....Y.....Y.....YG......B................G...W..B..W.....W.....W.....W.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R....B..................R...G.R.W..B..W.....W.....W...R.W.G...................R..Y.BR..Y..R..YG.R....BR.....R...G.R.W..BR.W...R.W.G.","tool":"W","problems":[],"selected":"","hidden":null}}));
   await settle();
   const line = await page.$eval("#edit-status", (e) => e.textContent);
   const marks = await probe("marks");
@@ -5890,7 +5925,7 @@ labTest("color editing: a hint circles the sticker it means when its color can't
 
 // A play-tester's edit (the owner's): a core corner with one extension, its old sticker face
 // where the shape hint says to add the second one.
-const TWO_BARE_FACES = {"lab": "x-cube debug 1", "base": "ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS", "turns": "", "cursor": 0, "current": "ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS", "view": [0.29241, 0.06687, -0.0205, -0.95373], "solving": false, "order": "kinds", "steps": [], "lost": null, "edit": {"shape": "ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS", "removed": ["Bx.UL", "Bx.UR", "Fx.L", "Fx.DL", "Fx.D", "Fx.DR", "Fx.R"], "added": ["Ux.L", "Ux.BL", "Ux.B", "Ux.BR", "Ux.F", "Dx.F", "Dx.FR"], "colors": ".G.W.R.G.W...G.WY..G...R.G.....G..W..GY..R.GG....GW.R....................G.W.R...W.....W.....W......O..GY..R................W.....O......R..Y.....Y.....W....GW.R...O.....G..............................W.R...W.....W.....WY.....O......R............BG.WO.BGO..R..Y.....Y.....Y.....B.R...O...........B.....................B..W.R...W.....W.....WY.....O.B.Y..R................W.....O......R..Y.....Y.....W...B.WWR...B...............B..W.RB..W..B..WY.B....RB.....B...W.B.B..RB.Y...B.W.R.", "tool": "Y", "selected": "", "hidden": null}};
+const TWO_BARE_FACES = {"lab": "x-cube debug 1", "base": "X2:ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS", "turns": "", "cursor": 0, "current": "X2:ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS", "view": [0.29241, 0.06687, -0.0205, -0.95373], "solving": false, "order": "kinds", "steps": [], "lost": null, "edit": {"shape": "X2:ILTM DXAJ WSWD CZQG RYFO FCYC WCCH HOKS BJYM HRFZ KKUS", "removed": ["Bx.UL", "Bx.UR", "Fx.L", "Fx.DL", "Fx.D", "Fx.DR", "Fx.R"], "added": ["Ux.L", "Ux.BL", "Ux.B", "Ux.BR", "Ux.F", "Dx.F", "Dx.FR"], "colors": ".G.W.R.G.W...G.WY..G...R.G.....G..W..GY..R.GG....GW.R....................G.W.R...W.....W.....W......O..GY..R................W.....O......R..Y.....Y.....W....GW.R...O.....G..............................W.R...W.....W.....WY.....O......R............BG.WO.BGO..R..Y.....Y.....Y.....B.R...O...........B.....................B..W.R...W.....W.....WY.....O.B.Y..R................W.....O......R..Y.....Y.....W...B.WWR...B...............B..W.RB..W..B..WY.B....RB.....B...W.B.B..RB.Y...B.W.R.", "tool": "Y", "selected": "", "hidden": null}};
 
 labTest("shape editing: a core corner with two bare faces takes a color on the face the shape hint leaves bare", async ({ page, check, probe, settle, gesture }) => {
   await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(TWO_BARE_FACES));
@@ -5916,7 +5951,7 @@ labTest("shape editing: Show looks at a core edge and its spots at a slight angl
   // bottom left among other empty spots. Straight at its sticker showed the spots on it
   // edge-on, and a corner view from below crowded them with other glass boxes; a slight
   // tilt along the edge shows how they sit on it.
-  for (const [debug, sign] of [[{"lab":"x-cube debug 1","base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.13223,0.8614,0.28584,-0.3985],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:AaBaCaDaEaFaGaHaIa......JaKaLaMaNaOaPaQaRaSaTaUaVaWaXa..........coYaZaaabo..daeafagahaiajaudla....vv......manaoapaqarasatakg..waxayaza0a......1a2a3a4a5a6a7a8a9a","removed":["Rx.U","Rx.D","Bx.R","Lx.DB","Bx.DL","Lx.UF"],"added":["Ux.L"],"colors":".......O.Y.B.O.YG..O.Y.B.O.....OW.G..OW..B.OW.G................................O.Y.B...Y.....Y...O.YG..O.Y.B...................O..G..OW..B..W..........OW....OW.G.........W............................O.Y.B...Y.....Y..............R....B............R...G...W..B..W.....W...........W.G...............W.....................R..Y.B...Y..R..Y.....Y..R..YG............B..........G.......R.W..B..W...R.W.....W...R.W.G...................R..Y.B......R..YG.R....BR.WY..R...G.R.W..B......R.W.G.","tool":"shape","problems":[],"selected":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots|65,69,78","hidden":null}}, 1], [{"lab":"x-cube debug 1","base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.27985,0.36471,-0.11592,0.88048],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:AaBaCaDaEaFaGaHaIa......JaKaLaMaNaOaPaQaRaSaTaUaVaWaXa............YaZaaabacadaeafagahaiajakala..........3wmanaoapw..rasatauavawaxayaza0a......1a2aqw4a5a6a7a8a9a","removed":["Fx.R","Rx","Fx.L","Lx.UB","Lx.D","Bx","Bx.DL","Rx.DF"],"added":["Dx.R","Fx.DR","Dx.BL","Ux.BL"],"colors":".O.Y.B.......O.YG..OW..B.O.Y...O..G........OW..B.OW.G....Y.........................B.O.Y.....Y...O.YG..O.Y.B................G........OW..B.O......W.....W....OW.G...W..................................O.Y.B...Y.....Y.....Y.....YG............B......RO..G...W..B..W.....W.....W.....W.G............................Y........R..Y.B...Y....................R....B......R.........G.......R.W..B..W.....W.....W...R.W.G...................R..Y.BR..Y........R....B......R...G.R.W..BR.W...R.W.G.","tool":"shape","problems":[],"selected":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots|14,1,10","hidden":null}}, -1]]) {
+  for (const [debug, sign] of [[{"lab":"x-cube debug 1","base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.13223,0.8614,0.28584,-0.3985],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:AaBaCaDaEaFaGaHaIa......JaKaLaMaNaOaPaQaRaSaTaUaVaWaXa..........coYaZaaabo..daeafagahaiajaudla....vv......manaoapaqarasatakg..waxayaza0a......1a2a3a4a5a6a7a8a9a","removed":["Rx.U","Rx.D","Bx.R","Lx.DB","Bx.DL","Lx.UF"],"added":["Ux.L"],"colors":".......O.Y.B.O.YG..O.Y.B.O.....OW.G..OW..B.OW.G................................O.Y.B...Y.....Y...O.YG..O.Y.B...................O..G..OW..B..W..........OW....OW.G.........W............................O.Y.B...Y.....Y..............R....B............R...G...W..B..W.....W...........W.G...............W.....................R..Y.B...Y..R..Y.....Y..R..YG............B..........G.......R.W..B..W...R.W.....W...R.W.G...................R..Y.B......R..YG.R....BR.WY..R...G.R.W..B......R.W.G.","tool":"shape","problems":[],"selected":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots|65,69,78","hidden":null}}, 1], [{"lab":"x-cube debug 1","base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.27985,0.36471,-0.11592,0.88048],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:AaBaCaDaEaFaGaHaIa......JaKaLaMaNaOaPaQaRaSaTaUaVaWaXa............YaZaaabacadaeafagahaiajakala..........3wmanaoapw..rasatauavawaxayaza0a......1a2aqw4a5a6a7a8a9a","removed":["Fx.R","Rx","Fx.L","Lx.UB","Lx.D","Bx","Bx.DL","Rx.DF"],"added":["Dx.R","Fx.DR","Dx.BL","Ux.BL"],"colors":".O.Y.B.......O.YG..OW..B.O.Y...O..G........OW..B.OW.G....Y.........................B.O.Y.....Y...O.YG..O.Y.B................G........OW..B.O......W.....W....OW.G...W..................................O.Y.B...Y.....Y.....Y.....YG............B......RO..G...W..B..W.....W.....W.....W.G............................Y........R..Y.B...Y....................R....B......R.........G.......R.W..B..W.....W.....W...R.W.G...................R..Y.BR..Y........R....B......R...G.R.W..BR.W...R.W.G.","tool":"shape","problems":[],"selected":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots|14,1,10","hidden":null}}, -1]]) {
     await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(debug));
     await settle();
     const line = await page.$eval("#edit-status", (e) => e.textContent);
@@ -5934,7 +5969,7 @@ labTest("shape editing: Show weighs a core corner's views quickly", async ({ pag
   // From a play-tester's edit: a core corner short an extension. Show weighs 25 views of
   // it; tested against the drawn pieces (about 62,000 triangles) that froze the page for
   // most of a second, against a box for each spot it takes a few milliseconds.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","at":"2026-11-20T01:19:52.795Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","width":557,"height":1024,"ratio":2},"base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,0.27985,0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:JgBaCaDaEaFaGaHaIaAg......KgLaMaNaOaPaQaRaSaTaUaVaWaXa............YaZaaabacadaeafagahaiajakala............manaoapaqarasatauavawaxayaza0a......1a2a3a4a5a6a7a8a9a","removed":["Fx.R","Rx.U","Fx.DR","Bx.UR","Rx.D","Fx.DL","Bx.DR","Lx.UF","Bx.UL","Fx.U"],"added":["Ux.FR","Dx.R","Dx.FR","Dx.FL","Ux.BL","Ux.FL"],"colors":".......O.Y...O.YG..O...B.O.....OW.G..OW..B.OW.G..O.....................................Y.....Y......G..OW..B...................O.YG......B..W.....W.....W....OW.G.....................................R..Y.B...Y.....Y.....Y..RO.YG......B............R.W.G.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y......G.R.WY.B......................G......B..W.....W.....W...R.W.G...................R..Y.BR.....R..YG.R....BR.WY..R...G.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"This core corner has only one extension, but it has to have two. Add an extension to this corner in one of these spots","slots":["DBR","Dx.BR","Bx.DR"]},{"text":"This core corner has only one extension, but it has to have two. Add an extension to this corner in one of these spots","slots":["UBR","Bx.UR","Ux.BR"]},{"text":"This core corner has three extensions, but it can have only two. Remove an extension from this corner","slots":["UFR","Fx.UR","Ux.FR","Rx.UF"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UF","Fx.U","Ux.F"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UR","Ux.R","Rx.U"]},{"text":"Only three core edges have two extensions, but there must be four. An extension should probably be added in one of these spots","slots":["Dx.L","Ux.L","Dx.B","Dx.F","Fx.U","Ux.B","Ux.F","Fx.R","Ux.R","Rx.D","Rx.U"]}],"selected":"This core corner has only one extension, but it has to have two. Add an extension to this corner in one of these spots|54,50,53","hidden":null}}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","at":"2026-11-20T01:19:52.795Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","width":557,"height":1024,"ratio":2},"base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,0.27985,0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:JgBaCaDaEaFaGaHaIaAg......KgLaMaNaOaPaQaRaSaTaUaVaWaXa............YaZaaabacadaeafagahaiajakala............manaoapaqarasatauavawaxayaza0a......1a2a3a4a5a6a7a8a9a","removed":["Fx.R","Rx.U","Fx.DR","Bx.UR","Rx.D","Fx.DL","Bx.DR","Lx.UF","Bx.UL","Fx.U"],"added":["Ux.FR","Dx.R","Dx.FR","Dx.FL","Ux.BL","Ux.FL"],"colors":".......O.Y...O.YG..O...B.O.....OW.G..OW..B.OW.G..O.....................................Y.....Y......G..OW..B...................O.YG......B..W.....W.....W....OW.G.....................................R..Y.B...Y.....Y.....Y..RO.YG......B............R.W.G.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y......G.R.WY.B......................G......B..W.....W.....W...R.W.G...................R..Y.BR.....R..YG.R....BR.WY..R...G.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"This core corner has only one extension, but it has to have two. Add an extension to this corner in one of these spots","slots":["DBR","Dx.BR","Bx.DR"]},{"text":"This core corner has only one extension, but it has to have two. Add an extension to this corner in one of these spots","slots":["UBR","Bx.UR","Ux.BR"]},{"text":"This core corner has three extensions, but it can have only two. Remove an extension from this corner","slots":["UFR","Fx.UR","Ux.FR","Rx.UF"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UF","Fx.U","Ux.F"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UR","Ux.R","Rx.U"]},{"text":"Only three core edges have two extensions, but there must be four. An extension should probably be added in one of these spots","slots":["Dx.L","Ux.L","Dx.B","Dx.F","Fx.U","Ux.B","Ux.F","Fx.R","Ux.R","Rx.D","Rx.U"]}],"selected":"This core corner has only one extension, but it has to have two. Add an extension to this corner in one of these spots|54,50,53","hidden":null}}));
   await settle();
   const ms = await page.evaluate(() => {
     const t = performance.now();
@@ -5948,7 +5983,7 @@ labTest("shape editing: the extension a hint means, among a hidden corner's thre
   // From a play-tester's edit: a core corner with three extensions is hidden on every side,
   // so its halo is on all three; the one the hint means to take away is circled, the ring
   // standing at its middle, turned to the viewer, inside its outline.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","at":"2026-11-20T01:38:55.199Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","touch":5,"width":557,"height":938,"ratio":2},"base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,-0.27985,-0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":["Fx.UR","Rx.DF","Rx.U","Fx.DL","Lx.B","Bx.D","Fx.UL","Rx.B","Bx.UR","Bx.U","Lx.U"],"added":["Ux.BL","Ux","Dx.B","Ux.BR","Dx.FR","Dx.FL","Ux.FL","Ux.FR"],"colors":".O...B.O.Y...O.YG..O.....OW..B.O..G..OWY.B.O.....OW.G....................O.Y.B...Y.....Y.....Y......G..O...B...................OWYG.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y...O.YG...WY.B................G......B..W.....W.....W...ROW.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R.W..B..................R.W.G......B..W.....W.....W.......G...................R..Y.BR..YG.R.....R.....R.W..BR..YG.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one","slots":["UBL","Lx.UB"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UL","Lx.U","Ux.L"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UB","Bx.U","Ux.B"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UR","Ux.R","Rx.U"]},{"text":"Only two core edges have two extensions, but there must be four. An extension should probably be added in one of these spots","slots":["Lx.B","Lx.U","Dx.L","Ux.L","Dx.F","Bx.D","Bx.U","Ux.B","Ux.F","Dx.R","Ux.R","Rx.B","Rx.U"]},{"text":"Five centers have an extension center, but there can be only four. This extension center should probably be removed","slots":["Ux"]}],"selected":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one|23,6","hidden":null}}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","at":"2026-11-20T01:38:55.199Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","touch":5,"width":557,"height":938,"ratio":2},"base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,-0.27985,-0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":["Fx.UR","Rx.DF","Rx.U","Fx.DL","Lx.B","Bx.D","Fx.UL","Rx.B","Bx.UR","Bx.U","Lx.U"],"added":["Ux.BL","Ux","Dx.B","Ux.BR","Dx.FR","Dx.FL","Ux.FL","Ux.FR"],"colors":".O...B.O.Y...O.YG..O.....OW..B.O..G..OWY.B.O.....OW.G....................O.Y.B...Y.....Y.....Y......G..O...B...................OWYG.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y...O.YG...WY.B................G......B..W.....W.....W...ROW.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R.W..B..................R.W.G......B..W.....W.....W.......G...................R..Y.BR..YG.R.....R.....R.W..BR..YG.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one","slots":["UBL","Lx.UB"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UL","Lx.U","Ux.L"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UB","Bx.U","Ux.B"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UR","Ux.R","Rx.U"]},{"text":"Only two core edges have two extensions, but there must be four. An extension should probably be added in one of these spots","slots":["Lx.B","Lx.U","Dx.L","Ux.L","Dx.F","Bx.D","Bx.U","Ux.B","Ux.F","Dx.R","Ux.R","Rx.B","Rx.U"]},{"text":"Five centers have an extension center, but there can be only four. This extension center should probably be removed","slots":["Ux"]}],"selected":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one|23,6","hidden":null}}));
   await settle();
   const line = await page.$eval("#edit-status", (e) => e.textContent);
   const marks = await probe("marks");
@@ -5962,7 +5997,7 @@ labTest("shape editing: a tap on the arrow turns to the view Show turns to", asy
   // From a play-tester's edit, its core edge with no extensions (the second problem), its
   // spots behind the puzzle as it is turned. The arrow's tap and Show went to different
   // views; they agree now.
-  const debug = {"lab":"x-cube debug 1","at":"2026-11-20T01:38:55.199Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","touch":5,"width":557,"height":938,"ratio":2},"base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,-0.27985,-0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":["Fx.UR","Rx.DF","Rx.U","Fx.DL","Lx.B","Bx.D","Fx.UL","Rx.B","Bx.UR","Bx.U","Lx.U"],"added":["Ux.BL","Ux","Dx.B","Ux.BR","Dx.FR","Dx.FL","Ux.FL","Ux.FR"],"colors":".O...B.O.Y...O.YG..O.....OW..B.O..G..OWY.B.O.....OW.G....................O.Y.B...Y.....Y.....Y......G..O...B...................OWYG.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y...O.YG...WY.B................G......B..W.....W.....W...ROW.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R.W..B..................R.W.G......B..W.....W.....W.......G...................R..Y.BR..YG.R.....R.....R.W..BR..YG.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one","slots":["UBL","Lx.UB"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UL","Lx.U","Ux.L"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UB","Bx.U","Ux.B"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UR","Ux.R","Rx.U"]},{"text":"Only two core edges have two extensions, but there must be four. An extension should probably be added in one of these spots","slots":["Lx.B","Lx.U","Dx.L","Ux.L","Dx.F","Bx.D","Bx.U","Ux.B","Ux.F","Dx.R","Ux.R","Rx.B","Rx.U"]},{"text":"Five centers have an extension center, but there can be only four. This extension center should probably be removed","slots":["Ux"]}],"selected":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one|23,6","hidden":null}};
+  const debug = {"lab":"x-cube debug 1","at":"2026-11-20T01:38:55.199Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","touch":5,"width":557,"height":938,"ratio":2},"base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,-0.27985,-0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":["Fx.UR","Rx.DF","Rx.U","Fx.DL","Lx.B","Bx.D","Fx.UL","Rx.B","Bx.UR","Bx.U","Lx.U"],"added":["Ux.BL","Ux","Dx.B","Ux.BR","Dx.FR","Dx.FL","Ux.FL","Ux.FR"],"colors":".O...B.O.Y...O.YG..O.....OW..B.O..G..OWY.B.O.....OW.G....................O.Y.B...Y.....Y.....Y......G..O...B...................OWYG.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y...O.YG...WY.B................G......B..W.....W.....W...ROW.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R.W..B..................R.W.G......B..W.....W.....W.......G...................R..Y.BR..YG.R.....R.....R.W..BR..YG.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one","slots":["UBL","Lx.UB"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UL","Lx.U","Ux.L"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UB","Bx.U","Ux.B"]},{"text":"This core edge has no extensions, but it has to have one or two. Add an extension to this edge in one of these spots","slots":["UR","Ux.R","Rx.U"]},{"text":"Only two core edges have two extensions, but there must be four. An extension should probably be added in one of these spots","slots":["Lx.B","Lx.U","Dx.L","Ux.L","Dx.F","Bx.D","Bx.U","Ux.B","Ux.F","Dx.R","Ux.R","Rx.B","Rx.U"]},{"text":"Five centers have an extension center, but there can be only four. This extension center should probably be removed","slots":["Ux"]}],"selected":"This core corner has three extensions, but it can have only two. Remove an extension from this corner, probably this one|23,6","hidden":null}};
   debug.edit.selected = "";
   const view = async () => JSON.parse(await probe("debugInfo")).view;
   const open = async () => {
@@ -5991,7 +6026,7 @@ labTest("shape editing: a shape problem halos the glass box where an extension s
   // An extension taken off a corner: either bare spot gives the corner two again, but only
   // the one it came from keeps the corners' twists whole. A glass box fills that spot, with
   // the halo on it and on the corner the line names, and Show turns the view to them.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.28,0.36,0.12,0.88],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":["Rx.UF"],"added":[],"colors":".O.Y.B.O.Y...O.YG..O...B.O.....O..G..OW..B.OW....OW.G....................O.Y.B...Y.....Y.....Y...O.YG..O...B...................O..G..OW..B..W.....W.....W....OW.G........................................Y.B...Y.....Y.....Y.....YG......B................G...W..B..W.....W.....W.....W.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R....B..................R...G.R.W..B..W.....W.....W...R.W.G...................R..Y.BR..Y..R..YG.R....BR.....R...G.R.W..BR.W...R.W.G.","tool":"W","problems":[],"selected":"","hidden":null}}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.28,0.36,0.12,0.88],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","removed":["Rx.UF"],"added":[],"colors":".O.Y.B.O.Y...O.YG..O...B.O.....O..G..OW..B.OW....OW.G....................O.Y.B...Y.....Y.....Y...O.YG..O...B...................O..G..OW..B..W.....W.....W....OW.G........................................Y.B...Y.....Y.....Y.....YG......B................G...W..B..W.....W.....W.....W.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R....B..................R...G.R.W..B..W.....W.....W...R.W.G...................R..Y.BR..Y..R..YG.R....BR.....R...G.R.W..BR.W...R.W.G.","tool":"W","problems":[],"selected":"","hidden":null}}));
   await settle();
   await page.click('[data-halo="show"]');
   await settle();
@@ -6049,7 +6084,7 @@ labTest("color editing: Show turns a white or yellow sticker facing away from th
   // From a play-tester's edit: an extension edge below the puzzle with yellow facing down
   // and its other sticker without a color. The halo outlines the piece, whose uncolored
   // sticker was all the view showed of it; the yellow one is circled, and Show turns to it.
-  const debug = {"lab":"x-cube debug 1","base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.30345,0.48673,-0.18509,0.79797],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:Aa..CaDaEaFaGaHa....Bn..JaKaLnMaNa..VlQaZw..TaUaPbWiIi..ObXiSj......ilaabacadaeafagahaRsjakalaYb....mi..3w1inioapw..rasatauava..xuyaza0a7u......2aqw4a5a6awu8a9a","removed":[],"added":[],"colors":".O.Y.B.......O.YG..O...B.O.Y...OW.G..OW..B.OW.G................Y.........O.Y.B...Y...O.......Y...O.YG............B..........G........OW..B..W..........O.....OW.G.........W.....W......Y.........................B...Y.....Y..R..YG..O.Y.B.............O..G...W..B........W.....W.....W.G...W..................Y...........Y..R..Y.BR........Y......G.......R....B..................R..YG...............W.....W...R.W.G.........................R..Y.BR..YG.R..Y.BR.....R...G.......R.W...R.W.G.","tool":"shape","problems":[],"selected":"","hidden":null}};
+  const debug = {"lab":"x-cube debug 1","base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.30345,0.48673,-0.18509,0.79797],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:Aa..CaDaEaFaGaHa....Bn..JaKaLnMaNa..VlQaZw..TaUaPbWiIi..ObXiSj......ilaabacadaeafagahaRsjakalaYb....mi..3w1inioapw..rasatauava..xuyaza0a7u......2aqw4a5a6awu8a9a","removed":[],"added":[],"colors":".O.Y.B.......O.YG..O...B.O.Y...OW.G..OW..B.OW.G................Y.........O.Y.B...Y...O.......Y...O.YG............B..........G........OW..B..W..........O.....OW.G.........W.....W......Y.........................B...Y.....Y..R..YG..O.Y.B.............O..G...W..B........W.....W.....W.G...W..................Y...........Y..R..Y.BR........Y......G.......R....B..................R..YG...............W.....W...R.W.G.........................R..Y.BR..YG.R..Y.BR.....R...G.......R.W...R.W.G.","tool":"shape","problems":[],"selected":"","hidden":null}};
   await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(debug));
   await settle();
   const line = await page.$eval("#edit-status", (e) => e.textContent);
@@ -6074,7 +6109,7 @@ labTest("color editing: Show weighs its views quickly for a halo on many pieces"
   // second (1,664 ms on a fast machine), against a box for each spot it takes about a
   // tenth of one. CI's runners, measuring coverage, take four times as long as that
   // machine (382 and 405 ms), so the limit sits between the two ways, clear of both.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","at":"2026-11-20T02:14:22.174Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","touch":5,"width":557,"height":938,"ratio":2},"base":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,-0.27985,-0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:AaBaNu..EaFa....Xx..DgCuJaKaPgMu..OaLvQaRaSaGjUjVsWx..TjHsIxYq......Zqaabacadaeafaga..iojakalaho......4xqjmanaslpj3jraoitauava..xuynzg..7u8n9g1a2a....5a6awu..0g","removed":[],"added":[],"colors":".O...B.O.Y...O.YG..O.....OW..B.O..G..O.....O.....OW.G....................O.Y.B...Y.....Y.....Y......G..O...B...................OWYG.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y...O.YG...WY.B................G......B..W.....W.....W...ROW.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R.W..B..................R.W.G......B..W.....W.....W.......G...................R..Y.BR..YG.R.....R.....R.W..BR..YG.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"43 stickers have no color yet","slots":["Lx.DB","Dx.L","Dx.FL","DFL","BL","UBL","UL","UFL","Ux.BL","Ux.L","Ux.FL","Dx.B","DB","UB","Ux.B","Dx.R","Dx.FR","DFR","BR","UBR","UR","UFR","Ux.BR","Ux.R","Ux.FR"]}],"selected":"43 stickers have no color yet|0,10,11,15,18,23,24,25,27,28,29,30,34,43,47,51,52,56,59,64,65,66,68,69,70","hidden":null}}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","at":"2026-11-20T02:14:22.174Z","device":{"agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.261116.19","touch":5,"width":557,"height":938,"ratio":2},"base":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","turns":"","cursor":0,"current":"X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS","view":[-0.11592,-0.88048,-0.27985,-0.36471],"solving":false,"order":"kinds","steps":[],"edit":{"shape":"X1:AaBaNu..EaFa....Xx..DgCuJaKaPgMu..OaLvQaRaSaGjUjVsWx..TjHsIxYq......Zqaabacadaeafaga..iojakalaho......4xqjmanaslpj3jraoitauava..xuynzg..7u8n9g1a2a....5a6awu..0g","removed":[],"added":[],"colors":".O...B.O.Y...O.YG..O.....OW..B.O..G..O.....O.....OW.G....................O.Y.B...Y.....Y.....Y......G..O...B...................OWYG.ROW..B..W.....W.....W.......G..........................................B...Y.....Y.....Y...O.YG...WY.B................G......B..W.....W.....W...ROW.G.....................................R..Y.B...Y.....Y.....Y..R..YG.R.W..B..................R.W.G......B..W.....W.....W.......G...................R..Y.BR..YG.R.....R.....R.W..BR..YG.R.W..BR.....R.W.G.","tool":"shape","problems":[{"text":"43 stickers have no color yet","slots":["Lx.DB","Dx.L","Dx.FL","DFL","BL","UBL","UL","UFL","Ux.BL","Ux.L","Ux.FL","Dx.B","DB","UB","Ux.B","Dx.R","Dx.FR","DFR","BR","UBR","UR","UFR","Ux.BR","Ux.R","Ux.FR"]}],"selected":"43 stickers have no color yet|0,10,11,15,18,23,24,25,27,28,29,30,34,43,47,51,52,56,59,64,65,66,68,69,70","hidden":null}}));
   await settle();
   const ms = await page.evaluate(() => {
     const t = performance.now();
@@ -6116,7 +6151,7 @@ labTest("color editing: colors that turns can't reach", async ({ page, check, pr
   await page.click("#edit-done");
   const done = { code: await probe("state"), model: [await probe("model", "Fx.U", "F"), await probe("model", "Rx.U", "R")].join() };
   check(
-    restored === "Valid" && traded.line === "Valid" && !traded.off && traded.level === "reachable" && done.model === "R,G" && /^([A-Z]{4} ){10}[A-Z]{4}$/.test(done.code),
+    restored === "Valid" && traded.line === "Valid" && !traded.off && traded.level === "reachable" && done.model === "R,G" && /^X2:([A-Z]{4} ){10}[A-Z]{4}$/.test(done.code),
     `two outer edges traded are valid, and Done gives a position turns can reach, which has a 44-letter code (${traded.line}, ${done.code})`,
   );
 });
@@ -6667,7 +6702,7 @@ labTest("guide: a regrip is a step of its own, and the step after it is as the p
   // Shape and core done; the first corners to cycle are on the bottom, so the solve turns the puzzle over first.
   await page.evaluate(() => (document.querySelector("details.code-box").open = true));
   await page.click("#code");
-  await page.fill("#code", "GAQB MAQZ OPMU ADTJ BUGX BTTM REMC BKDW RYUV XEPY LUSB");
+  await page.fill("#code", "X2:GAQB MAQZ OPMU ADTJ BUGX BTTM REMC BKDW RYUV XEPY LUSB");
   await page.click("#import");
   await settle();
   await next();
@@ -6721,7 +6756,7 @@ labTest("guide: dashed paths, the order switch, a layered core step, and a turn 
 });
 
 // The owner's X-Cube shape step D F U2 (debug info), in which only the U2 moves the top layer's pieces.
-const OWNER_U2 = JSON.stringify({ lab: "x-cube debug 1", base: "FJIQ JJMK UUXT LXSU CXCB LHAQ UQIB KIRK TZZW POHF SFIT", turns: "x D F U2", cursor: 1, current: "YWIQ JIUT XKDB DCSJ GSXD CKGJ DQZE LAOX YQDV TWIB JXIT", view: [-0.22774, 0.37256, 0.07585, -0.89643], solving: true, solveAnswers: { order: "kinds" }, order: "kinds",
+const OWNER_U2 = JSON.stringify({ lab: "x-cube debug 1", base: "X2:FJIQ JJMK UUXT LXSU CXCB LHAQ UQIB KIRK TZZW POHF SFIT", turns: "x D F U2", cursor: 1, current: "X2:YWIQ JIUT XKDB DCSJ GSXD CKGJ DQZE LAOX YQDV TWIB JXIT", view: [-0.22774, 0.37256, 0.07585, -0.89643], solving: true, solveAnswers: { order: "kinds" }, order: "kinds",
   steps: [{ index: 1, stage: "hold", start: 0, alg: "x" }, { index: 2, stage: "shape", start: 1, alg: "D F U2", shown: true }], lost: null, edit: null });
 
 labTest("guide: a piece whose move is one turn has its path along that turn, in its layer", async ({ page, check, probe, settle }) => {
@@ -6812,7 +6847,7 @@ labTest("guide: a flying piece turns only about the axis its sticker turns about
   // right, so the white sticker, turning from back to up, must stay square to the right
   // all the way, rather than lean out toward it with the path.
   await page.locator("summary", { hasText: "State code" }).click();
-  await page.fill("#code", "KLSM RMQS NGSD YZPP ELND KEFV WOPY KHDX CARB ZUAG LCMZ");
+  await page.fill("#code", "X2:KLSM RMQS NGSD YZPP ELND KEFV WOPY KHDX CARB ZUAG LCMZ");
   await page.click("#import");
   await settle();
   await page.click(`[data-tab="solve"]`);
@@ -6830,7 +6865,7 @@ labTest("guide: a piece turning in place has a disc, and its unit rises past it,
   // Top to bottom's next step here turns one white core corner a third of a turn in place,
   // with its two extension pieces.
   await page.locator("summary", { hasText: "State code" }).click();
-  await page.fill("#code", "MKCT OOXD PDQK ZTIX BSRG LFFL MBXH TUNQ CCAY TMCT GMUR");
+  await page.fill("#code", "X2:MKCT OOXD PDQK ZTIX BSRG LFFL MBXH TUNQ CCAY TMCT GMUR");
   await page.click("#import");
   await settle();
   await page.click(`[data-tab="solve"]`);
@@ -6855,7 +6890,7 @@ labTest("guide: only the pieces a step moves or turns keep their colors", async 
   // at DBL and DFL, each with its two extension pieces. The white core corners at UBL and
   // UFL are not yet white up either, but the step leaves them as they are: light gray.
   await page.locator("summary", { hasText: "State code" }).click();
-  await page.fill("#code", "JOJT HKNW MEZE HNZG NDXA YKTH CBNN CGVJ JLAC BAPV SSXJ");
+  await page.fill("#code", "X2:JOJT HKNW MEZE HNZG NDXA YKTH CBNN CGVJ JLAC BAPV SSXJ");
   await page.click("#import");
   await settle();
   await page.click(`[data-tab="solve"]`);
@@ -6899,7 +6934,7 @@ labTest("guide: Full color grays nothing and gives every piece its glow back, an
   await settle();
   await page.click("#guide-colors");
   check(!(await page.$eval("#guide-colors", (b) => b.classList.contains("sel"))), "a second tap turns it off");
-});
+}, { url: hostedUrl });
 
 async function checkLostLandmarkNoun(probe, text) {
   assert.match(text, /\bcenter\b/);
@@ -7434,7 +7469,7 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
 
 labTest("lost: giving up says so, and Edit puzzle opens Edit puzzle in full color with the solve kept", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, restored from debug info, then a sticker with a color no way gives.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"X2:RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
   await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
@@ -7519,7 +7554,7 @@ labTest("lost: Lost? asked while End the solve? waits takes that question away",
 });
 
 labTest("lost: a puzzle stopped partway through a step, with no slip, carries on from the turn made last", async ({ page, check, probe, settle }) => {
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"X2:RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
   await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
@@ -7543,7 +7578,7 @@ labTest("lost: a puzzle stopped partway through a step, with no slip, carries on
 });
 
 labTest("lost: debug info saved during Lost? puts back the solve and the interview where they were", async ({ page, check, probe, settle }) => {
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"X2:RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
   await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
@@ -7675,7 +7710,7 @@ labTest("session: after a reload the Lab offers to pick up where it left off, so
   await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle(), null, { timeout: 60000 });
   check(await page.$eval("#resume", (e) => e.hidden), "with nothing worth keeping (solved, no turns), a reload offers nothing");
-});
+}, { url: hostedUrl });
 
 labTest(
   "session: a republish during a solve goes on from the same step, and an older page's handover offers the kept copy",
@@ -7707,6 +7742,7 @@ labTest(
     check(offer.shown && /^Solving, step 1 · /.test(offer.what), `an older page's handover offers the copy kept on the device (${JSON.stringify(offer)})`);
   },
   {
+    url: hostedUrl,
     initScript: () => {
       window.claude = {
         hot: {
@@ -7793,7 +7829,7 @@ labTest("session: a reload picks up a 3x3x3 solve, and an Axis Cube solve, Lost?
   ({ before, after } = await pickUp("Edit puzzle"));
   check(choices?.length === 1 && JSON.stringify(after.edit?.placement) === JSON.stringify(before.edit.placement) && after.edit.spot === before.edit.spot,
     `the Axis Cube edit comes back with its confirmed piece (${JSON.stringify(after.edit?.placement)})`);
-});
+}, { url: hostedUrl });
 
 labTest("session: an edit is kept on the device as it changes, not only when the page is hidden", async ({ page, check, play, settle }) => {
   await play("R U");
@@ -7812,7 +7848,7 @@ labTest("session: an edit is kept on the device as it changes, not only when the
 
 labTest("lost: a slip, then two more while putting it right, is still found (two stacked mistakes)", async ({ page, check, probe, settle }) => {
   // A play-tester's solve: a slip in step 13, found; then, following the Back on track step, two more.
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"X2:RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
   await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();
@@ -7847,7 +7883,7 @@ labTest("lost: a slip, then two more while putting it right, is still found (two
 });
 
 labTest("lost: I don't know the last turn: any turn of the step may have been, and the puzzle is still found", async ({ page, check, probe, settle }) => {
-  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"X2:RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));
   await page.waitForFunction(() => JSON.parse(window.xcubeProbe.debugInfo()).steps.length === 13, null, { timeout: 20000 });
   await page.click(`[data-tab="solve"]`);
   await settle();

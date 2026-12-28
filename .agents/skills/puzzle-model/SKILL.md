@@ -49,12 +49,12 @@ uses the tetrahedron enclosed by its four layer cuts.
 `src/core/serialize.ts` reads the prefixes, ranking, check prime and remainder,
 and slot validation rules from each puzzle's `PuzzleDef.stateCode`. The rankers
 are in `src/core/state-index.ts`. The 3x3x3 and Axis Cube use the same ranker.
-For codes already saved without a prefix, 24 letters select the 3x3x3 and X2
-codes select the X-Cube.
+Every code starts with a prefix that names its puzzle and format; one without is refused,
+even where the puzzle is known.
 
 - **X2** (written for every position turns can reach): 44 letters A-Z in 11 groups of 4,
-  e.g. solved is `VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS`. Case, spaces,
-  dashes and an `X2:` prefix are ignored. Lossless: twins and center spins are kept. It is
+  e.g. solved is `X2:VLTM DWOP YLQZ OLPZ LVKX ZFBX TLFA QRRS EMBD BWPF EWUS`. Case, spaces
+  and dashes are ignored. Lossless: twins and center spins are kept. It is
   an index of the position (`positionIndex`, `positionAt`) times a check prime, so a typo
   is refused: any error within 6 neighboring letters, any swap of two letters, and all but
   about 1 in 3 billion others.
@@ -65,18 +65,16 @@ codes select the X-Cube.
   spots and orientations that turns cannot reach. Older saved states and test files hold X1 codes.
 - **C2** (the 3x3x3's, for every position turns can reach): `C2:` and 24 letters in 6
   groups of 4, e.g. solved is `C2:NKID DJIB PENZ YRJU IMTM WLXQ`. Made as X2 is, from the
-  index of the core alone (`cube3Index`, `cube3At`; the X-Cube's core and the 3x3x3 share
+  index of the core alone (the X-Cube's core and the 3x3x3 share
   that numbering, center spins and the whole puzzle's rotation included). Its check prime is
-  about 4.3 billion, with X2's guarantees. The prefix may be left out: 24 letters alone are
-  read as C2.
+  about 4.3 billion, with X2's guarantees.
 - **C1** (the 3x3x3's, written only for positions turns can't reach): `C1:` and X1's pairs
   for its 26 slots. An older C1 code's CRC-32, after a hyphen, is checked when present.
   An invalid editor draft is kept in debug info as sticker colors alongside a state code for
   its starting position.
 - **A2** (the Axis Cube's, for every position turns can reach): `A2:` and 24 letters in
   6 groups of 4. It shares C2's rank and check prime and uses remainder 3 where C2 uses
-  2, with the same typo guarantees. The prefix is required. A payload with its prefix
-  removed fails the 3x3x3 check. The rank includes all six centers' orientations.
+  2, with the same typo guarantees. Its letters after `C2:` fail the 3x3x3 check. The rank includes all six centers' orientations.
 - **A1** (the Axis Cube's, written only for positions turns can't reach): `A1:` followed
   by the slot pairs for its 26 slots. C1 and A1 require every slot to hold a piece in
   an orientation that fits that slot.
@@ -101,7 +99,7 @@ codes select the X-Cube.
   change does too. Say how strong the check is, as the X2 bullet does.
 - **Easy to read aloud, type and paste on a phone.** Letters A to Z only, in groups of 4;
   case, spaces and dashes are ignored. A short prefix names the puzzle and its format
-  version (`X2:`); for the X-Cube it may be left out.
+  version (`X2:`), and is required.
 - **Unreachable positions get a separate, slot-by-slot format** (as X1), written only when
   the index can't hold the position, so an editor's draft can still be saved and shared.
 

@@ -7,12 +7,12 @@ import { readFileSync, realpathSync, lstatSync } from "node:fs";
 import { effect, faceView, isHomeShape, isInShape, isSolved, netView, statusLine } from "../src/core/analyze.ts";
 import { all, looksLike, shapeLike } from "../src/core/goals.ts";
 import { formatAlg, parseAlg, simplify } from "../src/core/notation.ts";
-import { PIECES, NUM_SLOTS, PUZZLES, XCUBE, CUBE3, AXIS_CUBE, PYRAMINX, State, applyTurns } from "../src/core/puzzle.ts";
+import { PUZZLES, XCUBE, CUBE3, AXIS_CUBE, PYRAMINX, State, applyTurns } from "../src/core/puzzle.ts";
 import { METHODS } from "../src/core/solve.ts";
 import { search } from "../src/core/search.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
 
-const after = (alg: string, from = State.solved()) => {
+const after = (alg: string, from = State.solved(XCUBE)) => {
   const st = from.clone();
   assert.ok(applyTurns(st, parseAlg(alg, st.puzzle)).ok);
   return st;
@@ -64,7 +64,7 @@ test("cli: status identifies the shape and whether it is present", () => {
 });
 
 test("cli: outer turn availability includes filled and total slots", () => {
-  const status = JSON.parse(xc("show", "R").out).status;
+  const status = JSON.parse(xc("show", "R", "--puzzle", "xcube").out).status;
   assert.deepEqual(status.outerTurns, {
     r: { pieces: 9, of: 9, allowed: true }, l: { pieces: 9, of: 9, allowed: true },
     u: { pieces: 3, of: 9, allowed: false }, d: { pieces: 3, of: 9, allowed: false },
@@ -74,23 +74,32 @@ test("cli: outer turn availability includes filled and total slots", () => {
 });
 
 test("cli: cycles, notation, steps, order and solve", () => {
-  const show = JSON.parse(xc("show", "R' S' R b R' S R b'").out);
+  const show = JSON.parse(xc("show", "R' S' R b R' S R b'", "--puzzle", "xcube").out);
   assert.equal(show.moved.length, 3); assert.equal(show.cycles.length, 1);
-  assert.equal(JSON.parse(xc("effect", "[R' F' R, b]").out).moved.length, 3);
+  assert.equal(JSON.parse(xc("effect", "[R' F' R, b]", "--puzzle", "xcube").out).moved.length, 3);
   assert.equal(JSON.parse(xc("show", "Rw U2", "--puzzle", "cube3").out).alg, "Rw U2");
   assert.equal(JSON.parse(xc("order", "R U", "--puzzle", "cube3").out).repetitions, 105);
-  const steps = JSON.parse(xc("steps", "R f U").out).steps;
+  const steps = JSON.parse(xc("steps", "R f U", "--puzzle", "xcube").out).steps;
   assert.equal(steps.length, 2); assert.equal(steps[1].ok, false);
   assert.match(steps[1].error, /^turn 2 \(f\): .*6\/9/);
-  for (const puzzle of METHODS.keys()) assert.ok(JSON.parse(xc("solve", "R", "--puzzle", puzzle.id).out).steps.length);
-  assert.equal(JSON.parse(xc("solve", "").out).solved, true);
+  for (const puzzle of METHODS.keys()) {
+    assert.ok(JSON.parse(xc("solve", "R", "--puzzle", puzzle.id).out).steps.length);
+    assert.equal(JSON.parse(xc("solve", "", "--puzzle", puzzle.id).out).solved, true, puzzle.name);
+  }
 });
 
 test("cli: codes select puzzles and invalid inputs fail on stdout", () => {
   const code = JSON.parse(xc("encode", "Rw E2", "--puzzle", "cube3").out).code;
   assert.equal(JSON.parse(xc("show", "2Uw", "--state", code).out).puzzle, "cube3");
-  for (const args of [["show", "R", "--puzzle", "bad"], ["show", "bad"], ["show", "R", "--state", code, "--puzzle", "axis"], ["show", "U", "--from", "R f"]]) {
+  for (const args of [["show", "R", "--puzzle", "bad"], ["show", "bad", "--puzzle", "xcube"], ["show", "R", "--state", code, "--puzzle", "axis"], ["show", "U", "--from", "R f", "--puzzle", "xcube"]]) {
     const r = xc(...args); assert.equal(r.status, 1); assert.equal(r.err, ""); assert.equal(JSON.parse(r.out).ok, false);
+  }
+});
+
+test("cli: a command without a puzzle or a state code is refused, not guessed", () => {
+  for (const command of ["show", "steps", "effect", "order", "encode", "solve"]) {
+    const r = xc(command, "R"); assert.equal(r.status, 1);
+    assert.match(JSON.parse(r.out).error, /name the puzzle with --puzzle xcube\|cube3\|axis/);
   }
 });
 
@@ -112,7 +121,7 @@ test("cli: skill examples and shared symlink work", () => {
 });
 
 test("text views: face rows, the whole net, and the status line", () => {
-  const solved = State.solved();
+  const solved = State.solved(XCUBE);
   assert.deepEqual(faceView(solved, 2), [".WWW.", "WWWWW", "WWWWW", "WWWWW", ".WWW."]); // U
   assert.deepEqual(faceView(solved, 4), [".....", "GGGGG", "GGGGG", "GGGGG", "....."]); // F
   const net = netView(solved).split("\n");
@@ -192,7 +201,7 @@ test("notation: simplify merges and cancels neighboring turns of the same move",
 });
 
 test("goals: shapeLike compares only the shape; all needs every goal", () => {
-  const solved = State.solved();
+  const solved = State.solved(XCUBE);
   assert.ok(shapeLike(solved)(after("U R2")), "U and R2 keep the X shape");
   assert.ok(!shapeLike(solved)(after("R")));
   assert.ok(all(shapeLike(solved), looksLike(solved))(solved));
@@ -221,17 +230,17 @@ test("search: every puzzle's default turns are its offered turns without rotatio
 
 test("search: stops at its node limit and says the search was incomplete", () => {
   const target = after("R U R' U' F");
-  const r = search(State.solved(), looksLike(target), { maxDepth: 6, nodeLimit: 50 });
+  const r = search(State.solved(XCUBE), looksLike(target), { maxDepth: 6, nodeLimit: 50 });
   assert.equal(r.complete, false);
   assert.deepEqual(r.solutions, []);
   assert.ok(r.nodes <= 51);
 });
 
 test("state: appearanceKey makes look-alike twins compare equal, other pieces don't", () => {
-  const solved = State.solved();
+  const solved = State.solved(XCUBE);
   const swapped = (kind: string, sameColor: boolean) => {
     const st = solved.clone();
-    const [a, b] = PIECES.filter((c) => c.kind === kind && (!sameColor || c.stickers.join() === PIECES.find((x) => x.kind === kind)!.stickers.join()))
+    const [a, b] = XCUBE.pieces.filter((c) => c.kind === kind && (!sameColor || c.stickers.join() === XCUBE.pieces.find((x) => x.kind === kind)!.stickers.join()))
       .slice(0, 2)
       .map((c) => st.occ.indexOf(c.id));
     [st.occ[a], st.occ[b]] = [st.occ[b], st.occ[a]];
@@ -244,13 +253,13 @@ test("state: appearanceKey makes look-alike twins compare equal, other pieces do
 });
 
 test("state codes: malformed X1 codes are refused with a reason", () => {
-  const good = encodeSlots(State.solved());
-  assert.throws(() => decodeState("Y1:" + good.slice(3)), /not an X-Cube state code/);
+  const good = encodeSlots(State.solved(XCUBE));
+  assert.throws(() => decodeState("Y1:" + good.slice(3)), /starts with its puzzle/);
   assert.throws(() => decodeState(good.slice(0, -2)), /wrong length/);
   assert.throws(() => decodeState(good.slice(0, 3) + "!a" + good.slice(5)), /bad entry at slot 0/);
   assert.throws(() => decodeState(good.slice(0, 3) + good[3] + "z" + good.slice(5)), /bad entry at slot 0/);
-  const firstFilled = [...Array(NUM_SLOTS).keys()].find((s) => good[3 + 2 * s] !== ".")!;
-  const secondFilled = [...Array(NUM_SLOTS).keys()].find((s) => s > firstFilled && good[3 + 2 * s] !== ".")!;
+  const firstFilled = [...Array(XCUBE.numSlots).keys()].find((s) => good[3 + 2 * s] !== ".")!;
+  const secondFilled = [...Array(XCUBE.numSlots).keys()].find((s) => s > firstFilled && good[3 + 2 * s] !== ".")!;
   const dup = good.slice(0, 3 + 2 * secondFilled) + good.slice(3 + 2 * firstFilled, 5 + 2 * firstFilled) + good.slice(5 + 2 * secondFilled);
   assert.throws(() => decodeState(dup), /appears twice/);
   const missing = good.slice(0, 3 + 2 * firstFilled) + ".." + good.slice(5 + 2 * firstFilled);

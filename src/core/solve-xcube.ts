@@ -29,7 +29,7 @@ import { isHomeX } from "./analyze.ts";
 import { DIRS, ROT_DIR, type Vec3 } from "./geometry.ts";
 import { formatAlg, parseAlg } from "./notation.ts";
 import { hasColor } from "./piece-faces.ts";
-import { COLOR_NAME, XCUBE, PIECES, FACE_COLOR, MOVE_DEFS, NUM_SLOTS, SLOT_POS, State, applyTurn, applyTurns, slotAt, type Color, type Kind, type Turn } from "./puzzle.ts";
+import { COLOR_NAME, XCUBE, FACE_COLOR, State, applyTurn, applyTurns, type Color, type XCubeKind, type Turn } from "./puzzle.ts";
 import { positioningLessons } from "./solve-algorithms.ts";
 import { cycleSearch, parityCorrection } from "./solve-cycles.ts";
 import { bestSolveGrip, FACE_EASE, solveMotion, workingLayerCost } from "./solve-ease.ts";
@@ -41,14 +41,14 @@ import type { Mode, SolveContext, SolveMethod, SolveOperation, SolveStep, Stage 
 
 // These turn names build the X-Cube solver’s tables, including extension turns.
 const turn = (name: string): Turn => parseAlg(name, XCUBE)[0];
-const SLOTS = [...Array(NUM_SLOTS).keys()];
-const isCore = (s: number) => SLOT_POS[s].every((c) => Math.abs(c) < 2);
-const nonzero = (s: number) => SLOT_POS[s].filter((c) => c !== 0).length;
+const SLOTS = [...Array(XCUBE.numSlots).keys()];
+const isCore = (s: number) => XCUBE.slotPos[s].every((c) => Math.abs(c) < 2);
+const nonzero = (s: number) => XCUBE.slotPos[s].filter((c) => c !== 0).length;
 const CORNER_SLOTS = SLOTS.filter((s) => isCore(s) && nonzero(s) === 3);
 const EDGE_SLOTS = SLOTS.filter((s) => isCore(s) && nonzero(s) === 2);
-const SOLVED = State.solved();
-const homeSlots = (kind: Kind) => PIECES.filter((c) => c.kind === kind).map((c) => c.home);
-const kindAt = (st: State, s: number) => PIECES[st.occ[s]].kind;
+const SOLVED = State.solved(XCUBE);
+const homeSlots = (kind: XCubeKind) => XCUBE.pieces.filter((c) => c.kind === kind).map((c) => c.home);
+const kindAt = (st: State, s: number) => XCUBE.pieces[st.occ[s]].kind;
 
 const motion = solveMotion(XCUBE, { ...FACE_EASE, r: 4, l: 5, f: 7, b: 16, u: 8, d: 8 });
 const { grips: HOLDS, perm: slotPerm, cost: ease, turnCost } = motion;
@@ -63,9 +63,9 @@ const flippedTurns = (turns: readonly Turn[]) => gripped(turns, 4);
 
 const ROTATION_TURNS = ["x", "x'", "z", "z'", "x2"].map(turn);
 const centerAt = (st: State, home: number) => st.occ.indexOf(SOLVED.occ[home]);
-const UP = slotAt([0, 1, 0]);
-const FRONT = slotAt([0, 0, 1]);
-const DOWN = slotAt([0, -1, 0]);
+const UP = XCUBE.slotAt([0, 1, 0]);
+const FRONT = XCUBE.slotAt([0, 0, 1]);
+const DOWN = XCUBE.slotAt([0, -1, 0]);
 const held = (st: State) => centerAt(st, UP) === UP;
 /** The grip: which of GRIPS turns the puzzle from white up, green front to as it is held now (-1 for neither white nor yellow up). */
 const gripOf = (st: State) => GRIP_PERM.findIndex((p) => p[FRONT] === centerAt(st, FRONT) && p[UP] === centerAt(st, UP));
@@ -97,9 +97,9 @@ const allowsFaceTurn = (previous: number, next: number) => {
 };
 const N_TWIST = 3 ** 8, N_FLIP = 1 << 12;
 /** The axis an edge slot's marker is on when its bit is 0: up-down in the top and bottom layers, front-back in the middle. */
-const mainAxis = (s: number) => (SLOT_POS[s][1] ? 1 : 2);
-const otherAxis = (s: number) => [0, 1, 2].find((a) => SLOT_POS[s][a] !== 0 && a !== mainAxis(s))!;
-const MIDDLE_MASK = EDGE_SLOTS.reduce((m, s, i) => m | (SLOT_POS[s][1] === 0 ? 1 << i : 0), 0);
+const mainAxis = (s: number) => (XCUBE.slotPos[s][1] ? 1 : 2);
+const otherAxis = (s: number) => [0, 1, 2].find((a) => XCUBE.slotPos[s][a] !== 0 && a !== mainAxis(s))!;
+const MIDDLE_MASK = EDGE_SLOTS.reduce((m, s, i) => m | (XCUBE.slotPos[s][1] === 0 ? 1 << i : 0), 0);
 const PLACE_MASKS = [...Array(N_FLIP).keys()].filter((m) => bitCount(m) === 4);
 const PLACE_INDEX = new Int16Array(N_FLIP).fill(-1);
 PLACE_MASKS.forEach((m, i) => (PLACE_INDEX[m] = i));
@@ -111,8 +111,8 @@ function bitCount(n: number): number {
 /** The three coordinates of a position's core. */
 function shapeCoords(st: State): [twist: number, flip: number, place: number] {
   const markerAxis = (s: number) => {
-    const c = PIECES[st.occ[s]];
-    const h = SLOT_POS[c.home];
+    const c = XCUBE.pieces[st.occ[s]];
+    const h = XCUBE.slotPos[c.home];
     const marker = h[1] ? (h[1] > 0 ? 2 : 3) : h[2] > 0 ? 4 : 5;
     return ROT_DIR[st.ori[s] * 6 + marker] >> 1;
   };
@@ -206,8 +206,8 @@ function shapeTurns(st: State): { turns: Turn[]; regrip: number } {
 // one of 70 x 70 arrangements, so the fewest shape-keeping turns to "white up" is a table.
 
 const KEEP_TURNS = ["U", "U2", "U'", "D", "D2", "D'", "R2", "L2", "F2", "B2"].map(turn);
-const SINGLE_SLOTS = EDGE_SLOTS.filter((s) => SLOT_POS[s][1] !== 0);
-const upMask = (slots: number[]) => slots.reduce((m, s, i) => m | (SLOT_POS[s][1] > 0 ? 1 << i : 0), 0);
+const SINGLE_SLOTS = EDGE_SLOTS.filter((s) => XCUBE.slotPos[s][1] !== 0);
+const upMask = (slots: number[]) => slots.reduce((m, s, i) => m | (XCUBE.slotPos[s][1] > 0 ? 1 << i : 0), 0);
 let coreTable: Int8Array | null = null; // [corner mask * 256 + edge mask] -> the next turn of the easiest way to white up, -1 at the goal, -2 unreachable
 const KEEP_PERMS = KEEP_TURNS.map((t) => {
   const p = slotPerm(t);
@@ -228,7 +228,7 @@ function buildCoreTable(): Int8Array {
   return table;
 }
 
-const whiteMask = (st: State, slots: number[]) => slots.reduce((m, s, i) => m | (hasColor(PIECES[st.occ[s]], "W") ? 1 << i : 0), 0);
+const whiteMask = (st: State, slots: number[]) => slots.reduce((m, s, i) => m | (hasColor(XCUBE.pieces[st.occ[s]], "W") ? 1 << i : 0), 0);
 
 function coreTurns(st: State): Turn[] {
   const table = (coreTable ??= buildCoreTable());
@@ -263,15 +263,15 @@ function coreTurns(st: State): Turn[] {
 /** The five kinds tracked, in stage order, with the slots their codes index into. */
 const TRACKED = (() => {
   const marker = (h: Vec3) => (h[1] ? (h[1] > 0 ? 2 : 3) : h[2] > 0 ? 4 : 5);
-  const of = (kind: Kind, color: "W" | "Y" | null) => PIECES.filter((c) => c.kind === kind && (!color || hasColor(c, color))).map((c) => c.id);
+  const of = (kind: XCubeKind, color: "W" | "Y" | null) => XCUBE.pieces.filter((c) => c.kind === kind && (!color || hasColor(c, color))).map((c) => c.id);
   const kinds = [
-    { stage: "coreTop", target: 1, ids: of("singleEdge", "W"), slots: EDGE_SLOTS, good: (s: number, axis: number) => SLOT_POS[s][1] === 1 && axis === 1 },
-    { stage: "coreTopC", target: 1, ids: of("coreCorner", "W"), slots: CORNER_SLOTS, good: (s: number, axis: number) => SLOT_POS[s][1] === 1 && axis === 1 },
-    { stage: "coreMiddle", target: 0, ids: of("doubleEdge", null), slots: EDGE_SLOTS, good: (s: number) => SLOT_POS[s][1] === 0 },
-    { stage: "coreBottom", target: -1, ids: of("singleEdge", "Y"), slots: EDGE_SLOTS, good: (s: number, axis: number) => SLOT_POS[s][1] === -1 && axis === 1 },
-    { stage: "coreBottomC", target: -1, ids: of("coreCorner", "Y"), slots: CORNER_SLOTS, good: (s: number, axis: number) => SLOT_POS[s][1] === -1 && axis === 1 },
+    { stage: "coreTop", target: 1, ids: of("singleEdge", "W"), slots: EDGE_SLOTS, good: (s: number, axis: number) => XCUBE.slotPos[s][1] === 1 && axis === 1 },
+    { stage: "coreTopC", target: 1, ids: of("coreCorner", "W"), slots: CORNER_SLOTS, good: (s: number, axis: number) => XCUBE.slotPos[s][1] === 1 && axis === 1 },
+    { stage: "coreMiddle", target: 0, ids: of("doubleEdge", null), slots: EDGE_SLOTS, good: (s: number) => XCUBE.slotPos[s][1] === 0 },
+    { stage: "coreBottom", target: -1, ids: of("singleEdge", "Y"), slots: EDGE_SLOTS, good: (s: number, axis: number) => XCUBE.slotPos[s][1] === -1 && axis === 1 },
+    { stage: "coreBottomC", target: -1, ids: of("coreCorner", "Y"), slots: CORNER_SLOTS, good: (s: number, axis: number) => XCUBE.slotPos[s][1] === -1 && axis === 1 },
   ] as const;
-  return kinds.map((k) => ({ ...k, marker: (id: number) => marker(SLOT_POS[PIECES[id].home]) }));
+  return kinds.map((k) => ({ ...k, marker: (id: number) => marker(XCUBE.slotPos[XCUBE.pieces[id].home]) }));
 })();
 
 interface LayerTables {
@@ -309,7 +309,7 @@ function buildLayerTables(): LayerTables {
     // Where each code goes under each face turn.
     const step = new Uint8Array(FACE_TURN_COUNT * B);
     FACE_TURNS.forEach((turnDef, m) => {
-      const d = MOVE_DEFS[turnDef.def];
+      const d = XCUBE.moves[turnDef.def];
       const { rot } = turnTable(XCUBE, turnDef);
       const perm = slotPerm(turnDef);
       const axisTo = [0, 1, 2].map((a) => ROT_DIR[rot * 6 + a * 2] >> 1);
@@ -420,9 +420,9 @@ const outerCycles = cycleSearch(motion, SOLVED, SETUP_TURNS);
 const OUTER_NAME = { outerCorner: ["X-face corners", "corners"], outerEdge: ["extension edges", "edges"] } as const;
 
 /** For each slot of this kind, the slot its piece belongs in, as the puzzle is gripped. */
-const homes = (st: State, kind: Kind) => {
+const homes = (st: State, kind: XCubeKind) => {
   const turned = GRIP_PERM[gripOf(st)];
-  return new Map(homeSlots(kind).map((s) => [s, turned[PIECES[st.occ[s]].home]]));
+  return new Map(homeSlots(kind).map((s) => [s, turned[XCUBE.pieces[st.occ[s]].home]]));
 };
 
 /** A set of outer spots solved together, as one stage. */
@@ -436,7 +436,7 @@ interface Group {
   /** Whether a home slot, as the puzzle is held white up and green front, is one of the group's. */
   has: (slot: number) => boolean;
 }
-const layer = (y: number) => (slot: number) => SLOT_POS[slot][1] === y;
+const layer = (y: number) => (slot: number) => XCUBE.slotPos[slot][1] === y;
 const GROUPS: Record<Mode, Group[]> = {
   kinds: [
     { stage: "corners", kind: "outerCorner", name: "", target: 0, has: () => true },
@@ -531,8 +531,8 @@ function* xcubeOperations(st: State, { mode }: SolveContext): Generator<SolveOpe
 }
 
 function xcubeCenter(st: State, direction: number): Color {
-  const home = PIECES[st.occ[slotAt(DIRS[direction])]].home;
-  return FACE_COLOR[DIRS.findIndex((d) => slotAt(d) === home)];
+  const home = XCUBE.pieces[st.occ[XCUBE.slotAt(DIRS[direction])]].home;
+  return FACE_COLOR[DIRS.findIndex((d) => XCUBE.slotAt(d) === home)];
 }
 
 /** A core step's goal for the puzzle held the other way up. */
@@ -558,11 +558,11 @@ function shapeOperation(st: State): SolveStep {
   const { turns, regrip } = shapeTurns(st);
   // The step is for the core pieces that keep the puzzle out of shape: a corner or
   // single edge whose sticker faces sideways, and any core edge in the wrong layer.
-  const sideways = (s: number) => ROT_DIR[st.ori[s] * 6 + (SLOT_POS[PIECES[st.occ[s]].home][1] > 0 ? 2 : 3)] >> 1 !== 1;
+  const sideways = (s: number) => ROT_DIR[st.ori[s] * 6 + (XCUBE.slotPos[XCUBE.pieces[st.occ[s]].home][1] > 0 ? 2 : 3)] >> 1 !== 1;
   const wrong = [...CORNER_SLOTS, ...EDGE_SLOTS].filter((s) => {
     const kind = kindAt(st, s);
-    if (kind === "doubleEdge") return SLOT_POS[s][1] !== 0;
-    return sideways(s) || (kind === "singleEdge" && SLOT_POS[s][1] === 0);
+    if (kind === "doubleEdge") return XCUBE.slotPos[s][1] !== 0;
+    return sideways(s) || (kind === "singleEdge" && XCUBE.slotPos[s][1] === 0);
   });
   const all = [...REGRIP[regrip], ...turns];
   return { stage: "shape", goal: "Bring the puzzle back to the X shape",
@@ -572,7 +572,7 @@ function shapeOperation(st: State): SolveStep {
 function coreOperation(st: State): SolveStep | null {
   const core = coreTurns(st);
   if (core.length) {
-    const wrong = [...CORNER_SLOTS, ...SINGLE_SLOTS].filter((s) => hasColor(PIECES[st.occ[s]], "W") !== SLOT_POS[s][1] > 0);
+    const wrong = [...CORNER_SLOTS, ...SINGLE_SLOTS].filter((s) => hasColor(XCUBE.pieces[st.occ[s]], "W") !== XCUBE.slotPos[s][1] > 0);
     return { stage: "core", goal: "Bring the white core pieces up and the yellow ones down",
       lessons: positioningLessons(core.length, "Position the core pieces while keeping the X shape", "Finish bringing the white core pieces up and the yellow ones down"), alg: formatAlg(core, st.puzzle), turns: core, parts: [{ name: "turns", turns: core.length }], moved: wrong.map((s) => [s, s]), free: others(st, wrong), lands: [], regrip: "" };
   }

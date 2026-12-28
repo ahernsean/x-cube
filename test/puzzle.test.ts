@@ -3,25 +3,10 @@ import { test } from "node:test";
 import { NUM_ROT, ROT_DIR, ROT_MUL } from "../src/core/geometry.ts";
 import { effect, isExposed, isHomeX, isSolved, isXShape, outerAvailability } from "../src/core/analyze.ts";
 import { formatAlg, formatGrouped, parseAlg, turnsLike } from "../src/core/notation.ts";
-import {
-  PIECES,
-  PUZZLES,
-  AXIS_CUBE,
-  CUBE3,
-  XCUBE,
-  MOVE_DEFS,
-  NUM_SLOTS,
-  SLOT_POS,
-  State,
-  applyTurn,
-  applyTurns,
-  blockedReason,
-  slotAt,
-  type Turn,
-} from "../src/core/puzzle.ts";
+import { PUZZLES, AXIS_CUBE, CUBE3, XCUBE, State, applyTurn, applyTurns, blockedReason, type Turn } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 
-const run = (alg: string, from = State.solved()) => {
+const run = (alg: string, from = State.solved(XCUBE)) => {
   const st = from.clone();
   const r = applyTurns(st, parseAlg(alg, st.puzzle));
   return { st, r };
@@ -38,8 +23,8 @@ function rng(seed: number) {
 function randomLegalScramble(st: State, n: number, rand: () => number, kinds = ["inner", "outer", "slice"]) {
   const turns: Turn[] = [];
   while (turns.length < n) {
-    const def = Math.floor(rand() * MOVE_DEFS.length);
-    if (!kinds.includes(MOVE_DEFS[def].kind)) continue;
+    const def = Math.floor(rand() * XCUBE.moves.length);
+    if (!kinds.includes(XCUBE.moves[def].kind)) continue;
     const t: Turn = { def, amount: (1 + Math.floor(rand() * 3)) as 1 | 2 | 3 };
     if (blockedReason(st, t)) continue;
     applyTurn(st, t);
@@ -57,10 +42,10 @@ test("geometry: 24 rotations form a group", () => {
 });
 
 test("inventory: 80 slots, 62 pieces, counts by kind match the agreed inventory", () => {
-  assert.equal(NUM_SLOTS, 80);
-  assert.equal(PIECES.length, 62);
+  assert.equal(XCUBE.numSlots, 80);
+  assert.equal(XCUBE.pieces.length, 62);
   const count: Record<string, number> = {};
-  for (const c of PIECES) count[c.kind] = (count[c.kind] ?? 0) + 1;
+  for (const c of XCUBE.pieces) count[c.kind] = (count[c.kind] ?? 0) + 1;
   assert.deepEqual(count, {
     center: 6,
     extCenter: 4,
@@ -70,7 +55,7 @@ test("inventory: 80 slots, 62 pieces, counts by kind match the agreed inventory"
     outerCorner: 16,
     outerEdge: 16,
   });
-  const stickers = (k: string) => [...new Set(PIECES.filter((c) => c.kind === k).map((c) => c.stickers.filter(Boolean).length))];
+  const stickers = (k: string) => [...new Set(XCUBE.pieces.filter((c) => c.kind === k).map((c) => c.stickers.filter(Boolean).length))];
   assert.deepEqual(stickers("coreCorner"), [1]);
   assert.deepEqual(stickers("singleEdge"), [1]);
   assert.deepEqual(stickers("doubleEdge"), [0]);
@@ -78,30 +63,30 @@ test("inventory: 80 slots, 62 pieces, counts by kind match the agreed inventory"
   assert.deepEqual(stickers("outerEdge"), [2]);
   assert.deepEqual(stickers("extCenter"), [1]);
   // 18 core stickers: 8 corners + 8 single edges + 2 X-face centers
-  const core = PIECES.filter((c) => !["outerCorner", "outerEdge", "extCenter"].includes(c.kind));
+  const core = XCUBE.pieces.filter((c) => !["outerCorner", "outerEdge", "extCenter"].includes(c.kind));
   assert.equal(core.reduce((n, c) => n + c.stickers.filter(Boolean).length, 0), 18);
 });
 
 test("shape: the solved state is an X and solved", () => {
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   assert.ok(isHomeX(st));
   assert.ok(isSolved(st));
 });
 
 test("moves: every move, four times, is the identity; every move then its inverse is the identity", () => {
   const rand = rng(1);
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   randomLegalScramble(st, 40, rand);
-  for (let def = 0; def < MOVE_DEFS.length; def++) {
+  for (let def = 0; def < XCUBE.moves.length; def++) {
     const t: Turn = { def, amount: 1 };
     if (blockedReason(st, t)) continue;
     const a = st.clone();
     for (let k = 0; k < 4; k++) applyTurn(a, t);
-    assert.ok(a.equals(st), MOVE_DEFS[def].name);
+    assert.ok(a.equals(st), XCUBE.moves[def].name);
     const b = st.clone();
     applyTurn(b, t);
     applyTurn(b, { def, amount: 3 });
-    assert.ok(b.equals(st), MOVE_DEFS[def].name + "'");
+    assert.ok(b.equals(st), XCUBE.moves[def].name + "'");
   }
 });
 
@@ -126,7 +111,7 @@ test("owner-confirmed: U and R2 keep the X shape", () => {
 
 test("stickers: no sticker is ever covered by another piece, in or out of shape", () => {
   const rand = rng(23);
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   for (let i = 0; i < 2000; i++) {
     randomLegalScramble(st, 1, rand);
     for (let s = 0; s < st.occ.length; s++)
@@ -136,17 +121,17 @@ test("stickers: no sticker is ever covered by another piece, in or out of shape"
 
 test("fused centers: an extension center always stays next to its core face center", () => {
   const rand = rng(7);
-  const st = State.solved();
-  const ext = PIECES.filter((c) => c.kind === "extCenter");
+  const st = State.solved(XCUBE);
+  const ext = XCUBE.pieces.filter((c) => c.kind === "extCenter");
   for (let i = 0; i < 300; i++) {
     randomLegalScramble(st, 1, rand);
     for (const e of ext) {
-      const p = SLOT_POS[e.home];
-      const coreHome = slotAt([p[0] / 2, p[1] / 2, p[2] / 2]);
-      const coreId = PIECES.find((c) => c.home === coreHome)!.id;
+      const p = XCUBE.slotPos[e.home];
+      const coreHome = XCUBE.slotAt([p[0] / 2, p[1] / 2, p[2] / 2]);
+      const coreId = XCUBE.pieces.find((c) => c.home === coreHome)!.id;
       const se = st.occ.indexOf(e.id);
       const sc = st.occ.indexOf(coreId);
-      const pe = SLOT_POS[se], pc = SLOT_POS[sc];
+      const pe = XCUBE.slotPos[se], pc = XCUBE.slotPos[sc];
       assert.deepEqual([pe[0] - pc[0], pe[1] - pc[1], pe[2] - pc[2]], [pc[0], pc[1], pc[2]]);
     }
   }
@@ -154,16 +139,16 @@ test("fused centers: an extension center always stays next to its core face cent
 
 test("outer pieces: the outward-facing color never changes (so look-alike twins are NOT interchangeable)", () => {
   const rand = rng(3);
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   for (let i = 0; i < 400; i++) {
     randomLegalScramble(st, 1, rand);
-    for (let s = 0; s < NUM_SLOTS; s++) {
+    for (let s = 0; s < XCUBE.numSlots; s++) {
       const id = st.occ[s];
       if (id < 0) continue;
-      const c = PIECES[id];
+      const c = XCUBE.pieces[id];
       if (c.outward === null) continue;
       // the piece's outward face must point away from the core: the axis where |coord| == 2
-      const p = SLOT_POS[s];
+      const p = XCUBE.slotPos[s];
       const axis = p.findIndex((v) => Math.abs(v) === 2);
       const worldOut = axis * 2 + (p[axis] > 0 ? 0 : 1);
       assert.equal(ROT_DIR[st.ori[s] * 6 + c.outward], worldOut);
@@ -173,12 +158,12 @@ test("outer pieces: the outward-facing color never changes (so look-alike twins 
 
 test("shape: outer turns never change the shape", () => {
   const rand = rng(11);
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   for (let i = 0; i < 300; i++) {
     randomLegalScramble(st, 1, rand, ["inner", "slice"]);
     const before = st.shapeKey();
-    for (let def = 0; def < MOVE_DEFS.length; def++) {
-      if (MOVE_DEFS[def].kind !== "outer") continue;
+    for (let def = 0; def < XCUBE.moves.length; def++) {
+      if (XCUBE.moves[def].kind !== "outer") continue;
       const t: Turn = { def, amount: 1 };
       if (blockedReason(st, t)) continue;
       const a = st.clone();
@@ -193,7 +178,7 @@ test("algorithms: Baum's 3-cycles, translated to the white-up grip, keep the X s
     const { st, r } = run(alg);
     assert.ok(r.ok, alg);
     assert.ok(isHomeX(st), alg);
-    const e = effect(State.solved(), st);
+    const e = effect(State.solved(XCUBE), st);
     assert.equal(e.moved.length, 3, alg);
     assert.equal(e.cycles.length, 1, alg);
   }
@@ -217,7 +202,7 @@ test("notation: commutators, conjugates, repeats, inverses", () => {
 
 test("state codes: a state code round-trips", () => {
   const rand = rng(5);
-  const st = State.solved();
+  const st = State.solved(XCUBE);
   randomLegalScramble(st, 50, rand);
   assert.ok(decodeState(encodeState(st)).equals(st));
 });
@@ -232,7 +217,7 @@ test("moves: x, y and z rotations keep the puzzle looking solved", () => {
 
 test("flat view rim: the U face shows each neighbor's color, including the 90-degree sides in the notches", async () => {
   const { faceRimView } = await import("../src/core/analyze.ts");
-  const g = faceRimView(State.solved(), 2); // U, back at the top of the page
+  const g = faceRimView(State.solved(XCUBE), 2); // U, back at the top of the page
   // ring above the back extension shows blue (the back extension's back faces)
   assert.deepEqual([2, 3, 4].map((C) => g[0][C].bottom), ["B", "B", "B"]);
   // notch at the back-left corner: back extension's left side is orange, left extension's back side is blue
@@ -243,7 +228,7 @@ test("flat view rim: the U face shows each neighbor's color, including the 90-de
   assert.deepEqual([2, 3, 4].map((R) => g[R][0].right), ["O", "O", "O"]);
   assert.deepEqual([2, 3, 4].map((C) => g[6][C].top), ["G", "G", "G"]);
   // F face (5 wide, 3 tall): the ring above shows white, the empty top row of the 5x5 too
-  const f = faceRimView(State.solved(), 4);
+  const f = faceRimView(State.solved(XCUBE), 4);
   assert.deepEqual([1, 2, 3, 4, 5].map((C) => f[1][C].bottom), ["W", "W", "W", "W", "W"]);
   assert.equal(f[3][0].right, "O"); // left end of the wide face: the left extension's left side
 });
@@ -262,7 +247,7 @@ test("shape stage: one flipped single edge is fixed by R F D R2 D' R' F' (UF) an
   const keep = ["U", "D", "R2", "L2", "F2", "B2", "r", "l", "f", "b"].map((n) => parseAlg(n, XCUBE)[0]);
   const rand = rng(21);
   for (let k = 0; k < 50; k++) {
-    const st = State.solved();
+    const st = State.solved(XCUBE);
     for (let i = 0; i < 30; i++) {
       const t = keep[Math.floor(rand() * keep.length)];
       if (!blockedReason(st, t)) applyTurn(st, t);
@@ -277,12 +262,12 @@ test("shape stage: one flipped single edge is fixed by R F D R2 D' R' F' (UF) an
 test("search: with restricted turn amounts, repeated turns of one move are still searched", async () => {
   const { search } = await import("../src/core/search.ts");
   const { looksLike } = await import("../src/core/goals.ts");
-  const target = State.solved();
+  const target = State.solved(XCUBE);
   applyTurns(target, parseAlg("R2", target.puzzle));
-  const r = search(State.solved(), looksLike(target), { moves: ["R"], amounts: [1], maxDepth: 2 });
+  const r = search(State.solved(XCUBE), looksLike(target), { moves: ["R"], amounts: [1], maxDepth: 2 });
   assert.deepEqual(r.solutions.map((t) => formatAlg(t, target.puzzle)), ["R R"]);
   // With all amounts allowed, the same goal is found as a single half turn.
-  const all = search(State.solved(), looksLike(target), { moves: ["R"], maxDepth: 2 });
+  const all = search(State.solved(XCUBE), looksLike(target), { moves: ["R"], maxDepth: 2 });
   assert.deepEqual(all.solutions.map((t) => formatAlg(t, target.puzzle)), ["R2"]);
 });
 

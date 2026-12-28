@@ -52,7 +52,7 @@ test("pyraminx: landmarks stay fixed through axial twists", () => {
 test("pyraminx: state indexes and codes round trip sampled positions", () => {
   const ranking = P.stateCode.ranking; assert.equal(ranking.positions, 906992640n);
   for (let i=0n;i<1000n;i++) {
-    const index: bigint = i * 906997n % ranking.positions, st = new State(undefined, undefined, P);
+    const index: bigint = i * 906997n % ranking.positions, st = new State(P);
     ranking.unrank(index,st); assert.equal(ranking.rank(st), index);
     assert.ok(decodeState(encodeState(st)).equals(st)); assert.ok(decodeState(encodeSlots(st)).equals(st));
   }
