@@ -34,7 +34,9 @@ import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerCol
 declare const THREE: any;
 
 /** The puzzle the Lab shows. Its tables (slots, pieces, moves) are read from here. */
-let P: PuzzleDef = XCUBE;
+/** The puzzle a first visit opens on. */
+const DEFAULT_PUZZLE: PuzzleDef = XCUBE;
+let P = DEFAULT_PUZZLE;
 const GP = guidePaths(THREE);
 const { attached, guideSolids, oriQuaternion, stickerPaths } = GP;
 const stickerFace = (piece: number, face: number) => GP.stickerFace(P, piece, face);
@@ -11115,7 +11117,7 @@ function hotBoot() {
         app.cursor = Math.min(history.length, data.cursor ?? 0);
       } else {
         const choice = localStorage.getItem(PUZZLE_KEY);
-        P = PUZZLES.find((p) => p.id === choice) ?? XCUBE;
+        P = PUZZLES.find((p) => p.id === choice) ?? DEFAULT_PUZZLE;
         app.base = State.solved(P);
       }
     } catch {
