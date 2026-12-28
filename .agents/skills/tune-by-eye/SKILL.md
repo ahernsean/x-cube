@@ -72,7 +72,8 @@ same device.
   results**, which copies them as JSON (where the browser won't, they show selected to
   copy by hand); with the shared database they are also kept with the debug info
   (`timingAudit`). It drives the Lab by itself, so nothing depends on a finger: for each
-  puzzle, from the same scramble of its own turns (`AUDIT_SEED`), the Home view and zoom 1.5, it draws
+  puzzle, from the same scramble of its own turns (`AUDIT_SEED`), the Home view, zoom 1.5 and the
+  3D view's default height (a dragged one is put back after), it draws
   frames one at a time, waiting for the GPU after each part (`parts`: the CPU's shading and
   reflection updates, the glow light's depth pass, the drawing, the flat view); then whole
   frames, three at a time back to back with one wait (an iPhone's GPU slows its clock

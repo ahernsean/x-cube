@@ -3,7 +3,8 @@
  * it shows. main.ts drives the Lab and measures (it holds the renderer and the scene); this
  * module has no three.js, so the arithmetic is tested on its own.
  *
- * For each puzzle, from the same position at the same zoom on every device:
+ * For each puzzle, from the same position at the same zoom on every device, with the 3D view at
+ * its default height:
  * - `parts`: one frame drawn piece by piece, the GPU waited for after each part, so each
  *   part's time is its own (the CPU work on the shading volume and the reflections, the
  *   glow light's depth pass, the full drawing, the flat view);
