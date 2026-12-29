@@ -139,8 +139,9 @@ down, the point underneath is `D` (`d` its tip, `Dv` the rotation about it) and 
 top face's three points are `L R B` where they now are, so `L` and `R` trade places.
 The WCA has no notation for that hold; `D` is the Lab's own.
 
-The four labels around the 3D view point toward the tips and use the color of the face
-opposite each tip. Tap a label to look along its turn axis. The letters follow the hold.
+The four labels around the 3D view point in the directions the faces look and show
+their colors. Tap a label to bring that face straight toward you. The labels follow
+the hold, so Bottom becomes Top when the puzzle is turned over.
 
 `P2:` codes hold reachable positions, including the hold (point up or down), in 13 letters; `P1:` codes hold slot-by-slot
 positions that turns cannot reach. The placement editor lets you choose pieces and their

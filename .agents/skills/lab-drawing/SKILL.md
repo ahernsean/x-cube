@@ -32,7 +32,7 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   pixels for glow. Labels and corner controls can overlap the puzzle. Pinch changes
   `camera.zoom` from 0.5 to 6 without moving the camera (6 so the owner can look closely at the drawing); Home and edge labels keep it.
   Show and Lost? return to the fit. Debug info and the restart dump save the zoom.
-- **Edge labels:** the turn letters, each placed where its axis, as projected on
+- **Edge labels:** the face letters, each placed where its axis, as projected on
   screen, meets the edge of the 3D view. Tapping one uses the puzzle's preset for
   that face direction, and dragging from one follows the same swipe and tumble
   gestures as the view. Their
@@ -250,7 +250,7 @@ Tried and removed: screen-space ambient occlusion (SAO, then GTAO). Both showed 
 on this scene.
 
 The Pyraminx uses tetrahedral piece faces and Home plus Bottom, Front, Left and Right views.
-Its four edge labels point toward the tips. Their arrows use the colors of the opposite
-faces, read from the axials. Tapping a label looks straight along that turn axis, with the
-letters and view following the current hold. Its slot coordinates are turn references, not
-a measure of its drawn size: the shell has three one-unit triangles along an edge.
+Its four edge labels point along the face normals. Their arrows use the face colors read
+from the axials. Tapping a label opens the same view as its face preset, with the name
+and view following the current hold. Its slot coordinates are turn references. The
+drawn shell has three one-unit triangles along an edge.

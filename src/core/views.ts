@@ -24,17 +24,7 @@ export interface PuzzleViews {
   faceDirs: readonly Vec3[];
 }
 
-export interface EdgeLabels {
-  kind: "face" | "vertex";
-  items: readonly {
-    name: string;
-    overName?: string;
-    direction: Vec3;
-    colorDirection: Vec3;
-    orientation: ViewOrientation;
-    overOrientation?: ViewOrientation;
-  }[];
-}
+export type FaceViewButton = ViewButton & { face: Vec3 };
 
 export function axisQuat(ax: number, ay: number, az: number, angle: number): ViewOrientation {
   const s = Math.sin(angle / 2);
@@ -67,13 +57,15 @@ export const CUBE_VIEWS: PuzzleViews = {
   faceDirs: DIRS,
 };
 
-export const CUBE_EDGE_LABELS: EdgeLabels = {
-  kind: "face",
-  items: DIRS.map((direction) => {
-    const view = CUBE_VIEWS.buttons.find(({ face }) => face === direction)!;
-    return { name: view.label, direction, colorDirection: direction, orientation: view.orientation };
-  }),
-};
+/** Face presets in the order of the puzzle's face directions. */
+export function faceViewButtons(views: PuzzleViews): FaceViewButton[] {
+  return views.faceDirs.flatMap(face => {
+    const view = views.buttons.find(button => button.face?.every((value, i) => value === face[i]));
+    return view ? [{ ...view, face }] : [];
+  });
+}
+
+export const CUBE_EDGE_LABELS = faceViewButtons(CUBE_VIEWS);
 
 /** Orient a puzzle direction toward the viewer with another direction pointing up. */
 function faceView(face: Vec3, up: Vec3): ViewOrientation {
@@ -98,23 +90,4 @@ export function tetrahedronViews(faces: readonly Vec3[], vertex: Vec3): PuzzleVi
     orientation: faceView(face, i === 0 ? faces[1] : vertex),
     overOrientation: faceView(face, i === 0 ? back : faces[0]),
   })) };
-}
-
-export function tetrahedronEdgeLabels(
-  faces: readonly Vec3[],
-  names: readonly string[],
-  overNames: readonly string[],
-): EdgeLabels {
-  const vertices = faces.map(([x, y, z]): Vec3 => [-x, -y, -z]);
-  return {
-    kind: "vertex",
-    items: vertices.map((direction, i) => ({
-      name: names[i],
-      overName: overNames[i],
-      direction,
-      colorDirection: faces[i],
-      orientation: faceView(direction, i === 0 ? faces[1] : vertices[0]),
-      overOrientation: faceView(direction, i === 0 ? vertices[1] : faces[0]),
-    })),
-  };
 }
