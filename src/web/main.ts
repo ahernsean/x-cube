@@ -9,7 +9,7 @@ import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirInde
 import { formatAlg, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
 import { offersDoubleTurns, COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, type PieceLook, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
 import { decodeState, encodeSlots, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
-import { PAINT_FACES, faceToward, paintColor, paintDirIndex } from "../core/paint-faces.ts";
+import { PAINT_FACES, faceToward, paintColor, paintDirIndex, paintDirs } from "../core/paint-faces.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
@@ -6919,10 +6919,12 @@ function drawEdit() {
     const id = drawn.occ[slot];
     const group = id < 0 ? blankAt.get(slot) : meshes[id];
     if (!group) return;
-    const local = id < 0 ? dir : stickerToward(id, drawn.ori[slot], dir);
+    // The face's direction in the piece's own frame, whether or not the piece has a sticker there.
+    const local = new THREE.Vector3(...paintDirs(P)[dir]).normalize();
+    if (id >= 0) local.applyQuaternion(oriQuaternion(drawn.ori[slot]).invert());
     const overlay = overlays[i];
     overlay.updateMatrix();
-    puzzleReflections.overlay(group.userData.reflectionOwner, new THREE.Vector3(...DIRS[local]), overlay.children[0]);
+    puzzleReflections.overlay(group.userData.reflectionOwner, local, overlay.children[0]);
   });
   placeHalos();
 }
