@@ -235,7 +235,13 @@ stickers face its four faces, not the six grid directions (`paint-faces.ts`); it
 view, so its halos, Show and the arrow treat each spot as its solid piece, as placements do
 (`solidSpots`), and a sticker with no color yet is a dashed outline in its own triangle. Its
 centers aren't a frame of single colors, so no center rules apply, and it has no opposite
-colors (any two meet on an edge). Edge flips and swaps are checked after undoing the hold its
-centers show. Show picks a view where the haloed pieces are turned as far toward the viewer as
+colors (any two meet on an edge). A tip only turns on its center, so the two always show the
+same three colors: where they don't, the problem is "This tip and the center next to it must
+show the same three colors", the halo on both, with what each shows ("The tip shows red, blue,
+and green, and the center blue, yellow, and green"), one problem per point. One wrong sticker
+makes a piece no Pyraminx has, which the color checks find first, so here one of the two is
+painted as another real piece; a play-tester got "A vertex piece is in the wrong spot", the
+state code's own words, and could do nothing with it. Then "Wrong center color order" (halo on
+the centers), then edge flips and swaps, checked after undoing the hold its centers show. Show picks a view where the haloed pieces are turned as far toward the viewer as
 the arrow asks (looking straight down a tip shows each of its faces at only a third), and the
 Hide pill stays off the haloed pieces when the edge of the view pushes it back over the puzzle.

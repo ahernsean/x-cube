@@ -116,7 +116,7 @@ export function fitColors(shape: State, colors: FaceColors): Fit {
     if (incomplete && rules.needsEveryColor) return { level: "possible", state: null, problems: [] };
     const reach = rules.reachable(shape, colors, { ...strict, state: strict.state });
     if (reach.state) return { level: "reachable", state: reach.state, problems: [] };
-    return { level: "possible", state: strict.state, problems: [reach.problem] };
+    return { level: "possible", state: strict.state, problems: reach.problems ?? [reach.problem] };
   }
 
   const loose = rules.colorRuleFace ? attempt(shape, colors, anyPose) : null;

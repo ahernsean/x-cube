@@ -192,3 +192,17 @@ test("pyraminx: no turn it offers has a double turn, unlike the cubes'", () => {
   assert.equal(offersDoubleTurns(P), false);
   for (const cube of [XCUBE, CUBE3, AXIS_CUBE]) assert.equal(offersDoubleTurns(cube), true, cube.name);
 });
+
+test("pyraminx: a tip whose colors aren't its center's is named, with what each shows", () => {
+  // The owner's edit: the four centers repainted, so at each point the tip and its center disagree.
+  const shape = decodeState("P2:FPCY HNQV LGNV T");
+  const paint = [...".RBG..Y.RB..YG.B..RYG....BYG..R.YG..GR.B..BYR.....GB..YB.....R.B..Y.R....RG...G..Y.."].map((c) => c === "." ? undefined : c);
+  const fit = fitColors(shape, paint as any);
+  assert.equal(fit.level, "possible");
+  assert.deepEqual(fit.problems.map((p) => p.slots), [[0, 4], [1, 5], [2, 6], [3, 7]], "one problem for each point, the halo on its tip and center");
+  assert.equal(fit.problems[0].text, "This tip and the center next to it must show the same three colors. The tip shows red, blue, and green, and the center blue, yellow, and green");
+  assert.ok(!fit.problems.some((p) => /vertex|wrong spot/.test(p.text)), "nothing in the state code's own words");
+  // Repainting the centers as they were gives back a position turns reach.
+  const fixed = visibleColors(shape).map((c, i) => paint[i] === undefined ? undefined : c);
+  assert.equal(fitColors(shape, fixed as any).level, "reachable");
+});

@@ -10,7 +10,8 @@ import { PAINT_FACES, paintColor } from "./paint-faces.ts";
 import { COLOR_NAME, FACE_COLOR, State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 export type PoseRule = (puzzle: PuzzleDef, s: number, id: number, ori: number) => boolean;
-export type ReachableFit = { state: State; problem?: undefined } | { state: null; problem: Problem };
+/** A position turns can reach, or why not: its first problem, and every one where there are several. */
+export type ReachableFit = { state: State; problem?: undefined } | { state: null; problem: Problem; problems?: Problem[] };
 
 export interface EditPoses {
   kindNames: Readonly<Record<string, readonly [string, string]>>;
