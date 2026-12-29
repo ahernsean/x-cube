@@ -83,11 +83,13 @@ even where the puzzle is known.
   that can't be seen (a white or yellow center's spin, a side edge's flip), so positions
   that look the same can have different codes.
 
-- **P2**: 13 letters after `P2:`, ranking the 906,992,640 Pyraminx positions, including
-  its 12 holds (75,582,720 positions per hold). Its
-  check prime is 2,735,582,117, catching errors within six adjacent letters, any swap
-  of two letters, and all but about one in 2.74 billion other errors. P1 holds 14 slot
-  pairs for positions turns cannot reach.
+- **P2**: 13 letters after `P2:`, ranking the 1,813,985,280 Pyraminx positions, including
+  its 24 holds (75,582,720 positions per hold): the 12 its rotations reach point up, and
+  each of them turned over point down (`z2`, `State.over`, the index's lowest digit;
+  `withTurnedOver`). Its check prime is 1,367,791,063, catching errors within six adjacent
+  letters, any swap of two letters, and all but about one in 1.37 billion other errors.
+  P1 holds 14 slot pairs for positions turns cannot reach, with a trailing `*` when
+  turned over.
 
 **A state code for another puzzle** follows the same principles as X2:
 

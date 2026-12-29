@@ -3870,7 +3870,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
 labTest("shading: a paused turn shades obstructed plastic more than exposed plastic", async ({ page, check, probe, flip }) => {
   // The reported Pyraminx position and view, with U part-way through its turn.
   await probe("restoreDebug", JSON.stringify({
-    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    lab: "x-cube debug 1", base: "P2:WPJX EZWT NIUN J", turns: "U", cursor: 1,
     view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 2.5055227300286766,
     pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: 0.45 }, queue: [], playing: false, playingBack: false },
   }));
@@ -3897,7 +3897,7 @@ labTest("shading: a paused turn shades obstructed plastic more than exposed plas
 
 labTest("drawing: the middle of the puzzle closes a gap during a turn", async ({ page, check, probe }) => {
   await probe("restoreDebug", JSON.stringify({
-    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    lab: "x-cube debug 1", base: "P2:WPJX EZWT NIUN J", turns: "U", cursor: 1,
     view: [0.45256398989872304, 0.5286643654309237, 0, 0.7181224295135665], zoom: 1,
     pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: .5 }, queue: [], playing: false, playingBack: false },
   }));
@@ -3932,7 +3932,7 @@ labTest("turn list: the turns of one gesture are current together, under one out
 });
 
 labTest("drawing: the fixed interior follows whole-puzzle and complementary turns", async ({ check, probe }) => {
-  const base = { lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 1 };
+  const base = { lab: "x-cube debug 1", base: "P2:WPJX EZWT NIUN J", view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 1 };
   const before = "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa";
   for (const [turns, turnGroups, turn, complement, rotates] of [
     ["U", undefined, "U", false, false],
@@ -6216,7 +6216,7 @@ labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, che
 
 labTest("pyraminx solve: a tip rises away from the puzzle and shows the vertex it matches", async ({ page, check, probe, settle }) => {
   // The reported iPhone position and the unplayed tip step.
-  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "P2:NHIK MEEM SHTT T", turns: "b'", cursor: 0,
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "P2:BGYN BZSG IUMW M", turns: "b'", cursor: 0,
     view: [0.282, 0.71544, 0.6283, 0.11773], zoom: 1.1210948478935008, solving: true, solveAnswers: {}, order: "kinds",
     steps: [{ index: 1, stage: "pyraminxTips", start: 0, alg: "b'", shown: true }], lost: null, edit: null }));
   let g = null;
@@ -8584,7 +8584,7 @@ labTest("gestures: cancelling a complementary swipe restores the view and positi
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("gestures: the reported yellow sticker swipe keeps the green tip still", async ({ page, check, probe, settle, gesture }) => {
-  await probe("restoreDebug", JSON.stringify({lab:"x-cube debug 1",base:"P2:LOMG QAED GHHJ E",turns:"",cursor:0,view:[0.26169,0.18241,-0.24436,-0.91572],zoom:1})); await settle();
+  await probe("restoreDebug", JSON.stringify({lab:"x-cube debug 1",base:"P2:JFNR QFJY YWEH L",turns:"",cursor:0,view:[0.26169,0.18241,-0.24436,-0.91572],zoom:1})); await settle();
   const snapshot = async () => { const d = JSON.parse(await probe("debugInfo")); return {base:d.base,current:d.current,turns:d.turns,cursor:d.cursor,view:d.view,hold:await page.locator("#hold").textContent()}; };
   const initial = await snapshot();
   const at = await probe("sticker", "UB", 0), top = await probe("sticker", "R.tip", 1);

@@ -132,7 +132,7 @@ can redo them as one operation.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
-`P2:` codes hold reachable positions, including the hold, in 13 letters; `P1:` codes hold slot-by-slot
+`P2:` codes hold reachable positions, including the hold (point up or down), in 13 letters; `P1:` codes hold slot-by-slot
 positions that turns cannot reach. The placement editor lets you choose pieces and their
 orientations. Its look without stickers waits on the same check of the physical puzzle.
 The step guide matches the tips and centers, solves the yellow first layer, then solves
