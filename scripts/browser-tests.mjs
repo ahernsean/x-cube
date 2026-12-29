@@ -2607,7 +2607,7 @@ labTest("zoom: pinch and spin together, clamp, preserve views and restore debug 
     await page.evaluate(() => document.querySelector('[data-view="home"]').click()); await settle();
     check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: Home keeps zoom`);
     if (PUZZLES.find(p => p.id === id).edgeLabels) {
-      await page.evaluate(() => document.getElementById("compass-4").click()); await settle();
+      await page.locator(".compass .cmp").first().evaluate(button => button.click()); await settle();
       check(Math.abs(await probe("viewZoom") - 2) < 0.02, `${id}: an edge label keeps zoom`);
     }
     const saved = await probe("debugInfo");
