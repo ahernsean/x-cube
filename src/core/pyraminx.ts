@@ -9,6 +9,7 @@ export const PYRAMINX_COLORS: readonly Color[] = ["Y", "G", "R", "B"];
 const root3 = Math.sqrt(3);
 // A face has three triangles along each edge, each one unit wide. The slot
 // coordinates are exact turn references, not the positions of the solid vertices.
+export const PYRAMINX_EDGE = 3;
 export const PYRAMINX_SCALE = 1 / (2 * Math.SQRT2);
 export const PYRAMINX_FACES: readonly Vec3[] = VERTICES.map(v => v.map(x => -x / root3) as unknown as Vec3);
 

@@ -19,7 +19,7 @@ description: Where each part of the code lives and what it does, module by modul
   definition from `P` in `main.ts`. The picker, saved positions, algorithms and state
   codes can switch it.
   Each definition supplies its colors, opposite colors, center-label wording, flat
-  view availability, and whether its shape can be edited. It also supplies
+  layout, and whether its shape can be edited. It also supplies
   `landmarkDirs` and `landmark` for naming directions, `grips` for Hold and Lost?, and
   `symmetryTurns` for Lost? and guide regrips. The X-Cube also supplies its
   extension spots and their away-facing directions for Lost? (`extensionFaces`).
@@ -32,6 +32,8 @@ description: Where each part of the code lives and what it does, module by modul
 - `src/core/grid.ts`: the tables only a puzzle on a cubic grid has (`range`, `step`,
   `slotNeighbor`), kept in `PuzzleDef.grid`. Grid-only code reads them
   through `gridOf`, which refuses a puzzle without a grid.
+- `src/core/flat-view.ts`: the flat view's layouts, an unfolded cube and an unfolded
+  tetrahedron: each face's direction, which way is up, its box and its label.
 - `src/core/piece-faces.ts`: faces in each piece's solved frame, unit-cube grid faces,
   and the precomputed appearance of the faces under each rotation.
 - `src/core/axis-cube.ts`: colors, the 60° shell tilt, the cuts through the 3x3x3
