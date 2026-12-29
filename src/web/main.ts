@@ -3546,9 +3546,15 @@ function flushAnimations() {
 
 // Messages float over the page or the 3D view without moving the layout. They
 // disappear after a few seconds, longer for errors, or when tapped.
+/**
+ * Where a message floats: over the page (top level, as dialogs are, so no column draws over
+ * it), over the 3D view, or beside the control it answers (where the person tapped, given as
+ * that control's box on screen when tapped, since the control may close).
+ */
+type MessagePlace = "page" | "view" | DOMRect;
 let messageSeq = 0;
 let messageControls: string[] = [];
-let messagePlace: "page" | "view" = "page";
+let messagePlace: MessagePlace = "page";
 let messageShown = 0;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 /**
@@ -3556,12 +3562,26 @@ let messageTimer: ReturnType<typeof setTimeout> | undefined;
  * draws them). Every message ends as a sentence does: a period is added unless it ends in
  * punctuation already ("Shuffling…").
  */
-function setMessage(text: string, kind: "info" | "error" | "ok" = "info", controls: string[] = [], place: "page" | "view" = "page") {
+function setMessage(text: string, kind: "info" | "error" | "ok" = "info", controls: string[] = [], place: MessagePlace = "page") {
   app.message = text && !/[.!?…:]$/.test(text) ? `${text}.` : text;
   app.messageKind = kind;
   messageControls = controls;
   messagePlace = place;
   messageSeq++;
+}
+/** Puts a message just below the control's box (above it where there is no room), kept on screen. */
+function placeMessageNear(msg: HTMLElement, near: DOMRect | null) {
+  msg.classList.toggle("near", !!near);
+  if (!near) {
+    msg.style.removeProperty("left");
+    msg.style.removeProperty("top");
+    return;
+  }
+  const w = msg.offsetWidth, h = msg.offsetHeight, gap = 8, edge = 8;
+  const left = Math.min(Math.max(edge, near.left + near.width / 2 - w / 2), innerWidth - w - edge);
+  const below = near.bottom + gap, above = near.top - gap - h;
+  msg.style.left = `${left}px`;
+  msg.style.top = `${below + h <= innerHeight - edge || above < edge ? below : above}px`;
 }
 function dismissMessage() {
   clearTimeout(messageTimer);
@@ -4193,7 +4213,7 @@ function render() {
   // message
   const msg = $("message");
   const stage = $("scene").parentElement!;
-  const messageHost = messagePlace === "view" ? stage : stage.parentElement!;
+  const messageHost = messagePlace === "view" ? stage : document.body;
   if (msg.parentElement !== messageHost) messageHost.append(msg);
   msg.replaceChildren();
   const names = messageControls.filter((n) => app.message.includes(n));
@@ -4209,6 +4229,7 @@ function render() {
   }
   msg.className = `message ${app.messageKind}`;
   msg.hidden = !app.message;
+  placeMessageNear(msg, messagePlace instanceof DOMRect && app.message ? messagePlace : null);
   if (app.message && messageShown !== messageSeq) {
     messageShown = messageSeq;
     clearTimeout(messageTimer);
@@ -5209,6 +5230,10 @@ async function clearDebugClick() {
 }
 
 async function copyDebug() {
+  // Once copied, the message answers beside the button tapped; its box is read now, as the
+  // panel closes. Not copied, the panel stays open over that spot, so the message goes where
+  // a page's message goes.
+  const near = $("copy-debug").getBoundingClientRect();
   const text = debugInfo();
   const field = $("debug-text") as HTMLTextAreaElement;
   field.hidden = true;
@@ -5240,7 +5265,7 @@ async function copyDebug() {
     $("info-pop").hidden = true;
     $("info-btn").setAttribute("aria-expanded", "false");
   }
-  if (copied) setMessage(kept !== null ? `Debug info copied, and saved for Claude at ${at}` : "Debug info copied", "ok");
+  if (copied) setMessage(kept !== null ? `Debug info copied, and saved for Claude at ${at}` : "Debug info copied", "ok", [], near);
   else setMessage(kept !== null ? `Debug info saved for Claude at ${at}. Select and copy it to paste it too` : "Select and copy the debug info", kept !== null ? "ok" : "info");
   render();
 }

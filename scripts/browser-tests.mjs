@@ -8777,6 +8777,42 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 
   }, { context: { viewport } });
 }
 
+for (const viewport of [{ width: 1366, height: 886 }, { width: 390, height: 844 }]) {
+  labTest(`messages: Copy debug info's message shows beside the button, with nothing drawn over it (${viewport.width} px)`, async ({ page, check }) => {
+    // On an iPad the panels' "Name algorithm" field drew over it: the 3D view's column,
+    // sticky on a wide screen, held it, as it held the dialogs.
+    await page.click("#info-btn");
+    const button = await page.$eval("#copy-debug", (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, bottom: r.bottom }; });
+    await page.click("#copy-debug");
+    await page.waitForFunction(() => /Debug info copied/.test(document.getElementById("message").textContent), null, { timeout: 5000 });
+    const seen = await page.evaluate(() => {
+      const msg = document.getElementById("message"), r = msg.getBoundingClientRect();
+      const points = [];
+      for (const fx of [0.03, 0.25, 0.5, 0.75, 0.97]) for (const fy of [0.2, 0.5, 0.8]) points.push([r.left + fx * r.width, r.top + fy * r.height]);
+      const over = points.map(([x, y]) => document.elementFromPoint(x, y)).filter((e) => !msg.contains(e)).map((e) => e?.id || e?.className || e?.tagName);
+      return { x: r.left + r.width / 2, top: r.top, bottom: r.bottom, left: r.left, right: r.right, over, topLevel: msg.parentElement === document.body };
+    });
+    check(seen.topLevel && !seen.over.length, `the message is at the page's top level, and nothing is drawn over it (${JSON.stringify(seen)})`);
+    const near = Math.abs(seen.x - button.x) < 60 && (Math.abs(seen.top - button.bottom) < 20 || Math.abs(button.top - seen.bottom) < 20);
+    check(near && seen.left >= 0 && seen.right <= viewport.width, `it shows just by the button tapped, on screen (${JSON.stringify({ button, message: seen })})`);
+    // Not copied, the panel stays open over the button's spot; the message mustn't go under it.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true });
+      document.execCommand = () => false;
+    });
+    await page.click("#message").catch(() => {});
+    await page.click("#info-btn");
+    await page.click("#copy-debug");
+    await page.waitForFunction(() => /Select and copy/.test(document.getElementById("message").textContent), null, { timeout: 5000 });
+    const open = await page.evaluate(() => {
+      const msg = document.getElementById("message"), r = msg.getBoundingClientRect();
+      const over = [0.1, 0.5, 0.9].map((fx) => document.elementFromPoint(r.left + fx * r.width, r.top + r.height / 2)).filter((e) => !msg.contains(e)).map((e) => e?.id || e?.className || e?.tagName);
+      return { panel: !document.getElementById("info-pop").hidden, over };
+    });
+    check(open.panel && !open.over.length, `not copied, the panel stays open and the message isn't under it (${JSON.stringify(open)})`);
+  }, { context: { viewport, hasTouch: true } });
+}
+
 labTest("gestures: a swipe on the other side of a cut moves the touched side", async ({ page, check, probe, startFresh, gesture, settle }) => {
   await page.selectOption("#puzzle-picker", "pyraminx"); await startFresh();
   const snapshot = async () => { const d = JSON.parse(await probe("debugInfo")); return {base:d.base, current:d.current, turns:d.turns, cursor:d.cursor, view:d.view, zoom:d.zoom, turnGroups:d.turnGroups ?? null, turnBranches:d.turnBranches ?? null, hold:await page.locator("#hold").textContent()}; };

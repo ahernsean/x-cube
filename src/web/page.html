@@ -330,6 +330,8 @@ h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; letter-sp
 .message { position: fixed; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 10px 14px; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22); cursor: pointer; }
 .stage > .message { position: absolute; top: 4px; bottom: auto; max-width: calc(100% - 88px); text-align: center; }
 .message[hidden] { display: none; }
+/* Beside the control it answers: placed by placeMessageNear, on every screen size. */
+.message.near { transform: none; bottom: auto; max-width: min(360px, calc(100vw - 16px)); }
 .message.error { background: var(--bad-bg); color: var(--bad); }
 .message.ok { background: var(--good-bg); color: var(--good); }
 .message.info { background: var(--off-bg); color: var(--ink); }
@@ -739,7 +741,6 @@ details[open] summary { margin-bottom: 8px; }
       </div>
       <label class="speed" for="speed">Speed <input type="range" id="speed" min="0" max="100" value="50"><output class="speed-tip" id="speed-tip" for="speed" aria-live="polite"></output></label>
     </div>
-    <p class="message" id="message" hidden></p>
     <div class="press-tip" id="press-tip" hidden aria-hidden="true"></div>
   </div>
 
@@ -846,6 +847,10 @@ details[open] summary { margin-bottom: 8px; }
 
   </div>
 </div>
+<!-- Messages over the page, outside every column, below the dialogs: the 3D view's column
+     is sticky on a wide screen, so Safari stacks what it holds under the panels beside it.
+     A message about the 3D view moves into it. -->
+<p class="message" id="message" hidden></p>
 <!-- Dialogs: outside every column, so nothing in the interface draws over them; the
      backdrop dims the rest and takes its taps while one is open. -->
 <div class="modal-backdrop" id="modal-backdrop" hidden></div>
