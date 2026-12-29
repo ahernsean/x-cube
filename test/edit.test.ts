@@ -37,11 +37,11 @@ test("edit: unedited colors fit back to the same state, in and out of shape", ()
   }
 });
 
-test("edit: only grid puzzles expose visible colors by direction", () => {
+test("edit: only puzzles painted by color expose visible colors by direction, the Pyraminx's four included", () => {
   for (const puzzle of PUZZLES) {
     const st = State.solved(puzzle);
     const colors = visibleColors(st);
-    if (puzzle.gridFaces) {
+    if (EDITOR_RULES.get(puzzle)?.tool === "colors") {
       const fit = fitColors(st, colors);
       assert.equal(fit.level, "reachable", puzzle.name);
       assert.ok(fit.state?.equals(st), puzzle.name);

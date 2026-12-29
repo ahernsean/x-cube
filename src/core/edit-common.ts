@@ -6,7 +6,8 @@ import type { Color, State } from "./puzzle.ts";
 export const UNPAINTED = "?";
 
 /**
- * The grid editor paints square cells, indexed by slot * 6 + direction: a color for a visible sticker, UNPAINTED for a
+ * Painted colors, indexed by slot * PAINT_FACES + direction (`paint-faces.ts`: the six grid
+ * directions on a puzzle of cells, else the puzzle's own face directions): a color for a visible sticker, UNPAINTED for a
  * sticker of any color, null for a visible face without a sticker (black plastic),
  * undefined for a face that can't be seen.
  */

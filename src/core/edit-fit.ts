@@ -5,7 +5,8 @@
 import { UNPAINTED, cap, numberWord, ALL_ROTS, type FaceColors, type Hint, type Problem } from "./edit-common.ts";
 import { matVec, NUM_ROT, ROT_DIR, ROTATIONS } from "./geometry.ts";
 import { gridOf } from "./grid.ts";
-import { gridStickerColor, pieceStickerColors } from "./piece-faces.ts";
+import { pieceStickerColors } from "./piece-faces.ts";
+import { PAINT_FACES, paintColor } from "./paint-faces.ts";
 import { COLOR_NAME, FACE_COLOR, State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 export type PoseRule = (puzzle: PuzzleDef, s: number, id: number, ori: number) => boolean;
@@ -48,8 +49,8 @@ export const COLOR_ORDER: Color[] = ["W", "Y", "G", "B", "R", "O"];
 /** The colors showing on slot s (a color twice if painted twice), in COLOR_ORDER. */
 export function shownColors(colors: FaceColors, s: number): Color[] {
   const out: Color[] = [];
-  for (let d = 0; d < 6; d++) {
-    const c = colors[s * 6 + d];
+  for (let d = 0; d < PAINT_FACES; d++) {
+    const c = colors[s * PAINT_FACES + d];
     if (c && c !== UNPAINTED) out.push(c);
   }
   return out.sort((a, b) => COLOR_ORDER.indexOf(a) - COLOR_ORDER.indexOf(b));
@@ -91,10 +92,10 @@ export function candidates(shape: State, colors: FaceColors, s: number, pose: Po
     for (const o of oris) {
       if (!pose(puzzle, s, id, o)) continue;
       let ok = true;
-      for (let d = 0; d < 6 && ok; d++) {
-        const want = colors[s * 6 + d];
+      for (let d = 0; d < PAINT_FACES && ok; d++) {
+        const want = colors[s * PAINT_FACES + d];
         if (want === undefined) continue;
-        const has = gridStickerColor(puzzle.pieces[id], o, d);
+        const has = paintColor(puzzle, id, o, d);
         if (want === UNPAINTED ? has === null : has !== want) ok = false;
       }
       if (ok) out.push([id, o]);
@@ -110,7 +111,7 @@ export function candidates(shape: State, colors: FaceColors, s: number, pose: Po
  * play-tester's edit, where two unfinished corners each needed the last red, white, and
  * blue one), and no hint can narrow it until its colors are in.
  */
-export const unfinished = (colors: FaceColors, spots: number[]) => spots.some((t) => [0, 1, 2, 3, 4, 5].some((d) => colors[t * 6 + d] === UNPAINTED));
+export const unfinished = (colors: FaceColors, spots: number[]) => spots.some((t) => colors.slice(t * PAINT_FACES, (t + 1) * PAINT_FACES).includes(UNPAINTED));
 
 /** Assigns each filled slot a distinct piece (bipartite matching by augmenting paths). */
 function match(slots: number[], cand: Map<number, [number, number][]>) {
@@ -236,8 +237,8 @@ function hintFor(rules: ColorRules, shape: State, colors: FaceColors, spots: num
   for (let s = 0; s < puzzle.numSlots; s++) {
     if (!counted(s)) continue;
     const cs: Color[] = [];
-    for (let d = 0; d < 6; d++) {
-      const c = colors[s * 6 + d];
+    for (let d = 0; d < PAINT_FACES; d++) {
+      const c = colors[s * PAINT_FACES + d];
       if (c === UNPAINTED) return null;
       if (c) cs.push(c);
     }
@@ -342,10 +343,10 @@ function fitAt(puzzle: PuzzleDef, colors: FaceColors, t: number, id: number, pos
     if (!pose(puzzle, t, id, o)) continue;
     const changes: Change[] = [];
     let ok = true;
-    for (let d = 0; d < 6 && ok; d++) {
-      const want = colors[t * 6 + d];
+    for (let d = 0; d < PAINT_FACES && ok; d++) {
+      const want = colors[t * PAINT_FACES + d];
       if (want === undefined) continue;
-      const has = gridStickerColor(c, o, d);
+      const has = paintColor(puzzle, c.id, o, d);
       if (want === null || want === UNPAINTED) ok = want === null ? has === null : has !== null;
       else if (has === null) ok = false;
       else if (has !== want) changes.push([want, has, d]);
@@ -494,14 +495,14 @@ function fixesText(colors: FaceColors, spots: number[], options: { spot: number;
  * With `with`, only trades with that face. Null if no trade fits.
  */
 export function swapHint(shape: State, colors: FaceColors, s: number, pose: PoseRule, withFace = -1): Hint | null {
-  const faces = [0, 1, 2, 3, 4, 5].filter((d) => { const c = colors[s * 6 + d]; return !!c && c !== UNPAINTED; });
+  const faces = [...Array(PAINT_FACES).keys()].filter((d) => { const c = colors[s * PAINT_FACES + d]; return !!c && c !== UNPAINTED; });
   const trades: [Color, Color][] = [];
   for (const a of faces)
     for (const b of faces) {
       if (b <= a || (withFace >= 0 && a !== withFace && b !== withFace)) continue;
       const tried = colors.slice();
-      [tried[s * 6 + a], tried[s * 6 + b]] = [tried[s * 6 + b], tried[s * 6 + a]];
-      if (candidates(shape, tried, s, pose).length) trades.push([colors[s * 6 + a] as Color, colors[s * 6 + b] as Color]);
+      [tried[s * PAINT_FACES + a], tried[s * PAINT_FACES + b]] = [tried[s * PAINT_FACES + b], tried[s * PAINT_FACES + a]];
+      if (candidates(shape, tried, s, pose).length) trades.push([colors[s * PAINT_FACES + a] as Color, colors[s * PAINT_FACES + b] as Color]);
     }
   if (!trades.length || trades.length > HINT_OPTIONS) return null;
   const pair = ([x, y]: [Color, Color]) => listColors(COLOR_ORDER.filter((c) => c === x || c === y));

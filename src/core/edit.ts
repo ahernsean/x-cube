@@ -22,7 +22,7 @@ import { EDITOR_RULES } from "./edit-rules.ts";
 import { shapeDraftColors } from "./edit-shape.ts";
 import { ROTATIONS } from "./geometry.ts";
 import { hasColor, pieceStickerColors } from "./piece-faces.ts";
-import { isExposed } from "./analyze.ts";
+import { PAINT_FACES, paintColor, paintExposed } from "./paint-faces.ts";
 import { COLOR_NAME, State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 export { UNPAINTED, draftFilled } from "./edit-common.ts";
@@ -31,11 +31,11 @@ export { EDITOR_RULES } from "./edit-rules.ts";
 
 /** The visible colors of the grid cells for the editor. */
 export function visibleColors(st: State): FaceColors {
-  const out: FaceColors = new Array(st.puzzle.numSlots * 6).fill(undefined);
-  if (!st.puzzle.gridFaces) return out;
+  const out: FaceColors = new Array(st.puzzle.numSlots * PAINT_FACES).fill(undefined);
+  if (EDITOR_RULES.get(st.puzzle)?.tool !== "colors") return out;
   for (let s = 0; s < st.puzzle.numSlots; s++) {
     if (st.occ[s] < 0) continue;
-    for (let d = 0; d < 6; d++) if (isExposed(st, s, d)) out[s * 6 + d] = st.colorAt(s, d);
+    for (let d = 0; d < PAINT_FACES; d++) if (paintExposed(st, s, d)) out[s * PAINT_FACES + d] = paintColor(st.puzzle, st.occ[s], st.ori[s], d);
   }
   return out;
 }
@@ -69,8 +69,9 @@ function noPiece(shape: State, rules: ColorRules, s: number, cs: Color[]): strin
   const dup = cs.find((c, i) => cs.indexOf(c) !== i);
   if (dup) return `No piece has two ${COLOR_NAME[dup]} stickers`;
   const faceColors = puzzle.faceColor;
-  for (let k = 0; k < faceColors.length; k += 2)
-    if (cs.includes(faceColors[k]) && cs.includes(faceColors[k + 1]))
+  // Opposite colors, where a puzzle has them (a Pyraminx has none: every two of its colors meet on an edge).
+  for (let k = 0; k + 1 < faceColors.length; k += 2)
+    if (puzzle.opposites[faceColors[k]] === faceColors[k + 1] && cs.includes(faceColors[k]) && cs.includes(faceColors[k + 1]))
       return `${cap(COLOR_NAME[faceColors[k]])} and ${COLOR_NAME[faceColors[k + 1]]} can never be on the same piece`;
   // Three colors on a corner go around it in a fixed order that no turn can mirror.
   const hasColors = sameKind.some((c) => cs.every((color) => hasColor(c, color)));
@@ -145,7 +146,7 @@ function colorProblems(
     const hint = missingColors(rules, shape, colors, [s]) ?? swapHint(shape, colors, s, rules.pose);
     const p = hinted(text, [s], hint, looseFit ? "One of its stickers has the wrong color" : undefined);
     // The halo outlines the whole piece. Show turns to the ring on its one sticker.
-    const face = [0, 1, 2, 3, 4, 5].find((d) => shownSticker(colors[s * 6 + d]));
+    const face = [...Array(PAINT_FACES).keys()].find((d) => shownSticker(colors[s * PAINT_FACES + d]));
     if (cs.length === 1 && oneSticker(shape.puzzle, kind) && face !== undefined) p.marks ??= [{ slot: s, face }];
     problems.push(p);
   }
@@ -160,7 +161,7 @@ function colorProblems(
     const kind = rules.kindNames[kindOf(shape, spots[0])][1];
     const hint = missingColors(rules, shape, colors, spots, spots.length - g.ids.size);
     if (looseFit) {
-      const out = new Set(spots.map((t) => colors[t * 6 + rules.colorRuleFace!(t)]));
+      const out = new Set(spots.map((t) => colors[t * PAINT_FACES + rules.colorRuleFace!(t)]));
       const [o] = out;
       const text = out.size === 1 && shownSticker(o) && shown.size === 1
         ? `${n} ${kind} look the same, but the puzzle has only ${k} like that`
@@ -268,7 +269,7 @@ export function fitPlacements(draft: PlacementDraft): Fit {
 /** The colors shown by a draft, including one whose shape is unfinished. */
 export function draftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
   if (d.shape.puzzle.editableShape) return shapeDraftColors(d, paint);
-  return Array.from({ length: d.shape.puzzle.numSlots * 6 }, (_, i) =>
-    isExposed(d.shape, Math.floor(i / 6), i % 6) ? (paint[i] ?? UNPAINTED) : undefined,
+  return Array.from({ length: d.shape.puzzle.numSlots * PAINT_FACES }, (_, i) =>
+    paintExposed(d.shape, Math.floor(i / PAINT_FACES), i % PAINT_FACES) ? (paint[i] ?? UNPAINTED) : undefined,
   );
 }
