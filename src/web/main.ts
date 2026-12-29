@@ -1816,10 +1816,11 @@ function updateCompass() {
         ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
         : "";
       const swatch = colors?.length === 3 ? `<svg class="cmp-triple" viewBox="0 0 24 22" aria-hidden="true">${colors.map((color, i) => `<path d="${["M12 1 L12 12 L2 20 Z", "M12 1 L22 20 L12 12 Z", "M2 20 L12 12 L22 20 Z"][i]}" fill="${colorCss(color)}"/>`).join("")}</svg>` : "";
-      const name = item.kind === "letter" ? item.view.label : item.letter ?? "";
+      const name = item.kind === "letter" ? item.view.label : item.kind === "point"
+        ? (shownOver ? item.overWord : item.word) ?? item.letter ?? "" : "";
       const word = item.kind === "color" ? "" : `<span class="cmp-word"><span class="cmp-key">${name[0]}</span><span class="cmp-rest">${name.slice(1)}</span></span>`;
       el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg>${swatch}${word}`;
-      const letter = item.kind === "point" && shownOver ? ({U: "D", L: "R", R: "L"} as Record<string, string>)[item.letter ?? ""] ?? item.letter : item.letter;
+      const letter = item.kind === "point" ? name[0] : item.letter;
       if (item.kind === "point") {
         el.querySelector(".cmp-key")!.textContent = letter ?? "";
         el.setAttribute("aria-label", `Look at the ${letter} point, ${colors?.map(c => COLOR_NAME[c]).join(", ")}`);
@@ -1918,6 +1919,43 @@ function updateCompass() {
     it.el.style.opacity = it.away ? "0.6" : "1";
     it.el.style.pointerEvents = "auto";
     it.el.classList.toggle("away", it.away);
+  }
+  // The estimated widths above choose the edge. Check the rendered rectangles as well:
+  // font and transform rounding can differ between engines, especially near a corner.
+  const occupied = [...document.querySelectorAll<HTMLElement>(".stage > .corner:not([hidden])")]
+    .map(el => el.getBoundingClientRect());
+  const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  for (const it of items) {
+    let box = it.el.getBoundingClientRect();
+    if (occupied.some(other => overlaps(box, other))) {
+      const at = (x: number, y: number): DOMRect => ({
+        left: box.left + x - it.x, right: box.right + x - it.x,
+        top: box.top + y - it.y, bottom: box.bottom + y - it.y,
+      }) as DOMRect;
+      const halfW = box.width / 2 + 3, halfH = box.height / 2 + 3;
+      let best: [number, number] | null = null;
+      const consider = (x: number, y: number) => {
+        const candidate = at(x, y);
+        if (occupied.some(other => overlaps(candidate, other))) return;
+        if (!best || Math.hypot(x - it.x0, y - it.y0) < Math.hypot(best[0] - it.x0, best[1] - it.y0)) best = [x, y];
+      };
+      for (let x = halfW; x <= w - halfW; x += 2) { consider(x, halfH); consider(x, h - halfH); }
+      for (let y = halfH; y <= h - halfH; y += 2) { consider(halfW, y); consider(w - halfW, y); }
+      const chosen = best as [number, number] | null;
+      if (chosen) {
+        [it.x, it.y] = chosen;
+        it.el.style.transform = `translate(${it.x}px, ${it.y}px) translate(-50%, -50%) scale(${it.scale.toFixed(3)})`;
+        box = it.el.getBoundingClientRect();
+        const arrow = it.el.querySelector<SVGElement>(".cmp-arrow");
+        if (arrow && it.inPlane >= COMPASS_HEAD_ON) {
+          const [lx, ly] = compassArrowOffset(it.el);
+          const angle = compassArrowAngle(it, it.x + lx * it.scale, it.y + ly * it.scale, ox, oy, focal);
+          arrow.setAttribute("d", compassArrowPath(Math.cos(angle), Math.sin(angle), Math.max(0.35, it.inPlane), it.dir.z));
+          arrow.dataset.angle = ((angle * 180) / Math.PI).toFixed(1);
+        }
+      }
+    }
+    occupied.push(box);
   }
 }
 

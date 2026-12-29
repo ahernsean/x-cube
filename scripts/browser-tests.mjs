@@ -3660,6 +3660,8 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
   const pills = page.locator(".compass .cmp");
   assert.equal(await pills.count(), 8);
   assert.deepEqual(await pills.locator(".cmp-key").allTextContents(), ["U", "B", "L", "R"]);
+  assert.deepEqual(await pills.locator(".cmp-word").allTextContents(), ["Up", "Back", "Left", "Right"]);
+  await waitForCompassWords(page, true);
   assert.equal(await pills.locator(".cmp-triple path").count(), 12);
   for (let i = 0; i < 4; i++) {
     const actual = await pills.nth(i).locator(".cmp-triple path").evaluateAll(paths => paths.map(path => path.getAttribute("fill")).sort());
@@ -3694,9 +3696,11 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
   for (let i = 0; i < 4; i++) {
     await pills.nth(i).evaluate(el => el.click()); await settle();
     assert.ok(Math.abs((await probe("viewZoom")) - zoom) < 0.02);
-    const view = await probe("view");
-    const expected = PYRAMINX.edgeLabels[i].view.orientation;
-    assert.equal(moved(view, expected), false);
+    const [x, y, z, w] = await probe("view");
+    const direction = PYRAMINX.edgeLabels[i].direction.map(v => v / Math.sqrt(3));
+    const t = [2 * (y * direction[2] - z * direction[1]), 2 * (z * direction[0] - x * direction[2]), 2 * (x * direction[1] - y * direction[0])];
+    const facing = direction[2] + w * t[2] + x * t[1] - y * t[0];
+    assert.ok(facing > 0.99, `point ${i} faces the viewer (${facing})`);
   }
   await play("Uv");
   const rotated = State.solved(PYRAMINX);
@@ -3710,6 +3714,7 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
     faceNames.map(name => `Look at the ${name.toLowerCase()} face`));
   await play("z2");
   assert.deepEqual(await pills.locator(".cmp-key").allTextContents(), ["D", "B", "R", "L"]);
+  assert.deepEqual(await pills.locator(".cmp-word").allTextContents(), ["Down", "Back", "Right", "Left"]);
   assert.deepEqual(await page.locator("#views button").allTextContents(), ["Home", ...faceNames]);
   await page.click('[data-tab="flat"]');
   assert.deepEqual((await page.locator("#net .netlabel").allTextContents()).sort(), ["Blue", "Green", "Red", "Yellow"]);
