@@ -1687,7 +1687,7 @@ labTest("drawing: the Pyraminx's flat view turns smoothly to its other hold, and
   check(atRest.shown === 1 && atRest.button === 1 && half.shown === 0 && half.button === 0 && half.at === atRest.at, `half way, the face names and the ⓘ are hidden, and haven't moved (${JSON.stringify([atRest, half])})`);
   check(Math.abs(half.size - 1) < 1e-6, `half way, the flat view is its full size (${half.size})`);
   const after = await labels();
-  check(after.shown === 1 && after.button === 1 && after.at.includes("Top"), `when it is done they show again, named for the new hold (${JSON.stringify(after)})`);
+  check(after.shown === 1 && after.button === 1 && after.at.includes("Yellow"), `when it is done they show again, named by color (${JSON.stringify(after)})`);
   const middle = over[4];
   check(middle.x < 0.45, `clockwise, as the front face goes in the 3D view: yellow passes on the left (${where([middle])})`);
   const back = await follow(() => document.getElementById("undo").click());
@@ -3257,9 +3257,9 @@ labTest("turn buttons: z2 turns the Pyraminx over, and turns are named point dow
   check(decodeState(await probe("state")).equals(turned), "the button named D turns the bottom point");
   check((await page.locator("#history .tok").allTextContents()).join(" ") === "z2 D", "the turn list names the turn D");
   check(JSON.stringify(await labels()) === JSON.stringify(rows), `the buttons keep their held names after a turn redraws them (${JSON.stringify(await labels())})`);
-  // A view button faces the face its held label names: "Top" shows the yellow face, which is on top point down.
+  // A view button faces the face named by its color, whichever way the puzzle is held.
   const top = page.locator('#views [data-view="bottom"]');
-  check(await top.textContent() === "Top", "the bottom face's button is labeled Top");
+  check(await top.textContent() === "Yellow", "the yellow face's button is labeled Yellow");
   await top.evaluate((button) => button.click()); await settle(); await page.waitForTimeout(1200);
   const facing = async (n) => {
     const [x, y, z, w] = await probe("view");
@@ -3267,7 +3267,7 @@ labTest("turn buttons: z2 turns the Pyraminx over, and turns are named point dow
     return n[2] + w * t[2] + (x * t[1] - y * t[0]);
   };
   const bottomFace = [-1, -1, -1].map((c) => c / Math.sqrt(3));
-  check(await facing(bottomFace) > 0.99, `Top looks straight at the yellow face (${await facing(bottomFace)})`);
+  check(await facing(bottomFace) > 0.99, `Yellow looks straight at the yellow face (${await facing(bottomFace)})`);
   // Reopened, the Lab offers to pick up a session whose turns are named point down.
   await probe("saveSession"); await page.reload();
   await page.waitForFunction(() => window.xcubeProbe?.idle());
@@ -3686,7 +3686,7 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
     await pills.nth(i + 4).evaluate(el => el.click()); await settle();
     assert.ok(Math.abs((await probe("viewZoom")) - zoom) < 0.02);
     const fromPill = await probe("view");
-    await page.locator(`#views button`).nth(i + 1).click(); await settle();
+    await page.locator("#views button").nth(i + 1).evaluate(el => el.click()); await settle();
     assert.equal(moved(fromPill, await probe("view")), false);
   }
   for (let i = 0; i < 4; i++) {
