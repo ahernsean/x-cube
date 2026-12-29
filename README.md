@@ -21,13 +21,12 @@ to zoom, then tap the zoom button to return to the fitted view.
 | 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
 | Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
 | Twist Cube | Not yet | Not yet | Not yet | No | No | `T2:` and 24 letters |
-| Pyraminx | Not yet | Not yet | Placing pieces | Yes | No | `P2:` and 13 letters |
+| Pyraminx | Yes | Not yet | Placing pieces | Yes | Yes | `P2:` and 13 letters |
 
 - **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
   could follow, each with its turns, the pieces it moves and where they go. It skips stages
   that are already done, suggests a rotation of the whole puzzle when that makes the turns
-  easier or brings the working pieces into view, and teaches each named algorithm in a
-  step of its own.
+  easier or brings the working pieces into view, and keeps each named algorithm intact.
 - **Lost?** is for a puzzle in your hand that doesn't match the screen. It asks where a few
   pieces are, finds the position, and gives steps back on track.
 - **Edit puzzle** sets a position by hand: coloring stickers on the X-Cube and 3x3x3, or
@@ -137,9 +136,18 @@ faces each joined to it along the edge they share. The faces are named in full t
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
-`P2:` codes hold reachable positions, including the hold, in 13 letters; `P1:` codes hold slot-by-slot
+Held point up, a face is on the bottom, as the WCA describes (Regulation 12e1). `z2`
+turns the whole puzzle over, keeping the front face toward you, so it is held point
+down with a face on top; the Lab's view and its turn buttons turn over with it. Point
+down, the point underneath is `D` (`d` its tip, `Dv` the rotation about it) and the
+top face's three points are `L R B` where they now are, so `L` and `R` trade places.
+The WCA has no notation for that hold; `D` is the Lab's own.
+`P2:` codes hold reachable positions, including the hold (point up or down), in 13 letters; `P1:` codes hold slot-by-slot
 positions that turns cannot reach. The placement editor lets you choose pieces and their
 orientations. Its look without stickers waits on the same check of the physical puzzle.
+The step guide matches the tips, then the centers, then turns the puzzle over to solve
+the three yellow edges with yellow on top, then turns it back to solve the last three
+edges. Lost? is not yet available for the Pyraminx.
 
 ## Where to run it
 

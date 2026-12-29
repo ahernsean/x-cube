@@ -350,8 +350,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         // do with the step, and colored, they were taken for part of it.
         const matchCenters = stage.criterion === "solved" && (stage.kind === "edge" || stage.kind === "corner");
         const referenceCenters = layerColor && matchCenters ? [...new Set(ids.flatMap((id) => pieceStickerColors(puzzle.pieces[id])))] : [];
-        const referenceCenterPieces = !layerColor && matchCenters && layerCenter !== undefined ? [layerCenter] : [];
-        return { stage: stage.stage, label, referenceCenters, ...(referenceCenterPieces.length ? { referenceCenterPieces } : {}),
+        const referencePieces = !layerColor && matchCenters && layerCenter !== undefined ? [layerCenter] : [];
+        return { stage: stage.stage, label, referenceCenters, ...(referencePieces.length ? { referencePieces } : {}),
           followColor: stage.level === 0 ? undefined : layerColor, goal: goalText, alg: formatAlg(turns, puzzle), turns, lessons, lessonFocus, lessonSolved,
           ...effects, parts: [{ name: "turns", turns: turns.length }], regrip: "" };
       };

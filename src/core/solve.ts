@@ -2,16 +2,17 @@
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
 import { formatAlg, formatGrouped, parseAlg, simplify } from "./notation.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, XCUBE, applyTurn, applyTurns, centerOnAxis, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, PYRAMINX, XCUBE, applyTurn, applyTurns, centerOnAxis, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
 import { centerLayerWords, colorLayerWords, layerMethod } from "./solve-cube3.ts";
 import { CENTER_ALGORITHMS } from "./algorithms.ts";
 import { xcubeMethod } from "./solve-xcube.ts";
+import { pyraminxMethod } from "./solve-pyraminx.ts";
 
 /** "recover" is the Lab's own: a step that undoes turns a person made by mistake (see src/core/lost.ts). The solver never gives one. */
 export type Stage = "recover" | "hold" | "regrip" | "shape" | "core" | "coreTop" | "coreTopC" | "coreMiddle" | "coreBottom" | "coreBottomC" | "parity" | "corners" | "edges" | "topEdges" | "topCorners" | "sideEdges" | "bottomCorners" | "bottomEdges"
-  | "cubeTopEdges" | "cubeTopCorners" | "cubeTopAlign" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
+  | "pyraminxTips" | "pyraminxCenters" | "pyraminxFirstLayer" | "pyraminxLastLayer" | "cubeTopEdges" | "cubeTopCorners" | "cubeTopAlign" | "cubeSideEdges" | "cubeBottomEdgeOrientation"
   | "cubeCenters" | "cubeFinalCenters" | "cubeBottomCornerPositions" | "cubeBottomCornerOrientation" | "cubeBottomEdgePositions";
 
 /**
@@ -51,7 +52,8 @@ export interface SolveStep {
   label?: string;
   /** Center colors a person uses as references in this step. */
   referenceCenters?: Color[];
-  referenceCenterPieces?: number[];
+  /** Piece IDs a person compares against, kept in color even when they do not move. */
+  referencePieces?: number[];
   /** The color of the layer the step builds: a path follows a piece's sticker of this color where it has one. */
   followColor?: Color;
   /** Short checkpoints within one stage operation, in turn order. */
@@ -105,6 +107,10 @@ export interface SolveContext {
 export type SolveOperation = () => SolveStep | { grip: Turn[] } | null;
 
 export interface SolveMethod {
+  /** Whether Lost? can interview someone using this puzzle's landmarks. */
+  supportsLost?: boolean;
+  /** Words for a whole-puzzle turn where the puzzle's landmarks aren't cube axes. */
+  regripGoal?(before: State, after: State): string;
   questions: readonly SolveQuestion[];
   setup(st: State, answers: SolveAnswers): Partial<SolveContext>;
   centerName(st: State, direction: number): string;
@@ -116,6 +122,7 @@ const centerColor = (st: State, direction: number) => centerOnAxis(st, direction
 
 export const METHODS = new Map<PuzzleDef, SolveMethod>([
   [XCUBE, xcubeMethod],
+  [PYRAMINX, pyraminxMethod],
   [CUBE3, layerMethod(CUBE3, {
     questions: [{
       id: "startFrom", label: "First layer", default: "white", storageKey: "xcube.solve.cube3.startFrom",
@@ -168,6 +175,11 @@ function firstOperation(method: SolveMethod, st: State, context: SolveContext) {
 function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
   const after = st.clone();
   applyTurns(after, grip);
+  if (method.regripGoal) {
+    const alg = formatAlg(grip, st.puzzle, st.over);
+    return { stage: "regrip", goal: method.regripGoal(st, after), alg, turns: grip,
+      moved: [], free: [], lands: [], regrip: alg, parts: [{ name: "regrip", turns: grip.length }] };
+  }
   const up = method.centerName(after, 2), front = method.centerName(after, 4);
   const tilt = grip.find((t) => Math.abs(st.puzzle.moves[t.def].axis[1]) < 1 - 1e-9);
   const spin = grip.find((t) => Math.abs(st.puzzle.moves[t.def].axis[1]) > 1 - 1e-9);
@@ -200,13 +212,13 @@ export function nextStep(st: State, mode: Mode = "kinds", top?: SolveAnchor): So
   // Should the step found again want a regrip of its own (another way of holding the
   // puzzle scores the same there), that regrip joins this one, so the step after it needs
   // none.
-  let grip = parseAlg(step.regrip, st.puzzle);
+  let grip = parseAlg(step.regrip, st.puzzle, st.over);
   for (let tries = 0; tries < 4; tries++) {
     const held = st.clone();
     applyTurns(held, grip);
     const following = firstOperation(method, held, context);
     const more = !following ? [] : "grip" in following ? following.grip :
-      following.regrip ? parseAlg(following.regrip, st.puzzle) : [];
+      following.regrip ? parseAlg(following.regrip, st.puzzle, held.over) : [];
     if (!more.length) return regripStep(st, method, grip);
     grip = shortestGrip(st, [...grip, ...more]);
     if (!grip.length) break;
@@ -267,8 +279,11 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: SolveAnch
 function shortestGrip(st: State, grip: readonly Turn[]): Turn[] {
   const target = st.clone();
   applyTurns(target, grip);
-  const same = (s: State) => s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
-  const ways = st.puzzle.symmetryTurns.filter(({ rotation }) => st.puzzle.symmetries.includes(rotation)).map(({ turns }) => turns);
+  const same = (s: State) => s.over === target.over && s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
+  const rotations = st.puzzle.symmetryTurns.filter(({ rotation }) => st.puzzle.symmetries.includes(rotation)).map(({ turns }) => turns);
+  // A puzzle that can be turned over (the Pyraminx) may need that too, first.
+  const turnOver = st.puzzle.moves.flatMap((move, def) => move.turnsOver ? [{ def, amount: 1 }] : []);
+  const ways = [...rotations, ...turnOver.flatMap((turn) => rotations.map((turns) => [turn, ...turns]))];
   for (const way of ways) {
     const held = st.clone();
     applyTurns(held, way);

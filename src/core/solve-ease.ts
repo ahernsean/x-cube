@@ -22,7 +22,7 @@ export function rotatedSlots(puzzle: PuzzleDef): ReadonlyMap<number, Int16Array>
 }
 
 /** Turn and slot transforms stay in the puzzle's own notation and geometry. */
-export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, number>>) {
+export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, number>>, gripChoices?: readonly { turns: readonly Turn[]; extraCost?: number }[]) {
   const turnCost = (turn: Turn) => {
     const name = puzzle.moves[turn.def].name;
     const cost = ease[name];
@@ -63,11 +63,13 @@ export function solveMotion(puzzle: PuzzleDef, ease: Readonly<Record<string, num
   }
 
   // The cube methods use these holds to break route ties by hand movement and visibility.
-  const grips = ["", "y", "y2", "y'", "x2", "x2 y", "x2 y2", "x2 y'"].map((alg, i) => {
-    const turns = parseAlg(alg, puzzle);
+  const choices = gripChoices ?? ["", "y", "y2", "y'", "x2", "x2 y", "x2 y2", "x2 y'"]
+    .map((alg, i) => ({ turns: parseAlg(alg, puzzle), extraCost: i >= 4 ? FLIP_COST : 0 }));
+  const grips = choices.map(({ turns: source, extraCost = 0 }) => {
+    const turns = [...source];
     const rotation = rotationOf(puzzle, turns);
     const allowed = symmetricSlots.has(rotation);
-    return { turns, rotation, allowed, cost: cost(turns) + (i >= 4 ? FLIP_COST : 0), slots: symmetricSlots.get(rotation)! };
+    return { turns, rotation, allowed, cost: cost(turns) + extraCost, slots: symmetricSlots.get(rotation)! };
   }).filter(({ allowed }) => allowed);
   const visibility = Int8Array.from(puzzle.slotPos, ([, y, z]) => (y < 0 ? UNSEEN_DOWN : 0) + (z < 0 ? UNSEEN_BACK : 0));
   const visibilityAt = (slot: number, rotation = 0) => visibility[symmetricSlots.get(rotation)![slot]];

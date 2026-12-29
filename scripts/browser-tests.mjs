@@ -2358,7 +2358,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
     twist: { palette: "W Y G B R O", edit: false, solve: false, flat: false, outer: false, shape: false },
-    pyraminx: { palette: "Y G R B", edit: true, solve: false, flat: true, outer: false, shape: false },
+    pyraminx: { palette: "Y G R B", edit: true, solve: true, flat: true, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -3076,14 +3076,17 @@ for (const { id, name } of PUZZLES) labTest(`turn buttons: the ${name} offers an
   // Thirty turns of curved pieces take most of a minute to draw where there is no GPU.
   await settle(120000);
   const shuffled = (await probe("shuffleTurns")).split(" ");
-  check(shuffled.length === 30 && shuffled.every((turn) => shuffle.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
+  // Turned over (the Pyraminx after z2), a shuffle's turns are named as held.
+  const over = decodeState(await probe("state")).over;
+  const named = shuffle.map((name) => over ? definition.turnedOver.names[definition.moveByName.get(name)] : name);
+  check(shuffled.length === 30 && shuffled.every((turn) => named.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("turn buttons: the Pyraminx rotations turn and fit on a phone", async ({page, check, probe, settle}) => {
   await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
   await page.click('[data-tab="turn"]');
   const rows = await readTurnPad(page), help = (await probe("notationRows")).join(" ");
-  check(JSON.stringify(rows) === JSON.stringify([["Layers","U L R B",""],["Tips","u l r b",""],["Rotate","Uv Lv Rv Bv",""]]), "the three rows contain the offered turns");
+  check(JSON.stringify(rows) === JSON.stringify([["Layers","U L R B",""],["Tips","u l r b",""],["Rotate","Uv Lv Rv Bv z2",""]]), "the three rows contain the offered turns");
   check(["Uv", "Lv", "Rv", "Bv"].every(name => help.split(/\s+/).includes(name)), "notation help lists the rotations");
   check(await page.locator("#turn-pad .pad-note").count() === 0, "diagonal rotation axes are not labeled as cube axes");
   for (const move of ["Uv", "Lv", "Rv", "Bv"]) {
@@ -3093,6 +3096,55 @@ labTest("turn buttons: the Pyraminx rotations turn and fit on a phone", async ({
     check(decodeState(await probe("state")).equals(before), `${move} rotates the whole puzzle`);
   }
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the rotation buttons fit at 390 px");
+}, {url:hostedUrl, context:{viewport:{width:390,height:844},hasTouch:true}});
+
+labTest("turn buttons: z2 turns the Pyraminx over, and turns are named point down", async ({page, check, probe, settle}) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  await page.click('[data-tab="turn"]');
+  // Where the view puts the point that was on top: up on the screen, then down.
+  const topPoint = async () => {
+    const [x, y, z, w] = await probe("view"), v = [1, 1, 1].map((c) => c / Math.sqrt(3));
+    const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+    return v[1] + w * t[1] + (z * t[0] - x * t[2]);
+  };
+  check(await topPoint() > 0, "held point up, the U point is up on the screen");
+  check((await page.textContent("#hold-sides")).includes("bottom"), "the Hold line names the bottom face");
+  await page.locator('[data-move="z2"]').click(); await settle();
+  const over = decodeState(await probe("state"));
+  check(over.over, "z2 turns the puzzle over");
+  check(await topPoint() < 0, `the view shows the U point at the bottom (${await topPoint()})`);
+  check((await page.textContent("#hold-sides")).includes("up"), `the Hold line names the face on top (${await page.textContent("#hold-sides")})`);
+  const labels = () => page.locator("#turn-pad .pad-group").evaluateAll((rows) => rows.map((row) => [
+    row.querySelector(".pad-label").textContent, [...row.querySelectorAll("[data-move]")].map((button) => button.textContent).join(" "), ""]));
+  const rows = await labels();
+  check(JSON.stringify(rows) === JSON.stringify([["Layers","D L R B",""],["Tips","d l r b",""],["Rotate","Dv Lv Rv Bv z2",""]]), `point down, the buttons are named as held (${JSON.stringify(rows)})`);
+  await page.locator('[data-move="U"]').click(); await settle();
+  const turned = over.clone();
+  applyTurns(turned, parseAlg("D", turned.puzzle, true));
+  check(decodeState(await probe("state")).equals(turned), "the button named D turns the bottom point");
+  check((await page.locator("#history .tok").allTextContents()).join(" ") === "z2 D", "the turn list names the turn D");
+  check(JSON.stringify(await labels()) === JSON.stringify(rows), `the buttons keep their held names after a turn redraws them (${JSON.stringify(await labels())})`);
+  // A view button faces the face its held label names: "Top" shows the yellow face, which is on top point down.
+  const top = page.locator('#views [data-view="bottom"]');
+  check(await top.textContent() === "Top", "the bottom face's button is labeled Top");
+  await top.evaluate((button) => button.click()); await settle(); await page.waitForTimeout(1200);
+  const facing = async (n) => {
+    const [x, y, z, w] = await probe("view");
+    const t = [2 * (y * n[2] - z * n[1]), 2 * (z * n[0] - x * n[2]), 2 * (x * n[1] - y * n[0])];
+    return n[2] + w * t[2] + (x * t[1] - y * t[0]);
+  };
+  const bottomFace = [-1, -1, -1].map((c) => c / Math.sqrt(3));
+  check(await facing(bottomFace) > 0.99, `Top looks straight at the yellow face (${await facing(bottomFace)})`);
+  // Reopened, the Lab offers to pick up a session whose turns are named point down.
+  await probe("saveSession"); await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  check(!(await page.locator("#resume").isHidden()) && /2 turns/.test(await page.textContent("#resume-what")), `the restore offer reads the turns (${await page.textContent("#resume-what")})`);
+  await page.click("#resume-yes"); await settle();
+  await page.locator('#views [data-view="home"]').evaluate((button) => button.click()); await settle(); await page.waitForTimeout(1200);
+  await page.click('[data-tab="turn"]');
+  await page.locator('[data-move="z2"]').click(); await settle();
+  check(await topPoint() > 0 && !decodeState(await probe("state")).over, "z2 again turns it back");
+  check(JSON.stringify((await labels())[0]) === JSON.stringify(["Layers","U L R B",""]), "and the names with it");
 }, {url:hostedUrl, context:{viewport:{width:390,height:844},hasTouch:true}});
 
 labTest("turn buttons: named groups appear in order with their own styling", async ({ page, probe, settle }) => {
@@ -3748,6 +3800,20 @@ labTest("algorithms: the Axis Cube lists the layer guide's algorithms, and Sune 
   check(await page.locator("#status").getAttribute("data-solved") === "true", "playing Sune solves the example");
 });
 
+labTest("pyraminx solve: a last-layer algorithm loads and solves its practice position", async ({ page, check, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  await settle();
+  await page.locator('[data-tab="algs"]').click();
+  const entry = page.locator('#known-list [data-alg-load="pyraminx-edge-flip"]');
+  check(await entry.count() === 1, "the two-edge turn is listed for the Pyraminx");
+  await entry.click();
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "false", "the practice position starts unsolved");
+  await page.click("#last");
+  await settle();
+  check(await page.locator("#status").getAttribute("data-solved") === "true", "the turns solve the practice position");
+});
+
 labTest("algorithms: one can be deleted, and the turn list saved as one and loaded back", async ({ page, check, startFresh, counter, turnList }) => {
   // Saved like saved states; on this device the list starts as the known algorithms.
   await page.click(`[data-tab="algs"]`);
@@ -3945,7 +4011,7 @@ for (const [width, height] of [[440, 748], [390, 844]]) {
 labTest("shading: a paused turn shades obstructed plastic more than exposed plastic", async ({ page, check, probe, flip }) => {
   // The reported Pyraminx position and view, with U part-way through its turn.
   await probe("restoreDebug", JSON.stringify({
-    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    lab: "x-cube debug 1", base: "P2:WPJX EZWT NIUN J", turns: "U", cursor: 1,
     view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 2.5055227300286766,
     pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: 0.45 }, queue: [], playing: false, playingBack: false },
   }));
@@ -3972,7 +4038,7 @@ labTest("shading: a paused turn shades obstructed plastic more than exposed plas
 
 labTest("drawing: the middle of the puzzle closes a gap during a turn", async ({ page, check, probe }) => {
   await probe("restoreDebug", JSON.stringify({
-    lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", turns: "U", cursor: 1,
+    lab: "x-cube debug 1", base: "P2:WPJX EZWT NIUN J", turns: "U", cursor: 1,
     view: [0.45256398989872304, 0.5286643654309237, 0, 0.7181224295135665], zoom: 1,
     pausedTurn: { current: { before: "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa", turn: "U", forward: true, complement: false, progress: .5 }, queue: [], playing: false, playingBack: false },
   }));
@@ -4007,7 +4073,7 @@ labTest("turn list: the turns of one gesture are current together, under one out
 });
 
 labTest("drawing: the fixed interior follows whole-puzzle and complementary turns", async ({ check, probe }) => {
-  const base = { lab: "x-cube debug 1", base: "P2:JIHF MEAK ZYXH Z", view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 1 };
+  const base = { lab: "x-cube debug 1", base: "P2:WPJX EZWT NIUN J", view: [0.17554, 0.12929, -0.16332, -0.96218], zoom: 1 };
   const before = "P1:AaBaCaDaEaFaGaHaIaJaKaLaMaNa";
   for (const [turns, turnGroups, turn, complement, rotates] of [
     ["U", undefined, "U", false, false],
@@ -6262,6 +6328,53 @@ labTest("color editing: colors that turns can't reach", async ({ page, check, pr
 
 // ---- The step guide.
 
+labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, check, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  await settle();
+  await page.click("#shuffle");
+  await settle();
+  await page.click('[data-tab="solve"]');
+  let steps = 0, drew = false, gray = false, landed = false, turnedOver = 0;
+  const layers = new Set();
+  while (steps < 60 && await page.locator("#status").getAttribute("data-solved") === "false") {
+    await nextStepOrSay(page);
+    await page.waitForFunction((n) => window.xcubeProbe.guide()?.index === n, ++steps);
+    const guide = await probe("guide");
+    if (guide.stage !== "regrip" && guide.paths.length) drew = true;
+    if (guide.gray > 0) gray = true;
+    if (guide.paths.some((path) => path.includes(" lands"))) landed = true;
+    // The yellow edges are solved point down with yellow on top, the last three point up.
+    if (guide.stage === "pyraminxFirstLayer") check((await page.locator("#hold").innerText()).includes("yellow up"), "yellow is on top for the first-layer steps");
+    if (guide.stage === "pyraminxLastLayer") check((await page.locator("#hold").innerText()).includes("yellow bottom"), "yellow is on the bottom for the last-layer steps");
+    if (guide.stage === "regrip" && /\bz2\b/.test(guide.alg)) turnedOver++;
+    if (/^pyraminx(First|Last)Layer$/.test(guide.stage)) layers.add(guide.stage);
+    check(await page.locator("#lost").isHidden(), "Lost? is hidden during the Pyraminx solve");
+    await page.click("#guide-start");
+    await settle();
+  }
+  check(drew, "the guide shows piece paths");
+  // A shuffle can leave the yellow edges, or the last three, solved, with no turning over for them.
+  check(turnedOver === (layers.has("pyraminxFirstLayer") ? layers.size : 0), `the guide turns the puzzle over for the first layer and back for the last (${turnedOver} for ${[...layers]})`);
+  check(gray && landed, "the guide grays other pieces and marks pieces that land");
+  check(await page.locator("#history .step-tag").count() > 0 && await page.locator("#steps-list .step-row").count() > 0,
+    "the turn list and step list show the solve");
+  check(await page.locator("#status").getAttribute("data-solved") === "true", `the shuffled Pyraminx is solved in ${steps} steps`);
+});
+
+labTest("pyraminx solve: a tip rises away from the puzzle and shows the vertex it matches", async ({ page, check, probe, settle }) => {
+  // The reported iPhone position and the unplayed tip step.
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "P2:BGYN BZSG IUMW M", turns: "b'", cursor: 0,
+    view: [0.282, 0.71544, 0.6283, 0.11773], zoom: 1.1210948478935008, solving: true, solveAnswers: {}, order: "kinds",
+    steps: [{ index: 1, stage: "pyraminxTips", start: 0, alg: "b'", shown: true }], lost: null, edit: null }));
+  let g = null;
+  for (let i = 0; i < 150 && !((g = await probe("guide"))?.twists?.length); i++) await page.waitForTimeout(100);
+  check(g?.alg === "b'" && g.focus.includes("B.tip") && g.focus.includes("B.axial"),
+    `the tip and the vertex it matches both keep their colors (${JSON.stringify(g?.focus)})`);
+  const twist = g?.twists.find(({ slot }) => slot === "B.tip");
+  check(!!twist && twist.lift.every((distance) => distance >= -0.001) && Math.max(...twist.lift) > 0.5,
+    `the flying tip rises away from the puzzle and returns (${JSON.stringify(twist?.lift)})`);
+}, { motion: true, context: { ...labContext(), viewport: { width: 440, height: 764 } } });
+
 labTest("guide: Axis Cube follows a piece face, rotates the view, and grays the other pieces", async ({ page, check, probe, settle, play, sweep3d, hold }) => {
   await page.selectOption("#puzzle-picker", "axis");
   await settle();
@@ -6348,6 +6461,22 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
     `each center gets a twist, not a path (${g?.alg}: ${g?.paths.join("; ")})`);
   check(g.twists.length === 2 && g.twists.every(({ angle }) => Math.abs(angle) === 90),
     `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
+}, { motion: true });
+
+labTest("guide: a Pyraminx center and its tip, turning in place together, rise together", async ({ page, check, probe, settle }) => {
+  // One L turn out: the center step turns the left center and its tip back, a disc for each on one axis.
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "P2:WIAB AKEJ BBII E", turns: "", cursor: 0 }));
+  await settle();
+  await page.locator("#next-step").click();
+  let g = null;
+  for (let i = 0; i < 150 && !((g = await probe("guide"))?.twists?.length); i++) await page.waitForTimeout(100);
+  check(g?.twists.length === 2, `the center and its tip each turn in place (${g?.alg}: ${g?.paths.join("; ")})`);
+  for (const ms of [200, 800, 1400, 2000]) {
+    const rises = (await probe("guideAt", ms)).copies.map((c) => c.fromStart);
+    check(rises.length === 2 && rises[0] === rises[1], `at ${ms} ms the two copies have risen as far as each other, so neither rises into the other (${rises})`);
+  }
 }, { motion: true });
 
 labTest("guide: a center turned half around in place turns the way the step's turn goes", async ({ page, check, probe, settle }) => {
@@ -8618,7 +8747,7 @@ labTest("gestures: cancelling a complementary swipe restores the view and positi
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("gestures: the reported yellow sticker swipe keeps the green tip still", async ({ page, check, probe, settle, gesture }) => {
-  await probe("restoreDebug", JSON.stringify({lab:"x-cube debug 1",base:"P2:LOMG QAED GHHJ E",turns:"",cursor:0,view:[0.26169,0.18241,-0.24436,-0.91572],zoom:1})); await settle();
+  await probe("restoreDebug", JSON.stringify({lab:"x-cube debug 1",base:"P2:JFNR QFJY YWEH L",turns:"",cursor:0,view:[0.26169,0.18241,-0.24436,-0.91572],zoom:1})); await settle();
   const snapshot = async () => { const d = JSON.parse(await probe("debugInfo")); return {base:d.base,current:d.current,turns:d.turns,cursor:d.cursor,view:d.view,hold:await page.locator("#hold").textContent()}; };
   const initial = await snapshot();
   const at = await probe("sticker", "UB", 0), top = await probe("sticker", "R.tip", 1);
