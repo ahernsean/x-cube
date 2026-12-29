@@ -8818,9 +8818,13 @@ function makeArrows(paths: StickerPath[], st?: State) {
     group.add(copy);
     return copy;
   };
+  // Discs drawn one after another, each whole before the next, the farthest from the
+  // puzzle's middle last: where two stack along one axis (a center and its tip), the outer
+  // one covers the inner, as it is nearer whenever the discs face you.
+  const twists = paths.filter((p) => p.twist).sort((a, b) => a.curve.getPoint(1).length() - b.curve.getPoint(1).length());
   for (const p of paths) {
     if (p.twist) {
-      twistGlyph(p);
+      twistGlyph(p, twists.indexOf(p));
       continue;
     }
     const n1 = new THREE.Vector3(...p.endFace.normal);
@@ -8900,7 +8904,7 @@ function makeArrows(paths: StickerPath[], st?: State) {
    * filled in. Its copy (with the rest of its unit) rises along the stem to just past the
    * disc, turns there, and drops back in, easing into and out of each of the three.
    */
-  function twistGlyph(p: StickerPath) {
+  function twistGlyph(p: StickerPath, rank: number) {
     const axis = new THREE.Vector3(...p.twist!.axis), angle = p.twist!.angle;
     const tip = p.curve.getPoint(0), center = p.curve.getPoint(1);
     group.userData.out = Math.max(group.userData.out, p.out);
@@ -8946,8 +8950,9 @@ function makeArrows(paths: StickerPath[], st?: State) {
         m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), heading);
       }] as [any, any, number, (m: any) => void]),
     );
+    // After every path (orders 4 and 5), a block of its own per disc, its parts in their order within it.
     for (const [geo, mats, order, place] of parts) {
-      both(group, geo, mats, order, place);
+      both(group, geo, mats, 6 + Math.min(rank, 9) * 0.1 + (order - 4) * 0.01, place);
       group.userData.drawn++;
     }
     if (reduceMotion) return;
