@@ -16,7 +16,7 @@ import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, sol
 import { curvedBody, curvedSticker, useStoredShapes } from "./curved-mesh.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
-import { insetPieceFaces, polygonSticker, roundedPolyhedron, ballFaces } from "./polyhedron-mesh.ts";
+import { insetFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, ballFaces } from "./polyhedron-mesh.ts";
 import { GLOW_EDGE_INSET, glowEdges, glowEdgeSamples } from "../core/glow-geometry.ts";
 import { makeStickerGlow } from "./glow-mesh.ts";
 import { SHAFT_DEPTH, SHAFT_TUNING_DEFAULTS, makeShaft, makeShaftMaterial, type ShaftTuning } from "./glow-shaft.ts";
@@ -31,6 +31,7 @@ import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-
 import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
+import type { FlatFace } from "../core/flat-view.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
@@ -233,6 +234,7 @@ function showHold(st: State) {
     tween.to = tween.to.clone().multiply(turn);
   }
   shownOver = st.over;
+  buildNet();
   renderHeldNames();
 }
 /** The Hold line's directions as the puzzle is held now. */
@@ -311,7 +313,7 @@ let copyLook: {
   sticker: (c: Color) => any;
   place: (m: any, d: number) => void;
   /** The flat view's look, for the editor's own meshes: a piece's dark backing, and a tile on face d, `out` from the piece's middle. */
-  flat: { body: () => any; tile: (mat: any) => any; place: (m: any, d: number, out?: number) => void };
+  flat: { body: (geometry?: any) => any; tile: (mat: any, geometry?: any) => any; place: (m: any, d: number, out?: number) => void };
 } | null = null;
 const SHADOW_KEY = "xcube-lab-shadows";
 let shadowsOn = (() => {
@@ -652,14 +654,14 @@ function initScene(canvas: HTMLCanvasElement) {
       m.rotation.set(rx, ry, 0);
     },
     flat: {
-      body: () => {
-        const m = new THREE.Mesh(netBody, netOccluderMat);
+      body: (geometry = netBody) => {
+        const m = new THREE.Mesh(geometry, netOccluderMat);
         m.layers.set(NET_LAYER);
         m.renderOrder = -1;
         return m;
       },
-      tile: (mat) => {
-        const m = new THREE.Mesh(flatSquareGeometry(), mat);
+      tile: (mat, geometry = flatTileGeometry(new THREE.PlaneGeometry(FLAT_SQUARE, FLAT_SQUARE, 1, 1))) => {
+        const m = new THREE.Mesh(geometry, mat);
         m.layers.set(NET_LAYER);
         return m;
       },
@@ -717,8 +719,10 @@ function initScene(canvas: HTMLCanvasElement) {
     for (const g of blanks) delete g.userData.reflectionOwner;
     const discarded = new Set<any>();
     if (interiorMesh) {
-      probeInfo.delete(interiorMesh.children[0]);
-      discarded.add(interiorMesh.children[0].geometry);
+      for (const mesh of interiorMesh.children) {
+        probeInfo.delete(mesh);
+        discarded.add(mesh.geometry);
+      }
       interiorMesh.parent?.remove(interiorMesh);
       interiorMesh = null;
     }
@@ -778,26 +782,33 @@ function initScene(canvas: HTMLCanvasElement) {
         reflections.sticker(owner, faceIndex, sticker);
         (stickerMesh3d[c.id] ??= [])[index] = sticker;
       }
-      if (grid) {
+      if (P.flatView) {
         // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
         // in front of the piece's dark backing, which also hides deeper pieces.
-        const occluder = copyLook!.flat.body();
+        const occluder = copyLook!.flat.body(grid ? undefined : roundedPolyhedron(THREE, insetFaces(c.faces, FLAT_BODY_INSET), 0, 1));
         registerProbeMesh(occluder, c.id);
         g.add(occluder);
         const tiles: FlatShadeFace[] = [];
         flatShadeFaces[c.id] = tiles;
-        for (let d = 0; d < 6; d++) {
-          const face = c.faces[d];
+        c.faces.forEach((face, d) => {
           const col = face.sticker?.color;
-          const m = copyLook!.flat.tile(col ? netMatFor(col) : netDarkMat);
+          const mat = col ? netMatFor(col) : netDarkMat;
+          let m: any;
+          if (grid) {
+            // Squares are placed by direction, so their edges line up with their shading's.
+            m = copyLook!.flat.tile(mat);
+            copyLook!.flat.place(m, d);
+          } else {
+            const made = polygonSticker(THREE, face, 0, FLAT_TILE_INSET, 0);
+            m = copyLook!.flat.tile(mat, flatTileGeometry(made.geometry));
+            m.position.copy(made.position);
+            m.quaternion.copy(made.rotation);
+          }
           registerProbeMesh(m, c.id, face);
-          if (col) (tileMesh[c.id] ??= [])[d] = m;
-          const [px, py, pz, rx, ry] = faceXform[d];
-          m.position.set(px / 0.4945 * 0.5, py / 0.4945 * 0.5, pz / 0.4945 * 0.5);
-          m.rotation.set(rx, ry, 0);
+          if (face.sticker) (tileMesh[c.id] ??= [])[face.sticker.index] = m;
           g.add(m);
           tiles.push({ mesh: m, d });
-        }
+        });
       }
       // The flat view's glow: for every pair of adjacent faces (a, b), a soft glow
       // lying in face a's plane, starting at the shared edge and fading outward, in face b's
@@ -854,6 +865,11 @@ function initScene(canvas: HTMLCanvasElement) {
       pivot.add(interiorMesh);
       registerProbeMesh(body, -1, null, interiorMesh);
       reflections.add(interiorMesh, body, faces, radius);
+      if (P.flatView) {
+        const backing = copyLook!.flat.body(roundedPolyhedron(THREE, faces, radius, 4));
+        interiorMesh.add(backing);
+        registerProbeMesh(backing, -1, null, interiorMesh);
+      }
     }
   };
 
@@ -861,7 +877,8 @@ function initScene(canvas: HTMLCanvasElement) {
   // sticker made by the drawing code so geometry attributes and shader hooks match.
   function* warmPuzzleShaders() {
     const view = camera.clone();
-    const flat = netCams[0].cam.clone();
+    const flat = new THREE.OrthographicCamera();
+    flat.layers.set(NET_LAYER);
     flat.layers.enable(GLOWNET_LAYER);
     const puzzles = PUZZLES.filter((puzzle) => puzzle !== P).concat(P);
     const example = glows.find((list) => list?.length)![0];
@@ -897,7 +914,7 @@ function initScene(canvas: HTMLCanvasElement) {
     }
     view.layers.enable(SHAFT_LAYER);
     yield* compileShaderMesh(renderer, warmShaft, view, scene);
-    // The six flat cameras share the unlit puzzle materials and glow layer.
+    // The flat cameras share the unlit puzzle materials and glow layer.
     for (const puzzle of puzzles) {
       if (!puzzle.flatView) continue;
       const color = puzzle.pieces.flatMap((piece) => piece.faces).find((face) => face.sticker)!.sticker!.color;
@@ -1098,17 +1115,22 @@ function flatBrightness(n: readonly number[], x: number, y: number) {
 /** A flat-view square's width, in a piece's frame. */
 const FLAT_SQUARE = 0.92;
 
+/** How far a polygon's flat-view tile and its dark backing stop inside the piece's faces. */
+const FLAT_TILE_INSET = (1 - FLAT_SQUARE) / 2;
+const FLAT_BODY_INSET = 0.01;
+
 /**
- * A flat-view square: two triangles. Its shading is worked out for each pixel from the
- * eight neighbor darkness values (see flatNeighbors) it carries as attributes, the same at
- * all four corners, so it needs no vertices inside it (`shadeFlat`).
+ * Gives a flat-view tile the attributes its material reads. A square's shading is worked out
+ * for each pixel from the eight neighbor darkness values (see flatNeighbors) it carries, the
+ * same at every corner, so it needs no vertices inside it (`shadeFlat`). Other tiles keep them
+ * at zero: no puzzle with other faces has one standing nearer than another at rest.
  */
-function flatSquareGeometry() {
-  const g = new THREE.PlaneGeometry(FLAT_SQUARE, FLAT_SQUARE, 1, 1);
-  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(4 * 3).fill(1), 3));
-  g.setAttribute("flatAoA", new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
-  g.setAttribute("flatAoB", new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
-  g.setAttribute("flatAoC", new THREE.BufferAttribute(new Float32Array(4 * 2), 2));
+function flatTileGeometry(g: any) {
+  const n = g.attributes.position.count;
+  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  g.setAttribute("flatAoA", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute("flatAoB", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute("flatAoC", new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   return g;
 }
 
@@ -1183,7 +1205,7 @@ function rotAxis(axis: Vec3, c: number, s: number, v: number[]): number[] {
 
 /** Recompute shading for the faces near a turning layer, from where pieces actually are. */
 function shadeFlatDuringTurn(pose: TurnPose) {
-  if (!aoOn.flat) return;
+  if (!aoOn.flat || !P.gridFaces) return;
   const d = P.moves[pose.def];
   const axis = d.axis;
   const along = (p: readonly number[]) => p.reduce((sum, v, i) => sum + v * axis[i], 0);
@@ -1318,7 +1340,7 @@ let shaftDepthOnly: any = null;
 const shaftTuning = Object.fromEntries(Object.entries(SHAFT_TUNING_DEFAULTS).map(([name, value]) => [name, { value }])) as unknown as ShaftTuning;
 const shaftScene: { sceneDepth: { value: any }; sceneSize: { value: any } } = { sceneDepth: { value: null }, sceneSize: { value: null } };
 const HALO_LAYER = 5; // the editor's highlight in the 3D view
-const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + direction, one layer per face
+const FLAT_HALO_LAYER = 6; // ... and in the flat view: 6 + the face's index in PuzzleDef.flatView (a direction on a grid), one layer per face
 const HALO_ARROW_LAYER = 12; // the arrow to haloed pieces behind the puzzle, 3D view only
 const BODY_RADIUS = 0.07; // rounding of piece edges
 // A sticker's glow lies just below the face's surface (GLOW_DEPTH) and starts under the
@@ -1492,7 +1514,7 @@ function applyGlowSettings() {
   if (enabled3d) camera.layers.enable(SHAFT_LAYER);
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
-    nc.cam.layers.enable(FLAT_HALO_LAYER + dirIndex(nc.view));
+    nc.cam.layers.enable(nc.layer);
     if (glowOn.flat) nc.cam.layers.enable(GLOWNET_LAYER);
   }
   if (draft) return;
@@ -2574,6 +2596,7 @@ function frame(now?: number) {
     $("busy").hidden = true;
   }
   const glowFading = updateFlatGlowFade();
+  poseFlat();
   // The glow can still be fading in after the puzzle has settled.
   if ((sceneChanged || glowFading) && flatChanged()) {
     shaderWarmup?.defer();
@@ -3221,8 +3244,8 @@ function finishAnim() {
 
 // ------------------------------------------------------------------ flat view animation
 //
-// The flat view is drawn by six orthographic cameras looking at the same scene, one per
-// face, laid over the flat-view boxes. They see the unlit face planes (layer 2) and,
+// The flat view is drawn by orthographic cameras looking at the same scene, one per face of
+// the puzzle's flat layout (PuzzleDef.flatView), laid over the flat-view boxes. They see the unlit face planes (layer 2) and,
 // when enabled, the glow (layer 4). Because it is the same scene, it animates.
 
 const NET_LAYER = 2;
@@ -3233,9 +3256,10 @@ let netRenderer: any = null;
  * out of sight on a wide screen; the flat view is drawn only while it is on.
  */
 let netOnScreen = false;
-/** Frames drawn, for the tests: the 3D view's, and the flat view's (all six faces as one), with the last flat frame's draw calls. */
+/** Frames drawn, for the tests: the 3D view's, and the flat view's (all its faces as one), with the last flat frame's draw calls. */
 const drawCount = { view: 0, flat: 0, flatCalls: 0 };
-const netCams: { cam: any; face: string; view: Vec3; up: number[] }[] = [];
+/** The chosen puzzle's flat-view faces, in its layout's order: each one's camera, the layer only it sees, its page element, and the shields at its stops. */
+const netCams: { cam: any; face: string; flat: FlatFace; layer: number; box: HTMLElement; shields: any }[] = [];
 
 function flatRenderer() {
   if (netRenderer) return netRenderer;
@@ -3244,6 +3268,7 @@ function flatRenderer() {
   matchR128Look(netRenderer);
   netRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   netRenderer.setScissorTest(true);
+  netRenderer.autoClear = false; // boxes can overlap, so one face's drawing mustn't erase another's
   netRenderer.setClearColor(0x000000, 0);
   return netRenderer;
 }
@@ -3254,38 +3279,115 @@ function initNetAnimation() {
     for (const e of entries) netOnScreen = e.isIntersecting;
     requestDraw();
   }).observe(canvas);
-  // [face, direction toward the viewer, screen-up direction] in the puzzle's own frame
-  const faces: [string, Vec3, number[]][] = [
-    ["U", [0, 1, 0], [0, 0, -1]],
-    ["D", [0, -1, 0], [0, 0, 1]],
-    ["F", [0, 0, 1], [0, 1, 0]],
-    ["B", [0, 0, -1], [0, 1, 0]],
-    ["R", [1, 0, 0], [0, 1, 0]],
-    ["L", [-1, 0, 0], [0, 1, 0]],
-  ];
-  for (const [face, view, up] of faces) {
-    const cam = new THREE.OrthographicCamera(-3, 3, 3, -3, 0.1, 40);
-    cam.layers.set(NET_LAYER);
-    netCams.push({ cam, face, view, up });
+  buildNet();
+}
+
+/** Lays out the chosen puzzle's flat view, the way it is held now: a labeled box per face, and the camera that draws into it. */
+function buildNet() {
+  for (const { shields } of netCams) {
+    pivot.remove(shields);
+    disposeTree(shields);
   }
+  netCams.length = 0;
+  const net = $("net");
+  net.replaceChildren();
+  flatKey = null; // the cameras changed, which its key doesn't hold
+  const layout = shownOver && P.turnedOver ? P.turnedOver.flatView : P.flatView;
+  if (layout) {
+    $("panel-flat").style.setProperty("--net-width", String(layout.width));
+    $("panel-flat").dataset.empty = layout.emptyCorner;
+    $("panel-flat").style.setProperty("--net-height", String(layout.height));
+    const share = (part: number, whole: number) => `${(100 * part) / whole}%`;
+    layout.faces.forEach((flat, i) => {
+      const { box: b, label: at } = flat;
+      const box = document.createElement("div");
+      box.className = "netface";
+      Object.assign(box.style, { left: share(b.x, layout.width), top: share(b.y, layout.height), width: share(b.w, layout.width), height: share(b.h, layout.height) });
+      const label = document.createElement("span");
+      label.className = "netlabel";
+      label.setAttribute("aria-hidden", "true");
+      label.textContent = flat.name;
+      const across = { left: 0, center: 50, right: 100 }[at.align];
+      Object.assign(label.style, { left: share(at.x, 1), top: share(at.y, 1), transform: `translate(-${across}%, -${at.valign === "top" ? 0 : 100}%)` });
+      box.append(label);
+      net.append(box);
+      const cam = new THREE.OrthographicCamera(-3, 3, 3, -3, 0.1, 40);
+      const layer = FLAT_HALO_LAYER + i;
+      const shields = makeShields(flat, layer);
+      pivot.add(shields);
+      netCams.push({ cam, face: flat.name, flat, layer, box, shields });
+    });
+  }
+  $("flat-help").textContent = layout?.help ?? "";
+  $("flat-help").hidden = !layout?.help;
   applyGlowSettings();
+}
+
+/** The animation of the whole puzzle turning over (MoveDef.turnsOver), if one is under way. */
+const turningOver = () => (anim && P.moves[anim.turn.def].turnsOver ? anim : null);
+
+/** The frame the flat view's cameras are in: the puzzle's, or while it turns over, the turning pieces', so its picture holds still and turns as a whole (poseFlat). */
+const flatFrame = () => turningOver()?.group ?? pivot;
+const flatQuaternion = () => flatFrame().getWorldQuaternion(new THREE.Quaternion());
+
+/** How long the flat view's face names take to fade out as the puzzle starts turning over, and back in once it has. */
+const FLAT_LABEL_FADE_MS = 150;
+let flatPosed = false;
+/**
+ * While the puzzle turns over, turns the flat view's picture half way round in its plane, in
+ * step with the 3D view and the way the front face goes there, to where the layout for the
+ * other hold has everything. It keeps its size, so the panel's edges cut off its corners on
+ * the way. The face names and the phone's help button stay where they are, hidden until it
+ * is done (`turning-over` in page.html); buildNet has given them their new places by then.
+ */
+function poseFlat() {
+  const over = P.flatView ? turningOver() : null;
+  if (!over && !flatPosed) return;
+  const panel = $("panel-flat");
+  let angle = 0;
+  if (over) {
+    // Clockwise on screen is a negative turn about the direction toward the viewer.
+    const along = netCams.map(({ flat }) => over.axis.dot(new THREE.Vector3(...flat.normal))).reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a));
+    angle = -Math.sign(along) * over.angle * easeInOut(over.progress);
+    // Gone by half way at any speed.
+    panel.style.setProperty("--flat-fade", `${Math.min(FLAT_LABEL_FADE_MS, over.duration / 2)}ms`);
+  }
+  panel.classList.toggle("turning-over", !!over);
+  $("net-canvas").style.transform = over ? `rotate(${angle}rad)` : "";
+  for (const { shields } of netCams) {
+    if (over) shields.quaternion.copy(over.group.quaternion);
+    else shields.quaternion.identity();
+  }
+  flatPosed = !!over;
+}
+
+/** Invisible sheets in front of everything past a flat face's stops, seen only by its camera: they fill the depth buffer, so nothing is drawn there. */
+function makeShields({ normal, stops }: FlatFace, layer: number) {
+  const group = new THREE.Group(), size = 20, n = new THREE.Vector3(...normal);
+  for (const { toward, at } of stops) {
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ colorWrite: false }));
+    const out = new THREE.Vector3(...toward);
+    sheet.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(out, n.clone().cross(out), n));
+    sheet.position.copy(out).multiplyScalar(at + size / 2).addScaledVector(n, NET_CAMERA_DISTANCE / 2);
+    sheet.layers.set(layer);
+    sheet.renderOrder = -2;
+    group.add(sheet);
+  }
+  return group;
 }
 
 function showNetAnimation(_on: boolean) {
   /* the flat view is always drawn by the cameras now */
 }
 
-// World units from the center to the edge of each face box, with room for glow and turns.
-const netHalf = () => gridOf(P).range + 1.15;
+const NET_CAMERA_DISTANCE = 10;
 
 /** Points a flat-view camera straight at its face, for the puzzle's current orientation q. */
-function aimNetCam(nc: (typeof netCams)[number], q: any) {
-  const cam = nc.cam;
-  cam.left = cam.bottom = -netHalf();
-  cam.right = cam.top = netHalf();
+function aimNetCam({ cam, flat: { extent, normal, up } }: (typeof netCams)[number], q: any) {
+  Object.assign(cam, extent);
   cam.updateProjectionMatrix();
-  cam.position.copy(new THREE.Vector3(nc.view[0], nc.view[1], nc.view[2]).multiplyScalar(10).applyQuaternion(q));
-  cam.up.set(nc.up[0], nc.up[1], nc.up[2]).applyQuaternion(q);
+  cam.position.set(...normal).multiplyScalar(NET_CAMERA_DISTANCE).applyQuaternion(q);
+  cam.up.set(...up).applyQuaternion(q);
   cam.lookAt(0, 0, 0);
   return cam;
 }
@@ -3314,9 +3416,12 @@ function turning() {
   return !!(anim || queue.length || live || settle || shapeAnim);
 }
 
+/** Whether the flat view's glow is hidden: while a layer turns, but not while the puzzle only turns over, which covers no sticker. */
+const flatGlowHidden = () => turning() && !(turningOver() && !queue.length);
+
 /** Move every flat glow together, starting from the current opacity if a fade reverses. */
 function updateFlatGlowFade(): boolean {
-  const to = turning() ? 0 : 1;
+  const to = flatGlowHidden() ? 0 : 1;
   const before = flatGlowOpacity.value;
   if (before === to && flatGlowFade.to === to) return false;
   const now = performance.now();
@@ -3350,9 +3455,9 @@ function flatChanged(): boolean {
   const canvas = $("net-canvas");
   let mask = 0;
   for (const { cam } of netCams) mask |= cam.layers.mask;
-  const key = [canvas.clientWidth, canvas.clientHeight, netHalf(), turning() ? 1 : 0, glowOn.flat ? flatGlowOpacity.value : 0, aoOn.flat ? 1 : 0, mask];
+  const key = [canvas.clientWidth, canvas.clientHeight, turning() ? 1 : 0, glowOn.flat ? flatGlowOpacity.value : 0, aoOn.flat ? 1 : 0, mask];
   scene.updateMatrixWorld();
-  flatToPuzzle.copy(pivot.matrixWorld).invert();
+  flatToPuzzle.copy(flatFrame().matrixWorld).invert();
   scene.traverseVisible((o: any) => {
     if (!(o.layers.mask & mask) || !o.material) return;
     flatRelative.multiplyMatrices(flatToPuzzle, o.matrixWorld);
@@ -3378,8 +3483,7 @@ function flatChanged(): boolean {
 
 function renderNetAnimation() {
   if (!P.flatView || !netOnScreen) return;
-  const net = $("net");
-  const canvas = $("net-canvas");
+  const net = $("net"), canvas = $("net-canvas");
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   flatRenderer();
@@ -3388,7 +3492,7 @@ function renderNetAnimation() {
   netRenderer.setScissor(0, 0, w, h);
   netRenderer.setViewport(0, 0, w, h);
   netRenderer.clear();
-  const q = pivot.quaternion;
+  const q = flatQuaternion();
   // Each camera draws only the squares, and the stickers' glow, that face it: the others face
   // away from it, and would only be thrown out after the work of drawing them.
   const flat = flatFacingMeshes();
@@ -3398,15 +3502,14 @@ function renderNetAnimation() {
   const qualityWas = puzzleReflections?.quality;
   puzzleReflections?.setQuality({ motion: reflectionMotionHeld ?? turning() });
   let calls = 0;
-  for (const el of net.querySelectorAll<HTMLElement>(".netface")) {
-    const name = el.querySelector(".netlabel")?.textContent ?? "";
-    const nc = netCams.find((c) => c.face === name);
-    if (!nc) continue;
+  for (const nc of netCams) {
+    const el = nc.box;
     const fw = el.offsetWidth;
     const cam = aimNetCam(nc, q);
-    const x = el.offsetLeft, y = h - el.offsetTop - el.offsetHeight;
+    const x = net.offsetLeft + el.offsetLeft, y = h - net.offsetTop - el.offsetTop - el.offsetHeight;
     netRenderer.setViewport(x, y, fw, el.offsetHeight);
     netRenderer.setScissor(x, y, fw, el.offsetHeight);
+    netRenderer.clearDepth();
     const restore = selectFlatFacing(cam, flat);
     const mask = cam.layers.mask;
     if (drawnFlatGlowOpacity === 0) cam.layers.disable(GLOWNET_LAYER);
@@ -3749,7 +3852,7 @@ function changePuzzle(next: PuzzleDef) {
   algField().value = "";
   app.modifier = 1;
   buildPieceMeshes();
-  applyGlowSettings();
+  buildNet();
   resize();
   updatePuzzleControls();
   try {
@@ -4206,7 +4309,6 @@ function render() {
   }
 
   // flat view
-  renderNet(st);
 
   // saved list
   const where = storeKind === "shared" ? "Shared with Claude" : storeKind === "device" ? "This device only" : "Loading";
@@ -4359,24 +4461,6 @@ function codeIsValid(text: string): boolean {
   }
 }
 
-
-/** Flat view layout: one labeled box per face; the cameras draw into these boxes. */
-let netBuilt = false;
-function renderNet(_st: State) {
-  if (netBuilt) return;
-  netBuilt = true;
-  const faces: [string, number, number][] = [
-    ["U", 1, 0],
-    ["L", 0, 1],
-    ["F", 1, 1],
-    ["R", 2, 1],
-    ["B", 3, 1],
-    ["D", 1, 2],
-  ];
-  $("net").innerHTML = faces
-    .map(([name, col, row]) => `<div class="netface" style="grid-column:${col + 1};grid-row:${row + 1}"><span class="netlabel" aria-hidden="true">${name}</span></div>`)
-    .join("");
-}
 
 // This cube-oriented picker maps 2 to the prime on an order-3 move; a puzzle with
 // different orders needs a picker that offers its own amounts.
@@ -6391,7 +6475,7 @@ function drawPlacements(draft: PlacementEdit) {
     if (root.visible) {
       const copy = new THREE.Group();
       const surfaces = new Map();
-      for (const child of root.children) if (child.isMesh && child.layers.isEnabled(0)) {
+      for (const child of root.children) if (child.isMesh && probeInfo.has(child)) {
         const mesh = child.clone(false);
         // A duplicate placement needs receiver IDs separate from the original piece.
         mesh.geometry = child.geometry.clone();
@@ -6427,7 +6511,8 @@ function drawPlacements(draft: PlacementEdit) {
       const sticker = code ? probeSurfaces[code - 1]?.face?.sticker : null;
       if (!sticker || matched) continue;
       child.userData.ownMaterial ??= child.material;
-      child.material = grayMaterial!(sticker.color, 2).sticker;
+      const gray = grayMaterial!(sticker.color, 2);
+      child.material = child.layers.isEnabled(NET_LAYER) ? gray.tile : gray.sticker;
       edit!.painted.push(child);
     }
   }
@@ -9864,11 +9949,16 @@ function placeHalos() {
     if (edit?.placement) {
       const face = placedFaces[m.slot][m.face];
       const n = new THREE.Vector3(...face.normal);
-      r.view.position.set(...face.center).addScaledVector(n, 0.018);
-      r.view.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-      r.view.scale.setScalar(face.radius / (MARK_RADIUS + MARK_TUBE));
-      r.view.traverse((o: any) => o.layers.set(HALO_LAYER));
-      pivot.add(r.view);
+      const ring = (g: any, layer: number) => {
+        g.position.set(...face.center).addScaledVector(n, 0.018);
+        g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+        g.scale.setScalar(face.radius / (MARK_RADIUS + MARK_TUBE));
+        g.traverse((o: any) => o.layers.set(layer));
+        pivot.add(g);
+      };
+      ring(r.view, HALO_LAYER);
+      const seenBy = netCams.find(({ flat }) => dot(flat.normal, face.normal) > 1 - 1e-6);
+      if (seenBy) ring((r.flats[0] ??= markRing()), seenBy.layer);
       return;
     }
     // A sticker's face, or each face a whole piece shows.
@@ -11180,7 +11270,7 @@ function installProbe() {
       }
       const bodies = haloBodies.filter((b) => b.parent);
       if (!hiding) for (const b of bodies) b.visible = false;
-      const img = probeImage(nc ? aimNetCam(nc, pivot.quaternion) : camera, nc ? FLAT_HALO_LAYER + dirIndex(nc.view) : HALO_LAYER, 96, 96, "drawn");
+      const img = probeImage(nc ? aimNetCam(nc, flatQuaternion()) : camera, nc ? nc.layer : HALO_LAYER, 96, 96, "drawn");
       for (const b of bodies) b.visible = true;
       let n = 0;
       for (let i = 3; i < img.length; i += 4) n += img[i];
@@ -11319,7 +11409,7 @@ function installProbe() {
       const st = edit?.shown ?? app.current;
       const id = st.occ[s];
       const nc = netCams.find((c) => c.face === view)!;
-      const cam = aimNetCam(nc, pivot.quaternion);
+      const cam = aimNetCam(nc, flatQuaternion());
       const n = 400;
       const own = new Set((glows[id] ?? []).map((g) => g.mesh));
       const hidden: any[] = [];
@@ -11384,7 +11474,7 @@ function installProbe() {
     /** What the effect switches currently control: glow layers, the key light's shadows, and shading. */
     effects: () => ({
       glow3d: camera.layers.isEnabled(SHAFT_LAYER),
-      glowFlat: netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)),
+      glowFlat: netCams.length ? netCams.every((c) => c.cam.layers.isEnabled(GLOWNET_LAYER)) : glowOn.flat,
       flatGlowOpacity: drawnFlatGlowOpacity,
       shadows: !!keyLight?.castShadow,
       shading: aoOn["3d"] && aoOn.flat,
@@ -11451,15 +11541,37 @@ function installProbe() {
       }
       return out;
     },
+    /**
+     * Every sticker the model turns toward one face of the flat view: where its middle is in
+     * the whole view, in layout units from the top left, the color the model has there, and
+     * what is drawn there. For any puzzle, where flatFace reads a grid.
+     */
+    flatStickers(face: string) {
+      const nc = netCams.find((c) => c.face === face);
+      if (!nc) return null;
+      const st = app.current, { box, normal } = nc.flat;
+      const cam = aimNetCam(nc, flatQuaternion());
+      const w = 300, h = Math.round((w * box.h) / box.w);
+      const ids = probeImage(cam, NET_LAYER, w, h, "id");
+      const colors = probeImage(cam, NET_LAYER, w, h, "color");
+      cam.updateMatrixWorld();
+      return P.slotPos.flatMap((_, s) => (P.pieces[st.occ[s]]?.faces ?? []).flatMap((f) => {
+        if (!f.sticker || dot(matVec(ROTATIONS[st.ori[s]], f.normal), normal) < 1 - 1e-6) return [];
+        const p = probeFacePose(st, s, f).point.project(cam);
+        const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
+        return [{ slot: P.slotName(s), piece: st.occ[s], color: f.sticker.color, x: box.x + x * box.w, y: box.y + y * box.h, drawn: probeDecode(ids, colors, w, h, x * w, y * h) }];
+      }));
+    },
     /** One face of the flat view as a grid of cells, top row first, as that face is seen. */
     flatFace(face: string) {
       const nc = netCams.find((c) => c.face === face);
       if (!nc) return null;
-      const cam = aimNetCam(nc, pivot.quaternion);
+      const cam = aimNetCam(nc, flatQuaternion());
       const n = 210;
       const ids = probeImage(cam, NET_LAYER, n, n, "id");
       const colors = probeImage(cam, NET_LAYER, n, n, "color");
-      const toPx = (u: number) => ((u + netHalf()) / (2 * netHalf())) * n;
+      const { left, right } = nc.flat.extent;
+      const toPx = (u: number) => ((u - left) / (right - left)) * n;
       const { range, step } = gridOf(P);
       const cells = Array.from({ length: gridWidth(app.current) }, (_, i) => i * step - range);
       return cells.map((row) => cells.map((col) => probeDecode(ids, colors, n, n, toPx(col), toPx(row))));

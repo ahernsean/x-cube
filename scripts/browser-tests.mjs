@@ -698,7 +698,7 @@ labTest(
 
 labTest(
   "layout: on an iPhone-sized screen the tab follows a swipe as it moves, every turn button shows, and the flat view shows whole",
-  async ({ page, check }) => {
+  async ({ page, check, settle }) => {
     // An iPhone in the Claude app: 844 px tall, less the app's bar and the home indicator.
     await page.addStyleTag({ content: ":root { padding-top: 100px !important; padding-bottom: 34px !important; }" });
     await page.evaluate(() => window.dispatchEvent(new Event("resize")));
@@ -732,17 +732,21 @@ labTest(
     check(turn.n === 21 && turn.shown, `the turn amount and all ${turn.n - 3} turn buttons show without scrolling`);
     await page.click(`[data-tab="flat"]`);
     await page.waitForTimeout(800);
-    const flat = await page.evaluate(() => {
-      const panel = document.getElementById("panel-flat"), pr = panel.getBoundingClientRect();
-      const faces = [...document.querySelectorAll("#net .netface")].map((f) => f.getBoundingClientRect());
-      const info = document.getElementById("flat-info-btn").getBoundingClientRect(), wrap = document.querySelector(".net-wrap").getBoundingClientRect();
-      return {
-        whole: panel.scrollHeight <= panel.clientHeight + 1 && faces.every((r) => r.top >= pr.top && r.bottom <= pr.bottom),
-        infoInside: info.top >= wrap.top && info.bottom <= wrap.bottom && info.right <= wrap.right,
-        clear: faces.every((r) => r.right <= info.left || r.top >= info.bottom || r.bottom <= info.top),
-      };
-    });
-    check(flat.whole && flat.infoInside && flat.clear, `the flat view shows whole, with its ⓘ inside it and clear of the faces (${JSON.stringify(flat)})`);
+    for (const id of PUZZLES.filter((p) => p.flatView).map((p) => p.id)) {
+      await page.selectOption("#puzzle-picker", id);
+      await settle();
+      const flat = await page.evaluate(() => {
+        const panel = document.getElementById("panel-flat"), pr = panel.getBoundingClientRect();
+        const faces = [...document.querySelectorAll("#net .netface")].map((f) => f.getBoundingClientRect());
+        const info = document.getElementById("flat-info-btn").getBoundingClientRect(), wrap = document.querySelector(".net-wrap").getBoundingClientRect();
+        return {
+          whole: panel.scrollHeight <= panel.clientHeight + 1 && faces.every((r) => r.top >= pr.top && r.bottom <= pr.bottom),
+          infoInside: info.top >= wrap.top && info.bottom <= wrap.bottom && info.right <= wrap.right,
+          clear: faces.every((r) => r.right <= info.left || r.top >= info.bottom || r.bottom <= info.top),
+        };
+      });
+      check(flat.whole && flat.infoInside && flat.clear, `${id}: the flat view shows whole, with its ⓘ inside it and clear of the faces (${JSON.stringify(flat)})`);
+    }
   },
   { expand: false, context: { viewport: { width: 390, height: 844 } } },
 );
@@ -1517,6 +1521,224 @@ labTest("drawing: a misdrawn piece is caught in both views", async ({ page, chec
   check(healed.wrong.length === 0, "after redrawing from the model, the 3D view is clean again");
 });
 
+labTest("drawing: each puzzle's flat view draws every sticker where the model has it", async ({ page, check, probe, play, settle }) => {
+  for (const { id, flatView, pieces } of PUZZLES.filter((p) => p.flatView)) {
+    await page.selectOption("#puzzle-picker", id);
+    await settle();
+    for (const alg of ["", "R U", id === "pyraminx" ? "b Lv" : "x"]) {
+      if (alg) await play(alg);
+      const faces = await page.evaluate((names) => names.map((name) => window.xcubeProbe.flatStickers(name)), flatView.faces.map((f) => f.name));
+      const wrong = faces.flatMap((list, i) => list.filter((s) => s.drawn?.slot !== s.slot || s.drawn.piece !== s.piece || s.drawn.color !== s.color)
+        .map((s) => `${flatView.faces[i].name} ${s.slot}: ${JSON.stringify(s.drawn)}, want piece ${s.piece} in ${s.color}`));
+      const shown = faces.map((list) => list.length);
+      // The X-Cube out of shape can cover stickers' faces with none: count where the shape never changes.
+      const all = pieces.flatMap((p) => p.faces).filter((f) => f.sticker).length;
+      check(!wrong.length && (id === "xcube" || shown.reduce((a, b) => a + b) === all), `${id} after "${alg}": ${shown.join(", ")} stickers by face, each as the model has it${wrong.length ? ": " + wrong.slice(0, 4).join("; ") : ""}`);
+    }
+  }
+  // On screen, as the page draws it: each Pyraminx face's stickers under the boxes that overlap.
+  await page.evaluate(() => document.getElementById("first").click());
+  await settle();
+  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
+  await settle();
+  const png = (await page.locator("#net-canvas").screenshot()).toString("base64");
+  const read = await page.evaluate(async (png) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const box = document.querySelector("#net-canvas").getBoundingClientRect(), net = document.querySelector("#net").getBoundingClientRect();
+    const width = Number(document.getElementById("panel-flat").style.getPropertyValue("--net-width"));
+    return [...document.querySelectorAll(".netlabel")].map((label) => {
+      const colors = window.xcubeProbe.flatStickers(label.textContent).map((s) => {
+        const x = net.left - box.left + (s.x * net.width) / width, y = net.top - box.top + (s.y * net.width) / width;
+        return [...g.getImageData(Math.round((x * img.width) / box.width), Math.round((y * img.height) / box.height), 1, 1).data.slice(0, 3)].join();
+      });
+      return [label.textContent, colors.length, new Set(colors).size, colors[0]];
+    });
+  }, png);
+  check(read.length === 4 && read.every(([, n, kinds]) => n === 9 && kinds === 1) && new Set(read.map((r) => r[3])).size === 4,
+    `solved, the page shows nine stickers of one color on each of the Pyraminx's faces (${JSON.stringify(read)})`);
+});
+
+labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back", async ({ page, check, probe, play, settle }) => {
+  const read = () => page.evaluate(() => {
+    const rect = (e) => e.getBoundingClientRect(), panel = rect(document.getElementById("panel-flat")), info = rect(document.getElementById("flat-info-btn"));
+    const faces = [...document.querySelectorAll("#net .netface")].map(rect);
+    const names = [...document.querySelectorAll("#net .netlabel")].map((e) => e.textContent);
+    const middle = (list) => list.reduce((sum, s) => sum + s.y / list.length, 0);
+    const shown = Object.fromEntries(names.map((name) => [name, window.xcubeProbe.flatStickers(name)]));
+    return {
+      names: [...names].sort().join(),
+      right: names.every((name) => shown[name].length === 9 && shown[name].every((s) => s.drawn?.slot === s.slot && s.drawn.color === s.color)),
+      yellow: names.find((name) => shown[name].every((s) => s.color === "Y")),
+      frontAbove: middle(shown.Front) < middle(shown.Top ?? shown.Bottom),
+      whole: faces.every((r) => r.top >= panel.top && r.bottom <= panel.bottom && r.left >= panel.left && r.right <= panel.right),
+      clear: faces.every((r) => r.right <= info.left || r.top >= info.bottom || r.bottom <= info.top),
+    };
+  });
+  const flat = async () => { await page.click('[data-tab="flat"]'); await settle(); return read(); };
+  const up = await flat();
+  check(up.names === "Bottom,Front,Left,Right" && up.right && up.yellow === "Bottom" && up.frontAbove && up.whole && up.clear, `point up, yellow is the bottom face, below the front (${JSON.stringify(up)})`);
+  await play("z2");
+  const over = await flat();
+  check(over.names === "Front,Left,Right,Top" && over.right && over.yellow === "Top" && !over.frontAbove && over.whole && over.clear, `after z2, point down, yellow is the top face, above the front, and the ⓘ is clear of the faces (${JSON.stringify(over)})`);
+  await play("R");
+  check((await flat()).right, "a turn point down shows where the model has it");
+  await page.selectOption("#puzzle-picker", "cube3"); await settle();
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  check((await flat()).names === over.names, "it is still point down after another puzzle was shown");
+  await play("z2");
+  check((await flat()).names === up.names, "a second z2 turns it back");
+}, { puzzle: "pyraminx", expand: false, context: { viewport: { width: 390, height: 844 } } });
+
+for (const [size, context] of [["phone", { viewport: { width: 390, height: 844 } }], ["wide screen", { viewport: { width: 1200, height: 900 } }]]) labTest(`drawing: on a ${size}, each name in the Pyraminx's flat view is beside its own face, clear of the glow`, async ({ page, check, play, settle }) => {
+  if (size === "phone") await page.click('[data-tab="flat"]');
+  const pyraminx = PUZZLES.find((p) => p.id === "pyraminx");
+  for (const [view, pointUp] of [[pyraminx.flatView, "Front"], [pyraminx.turnedOver.flatView, null]]) {
+    await settle();
+    const { labels, px } = await page.evaluate(() => {
+      const net = document.getElementById("net").getBoundingClientRect();
+      return { px: net.width, labels: [...document.querySelectorAll("#net .netlabel")].map((e) => { const r = e.getBoundingClientRect(); return { name: e.textContent, left: r.left - net.left, right: r.right - net.left, top: r.top - net.top, bottom: r.bottom - net.top }; }) };
+    });
+    // How far a label's box is from a face's triangle, in puzzle units: three stickers to an edge.
+    const apart = (label, face) => {
+      const { box, extent } = view.faces.find((f) => f.name === face), unit = box.w / (extent.right - extent.left), toPage = px / view.width;
+      const up = (face === "Front") === (pointUp === "Front") ? 1 : -1;
+      const corner = [[0, up * Math.sqrt(3)], [-1.5, -up * Math.sqrt(3) / 2], [1.5, -up * Math.sqrt(3) / 2]].map(([x, y]) => [(box.x + (x - extent.left) * unit) * toPage, (box.y + (extent.top - y) * unit) * toPage]);
+      let least = Infinity;
+      corner.forEach(([ax, ay], i) => {
+        const [bx, by] = corner[(i + 1) % 3];
+        for (let t = 0; t <= 1; t += 0.01) {
+          const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+          least = Math.min(least, Math.hypot(Math.max(label.left - x, 0, x - label.right), Math.max(label.top - y, 0, y - label.bottom)));
+        }
+      });
+      return least / unit / toPage;
+    };
+    const found = Object.fromEntries(labels.map((l) => [l.name, Object.fromEntries(labels.map((f) => [f.name, +apart(l, f.name).toFixed(2)]))]));
+    check(labels.length === 4 && labels.every((l) => found[l.name][l.name] < 0.5 && Object.values(found[l.name]).every((d) => d > 0.24)), `each name is close to its own face and off every face (${JSON.stringify(found)})`);
+    await play("z2");
+    if (size === "phone") await page.click('[data-tab="flat"]');
+  }
+}, { puzzle: "pyraminx", expand: size !== "phone", context });
+
+labTest("drawing: the Pyraminx's flat view turns smoothly to its other hold, and back", async ({ page, check, probe, settle }) => {
+  await page.click('[data-tab="flat"]');
+  await settle();
+  // The flat view draws once the panel has scrolled in; a stopped clock would hold that up.
+  await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  const drawn = (await probe("drawCount")).view;
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.waitForFunction((n) => window.xcubeProbe.drawCount().view > n, drawn);
+  await page.clock.pauseAt(start + 10000);
+  await page.$eval("#speed", (el) => { el.value = "20"; el.dispatchEvent(new Event("input")); });
+  // Where the yellow face is on screen, from the pixels, and whether the page can scroll sideways.
+  const look = async () => {
+    const png = (await page.locator(".net-wrap").screenshot()).toString("base64");
+    return page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }), ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      let n = 0, x = 0, y = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 225 && data[i + 1] > 180 && data[i + 2] < 60) { n++; x += (i / 4) % image.width; y += Math.floor(i / 4 / image.width); }
+      return { n, x: x / n / image.width, y: y / n / image.height, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    }, png);
+  };
+  const turning = () => probe("turning");
+  // The face names: whether they show, once any fade is over, and where they are.
+  const labels = async () => {
+    await page.waitForTimeout(400);
+    return page.evaluate(() => ({
+      shown: +getComputedStyle(document.getElementById("net")).opacity,
+      button: +getComputedStyle(document.querySelector("#panel-flat .view-head")).opacity,
+      at: [...document.querySelectorAll("#net .netlabel")].map((e) => { const r = e.getBoundingClientRect(), net = document.getElementById("net").getBoundingClientRect(); return `${e.textContent} ${Math.round(r.x - net.x)},${Math.round(r.y - net.y)}`; }).join("; "),
+      size: (({ a, b }) => Math.hypot(a, b))(new DOMMatrix(getComputedStyle(document.getElementById("net-canvas")).transform)),
+    }));
+  };
+  let half;
+  const atRest = await labels();
+  const follow = async (press) => {
+    const seen = [await look()];
+    await page.evaluate(press);
+    for (const at of [0.05, 0.25, 0.4, 0.5, 0.6, 0.75, 0.98]) {
+      for (let i = 0; i < 400; i++) { const { done } = await turning(); if (done === null ? i > 5 : done >= at) break; await page.clock.fastForward(16); }
+      check((await turning()).done !== null, `the turn is still under way at ${at}`);
+      seen.push(await look());
+      if (at === 0.5) half = await labels();
+    }
+    for (let i = 0; i < 50 && (await turning()).done !== null; i++) await page.clock.fastForward(16);
+    await page.clock.fastForward(500);
+    seen.push(await look());
+    return seen;
+  };
+  const where = (seen) => JSON.stringify(seen.map(({ x, y }) => [+x.toFixed(2), +y.toFixed(2)]));
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const steady = (seen) => seen.every((s) => s.n > 500 && !s.wide) && apart(seen[0], seen[1]) < 0.03 && apart(seen.at(-1), seen.at(-2)) < 0.03 && seen.slice(1).every((s, i) => apart(s, seen[i]) < 0.35);
+  const over = await follow(() => document.querySelector('[data-move="z2"]').click());
+  check(over[0].y > 0.6 && over.at(-1).y < 0.4 && steady(over), `z2 carries yellow from the bottom to the top without a jump, and the page never scrolls sideways (${where(over)})`);
+  check(atRest.shown === 1 && atRest.button === 1 && half.shown === 0 && half.button === 0 && half.at === atRest.at, `half way, the face names and the ⓘ are hidden, and haven't moved (${JSON.stringify([atRest, half])})`);
+  check(Math.abs(half.size - 1) < 1e-6, `half way, the flat view is its full size (${half.size})`);
+  const after = await labels();
+  check(after.shown === 1 && after.button === 1 && after.at.includes("Top"), `when it is done they show again, named for the new hold (${JSON.stringify(after)})`);
+  const middle = over[4];
+  check(middle.x < 0.45, `clockwise, as the front face goes in the 3D view: yellow passes on the left (${where([middle])})`);
+  const back = await follow(() => document.getElementById("undo").click());
+  check(back[0].y < 0.4 && back.at(-1).y > 0.6 && steady(back), `Undo carries it back (${where(back)})`);
+  check(back[4].x < 0.45, "by the same path");
+  check(await page.evaluate(() => !document.getElementById("net-canvas").style.transform), "at rest the flat view isn't turned");
+}, { puzzle: "pyraminx", expand: false, motion: true, context: { viewport: { width: 390, height: 844 } } });
+
+labTest("drawing: a Pyraminx face turning in its plane stops halfway to its neighbors in the flat view", async ({ page, check, probe, settle }) => {
+  await page.locator("#net-canvas").scrollIntoViewIfNeeded();
+  await settle();
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  const drawn = (await probe("drawCount")).view;
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.waitForFunction((n) => window.xcubeProbe.drawCount().view > n, drawn);
+  await page.clock.pauseAt(start + 10000);
+  await page.$eval("#speed", (el) => { el.value = "0"; el.dispatchEvent(new Event("input")); });
+  // Bv turns the front face in its plane, carrying its corners toward the other faces.
+  await page.evaluate(() => document.querySelector('[data-move="Bv"]').click());
+  const done = async () => (await probe("turning")).done;
+  for (let i = 0; i < 200 && !((await done()) >= 0.45); i++) await page.clock.fastForward(16);
+  const at = await done();
+  const png = (await page.locator("#net-canvas").screenshot()).toString("base64");
+  const front = PUZZLES.find((p) => p.id === "pyraminx").flatView.faces.find((f) => f.name === "Front");
+  const green = await page.evaluate(async ({ png, box, extent, stop }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const canvas = document.querySelector("#net-canvas").getBoundingClientRect(), net = document.querySelector("#net").getBoundingClientRect();
+    const px = net.width / Number(document.getElementById("panel-flat").style.getPropertyValue("--net-width")); // CSS pixels per layout unit
+    const unit = ((extent.right - extent.left) / box.w) / px;
+    const { data } = g.getImageData(0, 0, img.width, img.height);
+    let inside = 0, past = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (!(data[i + 1] > 110 && data[i] < 70 && data[i + 2] < 110)) continue;
+      const x = (((i / 4) % img.width) * canvas.width) / img.width + canvas.left - net.left, y = (Math.floor(i / 4 / img.width) * canvas.height) / img.height + canvas.top - net.top;
+      const u = extent.left + (x - box.x * px) * unit, v = extent.top - (y - box.y * px) * unit;
+      // The lines toward the right, left and bottom faces, a pixel or two of slack.
+      const out = Math.max(Math.abs(u) * Math.sqrt(3) / 2 + v / 2, -v);
+      if (out > stop + 0.06) past++;
+      else inside++;
+    }
+    return { inside, past };
+  }, { png, box: front.box, extent: front.extent, stop: front.stops[0].at });
+  check(at >= 0.45 && at < 0.7 && green.inside > 1000 && green.past === 0, `${Math.round(at * 100)}% through Bv, the green front face draws in its own space alone (${JSON.stringify(green)} pixels)`);
+}, { puzzle: "pyraminx", motion: true });
+
 labTest("drawing: the flat view shows each face's cells in the model's colors, laid out as the face is seen", async ({ page, check, probe, settle, sweepFlat }) => {
   let fl = await sweepFlat();
   const shapeOk = ["U", "D"].every((f) => fl.counts[f] === 21) && ["F", "B", "R", "L"].every((f) => fl.counts[f] === 15);
@@ -2269,7 +2491,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
     twist: { palette: "W Y G B R O", edit: false, solve: false, flat: false, outer: false, shape: false },
-    pyraminx: { palette: "Y G R B", edit: true, solve: true, flat: false, outer: false, shape: false },
+    pyraminx: { palette: "Y G R B", edit: true, solve: true, flat: true, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
     await page.selectOption("#puzzle-picker", id);
@@ -2497,7 +2719,7 @@ for (const startup of ["xcube", "axis"]) {
     }
     await flatTab.click();
     await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
-    check(await unchanged(), "all six flat cameras use the warmed programs");
+    check(await unchanged(), "every flat camera uses the warmed programs");
     for (const enabled of [false, true]) {
       const draws = (await probe("drawCount")).view;
       await flip("shade", enabled);
@@ -4828,13 +5050,13 @@ labTest("glow: the drawn Flat view shows glow on every face", async ({ page, che
       }));
     }, [on, off]);
   };
-  for (const puzzle of ["xcube", "cube3"]) {
+  for (const puzzle of PUZZLES.filter((p) => p.flatView).map((p) => p.id)) {
     await page.selectOption("#puzzle-picker", puzzle); await settle();
     for (const position of ["solved", "turned"]) {
       if (position === "turned") { await page.locator('[data-tab="turn"]').click(); await play("R U"); }
       await page.locator('[data-tab="flat"]').click(); await settle();
       const pixels = await counts();
-      check(Object.values(pixels).every((n) => n > 0), `${puzzle} ${position}: glow changes pixels on all six Flat faces (${JSON.stringify(pixels)})`);
+      check(Object.values(pixels).every((n) => n > 0), `${puzzle} ${position}: glow changes pixels on every Flat face (${JSON.stringify(pixels)})`);
     }
   }
 });
