@@ -5086,6 +5086,9 @@ labTest("edit: the Pyraminx is edited by painting its colors, and Show brings th
   await page.click('[data-paint="Y"]'); await page.mouse.click(at.x, at.y); await settle();
   check(/^Not valid: No piece has yellow, blue, and red arranged this way/.test(await status()), `a repainted triangle is a problem (${await status()})`);
   check(JSON.stringify(await probe("haloed")) === JSON.stringify(["U.tip"]), "the halo marks the repainted tip");
+  // In the flat view too, on each face the tip shows on, and not on the bottom, where it doesn't.
+  const flat = Object.fromEntries(await Promise.all(["Front", "Left", "Right", "Bottom"].map(async (f) => [f, await probe("haloPixels", f)])));
+  check(flat.Front > 0 && flat.Left > 0 && flat.Right > 0 && flat.Bottom === 0, `the flat view halos the tip on its three faces (${JSON.stringify(flat)})`);
   await page.locator("#edit-status button").first().click(); await settle(); await page.waitForTimeout(1600);
   const arrow = await probe("haloArrow");
   check(arrow.behind.length === 0, `Show turns the tip toward the viewer, so no arrow is needed (${JSON.stringify(arrow)})`);

@@ -191,7 +191,9 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   and pointed at; a piece put in that is still a blank carries the halo, and is pointed at and shown, like any other (`drawnAt`). The arrow points at one hidden piece at a time, the one nearest to
   coming into view, and goes on to the next once that one is turned toward the viewer. On each flat-view face where the piece shows, the halo is a
   soft glow around it, hidden only by a haloed piece in front (so many halos don't pile
-  up over each other's stickers). A halo appearing never moves the view. **Show**
+  up over each other's stickers). A solid piece's (a Pyraminx's, which no box fits) is a glow in the
+  plane of each of its faces that a flat-view face looks straight at, around the face's
+  outline and not inside it (`faceHalos`). A halo appearing never moves the view. **Show**
   (or tapping the line) tumbles the 3D view to show those pieces' stickers best (the
   most unblocked, then each as squarely as possible, from the preset views and the
   directions between the stickers; weighed on a box for each spot, `boxFaceView`, since

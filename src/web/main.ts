@@ -10082,7 +10082,7 @@ function showMarks() {
 
 /** Puts halos on the piece in each highlighted slot of the shown state, and removes the rest. */
 function placeHalos() {
-  for (const h of [...halos, ...haloBodies, ...hintGhosts, ...markRings.flatMap((r) => [r.view, ...r.flats])]) h.parent?.remove(h);
+  for (const h of [...halos, ...faceHaloCache.values(), ...haloBodies, ...hintGhosts, ...markRings.flatMap((r) => [r.view, ...r.flats])]) h.parent?.remove(h);
   haloClearer?.parent?.remove(haloClearer);
   haloStamp++;
   const marked = edit?.highlight ? haloSlots() : null;
@@ -10130,7 +10130,8 @@ function placeHalos() {
     }
   });
   showMarks();
-  if (solidSpots()) return; // the rest is the flat view's, which only a puzzle of cells has
+  // The rest is the flat view's. A solid piece's halo is a glow around each of its faces
+  // there (faceHalos); a cell's, a glow around its box.
   if (!haloClearer) {
     haloClearer = new THREE.Mesh(new THREE.PlaneGeometry(1e-3, 1e-3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true }));
     haloClearer.frustumCulled = false;
@@ -10152,6 +10153,10 @@ function placeHalos() {
     // A piece put in is drawn as a blank until the shape is one the puzzle can have.
     const on = drawnAt(edit.shown, s);
     if (!on) continue;
+    if (solidSpots()) {
+      faceHalos(on, s);
+      continue;
+    }
     if (b === haloBodies.length) {
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.985, 0.985, 0.985), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true }));
       body.renderOrder = 2.95;
@@ -10162,6 +10167,85 @@ function placeHalos() {
     on.add(haloBodies[b++]);
     for (let d = 0; d < 6; d++) if (bareFace(edit.shown, s, d)) add(on, FLAT_HALO_LAYER + d);
   }
+}
+
+/**
+ * The flat-view halo of a solid piece (a Pyraminx's, which no box fits): on each of its faces
+ * with a sticker that a flat-view face looks straight at, a soft purple glow around the
+ * face's outline, as the box halo is around a cell, seen only by that face's camera. It lies
+ * in the face's own plane: each pixel is purple by how near it is to the outline (inside it,
+ * nothing), so it needs no body to hide it. Drawn over everything, after the depth is cleared.
+ */
+const faceHaloCache = new Map<string, any>();
+function faceHalos(on: any, s: number) {
+  const st = edit!.shown, id = st.occ[s];
+  if (id < 0) return;
+  const turn = ROTATIONS[st.ori[s]];
+  const reach = HALO.glow.reach * puzzleReach(P) / HALO_ARROW.reach * 1.6;
+  P.pieces[id].faces.forEach((f, i) => {
+    if (!f.sticker) return;
+    const n = matVec(turn, f.normal);
+    const nc = netCams.find(({ flat }) => dot(flat.normal, n) > 1 - 1e-6);
+    if (!nc) return;
+    const key = `${id}:${i}`;
+    let m = faceHaloCache.get(key);
+    if (!m) {
+      m = faceHaloMesh(f.vertices, f.normal, reach);
+      faceHaloCache.set(key, m);
+    }
+    m.layers.set(nc.layer);
+    on.add(m);
+  });
+}
+
+/** A glow around a convex polygon (vertices counterclockwise from outside), in its plane, reaching `reach` out from its edges. */
+function faceHaloMesh(vertices: readonly Vec3[], normal: Vec3, reach: number): any {
+  const n = new THREE.Vector3(...normal).normalize();
+  const mid = new THREE.Vector3(...centroid(vertices));
+  const u = new THREE.Vector3(...vertices[0]).sub(mid).normalize(), v = new THREE.Vector3().crossVectors(n, u);
+  const flat = vertices.map((p) => { const d = new THREE.Vector3(...p).sub(mid); return new THREE.Vector2(d.dot(u), d.dot(v)); });
+  const lo = new THREE.Vector2(Infinity, Infinity), hi = new THREE.Vector2(-Infinity, -Infinity);
+  for (const q of flat) lo.min(q), hi.max(q);
+  lo.subScalar(reach), hi.addScalar(reach);
+  const corners = [[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]];
+  const at = (x: number, y: number) => mid.clone().addScaledVector(u, x).addScaledVector(v, y).addScaledVector(n, 0.004);
+  const geo = new THREE.BufferGeometry().setFromPoints([0, 1, 2, 0, 2, 3].map((k) => at(corners[k][0], corners[k][1])));
+  geo.setAttribute("inPlane", new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((k) => corners[k]), 2));
+  const edges = flat.map((a, k) => { const b = flat[(k + 1) % flat.length]; return new THREE.Vector4(a.x, a.y, b.x, b.y); });
+  while (edges.length < 8) edges.push(edges[edges.length - 1].clone());
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(HALO.color) }, edges: { value: edges.slice(0, 8) }, count: { value: Math.min(8, flat.length) }, reach: { value: reach }, shape: { value: HALO.glow.shape } },
+    transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    vertexShader: `
+      attribute vec2 inPlane;
+      varying vec2 vFlat;
+      void main() { vFlat = inPlane; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 color;
+      uniform vec4 edges[8];
+      uniform int count;
+      uniform float reach;
+      uniform float shape;
+      varying vec2 vFlat;
+      void main() {
+        float dist = 1e9;
+        bool inside = true;
+        for (int i = 0; i < 8; i++) {
+          if (i >= count) break;
+          vec2 a = edges[i].xy, b = edges[i].zw, e = b - a, w = vFlat - a;
+          if (e.x * w.y - e.y * w.x < 0.0) inside = false;
+          dist = min(dist, length(w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0)));
+        }
+        if (inside) discard;
+        float k = 1.0 - clamp(dist / reach, 0.0, 1.0);
+        if (k <= 0.0) discard;
+        gl_FragColor = vec4(color, pow(k, shape));
+      }`,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.renderOrder = 3;
+  m.frustumCulled = false;
+  return m;
 }
 
 /** How well the 3D view shows face d of slot s now: the cosine toward the camera, or -1 if it faces away, is edge-on or is blocked. */
