@@ -3034,6 +3034,25 @@ labTest("turn buttons: z2 turns the Pyraminx over, and turns are named point dow
   applyTurns(turned, parseAlg("D", turned.puzzle, true));
   check(decodeState(await probe("state")).equals(turned), "the button named D turns the bottom point");
   check((await page.locator("#history .tok").allTextContents()).join(" ") === "z2 D", "the turn list names the turn D");
+  check(JSON.stringify(await labels()) === JSON.stringify(rows), `the buttons keep their held names after a turn redraws them (${JSON.stringify(await labels())})`);
+  // A view button faces the face its held label names: "Top" shows the yellow face, which is on top point down.
+  const top = page.locator('#views [data-view="bottom"]');
+  check(await top.textContent() === "Top", "the bottom face's button is labeled Top");
+  await top.evaluate((button) => button.click()); await settle(); await page.waitForTimeout(1200);
+  const facing = async (n) => {
+    const [x, y, z, w] = await probe("view");
+    const t = [2 * (y * n[2] - z * n[1]), 2 * (z * n[0] - x * n[2]), 2 * (x * n[1] - y * n[0])];
+    return n[2] + w * t[2] + (x * t[1] - y * t[0]);
+  };
+  const bottomFace = [-1, -1, -1].map((c) => c / Math.sqrt(3));
+  check(await facing(bottomFace) > 0.99, `Top looks straight at the yellow face (${await facing(bottomFace)})`);
+  // Reopened, the Lab offers to pick up a session whose turns are named point down.
+  await probe("saveSession"); await page.reload();
+  await page.waitForFunction(() => window.xcubeProbe?.idle());
+  check(!(await page.locator("#resume").isHidden()) && /2 turns/.test(await page.textContent("#resume-what")), `the restore offer reads the turns (${await page.textContent("#resume-what")})`);
+  await page.click("#resume-yes"); await settle();
+  await page.locator('#views [data-view="home"]').evaluate((button) => button.click()); await settle(); await page.waitForTimeout(1200);
+  await page.click('[data-tab="turn"]');
   await page.locator('[data-move="z2"]').click(); await settle();
   check(await topPoint() > 0 && !decodeState(await probe("state")).over, "z2 again turns it back");
   check(JSON.stringify((await labels())[0]) === JSON.stringify(["Layers","U L R B",""]), "and the names with it");

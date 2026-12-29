@@ -11492,9 +11492,10 @@ function offerSession() {
   try {
     const d = JSON.parse(saved.json);
     if (!isDebugInfo(saved.json)) return;
-    const puzzle = decodeState(d.base).puzzle;
+    const base = decodeState(d.base);
     const step = Array.isArray(d.steps) && d.steps.length ? d.steps[d.steps.length - 1].index : 0;
-    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlg(d.turns ?? "", puzzle).length} turns`;
+    // Turns are named as held from the start (point down, the bottom point is D).
+    what = d.lost ? `Lost? during step ${step}` : d.edit ? "Edit puzzle" : d.solving && step ? `Solving, step ${step}` : `${parseAlg(d.turns ?? "", base.puzzle, base.over).length} turns`;
   } catch {
     return;
   }
