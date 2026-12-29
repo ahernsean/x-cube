@@ -1594,9 +1594,42 @@ labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back"
   check((await flat()).names === up.names, "a second z2 turns it back");
 }, { puzzle: "pyraminx", expand: false, context: { viewport: { width: 390, height: 844 } } });
 
+for (const [size, context] of [["phone", { viewport: { width: 390, height: 844 } }], ["wide screen", { viewport: { width: 1200, height: 900 } }]]) labTest(`drawing: on a ${size}, each name in the Pyraminx's flat view is beside its own face, clear of the glow`, async ({ page, check, play, settle }) => {
+  if (size === "phone") await page.click('[data-tab="flat"]');
+  const pyraminx = PUZZLES.find((p) => p.id === "pyraminx");
+  for (const [view, pointUp] of [[pyraminx.flatView, "Front"], [pyraminx.turnedOver.flatView, null]]) {
+    await settle();
+    const { labels, px } = await page.evaluate(() => {
+      const net = document.getElementById("net").getBoundingClientRect();
+      return { px: net.width, labels: [...document.querySelectorAll("#net .netlabel")].map((e) => { const r = e.getBoundingClientRect(); return { name: e.textContent, left: r.left - net.left, right: r.right - net.left, top: r.top - net.top, bottom: r.bottom - net.top }; }) };
+    });
+    // How far a label's box is from a face's triangle, in puzzle units: three stickers to an edge.
+    const apart = (label, face) => {
+      const { box, extent } = view.faces.find((f) => f.name === face), unit = box.w / (extent.right - extent.left), toPage = px / view.width;
+      const up = (face === "Front") === (pointUp === "Front") ? 1 : -1;
+      const corner = [[0, up * Math.sqrt(3)], [-1.5, -up * Math.sqrt(3) / 2], [1.5, -up * Math.sqrt(3) / 2]].map(([x, y]) => [(box.x + (x - extent.left) * unit) * toPage, (box.y + (extent.top - y) * unit) * toPage]);
+      let least = Infinity;
+      corner.forEach(([ax, ay], i) => {
+        const [bx, by] = corner[(i + 1) % 3];
+        for (let t = 0; t <= 1; t += 0.01) {
+          const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+          least = Math.min(least, Math.hypot(Math.max(label.left - x, 0, x - label.right), Math.max(label.top - y, 0, y - label.bottom)));
+        }
+      });
+      return least / unit / toPage;
+    };
+    const found = Object.fromEntries(labels.map((l) => [l.name, Object.fromEntries(labels.map((f) => [f.name, +apart(l, f.name).toFixed(2)]))]));
+    check(labels.length === 4 && labels.every((l) => found[l.name][l.name] < 0.5 && Object.values(found[l.name]).every((d) => d > 0.24)), `each name is close to its own face and off every face (${JSON.stringify(found)})`);
+    await play("z2");
+    if (size === "phone") await page.click('[data-tab="flat"]');
+  }
+}, { puzzle: "pyraminx", expand: size !== "phone", context });
+
 labTest("drawing: the Pyraminx's flat view turns smoothly to its other hold, and back", async ({ page, check, probe, settle }) => {
   await page.click('[data-tab="flat"]');
   await settle();
+  // The flat view draws once the panel has scrolled in; a stopped clock would hold that up.
+  await page.waitForFunction(() => window.xcubeProbe.drawCount().flat > 0);
   const start = Date.now();
   await page.clock.install({ time: start });
   const drawn = (await probe("drawCount")).view;

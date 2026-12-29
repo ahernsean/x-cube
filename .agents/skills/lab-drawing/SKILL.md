@@ -94,7 +94,9 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   with the turning pieces, so the picture itself holds still and keeps its glow. It
   keeps its size, cut off at the panel's edges, and the labels stay put, fading out as it
   starts and back in when it is done (the owner found shrinking it, and labels riding along,
-  strange). There the boxes overlap, so each
+  strange). Each name sits just
+  outside its face's glow, by the lower part of an outer edge (the front's above its tip):
+  in the corners of the faces' boxes, triangles left them far away. There the boxes overlap, so each
   camera clears only the depth in its box, and a face stops at its `stops`, halfway to its
   neighbor (invisible sheets, `makeShields`), as a whole-puzzle rotation would carry its
   corners across. A piece on a grid is drawn as squares, any other as its faces' own outlines.

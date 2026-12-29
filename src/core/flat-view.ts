@@ -15,8 +15,8 @@ export interface FlatFace {
   box: { x: number; y: number; w: number; h: number };
   /** What the box shows, in puzzle units from the puzzle's center, to the same scale both ways. */
   extent: { left: number; right: number; bottom: number; top: number };
-  /** Where the label goes in the box, as shares of its size from the top left. */
-  label: { x: number; y: number; align: "left" | "center" | "right" };
+  /** Where the label goes in the box, as shares of its size from the top left, and which side or corner of the label is there. */
+  label: { x: number; y: number; align: "left" | "center" | "right"; valign: "top" | "bottom" };
   /**
    * Lines past which the box draws nothing, so a face turning in its plane stays out of a
    * neighbor's space: puzzle directions in the face's plane, and how far along each it stops.
@@ -56,7 +56,7 @@ export function cubeFlatView(range: number): FlatView {
     faces: faces.map(([name, col, row, up], i) => ({
       name, normal: DIRS[i], up, extent, stops: [],
       box: { x: col * (size + gap), y: row * (size + gap), w: size, h: size },
-      label: { x: 0, y: 0, align: "left" },
+      label: { x: 0, y: 0, align: "left", valign: "top" },
     })),
   };
 }
@@ -88,7 +88,9 @@ export function tetrahedronFlatView(faces: readonly Vec3[], vertices: readonly V
     const d = dot(v, n), p: Vec3 = [v[0] - d * n[0], v[1] - d * n[1], v[2] - d * n[2]], l = Math.hypot(...p);
     return [p[0] / l, p[1] / l, p[2] / l];
   };
-  const face = (i: number, name: string, extent: FlatFace["extent"], label: FlatFace["label"]): FlatFace => {
+  const face = (i: number, name: string, extent: FlatFace["extent"], [lx, ly, align, valign]: readonly [number, number, FlatFace["label"]["align"], FlatFace["label"]["valign"]]): FlatFace => {
+    // Given in puzzle units, right and up from the face's middle.
+    const label = { x: (lx - extent.left) / (extent.right - extent.left), y: (extent.top - ly) / (extent.top - extent.bottom), align, valign };
     const n = faces[i], [x, y] = middle[i];
     let up = inPlane(vertices[0], n);
     if (i !== FRONT) {
@@ -115,16 +117,20 @@ export function tetrahedronFlatView(faces: readonly Vec3[], vertices: readonly V
   const half = edge / 2 + margin, toMiddle = cos30 * apart;
   const pointUp = { left: -half, right: half, bottom: -stop, top: top };
   const pointDown = { left: -half, right: half, bottom: -outer - margin, top: inner + margin };
+  // Labels go just outside the glow: the front's above its top corner, any other's beside the
+  // lower part of an outer edge, its nearest corner there.
+  const clear = 0.42, along = 0.7; // from the edge, and how far down it
+  const beside = [-(edge / 2) * (1 - along) - cos30 * clear, inner - along * (inner + outer) - clear / 2] as const;
   return {
     width: 2 * side * scale,
     height: (top + bottom) * scale,
     emptyCorner: "bottom",
     help: "The faces are unfolded: the front is in the middle, and each of the others is joined to it along the edge they share.",
     faces: [
-      face(BOTTOM, "Bottom", { ...pointDown, top: stop }, { x: 0, y: 1, align: "left" }),
-      face(FRONT, "Front", pointUp, { x: 0.5, y: 0, align: "center" }),
-      face(RIGHT, "Right", { ...pointDown, left: -toMiddle }, { x: 1, y: 1, align: "right" }),
-      face(LEFT, "Left", { ...pointDown, right: toMiddle }, { x: 0, y: 1, align: "left" }),
+      face(BOTTOM, "Bottom", { ...pointDown, top: stop }, [...beside, "right", "top"]),
+      face(FRONT, "Front", pointUp, [0, outer + 0.3, "center", "bottom"]),
+      face(RIGHT, "Right", { ...pointDown, left: -toMiddle }, [-beside[0], beside[1], "left", "top"]),
+      face(LEFT, "Left", { ...pointDown, right: toMiddle }, [...beside, "right", "top"]),
     ],
   };
 }
@@ -143,7 +149,7 @@ export function turnFlatViewOver(view: FlatView, names: Readonly<Record<string, 
       up: [-f.up[0], -f.up[1], -f.up[2]] as Vec3,
       box: { ...f.box, x: view.width - f.box.x - f.box.w, y: view.height - f.box.y - f.box.h },
       extent: { left: -f.extent.right, right: -f.extent.left, bottom: -f.extent.top, top: -f.extent.bottom },
-      label: { x: 1 - f.label.x, y: 1 - f.label.y, align: ({ left: "right", center: "center", right: "left" } as const)[f.label.align] },
+      label: { x: 1 - f.label.x, y: 1 - f.label.y, align: ({ left: "right", center: "center", right: "left" } as const)[f.label.align], valign: f.label.valign === "top" ? "bottom" : "top" },
     })),
   };
 }

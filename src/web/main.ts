@@ -3288,9 +3288,8 @@ function buildNet() {
       label.className = "netlabel";
       label.setAttribute("aria-hidden", "true");
       label.textContent = flat.name;
-      // The label's own matching point goes there, so it stays inside the box.
       const across = { left: 0, center: 50, right: 100 }[at.align];
-      Object.assign(label.style, { left: share(at.x, 1), top: share(at.y, 1), transform: `translate(-${across}%, -${at.y * 100}%)` });
+      Object.assign(label.style, { left: share(at.x, 1), top: share(at.y, 1), transform: `translate(-${across}%, -${at.valign === "top" ? 0 : 100}%)` });
       box.append(label);
       net.append(box);
       const cam = new THREE.OrthographicCamera(-3, 3, 3, -3, 0.1, 40);
