@@ -5202,7 +5202,7 @@ labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async 
   check(JSON.parse(await probe("debugInfo")).edit.colors === target, "the applied position shows the requested colors");
 }, { url: hostedUrl });
 
-labTest("color editing: 3x3x3 correction hints highlight pieces and Show reveals the circled sticker", async ({ page, check, probe, settle, gesture }) => {
+labTest("color editing: 3x3x3 correction hints highlight the piece to fix and Show reveals the circled sticker", async ({ page, check, probe, settle, gesture }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click("#edit-start");
   const view = async (name) => {
@@ -5219,7 +5219,9 @@ labTest("color editing: 3x3x3 correction hints highlight pieces and Show reveals
   await view("top");
   await colorSticker("Y", "UF", "U");
   check(/yellow sticker should probably be white/.test(await line()), "the duplicate edges get a correction hint");
-  check((await probe("highlighted")).sort().join() === "DF,UF", "both edges get halos");
+  // Of the two look-alike edges, only recoloring the repainted one leaves a position turns
+  // can reach (the other would leave an edge flipped), so the halo marks it alone.
+  check((await probe("highlighted")).sort().join() === "UF", "the halo marks the edge whose fix turns can reach");
   await colorSticker("W", "UF", "U");
   check(await page.locator("#edit-done").isEnabled(), "the corrected coloring enables Done");
 
