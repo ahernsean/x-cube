@@ -66,8 +66,10 @@ export function pyraminxEarlyStep(st: State): SolveStep | null {
         const tip = st.occ[slot];
         const changes = describeChanges(st, after, st.occ.keys(), (piece) => piece === id || (phase === "axial" && piece === tip), () => true);
         return { stage: phase === "tip" ? "pyraminxTips" : "pyraminxCenters", label: phase === "tip" ? "Tips" : "Centers",
-          goal: phase === "tip" ? `Turn the ${places[slot]} tip to match the center beside it` : `Turn the ${places[slot]} center to match the faces around it`,
-          ...(phase === "tip" ? { referencePieces: [st.occ[slot + 4]] } : {}),
+          goal: phase === "tip" ? `Turn the ${places[slot]} tip to match the center beside it` : `Turn the ${places[slot]} center to match the other centers`,
+          // A tip is matched to its center; a center to the other three, whose tips match them
+          // already, so those keep their colors too (the edges are still scrambled).
+          referencePieces: phase === "tip" ? [st.occ[slot + 4]] : [0, 1, 2, 3].filter((other) => other !== slot).flatMap((other) => [st.occ[other + 4], st.occ[other]]),
           alg: formatAlg(turns, P, st.over), turns, ...changes, regrip: "", parts: [{ name: "turns", turns: turns.length }] };
       }
       throw new Error("Could not align a vertex piece");

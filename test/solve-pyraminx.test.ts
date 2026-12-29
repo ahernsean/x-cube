@@ -172,11 +172,11 @@ test("pyraminx solve: tip and center goals identify the piece as held", () => {
   applyTurns(st, parseAlg("b R", PYRAMINX));
   assert.equal(nextStep(st)?.goal, "Turn the back tip to match the center beside it");
   applyTurns(st, nextStep(st)!.turns);
-  assert.equal(nextStep(st)?.goal, "Turn the front-right center to match the faces around it");
+  assert.equal(nextStep(st)?.goal, "Turn the front-right center to match the other centers");
   // Held point down, the same center is on the front-left, and its turn is named L.
   const down = State.solved(PYRAMINX);
   applyTurns(down, parseAlg("z2 L", PYRAMINX));
-  assert.equal(nextStep(down)?.goal, "Turn the front-left center to match the faces around it");
+  assert.equal(nextStep(down)?.goal, "Turn the front-left center to match the other centers");
   assert.equal(nextStep(down)?.alg, "L'");
 });
 
@@ -191,4 +191,13 @@ test("pyraminx solve: replanning after each displayed step keeps the remaining g
     }
     assert.ok(isSolved(st));
   }
+});
+
+test("pyraminx solve: a center step keeps the other centers and their tips in color", () => {
+  const st = State.solved(PYRAMINX);
+  applyTurns(st, parseAlg("R", PYRAMINX));
+  const step = nextStep(st)!;
+  assert.equal(step.stage, "pyraminxCenters");
+  // R's center is slot 7 and its tip slot 3; the other three centers and tips are the references.
+  assert.deepEqual([...step.referencePieces!].sort((a, b) => a - b), [0, 1, 2, 4, 5, 6].map((slot) => st.occ[slot]).sort((a, b) => a - b));
 });

@@ -348,7 +348,9 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
 
 The Twist Cube has no solve method, so the Solve panel and Lost? are hidden. The Pyraminx
 has a step guide (`solve-pyraminx.ts`) but no Lost? yet (`supportsLost: false`). Its guide
-follows the owner's order: the tips, then the centers, in whatever hold the person has;
+follows the owner's order: the tips, then the centers, in whatever hold the person has
+(a tip step keeps its center in color; a center step, the other three centers and their
+tips, which it is matched to, since the edges are still scrambled);
 then a regrip that turns the puzzle over, point down (`z2`), so yellow is on top for its
 three edges; then one turning it back, point up, for the last three edges, as the
 last-layer algorithms are taught. Its steps and turn lists name turns as held then
