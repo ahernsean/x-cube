@@ -234,6 +234,7 @@ function showHold(st: State) {
     tween.to = tween.to.clone().multiply(turn);
   }
   shownOver = st.over;
+  buildNet();
   renderHeldNames();
 }
 /** The Hold line's directions as the puzzle is held now. */
@@ -3261,7 +3262,7 @@ function initNetAnimation() {
   buildNet();
 }
 
-/** Lays out the chosen puzzle's flat view: a labeled box per face, and the camera that draws into it. */
+/** Lays out the chosen puzzle's flat view, the way it is held now: a labeled box per face, and the camera that draws into it. */
 function buildNet() {
   for (const { shields } of netCams) {
     pivot.remove(shields);
@@ -3270,9 +3271,11 @@ function buildNet() {
   netCams.length = 0;
   const net = $("net");
   net.replaceChildren();
-  const layout = P.flatView;
+  flatKey = null; // the cameras changed, which its key doesn't hold
+  const layout = shownOver && P.turnedOver ? P.turnedOver.flatView : P.flatView;
   if (layout) {
     $("panel-flat").style.setProperty("--net-width", String(layout.width));
+    $("panel-flat").dataset.empty = layout.emptyCorner;
     $("panel-flat").style.setProperty("--net-height", String(layout.height));
     const share = (part: number, whole: number) => `${(100 * part) / whole}%`;
     layout.faces.forEach((flat, i) => {

@@ -63,3 +63,21 @@ test("flat: the Pyraminx unfolds, each face joined to the front along the edge t
   }
   assert.ok(at("Left", "B")[0] < front.L[0] && at("Right", "B")[0] > front.R[0] && at("Bottom", "B")[1] > front.L[1]);
 });
+
+test("flat: held point down, the Pyraminx's flat view turns half way round and names its faces for that hold", () => {
+  const up = PYRAMINX.flatView!, over = PYRAMINX.turnedOver!.flatView!;
+  assert.deepEqual(up.faces.map((f, i) => [f.name, over.faces[i].name]), [["Bottom", "Top"], ["Front", "Front"], ["Right", "Left"], ["Left", "Right"]]);
+  const near = (a: readonly number[], b: readonly number[]) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+  up.faces.forEach((f, i) => {
+    for (const p of PYRAMINX.slotPos) {
+      const [x, y] = placeOn(f, p);
+      assert.ok(near(placeOn(over.faces[i], p), [up.width - x, up.height - y]), f.name);
+    }
+  });
+  // The view buttons use the same names for the same faces.
+  for (const { id, label, face } of PYRAMINX.views.buttons) {
+    const i = up.faces.findIndex((f) => near(f.normal, face!));
+    assert.equal(up.faces[i].name, label);
+    assert.equal(over.faces[i].name, PYRAMINX.turnedOver!.viewLabels[id] ?? label);
+  }
+});

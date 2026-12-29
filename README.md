@@ -131,8 +131,9 @@ vertex turn and a rotation together. Undo takes back both, and the forward-one b
 can redo them as one operation.
 
 The flat view unfolds the puzzle: the front is in the middle, with the left, right and bottom
-faces each joined to it along the edge they share. The faces are named in full there, since
-`L` and `R` are vertices.
+faces each joined to it along the edge they share. Held point down, the whole flat view turns
+over too, with the top face above the front. The faces are named in full there, since `L` and
+`R` are vertices.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.

@@ -116,7 +116,7 @@ every operation, on every puzzle and device, including work that blocks the page
   marked follows a swipe as the panels move; during a tab's own scroll its tab stays marked); each panel
   scrolls up and down by itself, and the one shown is kept on the device. The panels' own
   headings are hidden (the tabs name them). On an iPhone every turn button shows without
-  scrolling, and the flat view is sized to show whole, its ⓘ over the bottom right corner, which every puzzle's layout leaves empty. Help and switches open in panels over the views; messages float
+  scrolling, and the flat view is sized to show whole, its ⓘ over the right-hand corner its layout leaves empty (top on the cubes and the Pyraminx held point down, bottom on the Pyraminx held point up). Help and switches open in panels over the views; messages float
   over the top of the screen (on wide screens, near the bottom) and fade after
   4 seconds (8 for errors) or a tap. When a swipe or turn button is refused, the message
   appears at the top of the 3D viewport on every screen size. **Wide** (900 px and up,

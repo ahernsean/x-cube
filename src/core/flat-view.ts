@@ -29,6 +29,8 @@ export interface FlatView {
   width: number;
   height: number;
   faces: readonly FlatFace[];
+  /** The right-hand corner every face leaves empty, where the help button goes on a phone. */
+  emptyCorner: "top" | "bottom";
   /** Said first in the flat view's help, where the arrangement needs explaining. */
   help?: string;
 }
@@ -50,6 +52,7 @@ export function cubeFlatView(range: number): FlatView {
   return {
     width: 4 * size + 3 * gap,
     height: 3 * size + 2 * gap,
+    emptyCorner: "top",
     faces: faces.map(([name, col, row, up], i) => ({
       name, normal: DIRS[i], up, extent, stops: [],
       box: { x: col * (size + gap), y: row * (size + gap), w: size, h: size },
@@ -115,6 +118,7 @@ export function tetrahedronFlatView(faces: readonly Vec3[], vertices: readonly V
   return {
     width: 2 * side * scale,
     height: (top + bottom) * scale,
+    emptyCorner: "bottom",
     help: "The faces are unfolded: the front is in the middle, and each of the others is joined to it along the edge they share.",
     faces: [
       face(BOTTOM, "Bottom", { ...pointDown, top: stop }, { x: 0, y: 1, align: "left" }),
@@ -122,5 +126,24 @@ export function tetrahedronFlatView(faces: readonly Vec3[], vertices: readonly V
       face(RIGHT, "Right", { ...pointDown, left: -toMiddle }, { x: 1, y: 1, align: "right" }),
       face(LEFT, "Left", { ...pointDown, right: toMiddle }, { x: 0, y: 1, align: "left" }),
     ],
+  };
+}
+
+/**
+ * A layout for the puzzle held turned over, keeping its front face in front: the whole view
+ * turned half way round, with each face under the name it has then.
+ */
+export function turnFlatViewOver(view: FlatView, names: Readonly<Record<string, string>>): FlatView {
+  return {
+    ...view,
+    emptyCorner: view.emptyCorner === "top" ? "bottom" : "top",
+    faces: view.faces.map((f) => ({
+      ...f,
+      name: names[f.name] ?? f.name,
+      up: [-f.up[0], -f.up[1], -f.up[2]] as Vec3,
+      box: { ...f.box, x: view.width - f.box.x - f.box.w, y: view.height - f.box.y - f.box.h },
+      extent: { left: -f.extent.right, right: -f.extent.left, bottom: -f.extent.top, top: -f.extent.bottom },
+      label: { x: 1 - f.label.x, y: 1 - f.label.y, align: ({ left: "right", center: "center", right: "left" } as const)[f.label.align] },
+    })),
   };
 }

@@ -1563,6 +1563,37 @@ labTest("drawing: each puzzle's flat view draws every sticker where the model ha
     `solved, the page shows nine stickers of one color on each of the Pyraminx's faces (${JSON.stringify(read)})`);
 });
 
+labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back", async ({ page, check, probe, play, settle }) => {
+  const read = () => page.evaluate(() => {
+    const rect = (e) => e.getBoundingClientRect(), panel = rect(document.getElementById("panel-flat")), info = rect(document.getElementById("flat-info-btn"));
+    const faces = [...document.querySelectorAll("#net .netface")].map(rect);
+    const names = [...document.querySelectorAll("#net .netlabel")].map((e) => e.textContent);
+    const middle = (list) => list.reduce((sum, s) => sum + s.y / list.length, 0);
+    const shown = Object.fromEntries(names.map((name) => [name, window.xcubeProbe.flatStickers(name)]));
+    return {
+      names: [...names].sort().join(),
+      right: names.every((name) => shown[name].length === 9 && shown[name].every((s) => s.drawn?.slot === s.slot && s.drawn.color === s.color)),
+      yellow: names.find((name) => shown[name].every((s) => s.color === "Y")),
+      frontAbove: middle(shown.Front) < middle(shown.Top ?? shown.Bottom),
+      whole: faces.every((r) => r.top >= panel.top && r.bottom <= panel.bottom && r.left >= panel.left && r.right <= panel.right),
+      clear: faces.every((r) => r.right <= info.left || r.top >= info.bottom || r.bottom <= info.top),
+    };
+  });
+  const flat = async () => { await page.click('[data-tab="flat"]'); await settle(); return read(); };
+  const up = await flat();
+  check(up.names === "Bottom,Front,Left,Right" && up.right && up.yellow === "Bottom" && up.frontAbove && up.whole && up.clear, `point up, yellow is the bottom face, below the front (${JSON.stringify(up)})`);
+  await play("z2");
+  const over = await flat();
+  check(over.names === "Front,Left,Right,Top" && over.right && over.yellow === "Top" && !over.frontAbove && over.whole && over.clear, `after z2, point down, yellow is the top face, above the front, and the ⓘ is clear of the faces (${JSON.stringify(over)})`);
+  await play("R");
+  check((await flat()).right, "a turn point down shows where the model has it");
+  await page.selectOption("#puzzle-picker", "cube3"); await settle();
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  check((await flat()).names === over.names, "it is still point down after another puzzle was shown");
+  await play("z2");
+  check((await flat()).names === up.names, "a second z2 turns it back");
+}, { puzzle: "pyraminx", expand: false, context: { viewport: { width: 390, height: 844 } } });
+
 labTest("drawing: a Pyraminx face turning in its plane stops halfway to its neighbors in the flat view", async ({ page, check, probe, settle }) => {
   await page.locator("#net-canvas").scrollIntoViewIfNeeded();
   await settle();

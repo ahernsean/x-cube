@@ -620,14 +620,15 @@ details[open] summary { margin-bottom: 8px; }
   .pad-group { grid-template-columns: 52px 1fr; }
   .mv { min-height: 36px; }
   .add-turns { margin-top: 8px; }
-  /* The flat view is sized to show whole in its panel, with its ⓘ over the bottom
-     right corner, which every layout leaves empty: 20px is the panel's padding, the wrap's
+  /* The flat view is sized to show whole in its panel, with its ⓘ over the
+     right-hand corner its layout leaves empty (data-empty). At the bottom, 20px is the panel's padding, the wrap's
      border and padding, and room under the button, taken from the drawing's bottom edge. */
   .stack > [data-sec="flat"] { container-type: size; }
   .stack > [data-sec="flat"] > * { --net-shown: min(100cqw - 14px, var(--net-width, 418) * 1px, (100cqh - 16px) * var(--net-width, 418) / var(--net-height, 312)); }
-  .stack > [data-sec="flat"] .view-head { position: absolute; top: calc(var(--net-shown) * var(--net-height, 312) / var(--net-width, 418) + 20px - 34px); left: 12px; right: 12px; z-index: 5; margin: 0; justify-content: flex-end; pointer-events: none; }
+  .stack > [data-sec="flat"] .view-head { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 5; margin: 0; justify-content: flex-end; pointer-events: none; }
   .stack > [data-sec="flat"] .view-head > * { pointer-events: auto; }
-  .stack > [data-sec="flat"] .pop { top: auto; bottom: calc(100% + 4px); }
+  .stack > [data-sec="flat"][data-empty="bottom"] .view-head { top: calc(var(--net-shown) * var(--net-height, 312) / var(--net-width, 418) + 20px - 34px); }
+  .stack > [data-sec="flat"][data-empty="bottom"] .pop { top: auto; bottom: calc(100% + 4px); }
   .net-wrap { padding: 6px; }
   .net { width: var(--net-shown); }
 }

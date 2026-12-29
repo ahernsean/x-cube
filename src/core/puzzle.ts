@@ -4,7 +4,7 @@
 import { VERTICES, PYRAMINX_COLORS, PYRAMINX_EDGE, PYRAMINX_FACES, PYRAMINX_INTERIOR, pyraminxPieceFaces } from "./pyraminx.ts";
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
-import { cubeFlatView, tetrahedronFlatView, type FlatView } from "./flat-view.ts";
+import { cubeFlatView, tetrahedronFlatView, turnFlatViewOver, type FlatView } from "./flat-view.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, withTurnedOver, type PositionRanking } from "./state-index.ts";
@@ -317,6 +317,8 @@ export interface TurnedOver {
   grip: PuzzleGrip;
   /** View button labels by view id, where turning over changes them. */
   viewLabels: Readonly<Record<string, string>>;
+  /** The flat view as held turned over, its faces in the same order, or null for a puzzle without one. */
+  flatView: FlatView | null;
 }
 
 export interface PuzzleDef<K extends string = string> {
@@ -880,6 +882,7 @@ const tetraRotations = (() => {
   }
   return entries;
 })();
+const pyraminxFlatView = tetrahedronFlatView(PYRAMINX_FACES, VERTICES, PYRAMINX_EDGE);
 export const PYRAMINX: PuzzleDef = {
   ...tetra,
   visibleInterior: true,
@@ -890,7 +893,7 @@ export const PYRAMINX: PuzzleDef = {
   pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
     volumeDetail: 3, volumeReach: 0.2},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
-  flatView: tetrahedronFlatView(PYRAMINX_FACES, VERTICES, PYRAMINX_EDGE), editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
+  flatView: pyraminxFlatView, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
   landmarkDirs: PYRAMINX_FACES,
   landmark(st, i) {
     const slot = 4 + i, piece = st.puzzle.pieces[st.occ[slot]];
@@ -909,6 +912,7 @@ export const PYRAMINX: PuzzleDef = {
       {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
     ]},
     viewLabels: {bottom: "Top", right: "Left", left: "Right"},
+    flatView: turnFlatViewOver(pyraminxFlatView, {Bottom: "Top", Right: "Left", Left: "Right"}),
   },
   symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,
   turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv", "z2"],

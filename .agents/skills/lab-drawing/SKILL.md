@@ -87,7 +87,8 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   Which faces, how each is turned and where its box goes are data (`PuzzleDef.flatView`,
   made in `src/core/flat-view.ts`; null for a puzzle without one, the Axis and Twist Cubes):
   an unfolded cube for the X-Cube and 3x3x3, and for the Pyraminx its front face with the
-  other three joined to it, one large triangle, point down. There the boxes overlap, so each
+  other three joined to it, one large triangle, point down (held point down,
+  `turnFlatViewOver` turns that half way round and renames the faces). There the boxes overlap, so each
   camera clears only the depth in its box, and a face stops at its `stops`, halfway to its
   neighbor (invisible sheets, `makeShields`), as a whole-puzzle rotation would carry its
   corners across. A piece on a grid is drawn as squares, any other as its faces' own outlines.
