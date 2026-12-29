@@ -91,9 +91,10 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   `turnFlatViewOver` turns that half way round and renames the faces). While `z2` plays,
   `poseFlat` turns the finished picture in its plane, in step with the 3D view, from one
   hold's layout to the other's (the owner found a jump at the end jarring): the cameras go
-  with the turning pieces, so the picture itself holds still and keeps its glow. It shrinks
-  as its corners swing past the panel's edges, and the labels, upright throughout, fade out
-  and back in with their new names. There the boxes overlap, so each
+  with the turning pieces, so the picture itself holds still and keeps its glow. It
+  keeps its size, cut off at the panel's edges, and the labels stay put, fading out as it
+  starts and back in when it is done (the owner found shrinking it, and labels riding along,
+  strange). There the boxes overlap, so each
   camera clears only the depth in its box, and a face stops at its `stops`, halfway to its
   neighbor (invisible sheets, `makeShields`), as a whole-puzzle rotation would carry its
   corners across. A piece on a grid is drawn as squares, any other as its faces' own outlines.

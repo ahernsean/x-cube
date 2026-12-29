@@ -1620,6 +1620,18 @@ labTest("drawing: the Pyraminx's flat view turns smoothly to its other hold, and
     }, png);
   };
   const turning = () => probe("turning");
+  // The face names: whether they show, once any fade is over, and where they are.
+  const labels = async () => {
+    await page.waitForTimeout(400);
+    return page.evaluate(() => ({
+      shown: +getComputedStyle(document.getElementById("net")).opacity,
+      button: +getComputedStyle(document.querySelector("#panel-flat .view-head")).opacity,
+      at: [...document.querySelectorAll("#net .netlabel")].map((e) => { const r = e.getBoundingClientRect(), net = document.getElementById("net").getBoundingClientRect(); return `${e.textContent} ${Math.round(r.x - net.x)},${Math.round(r.y - net.y)}`; }).join("; "),
+      size: (({ a, b }) => Math.hypot(a, b))(new DOMMatrix(getComputedStyle(document.getElementById("net-canvas")).transform)),
+    }));
+  };
+  let half;
+  const atRest = await labels();
   const follow = async (press) => {
     const seen = [await look()];
     await page.evaluate(press);
@@ -1627,6 +1639,7 @@ labTest("drawing: the Pyraminx's flat view turns smoothly to its other hold, and
       for (let i = 0; i < 400; i++) { const { done } = await turning(); if (done === null ? i > 5 : done >= at) break; await page.clock.fastForward(16); }
       check((await turning()).done !== null, `the turn is still under way at ${at}`);
       seen.push(await look());
+      if (at === 0.5) half = await labels();
     }
     for (let i = 0; i < 50 && (await turning()).done !== null; i++) await page.clock.fastForward(16);
     await page.clock.fastForward(500);
@@ -1638,12 +1651,16 @@ labTest("drawing: the Pyraminx's flat view turns smoothly to its other hold, and
   const steady = (seen) => seen.every((s) => s.n > 500 && !s.wide) && apart(seen[0], seen[1]) < 0.03 && apart(seen.at(-1), seen.at(-2)) < 0.03 && seen.slice(1).every((s, i) => apart(s, seen[i]) < 0.35);
   const over = await follow(() => document.querySelector('[data-move="z2"]').click());
   check(over[0].y > 0.6 && over.at(-1).y < 0.4 && steady(over), `z2 carries yellow from the bottom to the top without a jump, and the page never scrolls sideways (${where(over)})`);
+  check(atRest.shown === 1 && atRest.button === 1 && half.shown === 0 && half.button === 0 && half.at === atRest.at, `half way, the face names and the ⓘ are hidden, and haven't moved (${JSON.stringify([atRest, half])})`);
+  check(Math.abs(half.size - 1) < 1e-6, `half way, the flat view is its full size (${half.size})`);
+  const after = await labels();
+  check(after.shown === 1 && after.button === 1 && after.at.includes("Top"), `when it is done they show again, named for the new hold (${JSON.stringify(after)})`);
   const middle = over[4];
   check(middle.x < 0.45, `clockwise, as the front face goes in the 3D view: yellow passes on the left (${where([middle])})`);
   const back = await follow(() => document.getElementById("undo").click());
   check(back[0].y < 0.4 && back.at(-1).y > 0.6 && steady(back), `Undo carries it back (${where(back)})`);
   check(back[4].x < 0.45, "by the same path");
-  check(await page.evaluate(() => !document.getElementById("net").style.transform && !document.getElementById("net-canvas").style.transform), "at rest the flat view isn't turned");
+  check(await page.evaluate(() => !document.getElementById("net-canvas").style.transform), "at rest the flat view isn't turned");
 }, { puzzle: "pyraminx", expand: false, motion: true, context: { viewport: { width: 390, height: 844 } } });
 
 labTest("drawing: a Pyraminx face turning in its plane stops halfway to its neighbors in the flat view", async ({ page, check, probe, settle }) => {

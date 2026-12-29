@@ -443,8 +443,12 @@ input[type="text"], textarea { font: 16px var(--f-mono); background: var(--bg); 
 .net-wrap { position: relative; background: var(--stage); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 .net-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .netface { position: absolute; }
+/* While the puzzle turns over, its flat view turns in its plane, cut off at the panel's edges, and the face names and ⓘ hide. */
+.net { transition: opacity var(--flat-fade, 150ms); }
+.turning-over .net { opacity: 0; }
+.turning-over .net-wrap { overflow: hidden; }
 /* The label sits in a corner of the box that never shows a piece or its glow. */
-.netlabel { position: absolute; opacity: var(--flat-fade, 1); font: 700 12px var(--f-display); white-space: nowrap; color: var(--muted); letter-spacing: 0.04em; pointer-events: none; }
+.netlabel { position: absolute; margin-top: -2px; font: 700 12px var(--f-display); white-space: nowrap; color: var(--muted); letter-spacing: 0.04em; pointer-events: none; }
 .base-line { margin: 8px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .base-actions { display: flex; gap: 6px; margin-top: 6px; }
 .base-actions .btn { flex: 1 1 auto; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
@@ -625,7 +629,8 @@ details[open] summary { margin-bottom: 8px; }
      border and padding, and room under the button, taken from the drawing's bottom edge. */
   .stack > [data-sec="flat"] { container-type: size; }
   .stack > [data-sec="flat"] > * { --net-shown: min(100cqw - 14px, var(--net-width, 418) * 1px, (100cqh - 16px) * var(--net-width, 418) / var(--net-height, 312)); }
-  .stack > [data-sec="flat"] .view-head { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 5; margin: 0; justify-content: flex-end; pointer-events: none; opacity: var(--flat-fade, 1); }
+  .stack > [data-sec="flat"] .view-head { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 5; margin: 0; justify-content: flex-end; pointer-events: none; transition: opacity var(--flat-fade, 150ms); }
+  .stack > .turning-over[data-sec="flat"] .view-head { opacity: 0; }
   .stack > [data-sec="flat"] .view-head > * { pointer-events: auto; }
   .stack > [data-sec="flat"][data-empty="bottom"] .view-head { top: calc(var(--net-shown) * var(--net-height, 312) / var(--net-width, 418) + 20px - 34px); }
   .stack > [data-sec="flat"][data-empty="bottom"] .pop { top: auto; bottom: calc(100% + 4px); }

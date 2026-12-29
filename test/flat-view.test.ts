@@ -1,9 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PUZZLES, PYRAMINX, State } from "../src/core/puzzle.ts";
-import { placeOnFlat } from "../src/core/flat-view.ts";
+import type { FlatFace } from "../src/core/flat-view.ts";
 import type { Vec3 } from "../src/core/geometry.ts";
-import { dot } from "../src/core/polyhedron.ts";
+import { cross, dot } from "../src/core/polyhedron.ts";
+
+/** Where a point of the puzzle shows on its flat view, in layout units, y down. */
+function placeOn({ normal, up, box, extent }: FlatFace, p: Vec3): [number, number] {
+  const d = dot(up, normal), flat: Vec3 = [up[0] - d * normal[0], up[1] - d * normal[1], up[2] - d * normal[2]];
+  const l = Math.hypot(...flat), y: Vec3 = [flat[0] / l, flat[1] / l, flat[2] / l], x = cross(y, normal);
+  return [
+    box.x + ((dot(p, x) - extent.left) / (extent.right - extent.left)) * box.w,
+    box.y + ((extent.top - dot(p, y)) / (extent.top - extent.bottom)) * box.h,
+  ];
+}
 
 const withFlat = PUZZLES.filter((P) => P.flatView);
 
@@ -21,7 +31,7 @@ test("flat: every sticker of a puzzle with a flat view shows in exactly one face
       seen.set(shown[0].name, (seen.get(shown[0].name) ?? 0) + 1);
       const { box } = shown[0];
       for (const v of face.vertices) {
-        const [x, y] = placeOnFlat(shown[0], [0, 1, 2].map((i) => v[i] + P.slotPos[s][i]) as unknown as Vec3);
+        const [x, y] = placeOn(shown[0], [0, 1, 2].map((i) => v[i] + P.slotPos[s][i]) as unknown as Vec3);
         assert.ok(x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h, `${P.id} ${shown[0].name}: a corner at ${x}, ${y} is inside its box`);
       }
     }
@@ -42,7 +52,7 @@ test("flat: the Pyraminx unfolds, each face joined to the front along the edge t
     const points = PYRAMINX.pieces[slot].faces.flatMap((f) => f.vertices).map((v) => [v[0] + from[0], v[1] + from[1], v[2] + from[2]] as Vec3);
     return points.reduce((a, b) => (dot(b, from) > dot(a, from) ? b : a));
   };
-  const at = (face: string, vertex: string) => placeOnFlat(faces.get(face)!, corner(vertex));
+  const at = (face: string, vertex: string) => placeOn(faces.get(face)!, corner(vertex));
   const front = { U: at("Front", "U"), L: at("Front", "L"), R: at("Front", "R") };
   assert.ok(front.U[1] < front.L[1] && Math.abs(front.L[1] - front.R[1]) < 1e-6 && front.L[0] < front.R[0], "the front has U on top, L left and R right");
   for (const [face, a, b] of [["Left", "U", "L"], ["Right", "U", "R"], ["Bottom", "L", "R"]] as const) {
@@ -60,8 +70,8 @@ test("flat: held point down, the Pyraminx's flat view turns half way round and n
   const near = (a: readonly number[], b: readonly number[]) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
   up.faces.forEach((f, i) => {
     for (const p of PYRAMINX.slotPos) {
-      const [x, y] = placeOnFlat(f, p);
-      assert.ok(near(placeOnFlat(over.faces[i], p), [up.width - x, up.height - y]), f.name);
+      const [x, y] = placeOn(f, p);
+      assert.ok(near(placeOn(over.faces[i], p), [up.width - x, up.height - y]), f.name);
     }
   });
   // The view buttons use the same names for the same faces.
