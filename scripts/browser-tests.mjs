@@ -4876,7 +4876,7 @@ labTest("edit: the Pyraminx is edited by painting its colors, and Show brings th
   await page.click("#edit-cancel"); await settle();
 });
 
-labTest("edit: on the Pyraminx the arrow to a hidden tip runs close around the puzzle, inside the view", async ({ page, check, probe, settle }) => {
+labTest("edit: on the Pyraminx the arrow to a hidden piece runs close around the puzzle, inside the view, straight into its head, at the piece itself", async ({ page, check, probe, settle }) => {
   // Its circle was the X-Cube's size on every puzzle: on the Pyraminx, which the view fits
   // closer, it ran out past the view's edge and was hard to find.
   await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
@@ -4887,6 +4887,15 @@ labTest("edit: on the Pyraminx the arrow to a hidden tip runs close around the p
   const arrow = await probe("haloArrow");
   check(arrow.behind.includes("U.tip") && arrow.opacity > 0, `the tip is behind the puzzle, and the arrow shows (${JSON.stringify(arrow)})`);
   check(arrow.inside, `the whole arrow is inside the view (${JSON.stringify(arrow)})`);
+  check(arrow.joins !== null && arrow.joins <= 2, `the tube runs straight into the head (${JSON.stringify(arrow)})`);
+  // A center at the back, from an iPad: the tube ran past the head and back into its side.
+  const back = { ...debug, base: "P2:PKSI BZGT RBLI G", view: [-0.25905, -0.76177, -0.55278, -0.21687],
+    edit: { ...debug.edit, shape: "P2:PKSI BZGT RBLI G", colors: ".RBG..Y.RB..GB.Y..GRY....GRB..B.YR..YG.B..GGR.....Y...RY.....G.B..Y.B....RB...R....." } };
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(back)); await settle(); await page.waitForTimeout(800);
+  const center = await probe("haloArrow");
+  check(center.behind.includes("R.axial") && center.inside && center.joins !== null && center.joins <= 2, `to a center at the back too, inside the view and straight into the head (${JSON.stringify(center)})`);
+  // Straight in from outside its middle, the arrow pointed at the tip on top of it.
+  check(center.clear === true, `it points at the center with no other piece in the way, not at its tip (${JSON.stringify(center)})`);
   await page.click("#edit-cancel"); await settle();
 });
 

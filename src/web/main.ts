@@ -9529,7 +9529,8 @@ let haloStamp = 0;
  * piece is turned well toward the viewer, and back in when one isn't. A tap on it turns
  * the view to them.
  */
-const HALO_ARROW = { radius: 1.11, tube: 0.085, tubeStart: 0.03, head: 0.55, headWidth: 0.26, gap: 0.62, fadeMs: 300, chevrons: 5, chevronMs: 1600 };
+/** Sizes as on the X-Cube, whose reach is `reach`; on another puzzle all scale with its reach, so the arrow looks the same in the view, but for `clear`, the least space between the head's point and the piece it points at. */
+const HALO_ARROW = { reach: 3.28, radius: 3.65, clear: 0.6, tube: 0.085, tubeStart: 0.03, head: 0.55, headWidth: 0.26, gap: 0.62, fadeMs: 300, chevrons: 5, chevronMs: 1600 };
 let haloArrow: any = null;
 let haloArrowKey = "";
 let haloArrowFade = { value: 0, target: 0, t: 0 };
@@ -9552,6 +9553,13 @@ function puzzleReach(puzzle: PuzzleDef): number {
     reaches.set(puzzle, r);
   }
   return r;
+}
+/** The corners of the piece drawn in spot s, in the puzzle's frame; an empty spot's, a unit box about it. */
+function spotCorners(s: number): any[] {
+  const st = edit?.shown ?? app.current, id = st.occ[s];
+  const at = new THREE.Vector3(...P.slotPos[s]);
+  if (id < 0) return [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].flatMap((y) => [-0.5, 0.5].map((z) => at.clone().add(new THREE.Vector3(x, y, z)))));
+  return P.pieces[id].faces.flatMap((f) => f.vertices).map((v) => at.clone().add(new THREE.Vector3(...matVec(ROTATIONS[st.ori[s]], v))));
 }
 function spotMiddle(s: number): any {
   const st = edit?.shown ?? app.current, id = st.occ[s];
@@ -9590,10 +9598,16 @@ function placeHaloArrow() {
   // The chevrons run toward the head, each fading in at the start and out at the head.
   const { chevrons, curve } = haloArrow.userData;
   const phase = reduceMotionView() ? 0 : (now % HALO_ARROW.chevronMs) / HALO_ARROW.chevronMs;
-  chevrons.forEach((c: any, k: number) => {
-    const u = (k + phase) / chevrons.length;
-    c.position.copy(curve.getPointAt(u));
-    c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangentAt(u));
+  const viewer = pivot.worldToLocal(camera.position.clone());
+  chevrons.forEach((c: any, i: number) => {
+    const u = (i + phase) / chevrons.length;
+    const at = curve.getPointAt(u), toViewer = viewer.clone().sub(at).normalize();
+    // On the tube's surface facing the viewer, pointing along the tube as seen.
+    const along = curve.getTangentAt(u).projectOnPlane(toViewer);
+    if (along.lengthSq() < 1e-8) along.copy(new THREE.Vector3(0, 1, 0).projectOnPlane(toViewer));
+    along.normalize();
+    c.position.copy(at).addScaledVector(toViewer, tubeRadius(u) * haloArrow.userData.k * 1.15);
+    c.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(along, toViewer), along, toViewer));
     c.scale.setScalar(0.6 + 0.6 * u);
     c.material.opacity = shown * Math.min(1, u * 6, (1 - u) * 6);
   });
@@ -9602,29 +9616,77 @@ function placeHaloArrow() {
   haloArrow.userData.screen = haloArrow.userData.pts.filter((_: any, i: number) => i % 3 === 0).map((p: any) => toScreen(el, p));
 }
 
+/**
+ * Where the arrow's head points and from which way: at the pieces' middle, straight in from
+ * outside it, unless another piece is in the way on that line (a Pyraminx center lies
+ * under its tip, and the arrow pointed at the tip); then square to the piece's sticker that
+ * faces the viewer most, at its middle, or the next one that nothing covers. tipAt is how
+ * far from that point along the line the head's point is: as far as on the X-Cube, and
+ * clear of the pieces themselves (a Pyraminx's are big for the view).
+ */
+function haloArrowAim(eye: any, slots: number[], k: number): { center: any; out: any; tipAt: number; clear: boolean } {
+  const middle = new THREE.Vector3();
+  for (const t of slots) middle.add(spotMiddle(t));
+  middle.multiplyScalar(1 / slots.length);
+  const ways: { center: any; out: any }[] = [{ center: middle, out: middle.lengthSq() > 1e-6 ? middle.clone().normalize() : new THREE.Vector3(0, 1, 0) }];
+  const st = edit?.shown ?? app.current;
+  if (slots.length === 1 && st.occ[slots[0]] >= 0) {
+    const s = slots[0], at = new THREE.Vector3(...P.slotPos[s]), turn = ROTATIONS[st.ori[s]];
+    ways.push(...P.pieces[st.occ[s]].faces.filter((f) => f.sticker)
+      .map((f) => ({ center: at.clone().add(new THREE.Vector3(...matVec(turn, centroid(f.vertices)))), out: new THREE.Vector3(...matVec(turn, f.normal)).normalize() }))
+      .sort((a, b) => b.out.dot(eye) - a.out.dot(eye)));
+  }
+  // Each other piece, by its faces' planes in the puzzle's frame: a point is inside it when behind all of them.
+  const others: { n: any; d: number }[][] = [];
+  for (let s = 0; s < P.numSlots; s++) {
+    const id = st.occ[s];
+    if (id < 0 || slots.includes(s)) continue;
+    const at = new THREE.Vector3(...P.slotPos[s]), turn = ROTATIONS[st.ori[s]];
+    others.push(P.pieces[id].faces.map((f) => {
+      const n = new THREE.Vector3(...matVec(turn, f.normal));
+      return { n, d: n.dot(at.clone().add(new THREE.Vector3(...matVec(turn, f.vertices[0])))) };
+    }));
+  }
+  const inside = (p: any) => others.some((planes) => planes.every(({ n, d }) => n.dot(p) < d - 1e-3));
+  const corners = slots.flatMap(spotCorners);
+  const tipFor = ({ center, out }: { center: any; out: any }) =>
+    Math.max(k * (HALO_ARROW.gap + (center.length() > 0 ? 0.25 : 0.5)), Math.max(...corners.map((v) => v.clone().sub(center).dot(out))) + HALO_ARROW.clear);
+  for (const way of ways) {
+    const tipAt = tipFor(way);
+    if (![...Array(24).keys()].some((i) => inside(way.center.clone().addScaledVector(way.out, (tipAt * (i + 1)) / 24)))) return { ...way, tipAt, clear: true };
+  }
+  return { ...ways[0], tipAt: tipFor(ways[0]), clear: false };
+}
+
+/** The arrow tube's radius at u along it (0 at its start, 1 at the head), as on the X-Cube: thin at the start, thickening toward the head. */
+function tubeRadius(u: number): number {
+  return (HALO_ARROW.tubeStart + (HALO_ARROW.tube - HALO_ARROW.tubeStart) * Math.min(1, u * 1.6)) / camera.zoom;
+}
+
 /** Builds the arrow from the side facing the viewer (eye, a unit vector in the puzzle's frame) to the pieces in slots. */
 function buildHaloArrow(eye: any, slots: number[]) {
   if (haloArrow) {
     pivot.remove(haloArrow);
     disposeTree(haloArrow);
   }
-  // Where the head points: at the middle of the pieces, coming straight in from outside.
-  const center = new THREE.Vector3();
-  for (const t of slots) center.add(spotMiddle(t));
-  center.multiplyScalar(1 / slots.length);
-  const out = center.lengthSq() > 1e-6 ? center.clone().normalize() : new THREE.Vector3(0, 1, 0);
-  let tip = center.clone().add(out.clone().multiplyScalar(HALO_ARROW.gap + (center.length() > 0 ? 0.25 : 0.5)));
-  let base = tip.clone().add(out.clone().multiplyScalar(HALO_ARROW.head));
-  // Around the puzzle in proportion to the sphere the view fits (reach), on every puzzle.
-  const R = HALO_ARROW.radius * puzzleReach(P);
+  const k = puzzleReach(P) / HALO_ARROW.reach;
+  const { center, out, tipAt, clear } = haloArrowAim(eye, slots, k);
+  let tip = center.clone().addScaledVector(out, tipAt);
+  let base = tip.clone().addScaledVector(out, k * HALO_ARROW.head);
+  const R = HALO_ARROW.radius * k;
+  // Straight in along the head's line for its last stretch, so the tube meets the head's base:
+  // from where that line leaves the circle (R), or a head's length past the base.
+  const co = center.dot(out), disc = co * co - center.lengthSq() + R * R;
+  const above = center.clone().addScaledVector(out, Math.max(disc > 0 ? -co + Math.sqrt(disc) : 0, tipAt + 2 * k * HALO_ARROW.head));
   // The run around the puzzle, by angle from the viewer (polar) and around the line of
   // sight (azimuth, 0 toward the target): it starts off to one side and swings round as it
   // goes, so it reads as curving around the puzzle, not as a line straight away from the viewer.
-  let u = out.clone().sub(eye.clone().multiplyScalar(out.dot(eye)));
+  const toward = above.clone().normalize();
+  let u = toward.clone().sub(eye.clone().multiplyScalar(toward.dot(eye)));
   if (u.lengthSq() < 1e-4) u = new THREE.Vector3(0, 1, 0).applyQuaternion(pivot.quaternion.clone().invert()).projectOnPlane(eye);
   u.normalize();
   const w = new THREE.Vector3().crossVectors(eye, u);
-  const total = eye.angleTo(out);
+  const total = eye.angleTo(above);
   const th0 = 0.95, ps0 = -1.2;
   const around = (t: number) => {
     const th = th0 + (total - th0) * t, ps = ps0 * (1 - t) * (1 - t);
@@ -9632,7 +9694,6 @@ function buildHaloArrow(eye: any, slots: number[]) {
   };
   // Around, then in toward the pieces: the last stretch drops from the sphere to the head's base.
   const lead = Array.from({ length: 24 }, (_, i) => around(i / 26));
-  const above = out.clone().multiplyScalar(R);
   const turnIn = above.clone().lerp(base, 0.55);
   // Keep the arrow within the viewport even when zoom crops the puzzle.
   const insideView = (p: any) => {
@@ -9669,7 +9730,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
     const rings = 97, perRing = 13;
     for (let i = 0; i < rings; i++) {
       const c = curve.getPointAt(i / 96);
-      const r = (HALO_ARROW.tubeStart + (HALO_ARROW.tube - HALO_ARROW.tubeStart) * Math.min(1, (i / 96) * 1.6)) / camera.zoom;
+      const r = tubeRadius(i / 96) * k;
       for (let j = 0; j < perRing; j++) {
         const k = i * perRing + j;
         const v = new THREE.Vector3(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c);
@@ -9678,7 +9739,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
     }
     tubeGeo.computeVertexNormals();
   }
-  const headGeo = new THREE.ConeGeometry(HALO_ARROW.headWidth / camera.zoom, Math.max(0.01, tip.distanceTo(base)), 24);
+  const headGeo = new THREE.ConeGeometry(k * HALO_ARROW.headWidth / camera.zoom, Math.max(0.01, tip.distanceTo(base)), 24);
   const placeHead = (m: any) => {
     m.position.copy(base.clone().add(tip).multiplyScalar(0.5));
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(base).normalize());
@@ -9701,18 +9762,20 @@ function buildHaloArrow(eye: any, slots: number[]) {
   placeHead(head2);
   add(tube2, 11);
   add(head2, 11);
-  // Chevrons running along it toward the head.
-  const chevronGeo = new THREE.ConeGeometry(HALO_ARROW.tube * 1.9 / camera.zoom, HALO_ARROW.tube * 2.2 / camera.zoom, 3);
+  // Chevrons running along it toward the head: flat triangles laid on the tube's near side,
+  // turned to the viewer (cones centered on the tube had their points buried in it).
+  const cw = k * HALO_ARROW.tube * 1.9 / camera.zoom, ch = k * HALO_ARROW.tube * 2.2 / camera.zoom;
+  const chevronGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-cw, -ch / 2, 0), new THREE.Vector3(cw, -ch / 2, 0), new THREE.Vector3(0, ch / 2, 0)]);
   const chevrons = Array.from({ length: HALO_ARROW.chevrons }, () => {
-    const m = new THREE.Mesh(chevronGeo, new THREE.MeshBasicMaterial({ color: 0xe2c4ff, transparent: true, depthWrite: false }));
+    const m = new THREE.Mesh(chevronGeo, new THREE.MeshBasicMaterial({ color: 0xe2c4ff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     add(m, 13);
     return m;
   });
   // A fatter, unseen tube along the arrow: what a tap has to hit.
-  const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.42, 8, false), new THREE.MeshBasicMaterial({ visible: false }));
+  const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.42 * k, 8, false), new THREE.MeshBasicMaterial({ visible: false }));
   hit.layers.set(HALO_ARROW_LAYER);
   group.add(hit);
-  group.userData = { mats, casters, hit, slots, curve, chevrons, pts, screen: [], zoom: camera.zoom, start: curve.getPointAt(0.04), mid: curve.getPointAt(0.3) };
+  group.userData = { mats, casters, hit, slots, curve, chevrons, pts, k, tip, base, clear, screen: [], zoom: camera.zoom, start: curve.getPointAt(0.04), mid: curve.getPointAt(0.3) };
   haloArrow = group;
   pivot.add(group);
 }
@@ -11259,7 +11322,11 @@ function installProbe() {
         return { x: r.left + x, y: r.top + y };
       };
       const inside = shown && haloArrow.userData.pts.every((p: any) => { const at = scr(p); return at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom; });
-      return { behind: hiddenHalos().map(P.slotName).sort(), opacity: Math.round(haloArrowFade.value * 100) / 100, zoom: shown ? haloArrow.userData.zoom : null, inside, at: shown ? scr(haloArrow.userData.start) : null, mid: shown ? scr(haloArrow.userData.mid) : null };
+      // The angle, in degrees, between the tube's end and the head's line: 0 where it runs straight in.
+      const u = haloArrow?.userData;
+      const joins = shown ? Math.round(u.curve.getTangentAt(1).angleTo(u.tip.clone().sub(u.base)) * 180 / Math.PI) : null;
+      // Whether nothing but the pieces pointed at lies between the head and them.
+      return { joins, clear: shown ? u.clear : null, behind: hiddenHalos().map(P.slotName).sort(), opacity: Math.round(haloArrowFade.value * 100) / 100, zoom: shown ? haloArrow.userData.zoom : null, inside, at: shown ? scr(haloArrow.userData.start) : null, mid: shown ? scr(haloArrow.userData.mid) : null };
     },
     /**
      * Lost?: its phase, the candidates left, the question (its spot) and the answers
