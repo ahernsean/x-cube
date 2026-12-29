@@ -3662,9 +3662,11 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
   assert.deepEqual(await pills.locator(".cmp-key").allTextContents(), ["U", "B", "L", "R"]);
   assert.deepEqual(await pills.locator(".cmp-word").allTextContents(), ["Up", "Back", "Left", "Right"]);
   await waitForCompassWords(page, true);
-  assert.equal(await pills.locator(".cmp-triple path").count(), 12);
+  assert.equal(await pills.locator(".cmp-dir linearGradient[id^='point-colors-']").count(), 4);
   for (let i = 0; i < 4; i++) {
-    const actual = await pills.nth(i).locator(".cmp-triple path").evaluateAll(paths => paths.map(path => path.getAttribute("fill")).sort());
+    assert.equal(await pills.nth(i).locator("svg").count(), 1, "one graphical indicator beside the point name");
+    assert.match(await pills.nth(i).locator(".cmp-dir").getAttribute("style"), /fill:url\(#point-colors-/);
+    const actual = await pills.nth(i).locator(".cmp-dir linearGradient stop").evaluateAll(stops => [...new Set(stops.map(stop => stop.getAttribute("stop-color")))].sort());
     const expected = PYRAMINX.colors.filter((_, j) => j !== i).map(color => `#${COLORS[color].screen.toString(16).padStart(6, "0")}`).sort();
     assert.deepEqual(actual, expected);
   }

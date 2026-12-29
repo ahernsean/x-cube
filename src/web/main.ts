@@ -1815,11 +1815,13 @@ function updateCompass() {
       const gradient = b
         ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
         : "";
-      const swatch = colors?.length === 3 ? `<svg class="cmp-triple" viewBox="0 0 24 22" aria-hidden="true">${colors.map((color, i) => `<path d="${["M12 1 L12 12 L2 20 Z", "M12 1 L22 20 L12 12 Z", "M2 20 L12 12 L22 20 Z"][i]}" fill="${colorCss(color)}"/>`).join("")}</svg>` : "";
+      const pointGradient = colors?.length === 3
+        ? `<linearGradient id="point-colors-${d}">${colors.map((color, i) => `<stop offset="${(i * 100) / 3}%" stop-color="${colorCss(color)}"/><stop offset="${((i + 1) * 100) / 3}%" stop-color="${colorCss(color)}"/>`).join("")}</linearGradient>`
+        : "";
       const name = item.kind === "letter" ? item.view.label : item.kind === "point"
         ? (shownOver ? item.overWord : item.word) ?? item.letter ?? "" : "";
       const word = item.kind === "color" ? "" : `<span class="cmp-word"><span class="cmp-key">${name[0]}</span><span class="cmp-rest">${name.slice(1)}</span></span>`;
-      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg>${swatch}${word}`;
+      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${pointGradient ? `fill:url(#point-colors-${d})` : b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}${pointGradient}</svg>${word}`;
       const letter = item.kind === "point" ? name[0] : item.letter;
       if (item.kind === "point") {
         el.querySelector(".cmp-key")!.textContent = letter ?? "";
