@@ -38,7 +38,7 @@ function reachablePyraminx(_shape: State, colors: FaceColors, fit: MatchedFit): 
     // so here the tip or the center is painted as another real one. Their colors are said,
     // to compare with that point on the puzzle.
     const hint: Hint = { text: `The tip shows ${listColors(tipShows)}, and the center ${listColors(centerShows)}` };
-    apart.push(hinted("This tip and the center next to it must show the same three colors", [tip, center], hint));
+    apart.push(hinted("This tip and its center must show the same three colors", [tip, center], hint));
   }
   if (apart.length) return { state: null, problem: apart[0], problems: apart };
   try {

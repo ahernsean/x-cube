@@ -236,7 +236,7 @@ view, so its halos, Show and the arrow treat each spot as its solid piece, as pl
 (`solidSpots`), and a sticker with no color yet is a dashed outline in its own triangle. Its
 centers aren't a frame of single colors, so no center rules apply, and it has no opposite
 colors (any two meet on an edge). A tip only turns on its center, so the two always show the
-same three colors: where they don't, the problem is "This tip and the center next to it must
+same three colors: where they don't, the problem is "This tip and its center must
 show the same three colors", the halo on both, with what each shows ("The tip shows red, blue,
 and green, and the center blue, yellow, and green"), one problem per point. One wrong sticker
 makes a piece no Pyraminx has, which the color checks find first, so here one of the two is

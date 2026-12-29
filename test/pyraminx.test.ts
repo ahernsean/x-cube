@@ -200,7 +200,7 @@ test("pyraminx: a tip whose colors aren't its center's is named, with what each 
   const fit = fitColors(shape, paint as any);
   assert.equal(fit.level, "possible");
   assert.deepEqual(fit.problems.map((p) => p.slots), [[0, 4], [1, 5], [2, 6], [3, 7]], "one problem for each point, the halo on its tip and center");
-  assert.equal(fit.problems[0].text, "This tip and the center next to it must show the same three colors. The tip shows red, blue, and green, and the center blue, yellow, and green");
+  assert.equal(fit.problems[0].text, "This tip and its center must show the same three colors. The tip shows red, blue, and green, and the center blue, yellow, and green");
   assert.ok(!fit.problems.some((p) => /vertex|wrong spot/.test(p.text)), "nothing in the state code's own words");
   // Repainting the centers as they were gives back a position turns reach.
   const fixed = visibleColors(shape).map((c, i) => paint[i] === undefined ? undefined : c);
