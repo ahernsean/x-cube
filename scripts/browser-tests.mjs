@@ -3407,11 +3407,15 @@ labTest("edge labels: one per face, inside the 3D view; tapping one turns that f
 
 labTest("edge labels: each listed puzzle keeps its labels and a definition can hide them", async ({ page, probe }) => {
   const labels = page.locator(".compass .cmp:visible");
-  for (const id of await puzzleIds(page)) {
+  const ids = await puzzleIds(page);
+  for (const id of ids) {
     await page.selectOption("#puzzle-picker", id);
     // The first draw for the selected puzzle updates the labels and clears the busy notice.
     await page.locator("#busy").waitFor({ state: "hidden" });
-    if (!PUZZLES.find(p => p.id === id).edgeLabels) { assert.equal(await labels.count(), 0); continue; }
+    if (id === "pyraminx") {
+      assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Up", "Back", "Left", "Right"]);
+      continue;
+    }
     assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Right", "Left", "Up", "Down", "Front", "Back"]);
     const names = await labels.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     for (const [i, face] of [..."RLUDFB"].entries()) {
@@ -3421,11 +3425,62 @@ labTest("edge labels: each listed puzzle keeps its labels and a definition can h
       else assert.equal(names[i], `Look at the ${face} face`);
     }
   }
-  await probe("setLandmarkPresentation", { edgeLabels: false });
+  const { edgeLabels } = PUZZLES.find(p => p.id === ids.at(-1));
+  await probe("setLandmarkPresentation", { edgeLabels: undefined });
   assert.equal(await labels.count(), 0);
-  await probe("setLandmarkPresentation", { edgeLabels: true });
-  assert.equal(await labels.count(), 6);
+  await probe("setLandmarkPresentation", { edgeLabels });
+  assert.equal(await labels.count(), edgeLabels.items.length);
 });
+
+labTest("edge labels: Pyraminx pills follow the four vertex axes and look along them", async ({ page, probe, settle, play }) => {
+  const labels = page.locator(".compass .cmp");
+  const colors = () => labels.evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label").split(", ")[1]));
+  const solvedColors = ["yellow", "green", "red", "blue"].map(color => `${color} face opposite`);
+  assert.deepEqual(await colors(), solvedColors);
+  await waitForCompassWords(page, true);
+  const bounds = await labels.evaluateAll(buttons => {
+    const scene = document.getElementById("scene").getBoundingClientRect();
+    const boxes = buttons.map(button => button.getBoundingClientRect());
+    return {
+      inside: boxes.every(box => box.left >= scene.left && box.right <= scene.right && box.top >= scene.top && box.bottom <= scene.bottom),
+      separate: boxes.every((box, i) => boxes.slice(i + 1).every(other =>
+        box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top)),
+      fits: document.documentElement.scrollWidth === document.documentElement.clientWidth,
+    };
+  });
+  assert.deepEqual(bounds, { inside: true, separate: true, fits: true });
+
+  const before = await probe("state");
+  for (const [i, letter] of [..."UBLR"].entries()) {
+    const label = page.getByRole("button", { name: new RegExp(`^Look along the ${letter} axis`) });
+    assert.equal(await label.locator(".cmp-toward").isVisible(), false);
+    if (i === 0) await label.tap();
+    else await label.press("Enter");
+    await settle();
+    assert.equal(await label.locator(".cmp-toward").isVisible(), true, `${letter} points straight at the viewer`);
+    assert.equal(await label.locator(".cmp-arrow").isVisible(), false);
+  }
+  assert.equal(await probe("state"), before, "looking along axes does not change the position");
+
+  await page.locator('[data-view="bottom"]').evaluate(button => button.click());
+  await settle();
+  assert.equal(await labels.first().locator(".cmp-away").isVisible(), true, "the U axis points away in the Bottom view");
+  await play("L");
+  assert.deepEqual(await colors(), solvedColors, "turning layers keeps the axis colors");
+  await play("Uv");
+  const rotated = await colors();
+  assert.equal(rotated[0], solvedColors[0], "the whole-puzzle rotation leaves the U axis color in place");
+  assert.ok(rotated.slice(1).every((color, i) => color !== solvedColors[i + 1]));
+  assert.deepEqual(rotated.sort(), [...solvedColors].sort());
+
+  await page.locator('[data-view="home"]').click();
+  await play("z2");
+  assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Down", "Back", "Right", "Left"]);
+  const down = page.getByRole("button", { name: /^Look along the D axis/ });
+  await down.press("Enter");
+  await settle();
+  assert.equal(await down.locator(".cmp-toward").isVisible(), true, "D points toward the viewer when held point down");
+}, { puzzle: "pyraminx", context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 /** Wait for the final width and the draw that places the labels at that width. */
 async function waitForCompassWords(page, spelled) {

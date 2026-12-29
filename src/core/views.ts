@@ -24,6 +24,18 @@ export interface PuzzleViews {
   faceDirs: readonly Vec3[];
 }
 
+export interface EdgeLabels {
+  kind: "face" | "vertex";
+  items: readonly {
+    name: string;
+    overName?: string;
+    direction: Vec3;
+    colorDirection: Vec3;
+    orientation: ViewOrientation;
+    overOrientation?: ViewOrientation;
+  }[];
+}
+
 export function axisQuat(ax: number, ay: number, az: number, angle: number): ViewOrientation {
   const s = Math.sin(angle / 2);
   return [ax * s, ay * s, az * s, Math.cos(angle / 2)];
@@ -55,6 +67,14 @@ export const CUBE_VIEWS: PuzzleViews = {
   faceDirs: DIRS,
 };
 
+export const CUBE_EDGE_LABELS: EdgeLabels = {
+  kind: "face",
+  items: DIRS.map((direction) => {
+    const view = CUBE_VIEWS.buttons.find(({ face }) => face === direction)!;
+    return { name: view.label, direction, colorDirection: direction, orientation: view.orientation };
+  }),
+};
+
 /** Orient a puzzle direction toward the viewer with another direction pointing up. */
 function faceView(face: Vec3, up: Vec3): ViewOrientation {
   const unit = (v: Vec3): Vec3 => { const n = Math.hypot(...v); return [v[0]/n, v[1]/n, v[2]/n]; };
@@ -78,4 +98,23 @@ export function tetrahedronViews(faces: readonly Vec3[], vertex: Vec3): PuzzleVi
     orientation: faceView(face, i === 0 ? faces[1] : vertex),
     overOrientation: faceView(face, i === 0 ? back : faces[0]),
   })) };
+}
+
+export function tetrahedronEdgeLabels(
+  faces: readonly Vec3[],
+  names: readonly string[],
+  overNames: readonly string[],
+): EdgeLabels {
+  const vertices = faces.map(([x, y, z]): Vec3 => [-x, -y, -z]);
+  return {
+    kind: "vertex",
+    items: vertices.map((direction, i) => ({
+      name: names[i],
+      overName: overNames[i],
+      direction,
+      colorDirection: faces[i],
+      orientation: faceView(direction, i === 0 ? faces[1] : vertices[0]),
+      overOrientation: faceView(direction, i === 0 ? vertices[1] : faces[0]),
+    })),
+  };
 }

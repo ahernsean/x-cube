@@ -8,7 +8,7 @@ import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, withTurnedOver, type PositionRanking } from "./state-index.ts";
 import { TWIST_COLORS, twistPiece, twistShapeTest, type CurvedPiece } from "./twist-cube.ts";
-import { CUBE_VIEWS, tetrahedronViews, type PuzzleViews } from "./views.ts";
+import { CUBE_EDGE_LABELS, CUBE_VIEWS, tetrahedronEdgeLabels, tetrahedronViews, type EdgeLabels, type PuzzleViews } from "./views.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
 
@@ -333,8 +333,8 @@ export interface PuzzleDef<K extends string = string> {
   /** Spots where an extension may be absent, mapped to the outward face index in DIRS. */
   extensionFaces?: ReadonlyMap<number, number>;
   views: PuzzleViews;
-  /** Whether the 3D view shows the six edge labels for the cube directions. */
-  edgeLabels: boolean;
+  /** The axes marked around the 3D view and the view each label opens. */
+  edgeLabels?: EdgeLabels;
   /** Singular name of a piece that identifies a direction, used in Lost?'s questions. */
   landmarkNoun: string;
   /** How Hold and Lost? present landmarks and whether Lost? asks for their orientation. */
@@ -698,7 +698,7 @@ export const XCUBE: PuzzleDef<XCubeKind> = {
     const axis = p.findIndex((c) => Math.abs(c) === gridOf(xCubeGrid).range);
     return axis < 0 ? [] : [[slot, axis * 2 + (p[axis] < 0 ? 1 : 0)]];
   })),
-  edgeLabels: true,
+  edgeLabels: CUBE_EDGE_LABELS,
   landmarkNoun: "center",
   landmarkColors: "single",
   notationNote: CUBE_NOTATION_NOTE + " No standard covers the X-Cube's extensions, so r l u d f b are the Lab's own.",
@@ -754,7 +754,7 @@ export const CUBE3: PuzzleDef<CubeKind> = {
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
   flatView: true,
   editableShape: false,
-  edgeLabels: true,
+  edgeLabels: CUBE_EDGE_LABELS,
   landmarkNoun: "center",
   landmarkColors: "single",
   notationNote: CUBE_NOTATION_NOTE,
@@ -836,6 +836,7 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
 
 // ---------------------------------------------------------------- the Pyraminx
 const vertexNames = ["U", "B", "L", "R"];
+const vertexLabels: Readonly<Record<string, string>> = { U: "Up", D: "Down", B: "Back", L: "Left", R: "Right" };
 const tetraSlots: SlotSpec[] = [
   ...VERTICES.map((v, i) => ({pos: v.map(x => x * 3) as unknown as Vec3, home: true, kind: "tip", outward: null, name: `${vertexNames[i]}.tip`})),
   ...VERTICES.map((pos, i) => ({pos, home: true, kind: "axial", outward: null, name: `${vertexNames[i]}.axial`})),
@@ -888,7 +889,9 @@ export const PYRAMINX: PuzzleDef = {
   pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
     volumeDetail: 3, volumeReach: 0.2},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
-  flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
+  flatView: false, editableShape: false, landmarkNoun: "face", landmarkColors: "single",
+  edgeLabels: tetrahedronEdgeLabels(PYRAMINX_FACES,
+    vertexNames.map(name => vertexLabels[name]), vertexNames.map(name => vertexLabels[overName(name)])),
   landmarkDirs: PYRAMINX_FACES,
   landmark(st, i) {
     const slot = 4 + i, piece = st.puzzle.pieces[st.occ[slot]];

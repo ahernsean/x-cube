@@ -213,8 +213,8 @@ function overQuaternion(puzzle: PuzzleDef) {
  * A view button's view the way the puzzle is held now: turned over, straight at the same face
  * (the one its held label names) with that hold's up on screen, where the puzzle gives one.
  */
-function buttonView(view: ViewButton): Quat {
-  // overOrientation already turns the model's own face to the viewer, so it isn't turned over again.
+function buttonView(view: Pick<ViewButton, "orientation" | "overOrientation">): Quat {
+  // A held preset already points the model's own face or vertex toward the viewer.
   return shownOver && view.overOrientation ? view.overOrientation : heldView(view.orientation);
 }
 /** A view as seen the way the puzzle is held now. */
@@ -265,11 +265,6 @@ function renderHeldNames() {
     const view = P.views.buttons.find(({ id }) => id === button.dataset.view);
     if (view) button.textContent = (shownOver && P.turnedOver?.viewLabels[view.id]) || view.label;
   }
-}
-
-function lookAtFace(direction: Vec3) {
-  const view = P.views.buttons.find(({ face }) => face && dot(face, direction) > 1 - 1e-6);
-  if (view) goToView(buttonView(view));
 }
 
 /** The view turning: to `to`, or, with `spin`, that many radians about the screen's vertical axis and back where it began. */
@@ -1630,9 +1625,29 @@ function resize() {
   camera.updateMatrixWorld();
 }
 
-// Edge labels: which face of the puzzle points up, down, left, right and at you.
+// Cube directions used by the grid probes.
 const COMPASS_FACES = ["R", "L", "U", "D", "F", "B"];
-const COMPASS_NAMES = ["Right", "Left", "Up", "Down", "Front", "Back"];
+
+function buildCompass() {
+  const compass = $("compass");
+  const labels = P.edgeLabels;
+  compass.hidden = !labels;
+  compass.setAttribute("aria-label", labels?.kind === "vertex" ? "Look along a turn axis" : "Look at a face");
+  compass.replaceChildren(...(labels?.items.map((_, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cmp";
+    button.id = `compass-${i}`;
+    button.dataset.labelIndex = String(i);
+    return button;
+  }) ?? []));
+  compassState = undefined;
+}
+
+function lookAlongLabel(label: HTMLElement) {
+  const view = P.edgeLabels?.items[Number(label.dataset.labelIndex)];
+  if (view) goToView(buttonView(view));
+}
 
 /**
  * The edge labels spell out their faces' names ("Back" for B) once the puzzle has gone
@@ -1659,7 +1674,9 @@ function compassStir() {
     compassFoldUntil = performance.now() + COMPASS_FOLD_MS + 50;
   }, COMPASS_QUIET_MS);
 }
-let compassKey = "";
+let compassState: State | undefined;
+let compassDraftKey: string | undefined;
+let compassOver = false;
 /** Label scale for an axis pointing straight away from you and straight at you. */
 const COMPASS_MIN = 0.85, COMPASS_MAX = 1.5;
 /** An axis whose projection is shorter than this (sine of its angle from the line of sight) shows head-on: a dot or a cross, not an arrow. */
@@ -1716,26 +1733,24 @@ function compassArrowOffset(el: HTMLElement): [number, number] {
 }
 const COMPASS_HEAD_ON = 0.26; // about 15 degrees from straight at you or away
 /**
- * Edge labels that move with the cube: each face's label sits where that face's axis
- * (its outward normal from the center), as seen on screen, meets the edge of the 3D
- * view. Axes pointing toward you get a solid label, axes pointing away a dimmer one;
- * an axis pointing almost straight at you (or away) projects to almost nothing, so its
- * label fades out. Each label's arrow, in the color of that face's center, points the way
- * the face's axis points on screen, shortened as the axis turns toward or away from you;
+ * Each label sits where its projected axis meets the edge of the 3D view. Axes
+ * pointing toward you get a solid label, axes pointing away a dimmer one.
+ * The arrow follows the axis, shortened as it turns toward or away from you;
  * nearly head-on it is a dot in a disc (toward you) or a cross (away), as on a diagram.
  */
 function updateCompass() {
-  if (!P.edgeLabels) return;
+  const labels = P.edgeLabels;
+  if (!labels) return;
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   // Center assignments can change in the draft while the turn list is idle.
   const draft = edit?.placement;
-  const key = draft
-    ? `${P.id}|edit|${P.landmarkDirs.map((_, landmarkIndex) => matchedCenter(draft, landmarkIndex)).join()}`
-    : `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
-  const refreshText = key !== compassKey;
-  compassKey = key;
+  const draftKey = draft && P.landmarkDirs.map((_, landmarkIndex) => matchedCenter(draft, landmarkIndex)).join();
+  const refreshText = app.current !== compassState || draftKey !== compassDraftKey || compassOver !== shownOver;
+  compassState = app.current;
+  compassDraftKey = draftKey;
+  compassOver = shownOver;
   const toScreenXY = (v: any) => {
     const p = v.clone().project(camera);
     return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
@@ -1746,24 +1761,27 @@ function updateCompass() {
   const items: { el: HTMLElement; x: number; y: number; x0: number; y0: number; dir: any; dx: number; dy: number; inPlane: number; vis: number; away: boolean; vertical: boolean; hw: number; hh: number; scale: number; z: number }[] = [];
   // The camera's focal length in CSS pixels, for the arrows' perspective (compassArrowAngle).
   const focal = camera.zoom * h / 2 / Math.tan((camera.fov * Math.PI) / 360);
-  for (let d = 0; d < 6; d++) {
-    const el = document.getElementById(`compass-${d}`);
-    if (!el) continue;
+  for (const [d, item] of labels.items.entries()) {
+    const { direction, colorDirection } = item;
+    const name = (shownOver && item.overName) || item.name;
+    const el = $(`compass-${d}`);
     if (refreshText) {
       const axis = P.landmarkColors === "two-color";
-      const landmarkIndex = landmarkIndexForDirection(P, DIRS[d]);
+      const vertex = labels.kind === "vertex";
+      const landmarkIndex = landmarkIndexForDirection(P, colorDirection);
       const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
       const fill = a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
       const gradient = b
         ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
         : "";
-      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg><span class="cmp-word"><span class="cmp-key">${COMPASS_FACES[d]}</span><span class="cmp-rest">${COMPASS_NAMES[d].slice(1)}</span></span>`;
-      const look = axis ? `Look along the ${COMPASS_FACES[d]} axis` : `Look at the ${COMPASS_FACES[d]} face`;
+      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg><span class="cmp-word"><span class="cmp-key">${name[0]}</span><span class="cmp-rest">${name.slice(1)}</span></span>`;
+      const look = axis || vertex ? `Look along the ${name[0]} axis` : `Look at the ${name[0]} face`;
       const center = axis && a && b ? `, ${COLOR_NAME[a]} and ${COLOR_NAME[b]} ${P.landmarkNoun}`
+        : vertex && a ? `, ${COLOR_NAME[a]} face opposite`
         : draft && !a ? `, ${P.landmarkNoun} still needs matching` : "";
       el.setAttribute("aria-label", look + center);
     }
-    const dir = new THREE.Vector3(DIRS[d][0], DIRS[d][1], DIRS[d][2]).applyQuaternion(pivot.quaternion); // world
+    const dir = new THREE.Vector3(...direction).applyQuaternion(pivot.quaternion); // world
     const [tx, ty] = toScreenXY(dir.clone().multiplyScalar(3));
     let dx = tx - ox, dy = ty - oy;
     const len = Math.hypot(dx, dy);
@@ -3023,8 +3041,7 @@ function bindOrbit(el: HTMLElement) {
       const isTap =
         tap && tap.ok && e.type === "pointerup" && now - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < SWIPE_PX;
       if (isTap && label) {
-        const d = Number(label.id.replace("compass-", ""));
-        if (DIRS[d]) lookAtFace(DIRS[d]);
+        lookAlongLabel(label);
         lastTap = null;
       } else if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
       else if (isTap && edit) {
@@ -4881,7 +4898,9 @@ function infoHelp(): string[] {
   const gestures = solving
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view and pinch to zoom."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin and pinch to zoom. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
-  const labels = P.landmarkColors === "two-color"
+  const labels = P.edgeLabels?.kind === "vertex"
+    ? "The labels point toward the four tips and show the color of the face opposite each tip. A dot means the tip points straight at you. A cross means it points straight away. Tap a label to look along that turn axis."
+    : P.landmarkColors === "two-color"
     ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun}. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
   const height = "Drag the grip on the bottom edge of the 3D view to change its height. Double tap the grip to reset it back to the default.";
@@ -5727,6 +5746,7 @@ function buildViewButtons() {
 
 function updatePuzzleControls() {
   buildViewButtons();
+  buildCompass();
   buildMoveButtons();
   // A puzzle whose turns all come round in three (the Pyraminx) has no double turn: its 2 would be ′.
   const doubles = offersDoubleTurns(P);
@@ -5754,7 +5774,6 @@ function updatePuzzleControls() {
     button.addEventListener("click", pick);
     palette.insertBefore(button, shapeTool);
   }
-  $("compass").hidden = !P.edgeLabels;
   $("hold").classList.toggle("axis-hold", P.landmarkColors === "two-color");
   $("edit-start").hidden = !EDITOR_RULES.has(P);
   keepPanelInView(() => {
@@ -6004,12 +6023,11 @@ function bindUI() {
   $("modal-backdrop").addEventListener("click", nudgeDialog);
   $("alg").addEventListener("input", () => render());
   // Keyboard activation turns the view; pointer taps and drags are handled by bindOrbit.
-  for (const el of document.querySelectorAll<HTMLElement>(".cmp"))
-    el.addEventListener("click", (e) => {
-      if (e.detail !== 0) return;
-      const d = Number(el.id.replace("compass-", ""));
-      if (DIRS[d]) lookAtFace(DIRS[d]);
-    });
+  $("compass").addEventListener("click", (e) => {
+    if (e.detail !== 0 || !(e.target instanceof Element)) return;
+    const label = e.target.closest<HTMLElement>(".cmp");
+    if (label) lookAlongLabel(label);
+  });
   $("speed").addEventListener("input", (e) => {
     speedMs = speedFromSlider(Number((e.target as HTMLInputElement).value));
     showSpeedTip();
@@ -10612,8 +10630,7 @@ function installProbe() {
     /** Change presentation data on the selected definition for browser tests. */
     setLandmarkPresentation: (data: Partial<Pick<PuzzleDef, "edgeLabels" | "landmarkNoun">>) => {
       Object.assign(P, data);
-      $("compass").hidden = !P.edgeLabels;
-      compassKey = "";
+      buildCompass();
       updateCompass();
       lostKey = "";
       renderLost();
@@ -11060,15 +11077,16 @@ function installProbe() {
      * world point under client point (x, y) in the plane through the puzzle's middle facing
      * the camera: by three.js's own projection, to check the edge labels' arrows against.
      */
-    axisAt: (face: string, x: number, y: number) => {
+    axisAt: (letter: string, x: number, y: number) => {
+      const axis = P.edgeLabels?.items.find(item => ((shownOver && item.overName) || item.name)[0] === letter);
+      if (!axis) return null;
       const r = canvas().getBoundingClientRect();
       const ndc = new THREE.Vector3(((x - r.left) / r.width) * 2 - 1, -(((y - r.top) / r.height) * 2 - 1), 0.5);
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
       const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
       if (!hit) return null;
-      const d = COMPASS_FACES.indexOf(face);
-      const dir = new THREE.Vector3(DIRS[d][0], DIRS[d][1], DIRS[d][2]).applyQuaternion(pivot.quaternion);
+      const dir = new THREE.Vector3(...axis.direction).applyQuaternion(pivot.quaternion);
       const a = hit.clone().project(camera), b = hit.clone().addScaledVector(dir, 0.01).project(camera);
       return (Math.atan2(-(b.y - a.y) * r.height, (b.x - a.x) * r.width) * 180) / Math.PI;
     },

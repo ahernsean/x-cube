@@ -223,7 +223,9 @@ every operation, on every puzzle and device, including work that blocks the page
   the edge labels.
 - **Hold line:** under the view buttons, "Hold: white up, blue front, orange right": the
   landmark colors up, toward you and on your right as they are now (slice turns move the side
-  centers). The six edge labels appear when the definition enables `edgeLabels`. Tell the owner how to hold the cube from it, never from the solved colors.
+  centers). The puzzle definition supplies the directions, colors and views for its edge
+  labels (`edgeLabels`). The Pyraminx's four labels use the vertex letters in the current hold.
+  Tell the owner how to hold the puzzle from the Hold line.
   The Axis Cube names both colors of each center, as in "Hold: purple and white up,
   green and white front, green and purple right", and the Twist Cube those of its side centers. These names can wrap on narrow screens.
 - **Notation help:** the Turn panel's ⓘ, beside its heading, opens a panel over the turn
