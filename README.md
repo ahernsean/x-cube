@@ -132,7 +132,7 @@ can redo them as one operation.
 
 The flat view unfolds the puzzle: the front is in the middle, with the left, right and bottom
 faces each joined to it along the edge they share. Held point down, the whole flat view turns
-over too, with the top face above the front. The faces are named in full there, since `L` and
+over too, with the top face above the front; `z2` turns it there in step with the 3D view. The faces are named in full there, since `L` and
 `R` are vertices.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;

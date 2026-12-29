@@ -147,3 +147,13 @@ export function turnFlatViewOver(view: FlatView, names: Readonly<Record<string, 
     })),
   };
 }
+
+/** Where a point of the puzzle shows on one face of its flat view, in layout units, y down. */
+export function placeOnFlat({ normal, up, box, extent }: FlatFace, p: Vec3): [number, number] {
+  const d = dot(up, normal), flat: Vec3 = [up[0] - d * normal[0], up[1] - d * normal[1], up[2] - d * normal[2]];
+  const l = Math.hypot(...flat), y: Vec3 = [flat[0] / l, flat[1] / l, flat[2] / l], x = cross(y, normal);
+  return [
+    box.x + ((dot(p, x) - extent.left) / (extent.right - extent.left)) * box.w,
+    box.y + ((extent.top - dot(p, y)) / (extent.top - extent.bottom)) * box.h,
+  ];
+}

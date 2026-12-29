@@ -1594,6 +1594,58 @@ labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back"
   check((await flat()).names === up.names, "a second z2 turns it back");
 }, { puzzle: "pyraminx", expand: false, context: { viewport: { width: 390, height: 844 } } });
 
+labTest("drawing: the Pyraminx's flat view turns smoothly to its other hold, and back", async ({ page, check, probe, settle }) => {
+  await page.click('[data-tab="flat"]');
+  await settle();
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  const drawn = (await probe("drawCount")).view;
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.waitForFunction((n) => window.xcubeProbe.drawCount().view > n, drawn);
+  await page.clock.pauseAt(start + 10000);
+  await page.$eval("#speed", (el) => { el.value = "20"; el.dispatchEvent(new Event("input")); });
+  // Where the yellow face is on screen, from the pixels, and whether the page can scroll sideways.
+  const look = async () => {
+    const png = (await page.locator(".net-wrap").screenshot()).toString("base64");
+    return page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }), ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      let n = 0, x = 0, y = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 225 && data[i + 1] > 180 && data[i + 2] < 60) { n++; x += (i / 4) % image.width; y += Math.floor(i / 4 / image.width); }
+      return { n, x: x / n / image.width, y: y / n / image.height, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    }, png);
+  };
+  const turning = () => probe("turning");
+  const follow = async (press) => {
+    const seen = [await look()];
+    await page.evaluate(press);
+    for (const at of [0.05, 0.25, 0.4, 0.5, 0.6, 0.75, 0.98]) {
+      for (let i = 0; i < 400; i++) { const { done } = await turning(); if (done === null ? i > 5 : done >= at) break; await page.clock.fastForward(16); }
+      check((await turning()).done !== null, `the turn is still under way at ${at}`);
+      seen.push(await look());
+    }
+    for (let i = 0; i < 50 && (await turning()).done !== null; i++) await page.clock.fastForward(16);
+    await page.clock.fastForward(500);
+    seen.push(await look());
+    return seen;
+  };
+  const where = (seen) => JSON.stringify(seen.map(({ x, y }) => [+x.toFixed(2), +y.toFixed(2)]));
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const steady = (seen) => seen.every((s) => s.n > 500 && !s.wide) && apart(seen[0], seen[1]) < 0.03 && apart(seen.at(-1), seen.at(-2)) < 0.03 && seen.slice(1).every((s, i) => apart(s, seen[i]) < 0.35);
+  const over = await follow(() => document.querySelector('[data-move="z2"]').click());
+  check(over[0].y > 0.6 && over.at(-1).y < 0.4 && steady(over), `z2 carries yellow from the bottom to the top without a jump, and the page never scrolls sideways (${where(over)})`);
+  const middle = over[4];
+  check(middle.x < 0.45, `clockwise, as the front face goes in the 3D view: yellow passes on the left (${where([middle])})`);
+  const back = await follow(() => document.getElementById("undo").click());
+  check(back[0].y < 0.4 && back.at(-1).y > 0.6 && steady(back), `Undo carries it back (${where(back)})`);
+  check(back[4].x < 0.45, "by the same path");
+  check(await page.evaluate(() => !document.getElementById("net").style.transform && !document.getElementById("net-canvas").style.transform), "at rest the flat view isn't turned");
+}, { puzzle: "pyraminx", expand: false, motion: true, context: { viewport: { width: 390, height: 844 } } });
+
 labTest("drawing: a Pyraminx face turning in its plane stops halfway to its neighbors in the flat view", async ({ page, check, probe, settle }) => {
   await page.locator("#net-canvas").scrollIntoViewIfNeeded();
   await settle();
