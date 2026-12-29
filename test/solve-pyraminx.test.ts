@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NUM_ROT } from "../src/core/geometry.ts";
 import { isSolved } from "../src/core/analyze.ts";
-import { solveSteps, nextStep, planLessons } from "../src/core/solve.ts";
+import { solveSteps, nextStep, planLessons, type SolveStep } from "../src/core/solve.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { PYRAMINX, State, applyTurns } from "../src/core/puzzle.ts";
 import { pyraminxEarlyStep, pyraminxFirstLayerStep, pyraminxLastLayerStep } from "../src/core/solve-pyraminx.ts";
@@ -109,10 +109,7 @@ test("pyraminx solve: the shared guide solves 50 shuffled positions and names ev
     const plan = solveSteps(st);
     for (const step of plan) {
       const before = st.clone();
-      if (step.stage === "pyraminxFirstLayer" || step.stage === "pyraminxLastLayer")
-        assert.deepEqual(PYRAMINX.landmark(st, 0)?.colors, ["Y"], `sample ${sample}: ${step.goal}`);
-      if (step.stage === "regrip" && PYRAMINX.landmark(st, 0)?.colors.includes("Y"))
-        assert.ok(step.turns.every((turn) => PYRAMINX.moves[turn.def].name === "Uv"), `sample ${sample}: ${step.alg}`);
+      checkHold(st, step, `sample ${sample}`);
       applyTurns(st, step.turns);
       if (step.stage === "regrip") continue;
       const named = new Set([...step.moved.map(([from]) => from), ...step.free]);
@@ -139,28 +136,48 @@ test("pyraminx solve: a single back turn does not prompt a rotation", () => {
   assert.deepEqual(tipStep?.referencePieces, [tip.occ[5]], "the vertex below the tip stays in color");
 });
 
-test("pyraminx solve: the first and last layers keep yellow on the bottom", () => {
+/**
+ * The yellow edges are solved held point down with yellow on top, the last three point up
+ * with yellow on the bottom; a regrip that keeps the hold only spins the puzzle level.
+ */
+function checkHold(st: State, step: SolveStep, where: string) {
+  if (step.stage === "pyraminxFirstLayer" || step.stage === "pyraminxLastLayer") {
+    assert.deepEqual(PYRAMINX.landmark(st, 0)?.colors, ["Y"], `${where}: ${step.goal}`);
+    assert.equal(st.over, step.stage === "pyraminxFirstLayer", `${where}: ${step.goal} is held ${st.over ? "point down" : "point up"}`);
+  }
+  if (step.stage === "regrip" && PYRAMINX.landmark(st, 0)?.colors.includes("Y") && !step.turns.some((turn) => PYRAMINX.moves[turn.def].turnsOver))
+    assert.ok(step.turns.every((turn) => PYRAMINX.moves[turn.def].name === "Uv"), `${where}: ${step.alg}`);
+}
+
+test("pyraminx solve: yellow edges are solved point down, yellow up, and the last three point up", () => {
   const st = State.solved(PYRAMINX);
   applyTurns(st, parseAlg("R U' L B u r' U L'", PYRAMINX));
   const plan = solveSteps(st);
+  const turnOvers = plan.filter((step) => step.turns.some((turn) => PYRAMINX.moves[turn.def].turnsOver));
+  assert.deepEqual(turnOvers.map((step) => step.goal), [
+    "Turn the puzzle over, point down, so yellow is on top and green is in front",
+    "Turn the puzzle back over, point up, so yellow is on the bottom and blue is in front",
+  ]);
   for (const step of plan) {
-    if (step.stage === "pyraminxFirstLayer" || step.stage === "pyraminxLastLayer") {
-      assert.deepEqual(PYRAMINX.landmark(st, 0)?.colors, ["Y"], step.goal);
-    }
-    if (step.stage === "regrip" && PYRAMINX.landmark(st, 0)?.colors.includes("Y")) {
-      assert.ok(step.turns.every((turn) => PYRAMINX.moves[turn.def].name === "Uv"));
-    }
+    checkHold(st, step, "plan");
     applyTurns(st, step.turns);
   }
   assert.ok(isSolved(st));
+  // Point down, the turns are named as held: the point underneath is D.
+  assert.deepEqual(plan.filter((step) => step.stage === "pyraminxFirstLayer").map((step) => step.alg), ["L R' L' R", "R' D' R D"]);
 });
 
 test("pyraminx solve: tip and center goals identify the piece as held", () => {
   const st = State.solved(PYRAMINX);
   applyTurns(st, parseAlg("b R", PYRAMINX));
-  assert.equal(nextStep(st)?.goal, "Turn the back tip to match the vertex below it");
+  assert.equal(nextStep(st)?.goal, "Turn the back tip to match the center beside it");
   applyTurns(st, nextStep(st)!.turns);
-  assert.equal(nextStep(st)?.goal, "Turn the front-right vertex to match the faces around it");
+  assert.equal(nextStep(st)?.goal, "Turn the front-right center to match the faces around it");
+  // Held point down, the same center is on the front-left, and its turn is named L.
+  const down = State.solved(PYRAMINX);
+  applyTurns(down, parseAlg("z2 L", PYRAMINX));
+  assert.equal(nextStep(down)?.goal, "Turn the front-left center to match the faces around it");
+  assert.equal(nextStep(down)?.alg, "L'");
 });
 
 test("pyraminx solve: replanning after each displayed step keeps the remaining guide", () => {

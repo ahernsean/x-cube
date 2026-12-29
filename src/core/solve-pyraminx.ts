@@ -1,9 +1,11 @@
-// The Pyraminx layer method. The vertex pieces determine a
-// fixed frame even when the whole puzzle has been turned in the person's hands.
-import { formatAlg, parseAlg } from "./notation.ts";
+// The Pyraminx layer method, in the owner's order: the tips, then the centers, then the
+// puzzle turned over, point down, to solve the three yellow edges on top, then back point
+// up for the last three. The center pieces determine a fixed frame even when the whole
+// puzzle has been turned in the person's hands.
+import { formatAlg, heldNames, parseAlg } from "./notation.ts";
 import { isSolved } from "./analyze.ts";
 import { NUM_ROT, ROT_MUL } from "./geometry.ts";
-import { COLOR_NAME, applyTurns, rotationOf, type State, type Turn } from "./puzzle.ts";
+import { COLOR_NAME, applyTurns, rotationOf, turnName, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { PYRAMINX_ALGORITHMS, PYRAMINX_INSERTIONS } from "./algorithms.ts";
 import { pieceStickerColors } from "./piece-faces.ts";
 import { describeChanges } from "./solve-effects.ts";
@@ -12,12 +14,27 @@ import { shortestPoseRoute } from "./solve-search.ts";
 import { taughtAlgorithms } from "./solve-algorithms.ts";
 import type { SolveMethod, SolveStep } from "./solve.ts";
 
-const EASE: Readonly<Record<string, number>> = { U: 4, L: 5, R: 4, B: 16, u: 1, l: 1, r: 1, b: 4, Uv: 4, Lv: 4, Rv: 4, Bv: 4 };
+/**
+ * Ease by each turn's name as held: the back is hardest, and the point underneath, held
+ * point down, is harder than the top (the owner's priorities for every puzzle: avoid the
+ * back, then the bottom); R a little easier than L.
+ */
+const EASE: Readonly<Record<string, number>> = { U: 4, D: 8, L: 5, R: 4, B: 16, u: 1, d: 2, l: 1, r: 1, b: 4, Uv: 4, Dv: 4, Lv: 4, Rv: 4, Bv: 4, z2: 8 };
+/** The ease of each move by its own name, held point up or point down. */
+const heldEase = (P: PuzzleDef, over: boolean) => Object.fromEntries(P.moves.map((move, def) => [move.name, EASE[turnName({ def, amount: 1 }, P, over)]]));
+const EASE_UP = new WeakMap<PuzzleDef, Record<string, number>>(), EASE_DOWN = new WeakMap<PuzzleDef, Record<string, number>>();
+function easeFor(P: PuzzleDef, over: boolean) {
+  const cache = over ? EASE_DOWN : EASE_UP;
+  if (!cache.has(P)) cache.set(P, heldEase(P, over));
+  return cache.get(P)!;
+}
+/** What turns cost from a position, by their names as held. */
+const costFrom = (st: State, turns: readonly Turn[]) => heldNames(turns, st.puzzle, st.over).reduce((sum, name) => sum + EASE[name.replace(/'$/, "")], 0);
 
 function position(st: State) {
   const P = st.puzzle;
   const grips = P.symmetryTurns.map(({ turns }) => ({ turns }));
-  const motion = solveMotion(P, EASE, grips);
+  const motion = solveMotion(P, easeFor(P, st.over), grips);
   const slotOf = P.pieces.map(({ id }) => st.occ.indexOf(id));
   const frame = P.symmetries.find((rotation) => P.pieces.every(({ id, kind }) =>
     kind !== "axial" || motion.poseSlots[id][rotation] === slotOf[id]));
@@ -32,7 +49,8 @@ function position(st: State) {
 export function pyraminxEarlyStep(st: State): SolveStep | null {
   const { P, frame, appearance } = position(st);
   const names = ["U", "B", "L", "R"];
-  const places = ["top", "back", "front-left", "front-right"];
+  // Where each vertex is as held: point down, the U vertex is underneath and L and R swap.
+  const places = st.over ? ["bottom", "back", "front-right", "front-left"] : ["top", "back", "front-left", "front-right"];
   for (const phase of ["tip", "axial"] as const) {
     for (let slot = 0; slot < 4; slot++) {
       const pieceSlot = slot + (phase === "axial" ? 4 : 0);
@@ -48,9 +66,9 @@ export function pyraminxEarlyStep(st: State): SolveStep | null {
         const tip = st.occ[slot];
         const changes = describeChanges(st, after, st.occ.keys(), (piece) => piece === id || (phase === "axial" && piece === tip), () => true);
         return { stage: phase === "tip" ? "pyraminxTips" : "pyraminxCenters", label: phase === "tip" ? "Tips" : "Centers",
-          goal: phase === "tip" ? `Turn the ${places[slot]} tip to match the vertex below it` : `Turn the ${places[slot]} vertex to match the faces around it`,
+          goal: phase === "tip" ? `Turn the ${places[slot]} tip to match the center beside it` : `Turn the ${places[slot]} center to match the faces around it`,
           ...(phase === "tip" ? { referencePieces: [st.occ[slot + 4]] } : {}),
-          alg: formatAlg(turns, P), turns, ...changes, regrip: "", parts: [{ name: "turns", turns: turns.length }] };
+          alg: formatAlg(turns, P, st.over), turns, ...changes, regrip: "", parts: [{ name: "turns", turns: turns.length }] };
       }
       throw new Error("Could not align a vertex piece");
     }
@@ -94,7 +112,7 @@ export function pyraminxFirstLayerStep(st: State): SolveStep | null {
   const colors = pieceStickerColors(P.pieces[best.id]).map((color) => COLOR_NAME[color]).join("-");
   const parts = best.moves.map((i) => actions[i]);
   return { stage: "pyraminxFirstLayer", label: "First layer", goal: `Solve the ${colors} edge`,
-    alg: formatAlg(turns, P), turns, ...changes, regrip: "",
+    alg: formatAlg(turns, P, st.over), turns, ...changes, regrip: "",
     parts: parts.map((action) => ({ name: action.insertion ? "algorithm" : "turns", turns: action.turns.length })) };
 }
 
@@ -115,8 +133,31 @@ export function pyraminxLastLayerStep(st: State): SolveStep | null {
   const changes = describeChanges(st, after, st.occ.keys(), (id) => edges.includes(id),
     (id, to) => done(id, after.ori[to]));
   return { stage: "pyraminxLastLayer", label: "Last layer", goal: action.goal,
-    alg: formatAlg(action.turns, P), turns: action.turns, ...changes, regrip: "",
+    alg: formatAlg(action.turns, P, st.over), turns: action.turns, ...changes, regrip: "",
     parts: [{ name: "algorithm", turns: action.turns.length }] };
+}
+
+/** Whether the three yellow edges are solved. */
+function yellowEdgesDone(st: State): boolean {
+  const { P, slotOf, done } = position(st);
+  return P.pieces.every((piece) => piece.kind !== "edge" || !pieceStickerColors(piece).includes("Y") || done(piece.id, st.ori[slotOf[piece.id]]));
+}
+
+const yellowFace = (st: State) => !!st.puzzle.landmark(st, 0)?.colors.includes("Y");
+
+/** The easiest whole-puzzle turns, z2 among them, that hold the yellow face on top (`over`) or on the bottom. */
+function holdYellow(st: State, over: boolean): Turn[] | null {
+  if (st.over === over && yellowFace(st)) return null;
+  const P = st.puzzle, turnOver = parseAlg("z2", P);
+  const ways = P.symmetryTurns.flatMap(({ turns }) => st.over === over ? [[...turns]] : [[...turns, ...turnOver], [...turnOver, ...turns]]);
+  let best: Turn[] | null = null;
+  for (const way of ways) {
+    const held = st.clone();
+    applyTurns(held, way);
+    if (held.over === over && yellowFace(held) && (!best || costFrom(st, way) < costFrom(st, best))) best = way;
+  }
+  if (!best) throw new Error("Could not hold the yellow face");
+  return best;
 }
 
 export const pyraminxMethod: SolveMethod = {
@@ -124,38 +165,32 @@ export const pyraminxMethod: SolveMethod = {
   supportsLost: false,
   setup: () => ({}),
   centerName: (st, direction) => st.puzzle.landmark(st, direction)?.colors.map((color) => COLOR_NAME[color]).join(" and ") ?? "the face",
-  regripGoal: (_before, after) => {
+  regripGoal: (before, after) => {
     const name = (direction: number) => after.puzzle.landmark(after, direction)?.colors.map((color) => COLOR_NAME[color]).join(" and ") ?? "the face";
-    return `Rotate the puzzle so ${name(0)} is on the bottom and ${name(1)} is in front`;
+    const where = `${name(0)} is ${after.over ? "on top" : "on the bottom"} and ${name(1)} is in front`;
+    if (before.over === after.over) return `Rotate the puzzle so ${where}`;
+    return after.over ? `Turn the puzzle over, point down, so ${where}` : `Turn the puzzle back over, point up, so ${where}`;
   },
   *operations(st) {
     yield () => {
       const early = pyraminxEarlyStep(st);
       if (early) return early;
       if (isSolved(st)) return null;
-      const cost = (turns: readonly Turn[]) => turns.reduce((sum, turn) => sum + EASE[st.puzzle.moves[turn.def].name], 0);
-      // Work the first and last layers with yellow on the bottom, as the
-      // algorithm instructions describe. This remains true when replanning.
-      if (!st.puzzle.landmark(st, 0)?.colors.includes("Y")) {
-        const holds = st.puzzle.symmetryTurns.filter(({ turns }) => {
-          const held = st.clone();
-          applyTurns(held, turns);
-          return held.puzzle.landmark(held, 0)?.colors.includes("Y");
-        });
-        holds.sort((a, b) => cost(a.turns) - cost(b.turns));
-        if (!holds.length) throw new Error("Could not hold yellow on the bottom");
-        return { grip: [...holds[0].turns] };
-      }
-      const find = (state: State) => pyraminxFirstLayerStep(state) ?? pyraminxLastLayerStep(state);
+      // The three yellow edges are solved on top, held point down, and the last three
+      // point up with yellow on the bottom, as the last-layer algorithms are taught.
+      const firstLayer = !yellowEdgesDone(st);
+      const grip = holdYellow(st, firstLayer);
+      if (grip) return { grip };
+      const find = (state: State) => firstLayer ? pyraminxFirstLayerStep(state) : pyraminxLastLayerStep(state);
       const step = find(st);
       if (!step || step.turns.length <= 1 || !step.turns.some((turn) => st.puzzle.moves[turn.def].name === "B")) return step;
-      let best = cost(step.turns), selected: typeof step.turns | undefined;
+      let best = costFrom(st, step.turns), selected: typeof step.turns | undefined;
       for (const alg of ["Uv", "Uv'"]) {
         const turns = parseAlg(alg, st.puzzle);
         const held = st.clone();
         applyTurns(held, turns);
         const next = find(held);
-        const effort = next ? cost(turns) + 8 + cost(next.turns) : Infinity;
+        const effort = next ? costFrom(st, turns) + 8 + costFrom(held, next.turns) : Infinity;
         if (effort < best) {
           best = effort;
           selected = [...turns];

@@ -6226,7 +6226,8 @@ labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, che
   await page.click("#shuffle");
   await settle();
   await page.click('[data-tab="solve"]');
-  let steps = 0, drew = false, gray = false, landed = false;
+  let steps = 0, drew = false, gray = false, landed = false, turnedOver = 0;
+  const layers = new Set();
   while (steps < 60 && await page.locator("#status").getAttribute("data-solved") === "false") {
     await nextStepOrSay(page);
     await page.waitForFunction((n) => window.xcubeProbe.guide()?.index === n, ++steps);
@@ -6234,13 +6235,18 @@ labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, che
     if (guide.stage !== "regrip" && guide.paths.length) drew = true;
     if (guide.gray > 0) gray = true;
     if (guide.paths.some((path) => path.includes(" lands"))) landed = true;
-    if (guide.stage === "pyraminxFirstLayer" || guide.stage === "pyraminxLastLayer")
-      check((await page.locator("#hold").innerText()).includes("yellow bottom"), "the yellow face stays on the bottom during layer steps");
+    // The yellow edges are solved point down with yellow on top, the last three point up.
+    if (guide.stage === "pyraminxFirstLayer") check((await page.locator("#hold").innerText()).includes("yellow up"), "yellow is on top for the first-layer steps");
+    if (guide.stage === "pyraminxLastLayer") check((await page.locator("#hold").innerText()).includes("yellow bottom"), "yellow is on the bottom for the last-layer steps");
+    if (guide.stage === "regrip" && /\bz2\b/.test(guide.alg)) turnedOver++;
+    if (/^pyraminx(First|Last)Layer$/.test(guide.stage)) layers.add(guide.stage);
     check(await page.locator("#lost").isHidden(), "Lost? is hidden during the Pyraminx solve");
     await page.click("#guide-start");
     await settle();
   }
   check(drew, "the guide shows piece paths");
+  // A shuffle can leave the yellow edges, or the last three, solved, with no turning over for them.
+  check(turnedOver === (layers.has("pyraminxFirstLayer") ? layers.size : 0), `the guide turns the puzzle over for the first layer and back for the last (${turnedOver} for ${[...layers]})`);
   check(gray && landed, "the guide grays other pieces and marks pieces that land");
   check(await page.locator("#history .step-tag").count() > 0 && await page.locator("#steps-list .step-row").count() > 0,
     "the turn list and step list show the solve");

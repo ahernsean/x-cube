@@ -176,7 +176,7 @@ function regripStep(st: State, method: SolveMethod, grip: Turn[]): SolveStep {
   const after = st.clone();
   applyTurns(after, grip);
   if (method.regripGoal) {
-    const alg = formatAlg(grip, st.puzzle);
+    const alg = formatAlg(grip, st.puzzle, st.over);
     return { stage: "regrip", goal: method.regripGoal(st, after), alg, turns: grip,
       moved: [], free: [], lands: [], regrip: alg, parts: [{ name: "regrip", turns: grip.length }] };
   }
@@ -212,13 +212,13 @@ export function nextStep(st: State, mode: Mode = "kinds", top?: SolveAnchor): So
   // Should the step found again want a regrip of its own (another way of holding the
   // puzzle scores the same there), that regrip joins this one, so the step after it needs
   // none.
-  let grip = parseAlg(step.regrip, st.puzzle);
+  let grip = parseAlg(step.regrip, st.puzzle, st.over);
   for (let tries = 0; tries < 4; tries++) {
     const held = st.clone();
     applyTurns(held, grip);
     const following = firstOperation(method, held, context);
     const more = !following ? [] : "grip" in following ? following.grip :
-      following.regrip ? parseAlg(following.regrip, st.puzzle) : [];
+      following.regrip ? parseAlg(following.regrip, st.puzzle, held.over) : [];
     if (!more.length) return regripStep(st, method, grip);
     grip = shortestGrip(st, [...grip, ...more]);
     if (!grip.length) break;
@@ -279,8 +279,11 @@ export function* planLessons(start: State, mode: Mode = "kinds", top?: SolveAnch
 function shortestGrip(st: State, grip: readonly Turn[]): Turn[] {
   const target = st.clone();
   applyTurns(target, grip);
-  const same = (s: State) => s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
-  const ways = st.puzzle.symmetryTurns.filter(({ rotation }) => st.puzzle.symmetries.includes(rotation)).map(({ turns }) => turns);
+  const same = (s: State) => s.over === target.over && s.occ.every((id, i) => id === target.occ[i] && s.ori[i] === target.ori[i]);
+  const rotations = st.puzzle.symmetryTurns.filter(({ rotation }) => st.puzzle.symmetries.includes(rotation)).map(({ turns }) => turns);
+  // A puzzle that can be turned over (the Pyraminx) may need that too, first.
+  const turnOver = st.puzzle.moves.flatMap((move, def) => move.turnsOver ? [{ def, amount: 1 }] : []);
+  const ways = [...rotations, ...turnOver.flatMap((turn) => rotations.map((turns) => [turn, ...turns]))];
   for (const way of ways) {
     const held = st.clone();
     applyTurns(held, way);

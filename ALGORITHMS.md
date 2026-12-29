@@ -123,6 +123,10 @@ face while moving two last-layer edges. The Lab offers each as a practice case.
 | `L U L' U'` | Bring the UR edge into BL; the edges at UL and BL also move. |
 | `R' U' R U` | Bring the UL edge into BR; the edges at UR and BR also move. |
 
+The step guide solves the yellow edges held point down, with yellow on top (`z2`).
+Held that way the bottom point is D and the front face's top points swap sides, so
+the same two insertions are written `R D R' D'` and `L' D' L D`.
+
 `test/algorithms.test.ts` checks the named destinations, the other moved pieces,
 and the practice positions.
 
