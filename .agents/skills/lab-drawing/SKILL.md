@@ -82,12 +82,28 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   since it is the face's letter in turn notation. On the left and right edges the word sits
   under the arrow, which keeps the label narrow; on the top and bottom, beside it.
   The Axis Cube's labels point along the turn axes and show both colors of each center.
-- **Flat view:** the six faces as seen straight on, drawn from the same scene by
+- **Flat view:** the puzzle's faces as seen straight on, drawn from the same scene by
   orthographic cameras, so it animates, centered in its panel. Its ⓘ button explains how to read it.
+  Which faces, how each is turned and where its box goes are data (`PuzzleDef.flatView`,
+  made in `src/core/flat-view.ts`; null for a puzzle without one, the Axis and Twist Cubes):
+  an unfolded cube for the X-Cube and 3x3x3, and for the Pyraminx its front face with the
+  other three joined to it, one large triangle, point down (held point down,
+  `turnFlatViewOver` turns that half way round and renames the faces). While `z2` plays,
+  `poseFlat` turns the finished picture in its plane, in step with the 3D view, from one
+  hold's layout to the other's (the owner found a jump at the end jarring): the cameras go
+  with the turning pieces, so the picture itself holds still and keeps its glow. It
+  keeps its size, cut off at the panel's edges, and the labels stay put, fading out as it
+  starts and back in when it is done (the owner found shrinking it, and labels riding along,
+  strange). Each name sits just
+  outside its face's glow, by the lower part of an outer edge (the front's above its tip):
+  in the corners of the faces' boxes, triangles left them far away. There the boxes overlap, so each
+  camera clears only the depth in its box, and a face stops at its `stops`, halfway to its
+  neighbor (invisible sheets, `makeShields`), as a whole-puzzle rotation would carry its
+  corners across. A piece on a grid is drawn as squares, any other as its faces' own outlines.
   It is drawn only while some of it is on screen (`netOnScreen`, an IntersectionObserver):
   on a phone the Flat panel keeps its size beside the others in the carousel, and drawing it
-  there was nine tenths of the Lab's drawing. Each of its six cameras draws only the
-  squares and sticker glow that face it. Its drawing isn't tied to the 3D view's: it is
+  there was nine tenths of the Lab's drawing. Each of its cameras draws only the
+  tiles and sticker glow that face it. Its drawing isn't tied to the 3D view's: it is
   drawn again only when what it shows changes (`flatChanged`), a fingerprint of everything
   its cameras see (each mesh's place relative to the puzzle, rounded, its material, colors
   and geometry's versions, a glow's uncovered stretches) with its size, glow opacity and
@@ -248,5 +264,7 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
 
 Tried and removed: screen-space ambient occlusion (SAO, then GTAO). Both showed artifacts
 on this scene.
+
+The Pyraminx's flat view has no shading: at rest none of its faces stands nearer than another.
 
 The Pyraminx uses tetrahedral piece faces, no edge labels, and Home plus Bottom, Front, Left and Right views. Its slot coordinates are turn references, not a measure of its drawn size: the shell has three one-unit triangles along an edge.

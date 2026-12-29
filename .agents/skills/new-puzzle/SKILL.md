@@ -15,7 +15,7 @@ closest example: its own shape and colors on the 3x3x3's mechanism.
 rotations of a cube (`ROTATIONS` and `DIRS` in `src/core/geometry.ts`). Every puzzle today
 makes that list with `gridSlots`, from a cubic grid, which also gives it unit-cube piece
 faces and a `grid` record. A puzzle without a grid sets `grid` to null and
-`flatView`, `gridFaces` and `editableShape` to false, and uses a placement editor.
+`gridFaces` and `editableShape` to false, and uses a placement editor.
 Shared holding, Lost? and guide regrips read puzzle data without a grid. The grid-only
 callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
 
@@ -33,7 +33,7 @@ callers and their limits are listed at `gridOf` in `src/core/grid.ts`.
    `gridSlots` for a cubic grid, or reuse another puzzle's slots and tables, as
    `AXIS_CUBE` spreads `CUBE3`.
 2. Fill in what is the puzzle's own: `id`, `name`, `colors`, `opposites`, `faceColor`,
-   `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView`,
+   `pieceLook`, `shape` (does it change shape, its name, and its test), `flatView` (its flat layout, from `src/core/flat-view.ts`, or null),
    `editableShape`, `edgeLabels` and `turnButtons`. Set `landmarkNoun` to the word used in
    Lost? and `landmarkColors` to the landmark color style. Supply `landmarkDirs` and
    `landmark(st, i)` for the parts naming each direction, `grips` for every Hold line

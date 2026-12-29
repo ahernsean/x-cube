@@ -10,6 +10,12 @@ export function insetPieceFaces(faces: readonly ShapeFace[], look: PieceLook, ra
   return convexFaces(planes).map(({ plane, vertices }) => ({ ...faces[plane], vertices }));
 }
 
+/** A piece's faces, each moved in by the same distance. */
+export function insetFaces(faces: readonly ShapeFace[], inset: number): ShapeFace[] {
+  const planes = faces.map(({ normal, vertices }) => ({ normal, offset: dot(normal, vertices[0]) - inset }));
+  return convexFaces(planes).map(({ plane, vertices }) => ({ ...faces[plane], vertices }));
+}
+
 /** Expand an inset polyhedron by a ball of the rounding radius. Flat faces are joined
  * by cylindrical edges and spherical corners, all with continuous surface normals. */
 export function roundedPolyhedron(THREE: typeof Three, faces: readonly ShapeFace[], radius: number, segments = 6, cornerMesh: PieceLook["cornerMesh"] = "ring"): Three.BufferGeometry {

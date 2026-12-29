@@ -16,7 +16,7 @@ export interface PuzzleGrid {
  * while a puzzle with non-grid faces asks whether the face has a sticker. The color
  * editor (`edit.ts`) and its opposite-center checks use the grid; a puzzle without one
  * uses a placement editor. The X-Cube's ranking (`state-index.ts`) is grid-specific.
- * The Lab's flat view and net, color-editor halos, bare faces and editor views
+ * The Lab's flat-view shading, color-editor halos, bare faces and editor views
  * (`main.ts`) use the grid; a puzzle without one disables those features. The cube
  * solve methods may still use cube centers. Shared holding, Lost? and guide regrips
  * use puzzle landmarks, grips and symmetry turns without reading the grid.
