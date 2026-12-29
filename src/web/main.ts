@@ -1887,6 +1887,17 @@ function updateCompass() {
           spots.push(it.vertical ? clamp(it.x, o.y + side * (o.hh + it.hh + 2)) : clamp(o.x + side * (o.hw + it.hw + 2), it.y));
       let best: [number, number] | null = null;
       for (const p of spots) if (clear(p) && (!best || Math.hypot(p[0] - it.x0, p[1] - it.y0) < Math.hypot(best[0] - it.x0, best[1] - it.y0))) best = p;
+      // If this edge fills up, use the nearest clear spot on another edge.
+      if (!best) {
+        for (let x = it.hw; x <= w - it.hw; x += 2) {
+          for (const p of [[x, it.hh], [x, h - it.hh]] as [number, number][])
+            if (clear(p) && (!best || Math.hypot(p[0] - it.x0, p[1] - it.y0) < Math.hypot(best[0] - it.x0, best[1] - it.y0))) best = p;
+        }
+        for (let y = it.hh; y <= h - it.hh; y += 2) {
+          for (const p of [[it.hw, y], [w - it.hw, y]] as [number, number][])
+            if (clear(p) && (!best || Math.hypot(p[0] - it.x0, p[1] - it.y0) < Math.hypot(best[0] - it.x0, best[1] - it.y0))) best = p;
+        }
+      }
       [it.x, it.y] = best ?? spots[0];
       placed.push(it);
     }

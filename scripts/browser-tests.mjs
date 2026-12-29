@@ -3669,7 +3669,7 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
   assert.deepEqual(await pills.evaluateAll(els => els.slice(4).map(el => el.getAttribute("aria-label"))),
     ["Look at the yellow face", "Look at the green face", "Look at the red face", "Look at the blue face"]);
   assert.deepEqual(await page.locator("#views button").allTextContents(), ["Home", "Yellow", "Green", "Red", "Blue"]);
-  const bounds = await pills.evaluateAll(els => {
+  const measureBounds = () => pills.evaluateAll(els => {
     const scene = document.getElementById("scene").getBoundingClientRect();
     const boxes = els.map(el => el.getBoundingClientRect());
     const controls = [...document.querySelectorAll(".stage > .corner:not([hidden])")].map(el => el.getBoundingClientRect());
@@ -3678,10 +3678,12 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
       separate: boxes.every((b, i) => boxes.slice(i + 1).every(other => clear(b, other)) && controls.every(other => clear(b, other))),
       width: document.documentElement.scrollWidth <= document.documentElement.clientWidth};
   });
-  assert.deepEqual(bounds, {inside: true, separate: true, width: true});
+  assert.deepEqual(await measureBounds(), {inside: true, separate: true, width: true});
   await zoomGesture(page, [[-20, 0], [20, 0]], [[0, -40], [0, 40]]);
+  await settle();
   const zoom = await probe("viewZoom");
   assert.ok(zoom > 1);
+  assert.deepEqual(await measureBounds(), {inside: true, separate: true, width: true});
   for (let i = 0; i < 4; i++) {
     await pills.nth(i + 4).evaluate(el => el.click()); await settle();
     assert.ok(Math.abs((await probe("viewZoom")) - zoom) < 0.02);
