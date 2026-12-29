@@ -6374,6 +6374,22 @@ labTest("guide: an Axis Cube center step shows each center rotating in place on 
     `each disc shows a quarter rotation (${JSON.stringify(g.twists.map(({ slot, angle }) => [slot, angle]))})`);
 }, { motion: true });
 
+labTest("guide: a Pyraminx center and its tip, turning in place together, rise together", async ({ page, check, probe, settle }) => {
+  // One L turn out: the center step turns the left center and its tip back, a disc for each on one axis.
+  await page.selectOption("#puzzle-picker", "pyraminx");
+  await settle();
+  await probe("restoreDebug", JSON.stringify({ lab: "x-cube debug 1", base: "P2:WIAB AKEJ BBII E", turns: "", cursor: 0 }));
+  await settle();
+  await page.locator("#next-step").click();
+  let g = null;
+  for (let i = 0; i < 150 && !((g = await probe("guide"))?.twists?.length); i++) await page.waitForTimeout(100);
+  check(g?.twists.length === 2, `the center and its tip each turn in place (${g?.alg}: ${g?.paths.join("; ")})`);
+  for (const ms of [200, 800, 1400, 2000]) {
+    const rises = (await probe("guideAt", ms)).copies.map((c) => c.fromStart);
+    check(rises.length === 2 && rises[0] === rises[1], `at ${ms} ms the two copies have risen as far as each other, so neither rises into the other (${rises})`);
+  }
+}, { motion: true });
+
 labTest("guide: a center turned half around in place turns the way the step's turn goes", async ({ page, check, probe, settle }) => {
   // As in the owner's iPhone session: U2 carries the top center half around, as U twice.
   await page.selectOption("#puzzle-picker", "axis");

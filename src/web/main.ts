@@ -8835,9 +8835,24 @@ function makeArrows(paths: StickerPath[], st?: State) {
   // puzzle's middle last: where two stack along one axis (a center and its tip), the outer
   // one covers the inner, as it is nearer whenever the discs face you.
   const twists = paths.filter((p) => p.twist).sort((a, b) => a.curve.getPoint(1).length() - b.curve.getPoint(1).length());
+  // How far each copy rises along its axis: its nearest point (with any attached pieces; the
+  // slot reference may lie well outside the piece) to just past its disc. Copies turning about
+  // one axis (a center and its tip) rise together, by the most any of them needs, so they stay
+  // stacked as they sit on the puzzle rather than one rising into the other.
+  const ownLift = (p: StickerPath) => {
+    const axis = new THREE.Vector3(...p.twist!.axis);
+    const unit = [{ piece: p.piece, ori: p.fromOri, offset: [0, 0, 0] as Vec3 }, ...(p.unit ?? [])];
+    const near = Math.min(...unit.flatMap(({ piece, ori, offset }) =>
+      P.pieces[piece].faces.flatMap(({ vertices }) => vertices.map((vertex) =>
+        new THREE.Vector3(...vertex).applyQuaternion(oriQuaternion(ori)).add(new THREE.Vector3(...offset)).dot(axis)))));
+    return p.curve.getPoint(1).dot(axis) + 0.05 - near - new THREE.Vector3(...P.slotPos[p.from]).dot(axis);
+  };
+  const axisKey = (p: StickerPath) => p.twist!.axis.map((x) => Math.round(x * 1e4)).join();
+  const lifts = new Map<string, number>();
+  for (const p of twists) lifts.set(axisKey(p), Math.max(lifts.get(axisKey(p)) ?? -Infinity, ownLift(p)));
   for (const p of paths) {
     if (p.twist) {
-      twistGlyph(p, twists.indexOf(p));
+      twistGlyph(p, twists.indexOf(p), lifts.get(axisKey(p))!);
       continue;
     }
     const n1 = new THREE.Vector3(...p.endFace.normal);
@@ -8917,7 +8932,7 @@ function makeArrows(paths: StickerPath[], st?: State) {
    * filled in. Its copy (with the rest of its unit) rises along the stem to just past the
    * disc, turns there, and drops back in, easing into and out of each of the three.
    */
-  function twistGlyph(p: StickerPath, rank: number) {
+  function twistGlyph(p: StickerPath, rank: number, lift: number) {
     const axis = new THREE.Vector3(...p.twist!.axis), angle = p.twist!.angle;
     const tip = p.curve.getPoint(0), center = p.curve.getPoint(1);
     group.userData.out = Math.max(group.userData.out, p.out);
@@ -8971,13 +8986,7 @@ function makeArrows(paths: StickerPath[], st?: State) {
     if (reduceMotion) return;
     const copy = unitCopy(p);
     const home = new THREE.Vector3(...P.slotPos[p.from]);
-    // The slot reference may lie well outside the piece. Move its nearest point,
-    // including any attached pieces, past the disc rather than moving its origin there.
-    const unit = [{ piece: p.piece, ori: p.fromOri, offset: [0, 0, 0] as Vec3 }, ...(p.unit ?? [])];
-    const near = Math.min(...unit.flatMap(({ piece, ori, offset }) =>
-      P.pieces[piece].faces.flatMap(({ vertices }) => vertices.map((vertex) =>
-        new THREE.Vector3(...vertex).applyQuaternion(oriQuaternion(ori)).add(new THREE.Vector3(...offset)).dot(axis)))));
-    const above = center.clone().addScaledVector(axis, 0.05 - near);
+    const above = home.clone().addScaledVector(axis, lift);
     const from = oriQuaternion(p.fromOri);
     // Out to past the disc, turn, and back, each eased at both its ends, by the loop's own time.
     const OUT = 0.3, BACK = 0.7, GAP = 0.04;
