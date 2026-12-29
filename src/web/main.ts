@@ -5146,7 +5146,9 @@ async function clearDebugClick() {
 }
 
 async function copyDebug() {
-  // The message answers beside the button tapped; its box is read now, as the panel closes.
+  // Once copied, the message answers beside the button tapped; its box is read now, as the
+  // panel closes. Not copied, the panel stays open over that spot, so the message goes where
+  // a page's message goes.
   const near = $("copy-debug").getBoundingClientRect();
   const text = debugInfo();
   const field = $("debug-text") as HTMLTextAreaElement;
@@ -5180,7 +5182,7 @@ async function copyDebug() {
     $("info-btn").setAttribute("aria-expanded", "false");
   }
   if (copied) setMessage(kept !== null ? `Debug info copied, and saved for Claude at ${at}` : "Debug info copied", "ok", [], near);
-  else setMessage(kept !== null ? `Debug info saved for Claude at ${at}. Select and copy it to paste it too` : "Select and copy the debug info", kept !== null ? "ok" : "info", [], near);
+  else setMessage(kept !== null ? `Debug info saved for Claude at ${at}. Select and copy it to paste it too` : "Select and copy the debug info", kept !== null ? "ok" : "info");
   render();
 }
 

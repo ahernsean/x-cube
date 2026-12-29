@@ -8573,6 +8573,21 @@ for (const viewport of [{ width: 1366, height: 886 }, { width: 390, height: 844 
     check(seen.topLevel && !seen.over.length, `the message is at the page's top level, and nothing is drawn over it (${JSON.stringify(seen)})`);
     const near = Math.abs(seen.x - button.x) < 60 && (Math.abs(seen.top - button.bottom) < 20 || Math.abs(button.top - seen.bottom) < 20);
     check(near && seen.left >= 0 && seen.right <= viewport.width, `it shows just by the button tapped, on screen (${JSON.stringify({ button, message: seen })})`);
+    // Not copied, the panel stays open over the button's spot; the message mustn't go under it.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true });
+      document.execCommand = () => false;
+    });
+    await page.click("#message").catch(() => {});
+    await page.click("#info-btn");
+    await page.click("#copy-debug");
+    await page.waitForFunction(() => /Select and copy/.test(document.getElementById("message").textContent), null, { timeout: 5000 });
+    const open = await page.evaluate(() => {
+      const msg = document.getElementById("message"), r = msg.getBoundingClientRect();
+      const over = [0.1, 0.5, 0.9].map((fx) => document.elementFromPoint(r.left + fx * r.width, r.top + r.height / 2)).filter((e) => !msg.contains(e)).map((e) => e?.id || e?.className || e?.tagName);
+      return { panel: !document.getElementById("info-pop").hidden, over };
+    });
+    check(open.panel && !open.over.length, `not copied, the panel stays open and the message isn't under it (${JSON.stringify(open)})`);
   }, { context: { viewport, hasTouch: true } });
 }
 

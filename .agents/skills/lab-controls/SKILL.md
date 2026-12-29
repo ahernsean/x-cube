@@ -124,7 +124,9 @@ every operation, on every puzzle and device, including work that blocks the page
   algorithm" field over "Debug info copied". Anything that floats over the page goes there.
   A message that answers a control can show beside it instead (`setMessage`'s place given
   as that control's box, read when tapped since the control may close; `placeMessageNear`):
-  Copy debug info's shows just below where the Copy button was, kept on screen. When a swipe or turn button is refused, the message
+  Copy debug info's shows just below where the Copy button was, kept on screen, once copied;
+  where it couldn't copy, the ⓘ panel stays open over that spot, so the message shows where a
+  page's message does. When a swipe or turn button is refused, the message
   appears at the top of the 3D viewport on every screen size. **Wide** (900 px and up,
   an iPad in landscape): the 3D view and the strip on the left, staying put, and the
   panels stacked in a column on the right, each collapsing from its heading; no tabs.
