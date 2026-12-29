@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
 import { EDITOR_RULES, placementChoices, placementDraft } from "../src/core/edit.ts";
 import { parseAlg, turnsLike } from "../src/core/notation.ts";
-import { AXIS_CUBE, COLORS, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, COLORS, COLOR_NAME, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
@@ -3696,9 +3696,19 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
     const expected = PYRAMINX.edgeLabels[i].view.orientation;
     assert.equal(moved(view, expected), false);
   }
+  await play("Uv");
+  const rotated = State.solved(PYRAMINX);
+  applyTurns(rotated, parseAlg("Uv", PYRAMINX));
+  const faceNames = PYRAMINX.landmarkDirs.map((_, i) => {
+    const name = COLOR_NAME[PYRAMINX.landmark(rotated, i).colors[0]];
+    return name[0].toUpperCase() + name.slice(1);
+  });
+  assert.deepEqual(await page.locator("#views button").allTextContents(), ["Home", ...faceNames]);
+  assert.deepEqual(await pills.evaluateAll(els => els.slice(4).map(el => el.getAttribute("aria-label"))),
+    faceNames.map(name => `Look at the ${name.toLowerCase()} face`));
   await play("z2");
   assert.deepEqual(await pills.locator(".cmp-key").allTextContents(), ["D", "B", "R", "L"]);
-  assert.deepEqual(await page.locator("#views button").allTextContents(), ["Home", "Yellow", "Green", "Red", "Blue"]);
+  assert.deepEqual(await page.locator("#views button").allTextContents(), ["Home", ...faceNames]);
   await page.click('[data-tab="flat"]');
   assert.deepEqual((await page.locator("#net .netlabel").allTextContents()).sort(), ["Blue", "Green", "Red", "Yellow"]);
 }, { puzzle: "pyraminx", context: { viewport: { width: 390, height: 844 }, hasTouch: true } });

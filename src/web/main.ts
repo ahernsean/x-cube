@@ -273,6 +273,27 @@ function renderHeldNames() {
     const view = P.views.buttons.find(({ id }) => id === button.dataset.view);
     if (view) button.textContent = (shownOver && P.turnedOver?.viewLabels[view.id]) || view.label;
   }
+  renderColorFaceNames(app.current);
+}
+
+/** Faces named by color keep that name when a whole-puzzle turn moves their colors. */
+function renderColorFaceNames(st: State) {
+  if (!P.edgeLabels?.some(label => label.kind === "color")) return;
+  const nameAt = (direction: Vec3) => {
+    const i = landmarkIndexForDirection(P, direction);
+    const color = i < 0 ? undefined : shownCenterColors(st, i)[0];
+    return color ? COLOR_NAME[color][0].toUpperCase() + COLOR_NAME[color].slice(1) : undefined;
+  };
+  for (const button of document.querySelectorAll<HTMLElement>("#views [data-view]")) {
+    const view = P.views.buttons.find(({ id }) => id === button.dataset.view);
+    if (view?.face) button.textContent = nameAt(view.face) ?? "?";
+  }
+  for (const net of netCams) {
+    const {flat, box} = net;
+    const label = box.querySelector<HTMLElement>(".netlabel");
+    net.face = nameAt(flat.normal) ?? "?";
+    if (label) label.textContent = net.face;
+  }
 }
 
 function lookAtLabel(label: HTMLElement) {
@@ -4234,6 +4255,7 @@ function render() {
   $("undo").hidden = app.cursor <= 0 || shuffling;
 
   renderHold(st);
+  renderColorFaceNames(st);
 
   // message
   const msg = $("message");
