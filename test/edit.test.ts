@@ -37,11 +37,11 @@ test("edit: unedited colors fit back to the same state, in and out of shape", ()
   }
 });
 
-test("edit: only grid puzzles expose visible colors by direction", () => {
+test("edit: only puzzles painted by color expose visible colors by direction, the Pyraminx's four included", () => {
   for (const puzzle of PUZZLES) {
     const st = State.solved(puzzle);
     const colors = visibleColors(st);
-    if (puzzle.gridFaces) {
+    if (EDITOR_RULES.get(puzzle)?.tool === "colors") {
       const fit = fitColors(st, colors);
       assert.equal(fit.level, "reachable", puzzle.name);
       assert.ok(fit.state?.equals(st), puzzle.name);
@@ -164,8 +164,11 @@ test("edit: duplicate 3x3x3 edges get a correction from the whole edge orbit", (
   const fit = fitColors(st, colors);
   assert.equal(fit.level, null);
   assert.equal(fit.problems.length, 1);
-  assert.deepEqual(new Set(fit.problems[0].slots), new Set([uf, df]));
-  assert.match(fit.problems[0].text, /Two edges are yellow and green.*the yellow sticker should probably be white/);
+  // Of the two, only recoloring the one repainted leaves a position turns can reach (the
+  // other would leave an edge flipped), so the hint and its halo are about that one alone.
+  assert.match(fit.problems[0].text, /^Two edges are yellow and green.*Its yellow sticker should probably be white$/);
+  assert.deepEqual(fit.problems[0].slots, [uf]);
+  assert.notEqual(uf, df);
 
   // A blank corner doesn't affect the edge count. A blank edge suppresses the hint
   // while the duplicate finished edges are still reported.
@@ -178,7 +181,7 @@ test("edit: duplicate 3x3x3 edges get a correction from the whole edge orbit", (
   assert.doesNotMatch(partial.problems[0].text, /should probably/);
 });
 
-test("edit: a 3x3x3 hint circles a repeated color when the legal poses identify its face", () => {
+test("edit: a 3x3x3 hint circles a repeated color when the legal poses, or turns, identify its face", () => {
   const st = State.solved(CUBE3);
   const corner = CUBE3.slotAt([1, 1, 1]), edge = CUBE3.slotAt([0, 1, 1]);
   const colors = visibleColors(st);
@@ -189,9 +192,11 @@ test("edit: a 3x3x3 hint circles a repeated color when the legal poses identify 
 
   colors[corner * 6 + U] = "W";
   colors[edge * 6 + U] = "G";
-  const [ambiguous] = fitColors(st, colors).problems;
-  assert.match(ambiguous.text, /One of its green stickers should probably be white/);
-  assert.equal(ambiguous.marks, undefined);
+  // Either green looks alike to the counts, but recoloring the side one would leave the edge
+  // flipped, which no turns reach; so the hint is sure of the top one, and circles it.
+  const [edgeHint] = fitColors(st, colors).problems;
+  assert.match(edgeHint.text, /Its circled green sticker should probably be white/);
+  assert.deepEqual(edgeHint.marks, [{ slot: edge, face: U }]);
 });
 
 test("edit: repainting two outer edges as each other moves those pieces", () => {

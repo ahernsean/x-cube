@@ -5077,8 +5077,59 @@ labTest("edit: a visible placement can be selected and matched", async ({ page, 
   }
 });
 
+labTest("edit: the Pyraminx is edited by painting its colors, and Show brings the problem into view", async ({ page, check, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  await page.click("#edit-start"); await settle();
+  const status = () => page.locator("#edit-status").textContent();
+  check(await page.locator("#edit-palette").isVisible() && (await status()).startsWith("Valid"), `the palette is offered and the position shown is valid (${await status()})`);
+  const at = await probe("sticker", "U.tip", 1);
+  await page.click('[data-paint="Y"]'); await page.mouse.click(at.x, at.y); await settle();
+  check(/^Not valid: No piece has yellow, blue, and red arranged this way/.test(await status()), `a repainted triangle is a problem (${await status()})`);
+  check(JSON.stringify(await probe("haloed")) === JSON.stringify(["U.tip"]), "the halo marks the repainted tip");
+  // In the flat view too, on each face the tip shows on, and not on the bottom, where it doesn't.
+  const flat = Object.fromEntries(await Promise.all(["Front", "Left", "Right", "Bottom"].map(async (f) => [f, await probe("haloPixels", f)])));
+  check(flat.Front > 0 && flat.Left > 0 && flat.Right > 0 && flat.Bottom === 0, `the flat view halos the tip on its three faces (${JSON.stringify(flat)})`);
+  await page.locator("#edit-status button").first().click(); await settle(); await page.waitForTimeout(1600);
+  const arrow = await probe("haloArrow");
+  check(arrow.behind.length === 0, `Show turns the tip toward the viewer, so no arrow is needed (${JSON.stringify(arrow)})`);
+  const pill = await page.locator("#halo-hide").boundingBox(), tip = await probe("sticker", "U.tip", 1);
+  check(tip && !(tip.x > pill.x && tip.x < pill.x + pill.width && tip.y > pill.y && tip.y < pill.y + pill.height), "the Hide pill is clear of the tip");
+  const paleBefore = await probe("flatPalePixels", "Front");
+  await page.mouse.click(tip.x, tip.y); await settle();
+  check(/^Not valid: One sticker has no color yet/.test(await status()), `a tap with the color it has clears it (${await status()})`);
+  // Its dashed outline shows in the flat view too, on the face it is on.
+  const paleAfter = await probe("flatPalePixels", "Front");
+  check(paleAfter > paleBefore + 20, `the flat view draws the uncolored sticker's dashed outline (${paleBefore} -> ${paleAfter})`);
+  await page.click('[data-paint="G"]'); await page.mouse.click(tip.x, tip.y); await settle();
+  check((await status()).startsWith("Valid") && await page.locator("#edit-done").isEnabled(), "painted back, the colors are valid");
+  await page.click("#edit-cancel"); await settle();
+});
+
+labTest("edit: on the Pyraminx the arrow to a hidden piece runs close around the puzzle, inside the view, straight into its head, at the piece itself", async ({ page, check, probe, settle }) => {
+  // Its circle was the X-Cube's size on every puzzle: on the Pyraminx, which the view fits
+  // closer, it ran out past the view's edge and was hard to find.
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  const colors = ".RBG..Y.RB..YG.B..RYG....BYG..R.YG..GR.B..BYR.....GB..YB.....R.B..Y.R....RG...G..Y..";
+  const debug = { lab: "x-cube debug 1", base: "P2:AJXZ KWQV JKES A", turns: "", cursor: 0, view: [-0.54, 0.585, -0.045, 0.6035], zoom: 1, solving: false, order: "kinds", steps: [],
+    edit: { shape: "P2:AJXZ KWQV JKES A", removed: [], added: [], faces: {}, colors, tool: "G", problems: [], selected: "", hidden: null } };
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(debug)); await settle(); await page.waitForTimeout(800);
+  const arrow = await probe("haloArrow");
+  check(arrow.behind.includes("U.tip") && arrow.opacity > 0, `the tip is behind the puzzle, and the arrow shows (${JSON.stringify(arrow)})`);
+  check(arrow.inside, `the whole arrow is inside the view (${JSON.stringify(arrow)})`);
+  check(arrow.joins !== null && arrow.joins <= 2, `the tube runs straight into the head (${JSON.stringify(arrow)})`);
+  // A center at the back, from an iPad: the tube ran past the head and back into its side.
+  const back = { ...debug, base: "P2:PKSI BZGT RBLI G", view: [-0.25905, -0.76177, -0.55278, -0.21687],
+    edit: { ...debug.edit, shape: "P2:PKSI BZGT RBLI G", colors: ".RBG..Y.RB..GB.Y..GRY....GRB..B.YR..YG.B..GGR.....Y...RY.....G.B..Y.B....RB...R....." } };
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(back)); await settle(); await page.waitForTimeout(800);
+  const center = await probe("haloArrow");
+  check(center.behind.includes("R.axial") && center.inside && center.joins !== null && center.joins <= 2, `to a center at the back too, inside the view and straight into the head (${JSON.stringify(center)})`);
+  // Straight in from outside its middle, the arrow pointed at the tip on top of it.
+  check(center.clear === true, `it points at the center with no other piece in the way, not at its tip (${JSON.stringify(center)})`);
+  await page.click("#edit-cancel"); await settle();
+});
+
 labTest("edit: duplicate placements draw with shading", async ({ page, check, probe, settle }) => {
-  for (const puzzle of [AXIS_CUBE, PYRAMINX]) {
+  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements")) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await settle();
     const draft = placementDraft(State.solved(puzzle));
@@ -5380,7 +5431,7 @@ labTest("color editing: 3x3x3 sticker edits validate, apply and restore", async 
   check(JSON.parse(await probe("debugInfo")).edit.colors === target, "the applied position shows the requested colors");
 }, { url: hostedUrl });
 
-labTest("color editing: 3x3x3 correction hints highlight pieces and Show reveals the circled sticker", async ({ page, check, probe, settle, gesture }) => {
+labTest("color editing: 3x3x3 correction hints highlight the piece to fix and Show reveals the circled sticker", async ({ page, check, probe, settle, gesture }) => {
   await page.selectOption("#puzzle-picker", "cube3");
   await page.click("#edit-start");
   const view = async (name) => {
@@ -5397,7 +5448,9 @@ labTest("color editing: 3x3x3 correction hints highlight pieces and Show reveals
   await view("top");
   await colorSticker("Y", "UF", "U");
   check(/yellow sticker should probably be white/.test(await line()), "the duplicate edges get a correction hint");
-  check((await probe("highlighted")).sort().join() === "DF,UF", "both edges get halos");
+  // Of the two look-alike edges, only recoloring the repainted one leaves a position turns
+  // can reach (the other would leave an edge flipped), so the halo marks it alone.
+  check((await probe("highlighted")).sort().join() === "UF", "the halo marks the edge whose fix turns can reach");
   await colorSticker("W", "UF", "U");
   check(await page.locator("#edit-done").isEnabled(), "the corrected coloring enables Done");
 
@@ -8864,12 +8917,10 @@ labTest("gestures: a swipe on the other side of a cut moves the touched side", a
   await page.click("#undo"); await settle();
   check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undo after a reload restores the entire saved state");
   await probe("restoreDebug", saved); await settle();
-  const draft = JSON.parse(await probe("debugInfo"));
-  draft.edit = {shape: draft.current, placement: {position: draft.current}, spot: null};
-  await probe("restoreDebug", JSON.stringify(draft)); await settle();
-  check(await page.locator("#edit-done").isEnabled(), "the rotated placement is complete");
+  await page.click("#edit-start"); await settle();
+  check(await page.locator("#edit-done").isEnabled(), "the rotated position's colors are valid");
   await page.click("#edit-done"); await settle();
-  check(await page.locator("#hold").textContent() === hold, "finishing a rotated placement keeps the hold");
+  check(await page.locator("#hold").textContent() === hold, "finishing an edit of a rotated position keeps the hold");
   const futureDump = {...JSON.parse(saved), base:initial.base, turns:"U Uv' L", cursor:0, view:initial.view, turnGroups:[[0,2]]};
   await probe("restoreDebug", JSON.stringify(futureDump)); await settle();
   const future = await snapshot(), point = await probe("sticker", "L.axial", 1);

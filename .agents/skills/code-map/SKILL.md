@@ -53,6 +53,9 @@ description: Where each part of the code lives and what it does, module by modul
   from its own file: `edit-xcube.ts` (the outward-color rule and which colors turns can
   reach), `edit-cube3.ts`, `edit-axis.ts` and `edit-pyraminx.ts`. `edit-cube.ts` holds what the
   3x3x3 and the Axis Cube share.
+- `src/core/paint-faces.ts`: the directions a painted sticker can face (the grid's six, or a
+  puzzle's own, as the Pyraminx's four), the sticker a piece turns toward each, and which faces
+  of a spot show; color painting and the Lab's painting use it on every puzzle.
 - `src/core/edit-fit.ts`: the form rules take (`EditorRules`), and the color matching and hints
   that they and the editor use. It never looks up a puzzle's rules, so the rules can import it.
 - `src/core/edit-shape.ts`: the X-Cube shape editor (`draftTap` and the other shape draft functions).

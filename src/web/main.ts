@@ -9,6 +9,7 @@ import { DIRS, axisRotation, cubeAxisIndex, ROT_DIR, ROT_INV, ROTATIONS, dirInde
 import { formatAlg, heldNames, notationHelp, parseAlg, ParseError, turnsLike } from "../core/notation.ts";
 import { offersDoubleTurns, COLORS, COLOR_NAME, CUBE3, PUZZLES, XCUBE, State, applyTurn, blockedReason, turnName, type Color, type PuzzleDef, type Turn, type TurnPadGroup, type PieceLook, applyTurns, invertTurns, landmarkIndexForDirection, rotationAbout, rotationOf, turnTable } from "../core/puzzle.ts";
 import { decodeState, encodeSlots, encodeState, stateCodePuzzle, unreachableReason } from "../core/serialize.ts";
+import { PAINT_FACES, faceToward, paintColor, paintDirIndex, paintDirs } from "../core/paint-faces.ts";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type FaceColors, type Fit, type PlacementDraft } from "../core/edit.ts";
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, PYRAMINX_ALGORITHMS, PYRAMINX_INSERTIONS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
@@ -47,6 +48,11 @@ let P = DEFAULT_PUZZLE;
 const GP = guidePaths(THREE);
 const { attached, guideSolids, oriQuaternion, stickerPaths } = GP;
 const stickerFace = (piece: number, face: number) => GP.stickerFace(P, piece, face);
+/** The sticker index of piece `id`, in pose `ori`, turned toward paint direction d (`paint-faces.ts`), or -1. */
+const stickerToward = (id: number, ori: number, d: number) => {
+  const f = faceToward(P, id, ori, d);
+  return f < 0 ? -1 : P.pieces[id].faces[f].sticker!.index;
+};
 const guideFace = (slot: number, orientation: number, face: ShapeFace) => GP.guideFace(P, slot, orientation, face);
 
 // ------------------------------------------------------------------ model
@@ -1638,12 +1644,7 @@ function resize() {
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
   // are the largest glow reach measured across the puzzles at phone size; the glow
   // differs between polygonal and square stickers. Labels have no reserved band.
-  let radius = P.reach ?? 0;
-  if (!radius) for (const piece of P.pieces) {
-    const home = P.slotPos[piece.home];
-    for (const face of piece.faces) for (const v of face.vertices)
-      radius = Math.max(radius, Math.hypot(home[0] + v[0], home[1] + v[1], home[2] + v[2]));
-  }
+  const radius = puzzleReach(P);
   const halfHeight = h / 2;
   const focal = halfHeight / Math.tan((camera.fov * Math.PI) / 360);
   const halfAngle = Math.atan((Math.min(w, h) / 2 - 20) / focal);
@@ -2630,7 +2631,7 @@ function pickCube(el: HTMLElement, clientX: number, clientY: number): CubeHit | 
     return {
       point: pivot.worldToLocal(h.point.clone()),
       normal: [n.x, n.y, n.z],
-      faceDir: dirIndex(face),
+      faceDir: P.gridFaces ? dirIndex(face) : paintDirIndex(P, [n.x, n.y, n.z]),
       cell: [Math.round(o.position.x), Math.round(o.position.y), Math.round(o.position.z)],
     };
   }
@@ -3055,7 +3056,7 @@ function bindOrbit(el: HTMLElement) {
         if (edit.placement) {
           if (h) selectPlacementSlot(P.slotAt(h.cell));
         } else if (edit.paint === "shape") tapShape(el, e.clientX, e.clientY, h);
-        else if (!shapeFirst(el, e.clientX, e.clientY, h) && h) paintSticker(P.slotAtXYZ(h.cell[0], h.cell[1], h.cell[2]), h.faceDir);
+        else if (!shapeFirst(el, e.clientX, e.clientY, h) && h) paintSticker(P.slotAt(h.cell), h.faceDir);
       } else if (isTap && !lost && (pausedAt !== null || ((anim || queue.length) && !shuffling))) {
         // A tap while turns play pauses them, at once; a tap while paused goes on.
         if (pausedAt !== null) resumePlayback();
@@ -5317,7 +5318,7 @@ function isDebugInfo(text: string): boolean {
           !Array.isArray(d.edit.added) || d.edit.added.length || Object.keys(d.edit.faces ?? {}).length)) ||
           !(colors.includes(d.edit.tool) || (base.puzzle.editableShape && d.edit.tool === "shape")) ||
           typeof d.edit.colors !== "string" ||
-          (base.puzzle.gridFaces && d.edit.colors.length !== base.puzzle.numSlots * 6) ||
+          d.edit.colors.length !== base.puzzle.numSlots * PAINT_FACES ||
           [...d.edit.colors].some((c) => c !== "." && !colors.includes(c))) return false;
     }
     return true;
@@ -6635,7 +6636,8 @@ function bestPlacementView(slots: number[], marks: readonly { slot: number; face
   for (const q of views) {
     const eye = eyeFrom(q);
     const score = faces.reduce((sum, [s, face]) => {
-      const cos = placedFaceView(s, face, eye, 0.2, solids);
+      // As turned toward the viewer as slotSeen asks, so the view Show picks never brings the arrow.
+      const cos = placedFaceView(s, face, eye, 0.4, solids);
       return cos > 0 ? sum + 10 + cos : sum;
     }, 0);
     if (score > highest) (best = q), (highest = score);
@@ -6663,8 +6665,9 @@ function startEdit() {
     : undefined;
   const view = placement ? [] : visibleColors(st);
   const colors = view.map((c) => (c && c !== UNPAINTED ? c : undefined));
-  edit = { placement, shape: st, colors, view, fit: placement ? fitPlacements(placement) : fitColors(st, view), shown: st.clone(), paint: "W", removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
+  edit = { placement, shape: st, colors, view, fit: placement ? fitPlacements(placement) : fitColors(st, view), shown: st.clone(), paint: P.colors[0], removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
   if (placement) applyGlowSettings();
+  else if (solidSpots()) placedFaces = placedFacesIn(edit.shown);
   document.body.classList.add("editing");
   for (const id of ["stack-col", "dock", "tabs", "undo", "puzzle-picker"]) ($(id) as HTMLElement & { inert: boolean }).inert = true;
   renderEdit();
@@ -6708,7 +6711,7 @@ function refitEdit() {
     return;
   }
   const fit = fitColors(edit.shape, edit.view);
-  const blank = [...Array(P.numSlots).keys()].filter((t) => [0, 1, 2, 3, 4, 5].some((d) => edit!.view[t * 6 + d] === UNPAINTED));
+  const blank = [...Array(P.numSlots).keys()].filter((t) => edit!.view.slice(t * PAINT_FACES, (t + 1) * PAINT_FACES).includes(UNPAINTED));
   if (blank.length) {
     const n = edit.view.filter((c) => c === UNPAINTED).length;
     // Until every center is painted, how the centers are arranged isn't known.
@@ -6718,6 +6721,7 @@ function refitEdit() {
     edit.fit = { level: fit.level === "reachable" ? "possible" : fit.level, state: fit.state, problems };
   } else edit.fit = fit;
   edit.shown = edit.fit.state ?? (edit.shown.shapeKey() === edit.shape.shapeKey() ? edit.shown : edit.shape.clone());
+  if (solidSpots()) placedFaces = placedFacesIn(edit.shown);
 }
 
 // The Shape tool changes only what is tapped (draftTap in src/core/edit.ts): an extension
@@ -6824,9 +6828,60 @@ function dashedOutline(round: number) {
 const overlays: any[] = [];
 let outlineMaterial: any = null;
 let flatOutlineMaterial: any = null;
-function placeOverlays(list: [number, number, Color | typeof UNPAINTED][]) {
+/**
+ * A dashed outline just inside a sticker's own outline, for one not painted yet on a puzzle
+ * whose stickers aren't squares (the Pyraminx's triangles): flat dashes in the sticker's
+ * plane, in the square outline's light gray, where the sticker would be.
+ */
+const polygonOutlines: any[] = [];
+let polygonOutlineMaterial: any = null;
+function dashedPolygon(corners: any[], normal: any) {
+  const DASH = 0.13, GAP = 0.09, WIDTH = 0.05;
+  const positions: number[] = [];
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i], b = corners[(i + 1) % corners.length];
+    const length = a.distanceTo(b), along = b.clone().sub(a).normalize();
+    const across = new THREE.Vector3().crossVectors(normal, along).multiplyScalar(WIDTH / 2);
+    for (let t = GAP / 2; t < length - GAP / 2; t += DASH + GAP) {
+      const p = a.clone().addScaledVector(along, t), q = a.clone().addScaledVector(along, Math.min(t + DASH, length - GAP / 2));
+      const quad = [p.clone().sub(across), q.clone().sub(across), q.clone().add(across), p.clone().add(across)];
+      for (const k of [0, 1, 2, 0, 2, 3]) positions.push(quad[k].x, quad[k].y, quad[k].z);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  return geometry;
+}
+function placePolygonOutlines(list: [number, number, Color | typeof UNPAINTED][], drawn: State) {
+  for (const m of polygonOutlines.splice(0)) { m.parent?.remove(m); m.geometry.dispose(); }
+  polygonOutlineMaterial ??= new THREE.MeshBasicMaterial({ color: 0xf2f5f6, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  for (const [t, d, color] of list) {
+    const id = drawn.occ[t];
+    const f = color === UNPAINTED && id >= 0 ? faceToward(P, id, drawn.ori[t], d) : -1;
+    if (f < 0) continue;
+    const { vertices, normal } = P.pieces[id].faces[f];
+    const rotation = ROTATIONS[drawn.ori[t]];
+    const n = new THREE.Vector3(...matVec(rotation, normal));
+    const corners = vertices.map((v) => new THREE.Vector3(...matVec(rotation, v)).add(new THREE.Vector3(...P.slotPos[t])));
+    const middle = corners.reduce((sum, c) => sum.add(c), new THREE.Vector3()).divideScalar(corners.length);
+    for (const c of corners) c.lerp(middle, 0.18).addScaledVector(n, 0.012);
+    const mesh = new THREE.Mesh(dashedPolygon(corners, n), polygonOutlineMaterial);
+    // On the sticker itself, so the flat view's camera facing that face sees it too.
+    mesh.layers.enable(NET_LAYER);
+    mesh.userData.slot = t;
+    polygonOutlines.push(mesh);
+    pivot.add(mesh);
+  }
+}
+function placeOverlays(list: [number, number, Color | typeof UNPAINTED][], drawn?: State) {
   for (const g of overlays) g.parent?.remove(g);
   puzzleReflections.clearOverlays();
+  if (!P.gridFaces) {
+    // Every Pyraminx spot always has its piece, so only the stickers with no color yet are drawn.
+    placePolygonOutlines(drawn ? list : [], drawn ?? app.current);
+    return;
+  }
+  for (const m of polygonOutlines.splice(0)) { m.parent?.remove(m); m.geometry.dispose(); }
   outlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.1), transparent: true, depthWrite: false });
   flatOutlineMaterial ??= new THREE.MeshBasicMaterial({ map: dashedOutline(0.06), transparent: true, depthWrite: false });
   list.forEach(([t, d, color], n) => {
@@ -6998,9 +7053,9 @@ function drawEdit() {
   for (let i = 0; i < edit.view.length; i++) {
     const want = edit.view[i];
     if (want === undefined) continue;
-    const s = Math.floor(i / 6), dir = i % 6;
+    const s = Math.floor(i / PAINT_FACES), dir = i % PAINT_FACES;
     const id = drawn.occ[s];
-    const local = id < 0 ? -1 : ROT_DIR[ROT_INV[drawn.ori[s]] * 6 + dir];
+    const local = id < 0 ? -1 : stickerToward(id, drawn.ori[s], dir);
     // Plastic where the piece drawn has a sticker (a core piece's sticker moved to another
     // bare face): its sticker, tile and glow are hidden.
     if (want === null) {
@@ -7020,7 +7075,7 @@ function drawEdit() {
       continue;
     }
     if (want === UNPAINTED) over.push([s, dir, want]);
-    if (drawn.colorAt(s, dir) === want) continue;
+    if (paintColor(P, id, drawn.ori[s], dir) === want) continue;
     for (const [mesh, mat] of [[stickerMesh3d[id]?.[local], look.sticker], [tileMesh[id]?.[local], look.tile]]) {
       if (!mesh) continue;
       mesh.userData.ownMaterial ??= mesh.material;
@@ -7030,7 +7085,7 @@ function drawEdit() {
     // The sticker's glow shows its color too.
     paintGlowSticker(id, local, look.glow);
   }
-  placeOverlays(over);
+  placeOverlays(over, drawn);
   syncMeshes(drawn);
   placeGhosts();
   const blankAt = new Map<number, any>();
@@ -7044,10 +7099,12 @@ function drawEdit() {
     const id = drawn.occ[slot];
     const group = id < 0 ? blankAt.get(slot) : meshes[id];
     if (!group) return;
-    const local = id < 0 ? dir : ROT_DIR[ROT_INV[drawn.ori[slot]] * 6 + dir];
+    // The face's direction in the piece's own frame, whether or not the piece has a sticker there.
+    const local = new THREE.Vector3(...paintDirs(P)[dir]).normalize();
+    if (id >= 0) local.applyQuaternion(oriQuaternion(drawn.ori[slot]).invert());
     const overlay = overlays[i];
     overlay.updateMatrix();
-    puzzleReflections.overlay(group.userData.reflectionOwner, new THREE.Vector3(...DIRS[local]), overlay.children[0]);
+    puzzleReflections.overlay(group.userData.reflectionOwner, local, overlay.children[0]);
   });
   placeHalos();
 }
@@ -9516,10 +9573,19 @@ function markedGhost(s: number): any {
 }
 const hintGhostAt = (s: number) => !!markedGhost(s);
 
+/**
+ * Whether the editor sees spots as solid pieces (`placedFaces`) rather than as cells of the
+ * grid: when placing pieces, and when painting a puzzle whose stickers don't face the six
+ * grid directions (the Pyraminx).
+ */
+const solidSpots = () => !!edit && (!!edit.placement || !P.gridFaces);
+/** The face (in `placedFaces`) a circled sticker is on: placements name the face, painting the direction it faces. */
+const markFace = (m: { slot: number; face: number }) => edit?.placement || m.face < 0 ? m.face : faceToward(P, edit!.shown.occ[m.slot], edit!.shown.ori[m.slot], m.face);
+
 /** Whether the 3D view shows any face of the piece in slot s now: one turned at all toward the viewer, its middle unblocked. */
 function slotSeen(st: State, s: number): boolean {
   // Turned well toward the viewer, not just glimpsed at the edge.
-  if (edit?.placement) {
+  if (solidSpots()) {
     const eye = eyeFrom(pivot.quaternion);
     return (placedFaces[s] ?? []).some((face) => face.sticker && placedFaceView(s, face, eye, 0.4) > 0);
   }
@@ -9534,7 +9600,7 @@ function slotSeen(st: State, s: number): boolean {
  */
 function haloSlots(): number[] {
   if (!edit?.highlight) return [];
-  if (edit.placement) return edit.highlight;
+  if (solidSpots()) return edit.highlight;
   const e = edit;
   const out = new Set<number>();
   for (const s of e.highlight!) {
@@ -9575,10 +9641,46 @@ let haloStamp = 0;
  * piece is turned well toward the viewer, and back in when one isn't. A tap on it turns
  * the view to them.
  */
-const HALO_ARROW = { radius: 3.65, tube: 0.085, tubeStart: 0.03, head: 0.55, headWidth: 0.26, gap: 0.62, fadeMs: 300, chevrons: 5, chevronMs: 1600 };
+/** Sizes as on the X-Cube, whose reach is `reach`; on another puzzle all scale with its reach, so the arrow looks the same in the view, but for `clear`, the least space between the head's point and the piece it points at. */
+const HALO_ARROW = { reach: 3.28, radius: 3.65, clear: 0.6, tube: 0.085, tubeStart: 0.03, head: 0.55, headWidth: 0.26, gap: 0.62, fadeMs: 300, chevrons: 5, chevronMs: 1600 };
 let haloArrow: any = null;
 let haloArrowKey = "";
 let haloArrowFade = { value: 0, target: 0, t: 0 };
+/**
+ * The middle of the piece drawn in spot s, in the puzzle's frame: its spot, on a puzzle of
+ * cells; a solid piece's own middle, since its spot may lie well outside it (a Pyraminx
+ * tip's is 5.2 from the middle, the whole puzzle 1.84). An empty spot is its spot.
+ */
+/** How far the puzzle reaches from its middle, solved: its farthest corner, or its own `reach`. The view fits a sphere this big. */
+const reaches = new WeakMap<PuzzleDef, number>();
+function puzzleReach(puzzle: PuzzleDef): number {
+  let r = reaches.get(puzzle);
+  if (r === undefined) {
+    r = puzzle.reach ?? 0;
+    if (!r) for (const piece of puzzle.pieces) {
+      const home = puzzle.slotPos[piece.home];
+      for (const face of piece.faces) for (const v of face.vertices)
+        r = Math.max(r, Math.hypot(home[0] + v[0], home[1] + v[1], home[2] + v[2]));
+    }
+    reaches.set(puzzle, r);
+  }
+  return r;
+}
+/** The corners of the piece drawn in spot s, in the puzzle's frame; an empty spot's, a unit box about it. */
+function spotCorners(s: number): any[] {
+  const st = edit?.shown ?? app.current, id = st.occ[s];
+  const at = new THREE.Vector3(...P.slotPos[s]);
+  if (id < 0) return [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].flatMap((y) => [-0.5, 0.5].map((z) => at.clone().add(new THREE.Vector3(x, y, z)))));
+  return P.pieces[id].faces.flatMap((f) => f.vertices).map((v) => at.clone().add(new THREE.Vector3(...matVec(ROTATIONS[st.ori[s]], v))));
+}
+function spotMiddle(s: number): any {
+  const st = edit?.shown ?? app.current, id = st.occ[s];
+  const at = new THREE.Vector3(...P.slotPos[s]);
+  if (id < 0) return at;
+  const corners = P.pieces[id].faces.flatMap((f) => f.vertices);
+  return at.add(new THREE.Vector3(...matVec(ROTATIONS[st.ori[s]], centroid(corners))));
+}
+
 function placeHaloArrow() {
   const hidden = edit && !shapeAnim ? hiddenHalos() : [];
   const now = performance.now();
@@ -9593,7 +9695,7 @@ function placeHaloArrow() {
   const eye = pivot.worldToLocal(camera.position.clone()).normalize();
   // One piece at a time, the one nearest to coming into view: an arrow aimed between
   // several points at none of them. Once it is in view, the arrow goes on to the next.
-  const nearest = [...hidden].sort((a, b) => new THREE.Vector3(...P.slotPos[b]).normalize().dot(eye) - new THREE.Vector3(...P.slotPos[a]).normalize().dot(eye))[0];
+  const nearest = [...hidden].sort((a, b) => spotMiddle(b).normalize().dot(eye) - spotMiddle(a).normalize().dot(eye))[0];
   const aim: number[] = nearest !== undefined ? [nearest] : (haloArrow?.userData.slots ?? []);
   if (!aim.length) return;
   const key = `${aim.join()}|${camera.zoom.toFixed(2)}|${eye.toArray().map((v: number) => v.toFixed(2)).join()}`;
@@ -9608,10 +9710,16 @@ function placeHaloArrow() {
   // The chevrons run toward the head, each fading in at the start and out at the head.
   const { chevrons, curve } = haloArrow.userData;
   const phase = reduceMotionView() ? 0 : (now % HALO_ARROW.chevronMs) / HALO_ARROW.chevronMs;
-  chevrons.forEach((c: any, k: number) => {
-    const u = (k + phase) / chevrons.length;
-    c.position.copy(curve.getPointAt(u));
-    c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangentAt(u));
+  const viewer = pivot.worldToLocal(camera.position.clone());
+  chevrons.forEach((c: any, i: number) => {
+    const u = (i + phase) / chevrons.length;
+    const at = curve.getPointAt(u), toViewer = viewer.clone().sub(at).normalize();
+    // On the tube's surface facing the viewer, pointing along the tube as seen.
+    const along = curve.getTangentAt(u).projectOnPlane(toViewer);
+    if (along.lengthSq() < 1e-8) along.copy(new THREE.Vector3(0, 1, 0).projectOnPlane(toViewer));
+    along.normalize();
+    c.position.copy(at).addScaledVector(toViewer, tubeRadius(u) * haloArrow.userData.k * 1.15);
+    c.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(along, toViewer), along, toViewer));
     c.scale.setScalar(0.6 + 0.6 * u);
     c.material.opacity = shown * Math.min(1, u * 6, (1 - u) * 6);
   });
@@ -9620,28 +9728,77 @@ function placeHaloArrow() {
   haloArrow.userData.screen = haloArrow.userData.pts.filter((_: any, i: number) => i % 3 === 0).map((p: any) => toScreen(el, p));
 }
 
+/**
+ * Where the arrow's head points and from which way: at the pieces' middle, straight in from
+ * outside it, unless another piece is in the way on that line (a Pyraminx center lies
+ * under its tip, and the arrow pointed at the tip); then square to the piece's sticker that
+ * faces the viewer most, at its middle, or the next one that nothing covers. tipAt is how
+ * far from that point along the line the head's point is: as far as on the X-Cube, and
+ * clear of the pieces themselves (a Pyraminx's are big for the view).
+ */
+function haloArrowAim(eye: any, slots: number[], k: number): { center: any; out: any; tipAt: number; clear: boolean } {
+  const middle = new THREE.Vector3();
+  for (const t of slots) middle.add(spotMiddle(t));
+  middle.multiplyScalar(1 / slots.length);
+  const ways: { center: any; out: any }[] = [{ center: middle, out: middle.lengthSq() > 1e-6 ? middle.clone().normalize() : new THREE.Vector3(0, 1, 0) }];
+  const st = edit?.shown ?? app.current;
+  if (slots.length === 1 && st.occ[slots[0]] >= 0) {
+    const s = slots[0], at = new THREE.Vector3(...P.slotPos[s]), turn = ROTATIONS[st.ori[s]];
+    ways.push(...P.pieces[st.occ[s]].faces.filter((f) => f.sticker)
+      .map((f) => ({ center: at.clone().add(new THREE.Vector3(...matVec(turn, centroid(f.vertices)))), out: new THREE.Vector3(...matVec(turn, f.normal)).normalize() }))
+      .sort((a, b) => b.out.dot(eye) - a.out.dot(eye)));
+  }
+  // Each other piece, by its faces' planes in the puzzle's frame: a point is inside it when behind all of them.
+  const others: { n: any; d: number }[][] = [];
+  for (let s = 0; s < P.numSlots; s++) {
+    const id = st.occ[s];
+    if (id < 0 || slots.includes(s)) continue;
+    const at = new THREE.Vector3(...P.slotPos[s]), turn = ROTATIONS[st.ori[s]];
+    others.push(P.pieces[id].faces.map((f) => {
+      const n = new THREE.Vector3(...matVec(turn, f.normal));
+      return { n, d: n.dot(at.clone().add(new THREE.Vector3(...matVec(turn, f.vertices[0])))) };
+    }));
+  }
+  const inside = (p: any) => others.some((planes) => planes.every(({ n, d }) => n.dot(p) < d - 1e-3));
+  const corners = slots.flatMap(spotCorners);
+  const tipFor = ({ center, out }: { center: any; out: any }) =>
+    Math.max(k * (HALO_ARROW.gap + (center.length() > 0 ? 0.25 : 0.5)), Math.max(...corners.map((v) => v.clone().sub(center).dot(out))) + HALO_ARROW.clear);
+  for (const way of ways) {
+    const tipAt = tipFor(way);
+    if (![...Array(24).keys()].some((i) => inside(way.center.clone().addScaledVector(way.out, (tipAt * (i + 1)) / 24)))) return { ...way, tipAt, clear: true };
+  }
+  return { ...ways[0], tipAt: tipFor(ways[0]), clear: false };
+}
+
+/** The arrow tube's radius at u along it (0 at its start, 1 at the head), as on the X-Cube: thin at the start, thickening toward the head. */
+function tubeRadius(u: number): number {
+  return (HALO_ARROW.tubeStart + (HALO_ARROW.tube - HALO_ARROW.tubeStart) * Math.min(1, u * 1.6)) / camera.zoom;
+}
+
 /** Builds the arrow from the side facing the viewer (eye, a unit vector in the puzzle's frame) to the pieces in slots. */
 function buildHaloArrow(eye: any, slots: number[]) {
   if (haloArrow) {
     pivot.remove(haloArrow);
     disposeTree(haloArrow);
   }
-  // Where the head points: at the middle of the pieces, coming straight in from outside.
-  const center = new THREE.Vector3();
-  for (const t of slots) center.add(new THREE.Vector3(...P.slotPos[t]));
-  center.multiplyScalar(1 / slots.length);
-  const out = center.lengthSq() > 1e-6 ? center.clone().normalize() : new THREE.Vector3(0, 1, 0);
-  let tip = center.clone().add(out.clone().multiplyScalar(HALO_ARROW.gap + (center.length() > 0 ? 0.25 : 0.5)));
-  let base = tip.clone().add(out.clone().multiplyScalar(HALO_ARROW.head));
-  const R = HALO_ARROW.radius;
+  const k = puzzleReach(P) / HALO_ARROW.reach;
+  const { center, out, tipAt, clear } = haloArrowAim(eye, slots, k);
+  let tip = center.clone().addScaledVector(out, tipAt);
+  let base = tip.clone().addScaledVector(out, k * HALO_ARROW.head);
+  const R = HALO_ARROW.radius * k;
+  // Straight in along the head's line for its last stretch, so the tube meets the head's base:
+  // from where that line leaves the circle (R), or a head's length past the base.
+  const co = center.dot(out), disc = co * co - center.lengthSq() + R * R;
+  const above = center.clone().addScaledVector(out, Math.max(disc > 0 ? -co + Math.sqrt(disc) : 0, tipAt + 2 * k * HALO_ARROW.head));
   // The run around the puzzle, by angle from the viewer (polar) and around the line of
   // sight (azimuth, 0 toward the target): it starts off to one side and swings round as it
   // goes, so it reads as curving around the puzzle, not as a line straight away from the viewer.
-  let u = out.clone().sub(eye.clone().multiplyScalar(out.dot(eye)));
+  const toward = above.clone().normalize();
+  let u = toward.clone().sub(eye.clone().multiplyScalar(toward.dot(eye)));
   if (u.lengthSq() < 1e-4) u = new THREE.Vector3(0, 1, 0).applyQuaternion(pivot.quaternion.clone().invert()).projectOnPlane(eye);
   u.normalize();
   const w = new THREE.Vector3().crossVectors(eye, u);
-  const total = eye.angleTo(out);
+  const total = eye.angleTo(above);
   const th0 = 0.95, ps0 = -1.2;
   const around = (t: number) => {
     const th = th0 + (total - th0) * t, ps = ps0 * (1 - t) * (1 - t);
@@ -9649,7 +9806,6 @@ function buildHaloArrow(eye: any, slots: number[]) {
   };
   // Around, then in toward the pieces: the last stretch drops from the sphere to the head's base.
   const lead = Array.from({ length: 24 }, (_, i) => around(i / 26));
-  const above = out.clone().multiplyScalar(R);
   const turnIn = above.clone().lerp(base, 0.55);
   // Keep the arrow within the viewport even when zoom crops the puzzle.
   const insideView = (p: any) => {
@@ -9686,7 +9842,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
     const rings = 97, perRing = 13;
     for (let i = 0; i < rings; i++) {
       const c = curve.getPointAt(i / 96);
-      const r = (HALO_ARROW.tubeStart + (HALO_ARROW.tube - HALO_ARROW.tubeStart) * Math.min(1, (i / 96) * 1.6)) / camera.zoom;
+      const r = tubeRadius(i / 96) * k;
       for (let j = 0; j < perRing; j++) {
         const k = i * perRing + j;
         const v = new THREE.Vector3(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c);
@@ -9695,7 +9851,7 @@ function buildHaloArrow(eye: any, slots: number[]) {
     }
     tubeGeo.computeVertexNormals();
   }
-  const headGeo = new THREE.ConeGeometry(HALO_ARROW.headWidth / camera.zoom, Math.max(0.01, tip.distanceTo(base)), 24);
+  const headGeo = new THREE.ConeGeometry(k * HALO_ARROW.headWidth / camera.zoom, Math.max(0.01, tip.distanceTo(base)), 24);
   const placeHead = (m: any) => {
     m.position.copy(base.clone().add(tip).multiplyScalar(0.5));
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(base).normalize());
@@ -9718,18 +9874,20 @@ function buildHaloArrow(eye: any, slots: number[]) {
   placeHead(head2);
   add(tube2, 11);
   add(head2, 11);
-  // Chevrons running along it toward the head.
-  const chevronGeo = new THREE.ConeGeometry(HALO_ARROW.tube * 1.9 / camera.zoom, HALO_ARROW.tube * 2.2 / camera.zoom, 3);
+  // Chevrons running along it toward the head: flat triangles laid on the tube's near side,
+  // turned to the viewer (cones centered on the tube had their points buried in it).
+  const cw = k * HALO_ARROW.tube * 1.9 / camera.zoom, ch = k * HALO_ARROW.tube * 2.2 / camera.zoom;
+  const chevronGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-cw, -ch / 2, 0), new THREE.Vector3(cw, -ch / 2, 0), new THREE.Vector3(0, ch / 2, 0)]);
   const chevrons = Array.from({ length: HALO_ARROW.chevrons }, () => {
-    const m = new THREE.Mesh(chevronGeo, new THREE.MeshBasicMaterial({ color: 0xe2c4ff, transparent: true, depthWrite: false }));
+    const m = new THREE.Mesh(chevronGeo, new THREE.MeshBasicMaterial({ color: 0xe2c4ff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     add(m, 13);
     return m;
   });
   // A fatter, unseen tube along the arrow: what a tap has to hit.
-  const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.42, 8, false), new THREE.MeshBasicMaterial({ visible: false }));
+  const hit = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.42 * k, 8, false), new THREE.MeshBasicMaterial({ visible: false }));
   hit.layers.set(HALO_ARROW_LAYER);
   group.add(hit);
-  group.userData = { mats, casters, hit, slots, curve, chevrons, pts, screen: [], zoom: camera.zoom, start: curve.getPointAt(0.04), mid: curve.getPointAt(0.3) };
+  group.userData = { mats, casters, hit, slots, curve, chevrons, pts, k, tip, base, clear, screen: [], zoom: camera.zoom, start: curve.getPointAt(0.04), mid: curve.getPointAt(0.3) };
   haloArrow = group;
   pivot.add(group);
 }
@@ -9774,7 +9932,7 @@ function showHiddenHalos() {
     if (!left.length) return goToView([shown.x, shown.y, shown.z, shown.w]);
   }
   const st = edit.shown, hidden = hiddenHalos();
-  if (edit.placement) return showPlacementSpots(hidden);
+  if (solidSpots()) return showPlacementSpots(hidden);
   const faces: [number, number][] = [];
   for (const s of hidden) for (let d = 0; d < 6; d++) if (bareFace(st, s, d) && edit.view[s * 6 + d]) faces.push([s, d]);
   if (!faces.length) for (const s of hidden) for (let d = 0; d < 6; d++) if (bareFace(st, s, d)) faces.push([s, d]);
@@ -9790,7 +9948,7 @@ function placeHidePill() {
   if (!edit?.highlight || pill.hidden) return;
   const el = renderer.domElement as HTMLElement;
   const at = (v: any) => toScreen(el, v);
-  const pts = haloSlots().map((t) => at(new THREE.Vector3(...P.slotPos[t])));
+  const pts = haloSlots().map((t) => at(spotMiddle(t)));
   const mid = [0, 1].map((k) => pts.reduce((a, q) => a + q[k], 0) / pts.length);
   const center = at(new THREE.Vector3());
   // How big a piece is on screen, from a step across the view at the puzzle's center.
@@ -9804,8 +9962,17 @@ function placeHidePill() {
   // Clear of the whole puzzle as drawn, out past its edge on the haloed pieces' side: the
   // halo and the arrow mark the pieces, so the pill needn't sit beside them.
   const drawn: [number, number][] = [];
-  for (let s = 0; s < P.numSlots; s++) if (draftFilled(edit, s)) drawn.push(at(new THREE.Vector3(...P.slotPos[s])));
-  const edge = (cx: number, cy: number) => Math.max(...drawn.map(([px, py]) => (px - center[0]) * cx + (py - center[1]) * cy)) + unit * 0.75;
+  // A cell is a unit box about its spot; a solid piece (a Pyraminx's) is measured by its own corners, since its spot may lie well outside it.
+  const solid = solidSpots();
+  for (let s = 0; s < P.numSlots; s++) {
+    if (!draftFilled(edit, s)) continue;
+    if (!solid) drawn.push(at(new THREE.Vector3(...P.slotPos[s])));
+    else for (const v of P.pieces[edit.shown.occ[s]].faces.flatMap((f) => f.vertices))
+      drawn.push(at(new THREE.Vector3(...matVec(ROTATIONS[edit.shown.ori[s]], v)).add(new THREE.Vector3(...P.slotPos[s]))));
+  }
+  const haloPts: [number, number][] = haloSlots().flatMap((t) => !solid ? [at(new THREE.Vector3(...P.slotPos[t]))]
+    : P.pieces[edit!.shown.occ[t]].faces.flatMap((f) => f.vertices).map((v) => at(new THREE.Vector3(...matVec(ROTATIONS[edit!.shown.ori[t]], v)).add(new THREE.Vector3(...P.slotPos[t])))));
+  const edge = (cx: number, cy: number) => Math.max(...drawn.map(([px, py]) => (px - center[0]) * cx + (py - center[1]) * cy)) + unit * (solid ? 0.25 : 0.75);
   // Off the halo's arrow: the first of the ways round (straight out, then turning further each try) that clears it.
   const arrowPts: [number, number][] = haloArrow?.visible && haloArrowFade.value > 0 ? haloArrow.userData.screen : [];
   let x = 0, y = 0;
@@ -9814,7 +9981,9 @@ function placeHidePill() {
     const far = edge(cx, cy) + Math.abs(cx) * hw + Math.abs(cy) * hh;
     x = Math.min(el.clientWidth - hw - 4, Math.max(hw + 4, center[0] + cx * far));
     y = Math.min(el.clientHeight - hh - 4, Math.max(hh + 4, center[1] + cy * far));
-    if (!arrowPts.some(([px, py]) => Math.abs(px - x) < hw + 10 && Math.abs(py - y) < hh + 10)) break;
+    // Kept inside the view, it may be pushed back over the puzzle: then not over a haloed piece either.
+    const over = (pts: [number, number][], pad: number) => pts.some(([px, py]) => Math.abs(px - x) < hw + pad && Math.abs(py - y) < hh + pad);
+    if (!over(arrowPts, 10) && !over(haloPts, 4)) break;
   }
   pill.style.left = `${x}px`;
   pill.style.top = `${y}px`;
@@ -9896,8 +10065,8 @@ function showMarks() {
   edit.marks.forEach((m, i) => {
     const r = markRings[i];
     if (!r?.view.parent) return;
-    if (edit?.placement) {
-      const face = placedFaces[m.slot]?.[m.face];
+    if (solidSpots()) {
+      const face = placedFaces[m.slot]?.[markFace(m)];
       r.view.visible = !!face && placedFaceView(m.slot, face, eyeFrom(pivot.quaternion), 0.2) > 0;
       return;
     }
@@ -9915,7 +10084,7 @@ function showMarks() {
 
 /** Puts halos on the piece in each highlighted slot of the shown state, and removes the rest. */
 function placeHalos() {
-  for (const h of [...halos, ...haloBodies, ...hintGhosts, ...markRings.flatMap((r) => [r.view, ...r.flats])]) h.parent?.remove(h);
+  for (const h of [...halos, ...faceHaloCache.values(), ...haloBodies, ...hintGhosts, ...markRings.flatMap((r) => [r.view, ...r.flats])]) h.parent?.remove(h);
   haloClearer?.parent?.remove(haloClearer);
   haloStamp++;
   const marked = edit?.highlight ? haloSlots() : null;
@@ -9928,8 +10097,8 @@ function placeHalos() {
   });
   edit.marks.forEach((m, i) => {
     const r = (markRings[i] ??= { view: markRing(), flats: [] });
-    if (edit?.placement) {
-      const face = placedFaces[m.slot][m.face];
+    const face = solidSpots() ? placedFaces[m.slot]?.[markFace(m)] : undefined;
+    if (face) {
       const n = new THREE.Vector3(...face.normal);
       const ring = (g: any, layer: number) => {
         g.position.set(...face.center).addScaledVector(n, 0.018);
@@ -9963,7 +10132,8 @@ function placeHalos() {
     }
   });
   showMarks();
-  if (edit.placement) return;
+  // The rest is the flat view's. A solid piece's halo is a glow around each of its faces
+  // there (faceHalos); a cell's, a glow around its box.
   if (!haloClearer) {
     haloClearer = new THREE.Mesh(new THREE.PlaneGeometry(1e-3, 1e-3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true }));
     haloClearer.frustumCulled = false;
@@ -9985,6 +10155,10 @@ function placeHalos() {
     // A piece put in is drawn as a blank until the shape is one the puzzle can have.
     const on = drawnAt(edit.shown, s);
     if (!on) continue;
+    if (solidSpots()) {
+      faceHalos(on, s);
+      continue;
+    }
     if (b === haloBodies.length) {
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.985, 0.985, 0.985), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true }));
       body.renderOrder = 2.95;
@@ -9995,6 +10169,85 @@ function placeHalos() {
     on.add(haloBodies[b++]);
     for (let d = 0; d < 6; d++) if (bareFace(edit.shown, s, d)) add(on, FLAT_HALO_LAYER + d);
   }
+}
+
+/**
+ * The flat-view halo of a solid piece (a Pyraminx's, which no box fits): on each of its faces
+ * with a sticker that a flat-view face looks straight at, a soft purple glow around the
+ * face's outline, as the box halo is around a cell, seen only by that face's camera. It lies
+ * in the face's own plane: each pixel is purple by how near it is to the outline (inside it,
+ * nothing), so it needs no body to hide it. Drawn over everything, after the depth is cleared.
+ */
+const faceHaloCache = new Map<string, any>();
+function faceHalos(on: any, s: number) {
+  const st = edit!.shown, id = st.occ[s];
+  if (id < 0) return;
+  const turn = ROTATIONS[st.ori[s]];
+  const reach = HALO.glow.reach * puzzleReach(P) / HALO_ARROW.reach * 1.6;
+  P.pieces[id].faces.forEach((f, i) => {
+    if (!f.sticker) return;
+    const n = matVec(turn, f.normal);
+    const nc = netCams.find(({ flat }) => dot(flat.normal, n) > 1 - 1e-6);
+    if (!nc) return;
+    const key = `${id}:${i}`;
+    let m = faceHaloCache.get(key);
+    if (!m) {
+      m = faceHaloMesh(f.vertices, f.normal, reach);
+      faceHaloCache.set(key, m);
+    }
+    m.layers.set(nc.layer);
+    on.add(m);
+  });
+}
+
+/** A glow around a convex polygon (vertices counterclockwise from outside), in its plane, reaching `reach` out from its edges. */
+function faceHaloMesh(vertices: readonly Vec3[], normal: Vec3, reach: number): any {
+  const n = new THREE.Vector3(...normal).normalize();
+  const mid = new THREE.Vector3(...centroid(vertices));
+  const u = new THREE.Vector3(...vertices[0]).sub(mid).normalize(), v = new THREE.Vector3().crossVectors(n, u);
+  const flat = vertices.map((p) => { const d = new THREE.Vector3(...p).sub(mid); return new THREE.Vector2(d.dot(u), d.dot(v)); });
+  const lo = new THREE.Vector2(Infinity, Infinity), hi = new THREE.Vector2(-Infinity, -Infinity);
+  for (const q of flat) lo.min(q), hi.max(q);
+  lo.subScalar(reach), hi.addScalar(reach);
+  const corners = [[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]];
+  const at = (x: number, y: number) => mid.clone().addScaledVector(u, x).addScaledVector(v, y).addScaledVector(n, 0.004);
+  const geo = new THREE.BufferGeometry().setFromPoints([0, 1, 2, 0, 2, 3].map((k) => at(corners[k][0], corners[k][1])));
+  geo.setAttribute("inPlane", new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((k) => corners[k]), 2));
+  const edges = flat.map((a, k) => { const b = flat[(k + 1) % flat.length]; return new THREE.Vector4(a.x, a.y, b.x, b.y); });
+  while (edges.length < 8) edges.push(edges[edges.length - 1].clone());
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(HALO.color) }, edges: { value: edges.slice(0, 8) }, count: { value: Math.min(8, flat.length) }, reach: { value: reach }, shape: { value: HALO.glow.shape } },
+    transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    vertexShader: `
+      attribute vec2 inPlane;
+      varying vec2 vFlat;
+      void main() { vFlat = inPlane; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 color;
+      uniform vec4 edges[8];
+      uniform int count;
+      uniform float reach;
+      uniform float shape;
+      varying vec2 vFlat;
+      void main() {
+        float dist = 1e9;
+        bool inside = true;
+        for (int i = 0; i < 8; i++) {
+          if (i >= count) break;
+          vec2 a = edges[i].xy, b = edges[i].zw, e = b - a, w = vFlat - a;
+          if (e.x * w.y - e.y * w.x < 0.0) inside = false;
+          dist = min(dist, length(w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0)));
+        }
+        if (inside) discard;
+        float k = 1.0 - clamp(dist / reach, 0.0, 1.0);
+        if (k <= 0.0) discard;
+        gl_FragColor = vec4(color, pow(k, shape));
+      }`,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.renderOrder = 3;
+  m.frustumCulled = false;
+  return m;
 }
 
 /** How well the 3D view shows face d of slot s now: the cosine toward the camera, or -1 if it faces away, is edge-on or is blocked. */
@@ -10065,7 +10318,7 @@ function showHighlighted() {
 function highlightView(): any {
   if (!edit?.highlight) return null;
   if (tween) (pivot.quaternion.copy(tween.to), (tween = null));
-  if (edit.placement) return bestPlacementView(haloSlots(), edit.marks);
+  if (solidSpots()) return bestPlacementView(haloSlots(), edit.marks.map((m) => ({ slot: m.slot, face: markFace(m) })));
   const st = edit.shown;
   const faces: [number, number][] = [];
   const slots = haloSlots();
@@ -11226,7 +11479,7 @@ function installProbe() {
     ghostBoxes: () => ghosts.filter((g) => g.parent).map((g) => ({ slot: P.slotName(g.userData.slot), dim: g.material === ghostDimMaterial })),
     /** The slots whose drawn piece (or blank) the 3D view outlines now. */
     outlined: () => (edit?.highlight ? haloSlots().filter((s) => drawnAt(edit!.shown, s)).map(P.slotName).sort() : []),
-    facesSeen: (slot: string) => edit?.placement ? Number(slotSeen(edit.shown, slotByName(slot))) : facesSeen(edit?.shown ?? app.current, slotByName(slot)),
+    facesSeen: (slot: string) => solidSpots() ? Number(slotSeen(edit!.shown, slotByName(slot))) : facesSeen(edit?.shown ?? app.current, slotByName(slot)),
     /** Tap coordinates for each visible face of a piece, including plastic faces. */
     placementSpot(slot: string) {
       const s = slotByName(slot);
@@ -11242,6 +11495,15 @@ function installProbe() {
       return null;
     },
     // `hiding` false draws them as if no haloed piece hid the halos behind it, to compare.
+    /** Pixels near white that flat-view face `view` draws (the dashed outline of a sticker with no color yet, on a puzzle without white). */
+    flatPalePixels: (view: string) => {
+      const nc = netCams.find((c) => c.face === view);
+      if (!nc) return null;
+      const img = probeImage(aimNetCam(nc, flatQuaternion()), NET_LAYER, 160, 160, "drawn");
+      let n = 0;
+      for (let i = 0; i < img.length; i += 4) if (img[i + 3] > 0 && img[i] > 200 && img[i + 1] > 200 && img[i + 2] > 200) n++;
+      return n;
+    },
     haloPixels: (view: string, hiding = true) => {
       const nc = netCams.find((c) => c.face === view);
       if (!nc) {
@@ -11270,7 +11532,11 @@ function installProbe() {
         return { x: r.left + x, y: r.top + y };
       };
       const inside = shown && haloArrow.userData.pts.every((p: any) => { const at = scr(p); return at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom; });
-      return { behind: hiddenHalos().map(P.slotName).sort(), opacity: Math.round(haloArrowFade.value * 100) / 100, zoom: shown ? haloArrow.userData.zoom : null, inside, at: shown ? scr(haloArrow.userData.start) : null, mid: shown ? scr(haloArrow.userData.mid) : null };
+      // The angle, in degrees, between the tube's end and the head's line: 0 where it runs straight in.
+      const u = haloArrow?.userData;
+      const joins = shown ? Math.round(u.curve.getTangentAt(1).angleTo(u.tip.clone().sub(u.base)) * 180 / Math.PI) : null;
+      // Whether nothing but the pieces pointed at lies between the head and them.
+      return { joins, clear: shown ? u.clear : null, behind: hiddenHalos().map(P.slotName).sort(), opacity: Math.round(haloArrowFade.value * 100) / 100, zoom: shown ? haloArrow.userData.zoom : null, inside, at: shown ? scr(haloArrow.userData.start) : null, mid: shown ? scr(haloArrow.userData.mid) : null };
     },
     /**
      * Lost?: its phase, the candidates left, the question (its spot) and the answers

@@ -22,7 +22,7 @@ import { EDITOR_RULES } from "./edit-rules.ts";
 import { shapeDraftColors } from "./edit-shape.ts";
 import { ROTATIONS } from "./geometry.ts";
 import { hasColor, pieceStickerColors } from "./piece-faces.ts";
-import { isExposed } from "./analyze.ts";
+import { PAINT_FACES, paintColor, paintExposed } from "./paint-faces.ts";
 import { COLOR_NAME, State, type Color, type PuzzleDef } from "./puzzle.ts";
 
 export { UNPAINTED, draftFilled } from "./edit-common.ts";
@@ -31,11 +31,11 @@ export { EDITOR_RULES } from "./edit-rules.ts";
 
 /** The visible colors of the grid cells for the editor. */
 export function visibleColors(st: State): FaceColors {
-  const out: FaceColors = new Array(st.puzzle.numSlots * 6).fill(undefined);
-  if (!st.puzzle.gridFaces) return out;
+  const out: FaceColors = new Array(st.puzzle.numSlots * PAINT_FACES).fill(undefined);
+  if (EDITOR_RULES.get(st.puzzle)?.tool !== "colors") return out;
   for (let s = 0; s < st.puzzle.numSlots; s++) {
     if (st.occ[s] < 0) continue;
-    for (let d = 0; d < 6; d++) if (isExposed(st, s, d)) out[s * 6 + d] = st.colorAt(s, d);
+    for (let d = 0; d < PAINT_FACES; d++) if (paintExposed(st, s, d)) out[s * PAINT_FACES + d] = paintColor(st.puzzle, st.occ[s], st.ori[s], d);
   }
   return out;
 }
@@ -69,8 +69,9 @@ function noPiece(shape: State, rules: ColorRules, s: number, cs: Color[]): strin
   const dup = cs.find((c, i) => cs.indexOf(c) !== i);
   if (dup) return `No piece has two ${COLOR_NAME[dup]} stickers`;
   const faceColors = puzzle.faceColor;
-  for (let k = 0; k < faceColors.length; k += 2)
-    if (cs.includes(faceColors[k]) && cs.includes(faceColors[k + 1]))
+  // Opposite colors, where a puzzle has them (a Pyraminx has none: every two of its colors meet on an edge).
+  for (let k = 0; k + 1 < faceColors.length; k += 2)
+    if (puzzle.opposites[faceColors[k]] === faceColors[k + 1] && cs.includes(faceColors[k]) && cs.includes(faceColors[k + 1]))
       return `${cap(COLOR_NAME[faceColors[k]])} and ${COLOR_NAME[faceColors[k + 1]]} can never be on the same piece`;
   // Three colors on a corner go around it in a fixed order that no turn can mirror.
   const hasColors = sameKind.some((c) => cs.every((color) => hasColor(c, color)));
@@ -110,16 +111,20 @@ function competing(a: ReturnType<typeof attempt>) {
 export function fitColors(shape: State, colors: FaceColors): Fit {
   const rules = editorRules(shape.puzzle);
   const strict = attempt(shape, colors, rules.pose);
+  // Colors say where pieces are, not how the puzzle is held: the fit keeps the hold
+  // (point down on a Pyraminx), which names its turns and views.
+  if (strict.state) strict.state.over = shape.over;
   const incomplete = unfinished(colors, strict.slots);
   if (strict.state) {
     if (incomplete && rules.needsEveryColor) return { level: "possible", state: null, problems: [] };
     const reach = rules.reachable(shape, colors, { ...strict, state: strict.state });
     if (reach.state) return { level: "reachable", state: reach.state, problems: [] };
-    return { level: "possible", state: strict.state, problems: [reach.problem] };
+    return { level: "possible", state: strict.state, problems: reach.problems ?? [reach.problem] };
   }
 
   const loose = rules.colorRuleFace ? attempt(shape, colors, anyPose) : null;
   const looseState = loose?.state ?? null;
+  if (looseState) looseState.over = shape.over;
   const failed = loose && !looseState ? loose : strict;
   const pose = failed === strict ? rules.pose : anyPose;
   const priority = rules.priorityProblems?.(shape, colors) ?? [];
@@ -137,15 +142,20 @@ function colorProblems(
   pose: PoseRule, looseFit: boolean, incomplete: boolean,
 ): Problem[] {
   const problems: Problem[] = [];
+  // Whether turns can reach a position showing these colors: what a hint's fixes are checked by.
+  const reaches = (tried: FaceColors) => {
+    const fit = attempt(shape, tried, rules.pose);
+    return !!fit.state && !!rules.reachable(shape, tried, { ...fit, state: fit.state }).state;
+  };
   for (const s of failed.slots) {
     if (failed.cand.get(s)!.length) continue;
     const cs = shownColors(colors, s);
     const kind = kindOf(shape, s);
     const text = looseFit ? `No piece has ${listColors(cs)} arranged this way` : noPiece(shape, rules, s, cs);
-    const hint = missingColors(rules, shape, colors, [s]) ?? swapHint(shape, colors, s, rules.pose);
+    const hint = missingColors(rules, shape, colors, [s], 1, reaches) ?? swapHint(shape, colors, s, rules.pose);
     const p = hinted(text, [s], hint, looseFit ? "One of its stickers has the wrong color" : undefined);
     // The halo outlines the whole piece. Show turns to the ring on its one sticker.
-    const face = [0, 1, 2, 3, 4, 5].find((d) => shownSticker(colors[s * 6 + d]));
+    const face = [...Array(PAINT_FACES).keys()].find((d) => shownSticker(colors[s * PAINT_FACES + d]));
     if (cs.length === 1 && oneSticker(shape.puzzle, kind) && face !== undefined) p.marks ??= [{ slot: s, face }];
     problems.push(p);
   }
@@ -158,9 +168,9 @@ function colorProblems(
     const shown = new Set(spots.map((t) => listColors(shownColors(colors, t))));
     const n = cap(numberWord(spots.length)), k = numberWord(g.ids.size);
     const kind = rules.kindNames[kindOf(shape, spots[0])][1];
-    const hint = missingColors(rules, shape, colors, spots, spots.length - g.ids.size);
+    const hint = missingColors(rules, shape, colors, spots, spots.length - g.ids.size, reaches);
     if (looseFit) {
-      const out = new Set(spots.map((t) => colors[t * 6 + rules.colorRuleFace!(t)]));
+      const out = new Set(spots.map((t) => colors[t * PAINT_FACES + rules.colorRuleFace!(t)]));
       const [o] = out;
       const text = out.size === 1 && shownSticker(o) && shown.size === 1
         ? `${n} ${kind} look the same, but the puzzle has only ${k} like that`
@@ -268,7 +278,7 @@ export function fitPlacements(draft: PlacementDraft): Fit {
 /** The colors shown by a draft, including one whose shape is unfinished. */
 export function draftColors(d: Draft, paint: readonly (Color | undefined)[]): FaceColors {
   if (d.shape.puzzle.editableShape) return shapeDraftColors(d, paint);
-  return Array.from({ length: d.shape.puzzle.numSlots * 6 }, (_, i) =>
-    isExposed(d.shape, Math.floor(i / 6), i % 6) ? (paint[i] ?? UNPAINTED) : undefined,
+  return Array.from({ length: d.shape.puzzle.numSlots * PAINT_FACES }, (_, i) =>
+    paintExposed(d.shape, Math.floor(i / PAINT_FACES), i % PAINT_FACES) ? (paint[i] ?? UNPAINTED) : undefined,
   );
 }
