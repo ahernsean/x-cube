@@ -1831,7 +1831,7 @@ function updateCompass() {
         el.setAttribute("aria-label", look + center);
       }
     }
-    const dir = new THREE.Vector3(...item.direction).applyQuaternion(pivot.quaternion); // world
+    const dir = new THREE.Vector3(...item.direction).normalize().applyQuaternion(pivot.quaternion); // world
     const [tx, ty] = toScreenXY(dir.clone().multiplyScalar(3));
     let dx = tx - ox, dy = ty - oy;
     const len = Math.hypot(dx, dy);
