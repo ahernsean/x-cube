@@ -30,7 +30,7 @@ import { FrameRate, frameRateLines } from "./frame-rate.ts";
 import { frameGaps, spread, type PuzzleAudit, type TimingAudit } from "./timing-audit.ts";
 import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts";
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
-import { axisQuat, type ViewOrientation as Quat } from "../core/views.ts";
+import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
@@ -196,7 +196,7 @@ function prepareVolumePieces() {
 
 // The camera stays put; turning the view rotates the puzzle (pivot) instead.
 function presetQuaternions() {
-  return [P.views.home, ...P.views.buttons.map((view) => view.orientation)].map((q) => new THREE.Quaternion(...heldView(q)));
+  return [heldView(P.views.home), ...P.views.buttons.map(buttonView)].map((q) => new THREE.Quaternion(...q));
 }
 
 /**
@@ -208,6 +208,14 @@ let shownOver = false;
 function overQuaternion(puzzle: PuzzleDef) {
   const move = puzzle.moves.find((m) => m.turnsOver);
   return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...(move?.axis ?? [0, 1, 0])), move ? Math.PI : 0);
+}
+/**
+ * A view button's view the way the puzzle is held now: turned over, straight at the same face
+ * (the one its held label names) with that hold's up on screen, where the puzzle gives one.
+ */
+function buttonView(view: ViewButton): Quat {
+  // overOrientation already turns the model's own face to the viewer, so it isn't turned over again.
+  return shownOver && view.overOrientation ? view.overOrientation : heldView(view.orientation);
 }
 /** A view as seen the way the puzzle is held now. */
 function heldView(q: Quat): Quat {
@@ -256,7 +264,7 @@ function renderHeldNames() {
 
 function lookAtFace(direction: Vec3) {
   const view = P.views.buttons.find(({ face }) => face && dot(face, direction) > 1 - 1e-6);
-  if (view) goToView(heldView(view.orientation));
+  if (view) goToView(buttonView(view));
 }
 
 /** The view turning: to `to`, or, with `spin`, that many radians about the screen's vertical axis and back where it began. */
@@ -5673,17 +5681,17 @@ function buildMoveButtons() {
 }
 
 function buildViewButtons() {
-  const makeButton = (id: string, label: string, orientation: Quat) => {
+  const makeButton = (id: string, label: string, view: () => Quat) => {
     const button = document.createElement("button");
     button.className = "btn small";
     button.dataset.view = id;
     button.textContent = label;
-    button.addEventListener("click", () => goToView(heldView(orientation)));
+    button.addEventListener("click", () => goToView(view()));
     return button;
   };
   $("views").replaceChildren(
-    makeButton("home", "Home", P.views.home),
-    ...P.views.buttons.map(({ id, label, orientation }) => makeButton(id, label, orientation)),
+    makeButton("home", "Home", () => heldView(P.views.home)),
+    ...P.views.buttons.map((view) => makeButton(view.id, view.label, () => buttonView(view))),
   );
 }
 
