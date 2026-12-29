@@ -450,3 +450,16 @@ export function buildTetrahedronRanking(puzzle: Grid & Pick<PuzzleDef, "symmetri
   }
   return {positions, rank, unrank};
 }
+
+/** A ranking for a puzzle that can be turned over (State.over): twice the positions, the lowest digit saying which way up. */
+export function withTurnedOver(ranking: PositionRanking): PositionRanking {
+  return {
+    positions: ranking.positions * 2n,
+    rank: (st) => ranking.rank(st) * 2n + (st.over ? 1n : 0n),
+    unrank(index, st) {
+      if (index < 0n || index >= ranking.positions * 2n) throw new RangeError("position index out of range");
+      ranking.unrank(index / 2n, st);
+      st.over = index % 2n === 1n;
+    },
+  };
+}

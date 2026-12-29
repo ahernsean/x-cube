@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { DIRS, type Vec3 } from "../src/core/geometry.ts";
-import { AXIS_CUBE, CUBE3, PUZZLES, XCUBE, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PUZZLES, PYRAMINX, XCUBE, State, applyTurns, type PuzzleDef } from "../src/core/puzzle.ts";
 import { axisQuat } from "../src/core/views.ts";
 import { decodeState } from "../src/core/serialize.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { planLessons, readSolveAnswers, solveContext, type SolveStep } from "../src/core/solve.ts";
-import { guidePaths, type StickerPath } from "../src/web/guide-paths.ts";
+import { STEM_PER_SIZE, guidePaths, pieceSize, type StickerPath } from "../src/web/guide-paths.ts";
 
 // The step guide's routes, checked without a browser: the curves the Lab draws for a step
 // (stickerPaths), from the same steps the Lab's plan gives (planLessons). The browser tests
@@ -212,4 +212,16 @@ test("guide paths: single-turn axes use the puzzle's exact move axes", () => {
     }
   }
   assert.ok(checked > 0, "the guide exposes single-turn spins");
+});
+
+test("guide paths: a disc's stem is as long as its piece is big, so a Pyraminx tip's is short", () => {
+  assert.ok(CUBE3.pieces.every((piece) => Math.abs(pieceSize(piece.faces) - 1) < 1e-9), "a 3x3x3 piece is one piece length");
+  const st = State.solved(PYRAMINX);
+  applyTurns(st, parseAlg("l", PYRAMINX));
+  const step = planLessons(st).next().value!;
+  assert.equal(step.alg, "l'");
+  const tip = stickerPaths(st, step).find((p) => p.twist)!;
+  const stem = tip.curve.getPoint(0).distanceTo(tip.curve.getPoint(1));
+  assert.ok(Math.abs(stem - STEM_PER_SIZE * pieceSize(PYRAMINX.pieces[st.occ[tip.from]].faces)) < 1e-9);
+  assert.ok(stem < 0.5, `a tip's stem is about half a piece length (${stem.toFixed(2)})`);
 });

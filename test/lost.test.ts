@@ -156,7 +156,7 @@ test("lost: the candidates are the right result and every single slip, each look
 });
 
 test("lost: from the centers and a few stickers the interview finds the slip, and its way back returns to the start", () => {
-  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p) && METHODS.get(p)?.supportsLost !== false)) {
     const rnd = random(31);
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 3; k++) {
@@ -202,7 +202,7 @@ test("lost: from the centers and a few stickers the interview finds the slip, an
 });
 
 test("lost: a slip several turns back, in an earlier step, is found from the whole solve so far", () => {
-  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p) && METHODS.get(p)?.supportsLost !== false)) {
     const rnd = random(7);
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 4; k++) {
@@ -248,7 +248,7 @@ test("lost: a turn made on the wrong face is a candidate", () => {
 });
 
 test("lost: a last turn misremembered by up to two turns either way is still found", () => {
-  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p) && METHODS.get(p)?.supportsLost !== false)) {
     const rnd = random(11);
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 4; k++) {
@@ -302,7 +302,7 @@ test("lost: a candidate's turns and its way back hold only turns the puzzle take
 });
 
 test("lost: two stacked mistakes in a step's turns are found from a few answers", () => {
-  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p) && METHODS.get(p)?.supportsLost !== false)) {
     const rnd = random(3);
     let interviews = 0, total = 0, most = 0;
     for (const scramble of [
@@ -364,7 +364,7 @@ test("lost: two stacked mistakes are found wherever the person stopped, when the
 test("lost: knowing the puzzle exactly, two slips are found wherever the person stopped, however they hold it", () => {
   // Codex's example for Continue search: made as R B' L' F' U2 R' D, two slips seven turns
   // apart, and stopped there; then held turned a quarter about the vertical.
-  for (const puzzle of PUZZLES.filter(p => METHODS.has(p))) {
+  for (const puzzle of PUZZLES.filter(p => METHODS.has(p) && METHODS.get(p)?.supportsLost !== false)) {
     const start = State.solved(puzzle);
     const turns = parseAlg("R' B' L' F' U2 R' D' U'", puzzle);
     const target = State.solved(puzzle);

@@ -21,10 +21,11 @@ test("pyraminx: the tetrahedron has twelve symmetries and thirty-six stickers", 
   for (const color of P.colors) assert.equal(P.pieces.flatMap(p => p.faces).filter(f => f.sticker?.color === color).length, 9);
 });
 
-test("pyraminx: each turn has order three and tips turn alone", () => {
+test("pyraminx: each turn but z2 has order three and tips turn alone", () => {
   for (const [def, move] of P.moves.entries()) {
     const st = State.solved(P), before = st.clone();
-    for (let i=0;i<3;i++) assert.ok(applyTurn(st,{def,amount:1}));
+    assert.equal(move.order, move.turnsOver ? 2 : 3, move.name);
+    for (let i=0;i<move.order;i++) assert.ok(applyTurn(st,{def,amount:1}));
     assert.ok(st.equals(before), move.name);
     if (move.kind === "outer") assert.deepEqual(move.slots.map(s => P.pieces[s].kind), ["tip"]);
   }
@@ -50,7 +51,7 @@ test("pyraminx: landmarks stay fixed through axial twists", () => {
 });
 
 test("pyraminx: state indexes and codes round trip sampled positions", () => {
-  const ranking = P.stateCode.ranking; assert.equal(ranking.positions, 906992640n);
+  const ranking = P.stateCode.ranking; assert.equal(ranking.positions, 2n * 906992640n);
   for (let i=0n;i<1000n;i++) {
     const index: bigint = i * 906997n % ranking.positions, st = new State(P);
     ranking.unrank(index,st); assert.equal(ranking.rank(st), index);
@@ -60,7 +61,7 @@ test("pyraminx: state indexes and codes round trip sampled positions", () => {
   let seed = 19;
   for (let i = 0; i < 300; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const def = seed % P.moves.length, amount = 1 + ((seed >>> 16) % 2);
+    const def = seed % P.moves.length, amount = 1 + ((seed >>> 16) % (P.moves[def].order - 1));
     assert.ok(applyTurn(mixed, {def, amount}));
     const code = encodeState(mixed);
     assert.match(code, /^P2:/, `turn ${i} remains reachable`);
@@ -176,4 +177,28 @@ test("pyraminx: the solid uses the same model scale as the cube puzzles", () => 
 test("pyraminx: no turn it offers has a double turn, unlike the cubes'", () => {
   assert.equal(offersDoubleTurns(P), false);
   for (const cube of [XCUBE, CUBE3, AXIS_CUBE]) assert.equal(offersDoubleTurns(cube), true, cube.name);
+});
+
+test("pyraminx: z2 turns the puzzle over without moving a piece, and turns are named as held", () => {
+  const st = State.solved(P);
+  assert.ok(applyTurns(st, parseAlg("z2", P)).ok);
+  assert.ok(st.over);
+  assert.ok(State.solved(P).occ.every((id, s) => st.occ[s] === id && st.ori[s] === 0));
+  const name = (n: string) => P.moveByName.get(n)!;
+  // Point down, the bottom point is D and the front face's top points swap sides.
+  assert.deepEqual(parseAlg("z2 D L R B d Dv", P).map((t) => P.moves[t.def].name), ["z2", "U", "R", "L", "B", "u", "Uv"]);
+  assert.deepEqual(parseAlg("D'", P, true), [{ def: name("U"), amount: 2 }]);
+  assert.throws(() => parseAlg("D", P), /only when held point down/);
+  assert.throws(() => parseAlg("z2 U", P), /only when held point up/);
+  assert.equal(formatAlg(parseAlg("R z2 D L' z2 U", P), P), "R z2 D L' z2 U");
+  assert.equal(formatAlg(parseAlg("D L'", P, true), P, true), "D L'");
+  assert.equal(formatAlg(parseAlg("D L'", P, true), P), "U R'");
+  // The hold is part of the position: codes keep it, and z2 again turns it back.
+  applyTurns(st, parseAlg("D L", P, true));
+  assert.ok(decodeState(encodeState(st)).equals(st));
+  assert.ok(decodeState(encodeSlots(st)).equals(st));
+  const back = st.clone();
+  assert.ok(applyTurns(back, parseAlg("z2", P)).ok);
+  assert.ok(!back.over && !back.equals(st));
+  assert.notEqual(encodeState(back), encodeState(st));
 });

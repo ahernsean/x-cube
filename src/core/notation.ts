@@ -35,7 +35,40 @@ function namesByLength(puzzle: PuzzleDef): string[] {
   return names;
 }
 
-export function parseAlg(src: string, puzzle: PuzzleDef): Turn[] {
+/**
+ * Read turns written from a hold: held turned over when `over` (PuzzleDef.turnedOver).
+ * Each name is read as the turn it names where the puzzle is held when that turn is made,
+ * so after z2 the names are the turned-over ones; groups are expanded first, as written.
+ */
+export function parseAlg(src: string, puzzle: PuzzleDef, over = false): Turn[] {
+  if (!puzzle.turnedOver) return parseNames(src, puzzle);
+  const labels = labelPuzzle(puzzle);
+  let held = over;
+  return parseNames(src, labels).map(({ def, amount }, at) => {
+    const name = labels.moves[def].name;
+    const real = held ? puzzle.turnedOver!.names.indexOf(name) : puzzle.moveByName.get(name) ?? -1;
+    if (real < 0) throw new ParseError(`${name} is a turn only when held ${held ? "point up" : "point down"} (turn ${at + 1})`, 0);
+    if (puzzle.moves[real].turnsOver && amount % 2) held = !held;
+    return { def: real, amount };
+  });
+}
+
+/** Every name a turned-over puzzle uses in either hold, as moves to parse groups with. */
+const LABELS = new WeakMap<PuzzleDef, PuzzleDef>();
+function labelPuzzle(puzzle: PuzzleDef): PuzzleDef {
+  let labels = LABELS.get(puzzle);
+  if (!labels) {
+    const moves = [...puzzle.moves];
+    puzzle.turnedOver!.names.forEach((name, def) => {
+      if (!puzzle.moveByName.has(name) && !moves.some((m) => m.name === name)) moves.push({ ...puzzle.moves[def], name });
+    });
+    labels = { ...puzzle, moves, moveByName: new Map(moves.map((m, i) => [m.name, i])) };
+    LABELS.set(puzzle, labels);
+  }
+  return labels;
+}
+
+function parseNames(src: string, puzzle: PuzzleDef): Turn[] {
   let i = 0;
   const peek = () => src[i];
   const skipWs = (allowSeparators: boolean) => {
@@ -137,8 +170,18 @@ export function parseAlg(src: string, puzzle: PuzzleDef): Turn[] {
   return result;
 }
 
-export function formatAlg(turns: readonly Turn[], puzzle: PuzzleDef): string {
-  return turns.map((t) => turnName(t, puzzle)).join(" ");
+/** Each turn's name where the puzzle is held when it is made, from held turned over when `over`. */
+export function heldNames(turns: readonly Turn[], puzzle: PuzzleDef, over = false): string[] {
+  let held = over;
+  return turns.map((t) => {
+    const name = turnName(t, puzzle, held);
+    if (puzzle.moves[t.def].turnsOver && t.amount % 2) held = !held;
+    return name;
+  });
+}
+
+export function formatAlg(turns: readonly Turn[], puzzle: PuzzleDef, over = false): string {
+  return heldNames(turns, puzzle, over).join(" ");
 }
 
 /**
@@ -146,8 +189,8 @@ export function formatAlg(turns: readonly Turn[], puzzle: PuzzleDef): string {
  * person memorizes them: "R U' (R U)2 R U' R' U' R2". The run saving the most turns is
  * grouped first (the earliest on a tie), then the turns before and after it the same way.
  */
-export function formatGrouped(turns: readonly Turn[], puzzle: PuzzleDef): string {
-  const names = turns.map((t) => turnName(t, puzzle));
+export function formatGrouped(turns: readonly Turn[], puzzle: PuzzleDef, over = false): string {
+  const names = heldNames(turns, puzzle, over);
   const write = (from: number, to: number): string[] => {
     let best: { at: number; size: number; count: number } | null = null;
     for (let at = from; at < to; at++) {

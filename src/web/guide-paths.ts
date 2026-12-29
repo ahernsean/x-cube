@@ -87,6 +87,28 @@ export interface GuideFace {
  * the piece's outer face); on a circle the piece rises this much more than its path. */
 export const GUIDE_PATHS = { circleLift: 0.4, arrowDepth: 0.2 };
 
+/** A turn-in-place disc's stem, in multiples of its piece's size: 0.9 piece lengths for a 3x3x3's pieces. */
+export const STEM_PER_SIZE = 0.9;
+
+/**
+ * A piece's size: the edge of a cube of the same volume (1 for a 3x3x3's pieces, about 0.49 for a
+ * Pyraminx tip). Its faces are a closed solid, so the volume is the sum of the cones from any
+ * point to its faces; a face's winding doesn't matter, as each cone is taken positive.
+ */
+export function pieceSize(faces: readonly ShapeFace[]): number {
+  const all = faces.flatMap(({ vertices }) => vertices);
+  const middle = all.reduce((sum, v) => [sum[0] + v[0] / all.length, sum[1] + v[1] / all.length, sum[2] + v[2] / all.length], [0, 0, 0]);
+  let volume = 0;
+  for (const { vertices } of faces) {
+    const [a, ...rest] = vertices.map((v) => subtract(v, middle as Vec3));
+    for (let i = 0; i + 1 < rest.length; i++) {
+      const b = rest[i], c = rest[i + 1];
+      volume += Math.abs(a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    }
+  }
+  return Math.cbrt(volume);
+}
+
 /** The path functions, made with three.js's math: the page's copy, or the package in the tests. */
 export function guidePaths(THREE: typeof Three) {
   /** Face normals whose direction points toward the fixed camera in Home. */
@@ -517,7 +539,8 @@ export function guidePaths(THREE: typeof Three) {
     // The piece's farthest point along that axis (a box's outermost corner or edge).
     const reach = Math.max(...c.faces.flatMap(({ vertices }) => vertices.map((v) => dot(matVec(ROTATIONS[st.ori[s]], v), axis.toArray() as Vec3))));
     const tip = new THREE.Vector3(...pos).addScaledVector(axis, reach);
-    const STEM = 0.9;
+    // Out by the piece's own size, so a small piece (a Pyraminx tip) keeps its disc close.
+    const STEM = STEM_PER_SIZE * pieceSize(c.faces);
     const curve = new THREE.LineCurve3(tip, tip.clone().addScaledVector(axis, STEM));
     return { from: s, startFace, to: s, endFace, face: d, color: surface?.sticker?.color ?? null, lands, dashed, piece: c.id, fromOri: st.ori[s], toOri: ori, unit: unit.length ? unit : undefined, twist: { axis: axis.toArray() as Vec3, angle }, curve, hits: 0, out: Math.max(0, tip.length() + STEM - 3.1), turning: 0, bend: 0 };
   }

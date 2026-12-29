@@ -10,6 +10,11 @@ export interface ViewButton {
   orientation: ViewOrientation;
   /** Unit face direction for which this preset also serves as a look-at view. */
   face?: Vec3;
+  /**
+   * The view of the same face while the puzzle is held turned over (`PuzzleDef.turnedOver`):
+   * still straight at that face, with what is up in that hold up on screen.
+   */
+  overOrientation?: ViewOrientation;
 }
 
 export interface PuzzleViews {
@@ -65,8 +70,12 @@ function faceView(face: Vec3, up: Vec3): ViewOrientation {
 export function tetrahedronViews(faces: readonly Vec3[], vertex: Vec3): PuzzleViews {
   const toward: Vec3 = [0, 1, 2].map(i => faces[1][i] + 0.55 * faces[3][i]) as unknown as Vec3;
   const home = faceView(toward, vertex);
+  // Turned over, point down, the bottom face is on top: it is seen from above with the front
+  // face toward you (back up on screen), and the sides with it up.
+  const back = faces[1].map((x) => -x) as unknown as Vec3;
   return { home, faceDirs: faces, buttons: faces.map((face, i) => ({
     id: ["bottom", "front", "right", "left"][i], label: ["Bottom", "Front", "Right", "Left"][i], face,
     orientation: faceView(face, i === 0 ? faces[1] : vertex),
+    overOrientation: faceView(face, i === 0 ? back : faces[0]),
   })) };
 }

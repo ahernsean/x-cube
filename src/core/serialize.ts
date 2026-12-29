@@ -43,10 +43,15 @@ export function encodeSlots(st: State): string {
     const id = st.occ[s];
     out += id < 0 ? ".." : ID_ALPHABET[id] + ORI_ALPHABET[st.ori[s]];
   }
-  return out;
+  return out + (st.over ? TURNED_OVER : "");
 }
 
+/** Ends a slot-by-slot code for a puzzle turned over (State.over). */
+const TURNED_OVER = "*";
+
 function decodeSlots(body: string, puzzle: PuzzleDef): State {
+  const over = !!puzzle.turnedOver && body.endsWith(TURNED_OVER);
+  if (over) body = body.slice(0, -TURNED_OVER.length);
   const slots = puzzle.stateCode.slots;
   const format = slots.prefix.slice(0, -1);
   if (slots.legacyCrc32) body = readLegacyC1Checksum(body);
@@ -71,6 +76,7 @@ function decodeSlots(body: string, puzzle: PuzzleDef): State {
     st.ori[s] = o;
   }
   if (seen.size !== puzzle.numPieces) throw new Error(`state has ${seen.size} pieces, expected ${puzzle.numPieces}`);
+  st.over = over;
   return st;
 }
 

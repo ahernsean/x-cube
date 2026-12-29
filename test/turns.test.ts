@@ -17,6 +17,13 @@ test("turns: all puzzle tables match their axis and order, invert and round-trip
   for (const puzzle of PUZZLES) for (const [def, move] of puzzle.moves.entries()) {
     for (let amount = 1; amount < move.order; amount++) {
       const turn = { def, amount }, table = turnTable(puzzle, turn), matrix = ROTATIONS[table.rot];
+      // A turn-over move (the Pyraminx's z2) moves no slot: it turns the position over instead.
+      if (move.turnsOver) {
+        const st = State.solved(puzzle);
+        assert.ok(table.from.length === 0 && applyTurn(st, turn) && st.over, `${puzzle.id} ${move.name} turns over`);
+        assert.deepEqual(parseAlg(turnName(turn, puzzle), puzzle), [turn]);
+        continue;
+      }
       for (const [i, basis] of ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3[]).entries()) {
         const expected = rotated(basis, move.axis, move.ccw * amount * 2 * Math.PI / move.order);
         expected.forEach((value, row) => assert.ok(Math.abs(matrix[row * 3 + i] - value) < 1e-8, `${puzzle.id} ${move.name} ${amount}`));

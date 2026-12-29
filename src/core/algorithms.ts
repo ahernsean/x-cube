@@ -4,8 +4,9 @@
 // that each one, from its position, gives the stated result.
 
 import { parseAlg } from "./notation.ts";
-import { AXIS_CUBE, CUBE3, XCUBE, State, applyTurns, invertTurns } from "./puzzle.ts";
+import { AXIS_CUBE, CUBE3, PYRAMINX, XCUBE, State, applyTurns, invertTurns } from "./puzzle.ts";
 import { decodeState } from "./serialize.ts";
+import type { PuzzleDef } from "./puzzle.ts";
 
 export interface KnownAlgorithm {
   id: string;
@@ -107,7 +108,7 @@ export const KNOWN_ALGORITHMS: readonly KnownAlgorithm[] = [
 ];
 
 
-function practiceAlgorithm(puzzle: typeof CUBE3, id: string, name: string, situation: string, alg: string): KnownAlgorithm {
+function practiceAlgorithm(puzzle: PuzzleDef, id: string, name: string, situation: string, alg: string): KnownAlgorithm {
   return {
     id: `${puzzle.id}-${id}`, name, situation, alg, result: "solved",
     start: () => {
@@ -117,6 +118,21 @@ function practiceAlgorithm(puzzle: typeof CUBE3, id: string, name: string, situa
     },
   };
 }
+
+const pyraminxAlgorithm = practiceAlgorithm.bind(null, PYRAMINX);
+
+/** First-layer insertions with the yellow face on the bottom. */
+export const PYRAMINX_INSERTIONS = [
+  pyraminxAlgorithm("insert-left", "First-layer insertion", "With yellow on the bottom, bring the edge at UR into BL while cycling the other two edges at UL and UR.", "L U L' U'"),
+  pyraminxAlgorithm("insert-right", "First-layer insertion, mirrored", "With yellow on the bottom, bring the edge at UL into BR while cycling the other two edges at UL and UR.", "R' U' R U"),
+];
+
+/** Last-layer practice cases with the yellow face on the bottom. */
+export const PYRAMINX_ALGORITHMS = [
+  pyraminxAlgorithm("edge-cycle", "Clockwise last-edge cycle", "With the yellow face solved on the bottom, cycle the three edges clockwise looking at the top vertex.", "L U R U' R' L'"),
+  pyraminxAlgorithm("edge-cycle-inverse", "Counterclockwise last-edge cycle", "With the yellow face solved on the bottom, cycle the three edges counterclockwise looking at the top vertex.", "L R U R' U' L'"),
+  pyraminxAlgorithm("edge-flip", "Turn two last edges", "With the yellow face solved on the bottom, turn the top-left and top-right edges in place.", "U L U' R U' R' U L'"),
+];
 
 const cube3Algorithm = practiceAlgorithm.bind(null, CUBE3);
 

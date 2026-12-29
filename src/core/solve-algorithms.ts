@@ -37,6 +37,14 @@ export function taughtAlgorithms(motion: SolveMotion) {
     });
   }
 
+  /** Equivalent forms under the puzzle's own symmetries. Each form stays intact. */
+  function symmetric(algorithm: string, name: string, rotations: readonly number[]): SolveAction[] {
+    const original = parseAlg(algorithm, puzzle);
+    const forms = rotations.map((rotation) => rotate(original, rotation));
+    const taught = new Set(forms.map((turns) => formatAlg(turns, puzzle)));
+    return forms.map((turns) => ({ turns, name, taught }));
+  }
+
   /** Find the vertical rotation that presents this algorithm as taught, if there is one. */
   function taughtGrip(action: Extract<SolveAction, { name: string }>, rotation: number): number {
     return upright.findIndex((grip) => {
@@ -87,7 +95,7 @@ export function taughtAlgorithms(motion: SolveMotion) {
     return out;
   }
 
-  return { variants, price, lessons };
+  return { variants, symmetric, price, lessons };
 }
 
 /** An algorithm and its inverse, keeping the commutator's parts as taught. */

@@ -6,7 +6,7 @@ import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
-import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, type PositionRanking } from "./state-index.ts";
+import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, withTurnedOver, type PositionRanking } from "./state-index.ts";
 import { TWIST_COLORS, twistPiece, twistShapeTest, type CurvedPiece } from "./twist-cube.ts";
 import { CUBE_VIEWS, tetrahedronViews, type PuzzleViews } from "./views.ts";
 
@@ -125,6 +125,13 @@ export interface MoveDef {
   needsFull?: string;
   /** Accepted when typed or pasted, but never offered: no turn button, help line, shuffle or solver step uses it (the 3x3x3's wide turns). */
   typedOnly?: boolean;
+  /**
+   * A half turn of the whole puzzle that no slot symmetry makes, because the solid doesn't
+   * fill the same space afterward (the Pyraminx turned point down). It moves no piece:
+   * it turns State.over, the Lab turns the view, and the turns are named as held then
+   * (PuzzleDef.turnedOver).
+   */
+  turnsOver?: boolean;
 }
 
 /** How one move is written in a puzzle's spec: its layer is the slots whose coordinate on `axis` passes `layer`. */
@@ -148,6 +155,7 @@ export interface MoveSpec {
   notationOrder?: number;
   needsFull?: string;
   typedOnly?: boolean;
+  turnsOver?: boolean;
 }
 
 /** One place a piece can be, as a puzzle's spec lists it. */
@@ -300,6 +308,16 @@ export interface PuzzleGrip {
   tumbleUp?: Vec3;
 }
 
+/** A puzzle held turned over: the same turns, named for where they are then. */
+export interface TurnedOver {
+  /** Each move's name when held turned over, by move index. */
+  names: readonly string[];
+  /** The Hold line's directions when held turned over. */
+  grip: PuzzleGrip;
+  /** View button labels by view id, where turning over changes them. */
+  viewLabels: Readonly<Record<string, string>>;
+}
+
 export interface PuzzleDef<K extends string = string> {
   id: string;
   name: string;
@@ -325,6 +343,8 @@ export interface PuzzleDef<K extends string = string> {
   landmarkDirs: readonly Vec3[];
   /** Hold labels, with the first two directions used for Lost?'s questions. */
   grips: readonly PuzzleGrip[];
+  /** How the puzzle is named and held once a turnsOver move has turned it over (State.over). */
+  turnedOver?: TurnedOver;
   /** Look up the landmark at an index into landmarkDirs. */
   landmark(st: State, landmarkIndex: number): ReturnType<typeof centerOnAxis>;
   slotPos: readonly Vec3[];
@@ -441,11 +461,12 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
     if (!Number.isInteger(m.order) || m.order < 2 || !m.axis.every(Number.isFinite) || Math.abs(Math.hypot(...m.axis) - 1) > 1e-9) throw new Error(`${spec.id}: invalid move axis or order for ${m.name}`);
     if (m.axis.find((v) => v !== 0)! < 0) throw new Error(`${spec.id}: move ${m.name} axis first nonzero component must be positive`);
     const slots: number[] = [];
-    for (let s = 0; s < numSlots; s++) if (m.layer(slotPos[s].reduce((sum, x, i) => sum + x * m.axis[i], 0))) slots.push(s);
+    if (!m.turnsOver) for (let s = 0; s < numSlots; s++) if (m.layer(slotPos[s].reduce((sum, x, i) => sum + x * m.axis[i], 0))) slots.push(s);
     const def: MoveDef = { name: m.name, kind: m.kind, turnPadGroup: m.turnPadGroup, axis: m.axis, order: m.order, ccw: m.ccw, slots, layerOrder: m.layerOrder, description: m.description };
     if (m.notationOrder !== undefined) def.notationOrder = m.notationOrder;
     if (m.needsFull) def.needsFull = m.needsFull;
     if (m.typedOnly) def.typedOnly = true;
+    if (m.turnsOver) def.turnsOver = true;
     return def;
   });
 
@@ -454,6 +475,7 @@ export function buildPuzzle<K extends string>(spec: PuzzleSpec<K>): Omit<PuzzleD
   for (const d of moves) {
     turnOffsets.push(turnTables.length);
     for (let a = 1; a < d.order; a++) {
+      if (d.turnsOver) { turnTables.push({ from: new Int16Array(0), to: new Int16Array(0), rot: 0 }); continue; }
       const rot = rotationAbout(d.axis, d.ccw * a * 2 * Math.PI / d.order);
       const m = ROTATIONS[rot];
       const from = Int16Array.from(d.slots);
@@ -833,13 +855,22 @@ const tetraMoves = [0, 2, 3, 1].flatMap((i): MoveSpec[] => {
     {name: vertexNames[i].toLowerCase(), kind: "outer", turnPadGroup: tipGroup, axis, order: 3, ccw: -sign as 1 | -1, layer: c => c * sign > 3, layerOrder: 1, description: "A tip alone, clockwise looking at that vertex."},
     {name: `${vertexNames[i]}v`, kind: "rotation", turnPadGroup: {id: "rotation", label: "Rotate"}, axis, order: 3, ccw: -sign as 1 | -1, layer: () => true, layerOrder: 5, description: "The whole puzzle, turned like the named vertex."},
   ];
-});
+}).concat([
+  // About the level line through the front face: the point on top goes to the bottom and
+  // the front face stays in front, upside down. No slot symmetry does that, so it is a
+  // turnsOver move, and the Lab turns the view.
+  {name: "z2", kind: "rotation", turnPadGroup: {id: "rotation", label: "Rotate"}, axis: [2 / Math.sqrt(6), -1 / Math.sqrt(6), -1 / Math.sqrt(6)], order: 2, ccw: 1,
+    layer: () => false, layerOrder: 5, turnsOver: true,
+    description: "The whole puzzle turned over, keeping the front face toward you: point up becomes point down, and back."},
+]);
+/** Held point down, the bottom point is D and the front face's top points swap sides: U↔D, L↔R. */
+const overName = (name: string) => name.replace(/^[UuLlRr]/, (c) => ({U: "D", u: "d", L: "R", l: "r", R: "L", r: "l"})[c]!);
 const tetra = buildPuzzle({id: "pyraminx", name: "Pyraminx", slots: tetraSlots,
   grid: null, gridFaces: false, interiorFaces: PYRAMINX_INTERIOR, pieceFaces: s => pyraminxPieceFaces(tetraSlots[s].pos), moves: tetraMoves});
 const tetraRotations = (() => {
   const entries: {rotation: number; turns: Turn[]}[] = [{rotation: 0, turns: []}];
   const seen = new Set([0]);
-  const choices = tetra.moves.flatMap((move, def) => move.kind === "rotation"
+  const choices = tetra.moves.flatMap((move, def) => move.kind === "rotation" && !move.turnsOver
     ? Array.from({length: move.order - 1}, (_, i) => ({def, amount: i + 1})) : []);
   for (const entry of entries) for (const turn of choices) {
     const rotation = ROT_MUL[tetra.turnTables[tetra.turnOffsets[turn.def] + turn.amount - 1].rot * NUM_ROT + entry.rotation];
@@ -869,10 +900,18 @@ export const PYRAMINX: PuzzleDef = {
     {direction: 0, word: "bottom", question: "is on the bottom", position: "on the bottom", view: PYRAMINX_FACES[0]},
     {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
   ]}],
+  turnedOver: {
+    names: tetra.moves.map(({ name }) => overName(name)),
+    grip: {tumbleUp: VERTICES[0].map(x => -x) as unknown as Vec3, directions: [
+      {direction: 0, word: "up", question: "is on top", position: "on top", view: PYRAMINX_FACES[0]},
+      {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
+    ]},
+    viewLabels: {bottom: "Top", right: "Left", left: "Right"},
+  },
   symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,
-  turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv"],
-  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3). Uv Lv Rv Bv are whole-puzzle rotations, not WCA notation.",
-  stateCode: {ranking: buildTetrahedronRanking(tetra), index: {prefix: "P2:", letters: 13, checkPrime: 2735582117n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
+  turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv", "z2"],
+  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3), held point up. Held point down, after z2, the point underneath is D (d its tip), and the top points are L R B as before. D, Uv Lv Rv Bv Dv and z2 are not WCA notation for the Pyraminx; z2 is the WCA's rotation letter (12a4).",
+  stateCode: {ranking: withTurnedOver(buildTetrahedronRanking(tetra)), index: {prefix: "P2:", letters: 13, checkPrime: 1367791063n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
 };
 
 export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX, TWIST_CUBE];
@@ -882,12 +921,14 @@ export const PUZZLES: readonly PuzzleDef[] = [XCUBE, CUBE3, AXIS_CUBE, PYRAMINX,
 /**
  * A puzzle state. occ[slot] is the piece id in that slot (-1 = empty);
  * ori[slot] is the rotation index (into ROTATIONS) of that piece relative to
- * its solved orientation.
+ * its solved orientation. over is whether a turnsOver move has turned the whole
+ * puzzle over (PuzzleDef.turnedOver), which no slot shows.
  */
 export class State {
   occ: Int16Array;
   ori: Uint8Array;
   puzzle: PuzzleDef;
+  over = false;
   constructor(puzzle: PuzzleDef, occ?: Int16Array, ori?: Uint8Array) {
     this.puzzle = puzzle;
     this.occ = occ ?? new Int16Array(puzzle.numSlots).fill(-1);
@@ -899,14 +940,17 @@ export class State {
     return st;
   }
   clone(): State {
-    return new State(this.puzzle, this.occ.slice(), this.ori.slice());
+    const st = new State(this.puzzle, this.occ.slice(), this.ori.slice());
+    st.over = this.over;
+    return st;
   }
   copyFrom(o: State): void {
     this.occ.set(o.occ);
     this.ori.set(o.ori);
+    this.over = o.over;
   }
   equals(o: State): boolean {
-    if (this.puzzle !== o.puzzle) return false;
+    if (this.puzzle !== o.puzzle || this.over !== o.over) return false;
     for (let s = 0; s < this.occ.length; s++) {
       if (this.occ[s] !== o.occ[s]) return false;
       if (this.occ[s] >= 0 && this.ori[s] !== o.ori[s]) return false;
@@ -950,9 +994,10 @@ export interface Turn {
   amount: number;
 }
 
-export function turnName(t: Turn, puzzle: PuzzleDef): string {
+/** A turn's name, held turned over when `over` (PuzzleDef.turnedOver). */
+export function turnName(t: Turn, puzzle: PuzzleDef, over = false): string {
   const move = puzzle.moves[t.def];
-  return move.name + (t.amount === 1 ? "" : t.amount === move.order - 1 ? "'" : String(t.amount));
+  return (over && puzzle.turnedOver ? puzzle.turnedOver.names[t.def] : move.name) + (t.amount === 1 ? "" : t.amount === move.order - 1 ? "'" : String(t.amount));
 }
 
 /** Why a turn is not allowed in this state, or null if it is allowed. */
@@ -976,6 +1021,7 @@ export function applyTurn(st: State, t: Turn): boolean {
   if (d.needsFull) {
     for (const s of d.slots) if (st.occ[s] < 0) return false;
   }
+  if (d.turnsOver && t.amount % 2) st.over = !st.over;
   const tt = turnTable(P, t);
   const n = tt.from.length;
   const scratchOcc = P.scratchOcc, scratchOri = P.scratchOri;
