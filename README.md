@@ -130,10 +130,13 @@ vertex; they are not WCA notation. A swipe on the opposite side of a cut records
 vertex turn and a rotation together. Undo takes back both, and the forward-one button
 can redo them as one operation.
 
-The flat view unfolds the puzzle: the front is in the middle, with the left, right and bottom
-faces each joined to it along the edge they share. Held point down, the whole flat view turns
-over too, with the top face above the front; `z2` turns it there in step with the 3D view. The faces are named in full there, since `L` and
-`R` are vertices.
+The flat view unfolds the puzzle: the green face is in the middle, with the blue,
+red and yellow faces joined along their shared edges. Held point down, the whole
+flat view turns over too; `z2` turns it in step with the 3D view. Face names are
+colors throughout the Lab. U, B, L and R name points only. Each point is opposite
+the face whose color its tip and center lack: U–yellow, B–green, L–red, R–blue.
+The 3D view has a pill for each point, showing its letter and three colors, and a
+pill for each face, showing its color. Tap a pill to look along that axis.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
