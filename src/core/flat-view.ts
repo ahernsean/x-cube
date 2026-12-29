@@ -67,7 +67,7 @@ export function cubeFlatView(range: number): FlatView {
  * directions of the bottom, front, right and left faces, `vertices` the direction of the
  * vertex opposite each, and `edge` the length of a face's edge.
  */
-export function tetrahedronFlatView(faces: readonly Vec3[], vertices: readonly Vec3[], edge: number): FlatView {
+export function tetrahedronFlatView(faces: readonly Vec3[], vertices: readonly Vec3[], edge: number, colors: readonly string[]): FlatView {
   const [BOTTOM, FRONT, RIGHT, LEFT] = [0, 1, 2, 3];
   const inner = edge / (2 * Math.sqrt(3)), outer = 2 * inner; // a face's middle to its edges and corners
   const gap = 0.8; // between two joined faces: each one's glow, and its layers' corners as they turn
@@ -127,10 +127,10 @@ export function tetrahedronFlatView(faces: readonly Vec3[], vertices: readonly V
     emptyCorner: "bottom",
     help: "The faces are unfolded: the front is in the middle, and each of the others is joined to it along the edge they share.",
     faces: [
-      face(BOTTOM, "Bottom", { ...pointDown, top: stop }, [...beside, "right", "top"]),
-      face(FRONT, "Front", pointUp, [0, outer + 0.3, "center", "bottom"]),
-      face(RIGHT, "Right", { ...pointDown, left: -toMiddle }, [-beside[0], beside[1], "left", "top"]),
-      face(LEFT, "Left", { ...pointDown, right: toMiddle }, [...beside, "right", "top"]),
+      face(BOTTOM, colors[BOTTOM], { ...pointDown, top: stop }, [...beside, "right", "top"]),
+      face(FRONT, colors[FRONT], pointUp, [0, outer + 0.3, "center", "bottom"]),
+      face(RIGHT, colors[RIGHT], { ...pointDown, left: -toMiddle }, [-beside[0], beside[1], "left", "top"]),
+      face(LEFT, colors[LEFT], { ...pointDown, right: toMiddle }, [...beside, "right", "top"]),
     ],
   };
 }

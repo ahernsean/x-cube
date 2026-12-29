@@ -9,6 +9,33 @@ import { swipeLayers } from "../src/web/swipe.ts";
 import { fitColors, visibleColors } from "../src/core/edit.ts";
 import { PAINT_FACES } from "../src/core/paint-faces.ts";
 
+test("pyraminx names: points own letters and opposite faces own colors", () => {
+  assert.deepEqual(P.views.buttons.map(view => view.label), ["Yellow", "Green", "Red", "Blue"]);
+  assert.deepEqual(P.flatView!.faces.map(face => face.name), ["Yellow", "Green", "Red", "Blue"]);
+  assert.deepEqual(P.turnedOver!.flatView!.faces.map(face => face.name), ["Yellow", "Green", "Red", "Blue"]);
+  assert.deepEqual(P.edgeLabels!.map(label => label.kind), [...Array(4).fill("point"), ...Array(4).fill("color")]);
+  assert.deepEqual(P.edgeLabels!.slice(0, 4).map(label => label.letter), ["U", "B", "L", "R"]);
+  for (let i = 0; i < 4; i++) {
+    const point = P.edgeLabels![i], face = P.edgeLabels![i + 4];
+    assert.deepEqual(point.colors!.slice().sort(), P.colors.filter((_, j) => j !== i).sort());
+    assert.ok(point.direction.every((v, j) => Math.abs(v + face.direction[j] * Math.sqrt(3)) < 1e-8));
+    for (const label of [point, face]) {
+      const aimed = new THREE.Vector3(...label.direction).normalize().applyQuaternion(new THREE.Quaternion(...label.view.orientation));
+      assert.ok(aimed.z > 1 - 1e-8 && Math.abs(aimed.x) < 1e-8 && Math.abs(aimed.y) < 1e-8);
+    }
+  }
+  assert.deepEqual(P.turnedOver!.viewLabels, {});
+});
+
+test("pyraminx names: a tip turn rotates the three colors in its point pill", () => {
+  const st = State.solved(P), point = P.edgeLabels![0];
+  const before = point.colorsAt!(st);
+  applyTurns(st, parseAlg("u", P));
+  const after = point.colorsAt!(st);
+  assert.deepEqual(after.slice().sort(), before.slice().sort());
+  assert.notDeepEqual(after, before);
+});
+
 test("pyraminx: the tetrahedron has twelve symmetries and thirty-six stickers", () => {
   assert.equal(P.symmetries.length, 12);
   assert.equal(P.numSlots, 14);
