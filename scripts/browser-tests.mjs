@@ -5094,8 +5094,12 @@ labTest("edit: the Pyraminx is edited by painting its colors, and Show brings th
   check(arrow.behind.length === 0, `Show turns the tip toward the viewer, so no arrow is needed (${JSON.stringify(arrow)})`);
   const pill = await page.locator("#halo-hide").boundingBox(), tip = await probe("sticker", "U.tip", 1);
   check(tip && !(tip.x > pill.x && tip.x < pill.x + pill.width && tip.y > pill.y && tip.y < pill.y + pill.height), "the Hide pill is clear of the tip");
+  const paleBefore = await probe("flatPalePixels", "Front");
   await page.mouse.click(tip.x, tip.y); await settle();
   check(/^Not valid: One sticker has no color yet/.test(await status()), `a tap with the color it has clears it (${await status()})`);
+  // Its dashed outline shows in the flat view too, on the face it is on.
+  const paleAfter = await probe("flatPalePixels", "Front");
+  check(paleAfter > paleBefore + 20, `the flat view draws the uncolored sticker's dashed outline (${paleBefore} -> ${paleAfter})`);
   await page.click('[data-paint="G"]'); await page.mouse.click(tip.x, tip.y); await settle();
   check((await status()).startsWith("Valid") && await page.locator("#edit-done").isEnabled(), "painted back, the colors are valid");
   await page.click("#edit-cancel"); await settle();

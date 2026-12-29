@@ -6866,6 +6866,8 @@ function placePolygonOutlines(list: [number, number, Color | typeof UNPAINTED][]
     const middle = corners.reduce((sum, c) => sum.add(c), new THREE.Vector3()).divideScalar(corners.length);
     for (const c of corners) c.lerp(middle, 0.18).addScaledVector(n, 0.012);
     const mesh = new THREE.Mesh(dashedPolygon(corners, n), polygonOutlineMaterial);
+    // On the sticker itself, so the flat view's camera facing that face sees it too.
+    mesh.layers.enable(NET_LAYER);
     mesh.userData.slot = t;
     polygonOutlines.push(mesh);
     pivot.add(mesh);
@@ -11493,6 +11495,15 @@ function installProbe() {
       return null;
     },
     // `hiding` false draws them as if no haloed piece hid the halos behind it, to compare.
+    /** Pixels near white that flat-view face `view` draws (the dashed outline of a sticker with no color yet, on a puzzle without white). */
+    flatPalePixels: (view: string) => {
+      const nc = netCams.find((c) => c.face === view);
+      if (!nc) return null;
+      const img = probeImage(aimNetCam(nc, flatQuaternion()), NET_LAYER, 160, 160, "drawn");
+      let n = 0;
+      for (let i = 0; i < img.length; i += 4) if (img[i + 3] > 0 && img[i] > 200 && img[i + 1] > 200 && img[i + 2] > 200) n++;
+      return n;
+    },
     haloPixels: (view: string, hiding = true) => {
       const nc = netCams.find((c) => c.face === view);
       if (!nc) {
