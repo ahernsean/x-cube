@@ -4876,6 +4876,20 @@ labTest("edit: the Pyraminx is edited by painting its colors, and Show brings th
   await page.click("#edit-cancel"); await settle();
 });
 
+labTest("edit: on the Pyraminx the arrow to a hidden tip runs close around the puzzle, inside the view", async ({ page, check, probe, settle }) => {
+  // Its circle was the X-Cube's size on every puzzle: on the Pyraminx, which the view fits
+  // closer, it ran out past the view's edge and was hard to find.
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  const colors = ".RBG..Y.RB..YG.B..RYG....BYG..R.YG..GR.B..BYR.....GB..YB.....R.B..Y.R....RG...G..Y..";
+  const debug = { lab: "x-cube debug 1", base: "P2:AJXZ KWQV JKES A", turns: "", cursor: 0, view: [-0.54, 0.585, -0.045, 0.6035], zoom: 1, solving: false, order: "kinds", steps: [],
+    edit: { shape: "P2:AJXZ KWQV JKES A", removed: [], added: [], faces: {}, colors, tool: "G", problems: [], selected: "", hidden: null } };
+  await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify(debug)); await settle(); await page.waitForTimeout(800);
+  const arrow = await probe("haloArrow");
+  check(arrow.behind.includes("U.tip") && arrow.opacity > 0, `the tip is behind the puzzle, and the arrow shows (${JSON.stringify(arrow)})`);
+  check(arrow.inside, `the whole arrow is inside the view (${JSON.stringify(arrow)})`);
+  await page.click("#edit-cancel"); await settle();
+});
+
 labTest("edit: duplicate placements draw with shading", async ({ page, check, probe, settle }) => {
   for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements")) {
     await page.selectOption("#puzzle-picker", puzzle.id);

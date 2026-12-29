@@ -1622,12 +1622,7 @@ function resize() {
   // A sphere around the solved pieces fits in every orientation. The 20 CSS pixels
   // are the largest glow reach measured across the puzzles at phone size; the glow
   // differs between polygonal and square stickers. Labels have no reserved band.
-  let radius = P.reach ?? 0;
-  if (!radius) for (const piece of P.pieces) {
-    const home = P.slotPos[piece.home];
-    for (const face of piece.faces) for (const v of face.vertices)
-      radius = Math.max(radius, Math.hypot(home[0] + v[0], home[1] + v[1], home[2] + v[2]));
-  }
+  const radius = puzzleReach(P);
   const halfHeight = h / 2;
   const focal = halfHeight / Math.tan((camera.fov * Math.PI) / 360);
   const halfAngle = Math.atan((Math.min(w, h) / 2 - 20) / focal);
@@ -9534,10 +9529,38 @@ let haloStamp = 0;
  * piece is turned well toward the viewer, and back in when one isn't. A tap on it turns
  * the view to them.
  */
-const HALO_ARROW = { radius: 3.65, tube: 0.085, tubeStart: 0.03, head: 0.55, headWidth: 0.26, gap: 0.62, fadeMs: 300, chevrons: 5, chevronMs: 1600 };
+const HALO_ARROW = { radius: 1.11, tube: 0.085, tubeStart: 0.03, head: 0.55, headWidth: 0.26, gap: 0.62, fadeMs: 300, chevrons: 5, chevronMs: 1600 };
 let haloArrow: any = null;
 let haloArrowKey = "";
 let haloArrowFade = { value: 0, target: 0, t: 0 };
+/**
+ * The middle of the piece drawn in spot s, in the puzzle's frame: its spot, on a puzzle of
+ * cells; a solid piece's own middle, since its spot may lie well outside it (a Pyraminx
+ * tip's is 5.2 from the middle, the whole puzzle 1.84). An empty spot is its spot.
+ */
+/** How far the puzzle reaches from its middle, solved: its farthest corner, or its own `reach`. The view fits a sphere this big. */
+const reaches = new WeakMap<PuzzleDef, number>();
+function puzzleReach(puzzle: PuzzleDef): number {
+  let r = reaches.get(puzzle);
+  if (r === undefined) {
+    r = puzzle.reach ?? 0;
+    if (!r) for (const piece of puzzle.pieces) {
+      const home = puzzle.slotPos[piece.home];
+      for (const face of piece.faces) for (const v of face.vertices)
+        r = Math.max(r, Math.hypot(home[0] + v[0], home[1] + v[1], home[2] + v[2]));
+    }
+    reaches.set(puzzle, r);
+  }
+  return r;
+}
+function spotMiddle(s: number): any {
+  const st = edit?.shown ?? app.current, id = st.occ[s];
+  const at = new THREE.Vector3(...P.slotPos[s]);
+  if (id < 0) return at;
+  const corners = P.pieces[id].faces.flatMap((f) => f.vertices);
+  return at.add(new THREE.Vector3(...matVec(ROTATIONS[st.ori[s]], centroid(corners))));
+}
+
 function placeHaloArrow() {
   const hidden = edit && !shapeAnim ? hiddenHalos() : [];
   const now = performance.now();
@@ -9552,7 +9575,7 @@ function placeHaloArrow() {
   const eye = pivot.worldToLocal(camera.position.clone()).normalize();
   // One piece at a time, the one nearest to coming into view: an arrow aimed between
   // several points at none of them. Once it is in view, the arrow goes on to the next.
-  const nearest = [...hidden].sort((a, b) => new THREE.Vector3(...P.slotPos[b]).normalize().dot(eye) - new THREE.Vector3(...P.slotPos[a]).normalize().dot(eye))[0];
+  const nearest = [...hidden].sort((a, b) => spotMiddle(b).normalize().dot(eye) - spotMiddle(a).normalize().dot(eye))[0];
   const aim: number[] = nearest !== undefined ? [nearest] : (haloArrow?.userData.slots ?? []);
   if (!aim.length) return;
   const key = `${aim.join()}|${camera.zoom.toFixed(2)}|${eye.toArray().map((v: number) => v.toFixed(2)).join()}`;
@@ -9587,12 +9610,13 @@ function buildHaloArrow(eye: any, slots: number[]) {
   }
   // Where the head points: at the middle of the pieces, coming straight in from outside.
   const center = new THREE.Vector3();
-  for (const t of slots) center.add(new THREE.Vector3(...P.slotPos[t]));
+  for (const t of slots) center.add(spotMiddle(t));
   center.multiplyScalar(1 / slots.length);
   const out = center.lengthSq() > 1e-6 ? center.clone().normalize() : new THREE.Vector3(0, 1, 0);
   let tip = center.clone().add(out.clone().multiplyScalar(HALO_ARROW.gap + (center.length() > 0 ? 0.25 : 0.5)));
   let base = tip.clone().add(out.clone().multiplyScalar(HALO_ARROW.head));
-  const R = HALO_ARROW.radius;
+  // Around the puzzle in proportion to the sphere the view fits (reach), on every puzzle.
+  const R = HALO_ARROW.radius * puzzleReach(P);
   // The run around the puzzle, by angle from the viewer (polar) and around the line of
   // sight (azimuth, 0 toward the target): it starts off to one side and swings round as it
   // goes, so it reads as curving around the puzzle, not as a line straight away from the viewer.
@@ -9749,7 +9773,7 @@ function placeHidePill() {
   if (!edit?.highlight || pill.hidden) return;
   const el = renderer.domElement as HTMLElement;
   const at = (v: any) => toScreen(el, v);
-  const pts = haloSlots().map((t) => at(new THREE.Vector3(...P.slotPos[t])));
+  const pts = haloSlots().map((t) => at(spotMiddle(t)));
   const mid = [0, 1].map((k) => pts.reduce((a, q) => a + q[k], 0) / pts.length);
   const center = at(new THREE.Vector3());
   // How big a piece is on screen, from a step across the view at the puzzle's center.

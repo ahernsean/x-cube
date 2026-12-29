@@ -166,8 +166,9 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   a purple **arrow** in the scene points to it, even while other haloed pieces can be
   seen, drawn as one would on a whiteboard to say "look here" (`HALO_ARROW`): a lit tube that
   starts thin on the side facing the viewer, off to one side, runs around the puzzle just
-  inside the edge of the view, then turns in and ends in a head pointing straight at those
-  pieces. When zoomed, its projected path is kept inside the view and it remains tappable
+  inside the edge of the view (its circle in proportion to the sphere the view fits, on every
+  puzzle: the X-Cube's size everywhere ran off the Pyraminx's view), then turns in and ends in a head pointing straight at those
+  pieces, at a piece's own middle (`spotMiddle`; a Pyraminx tip's spot lies well outside it). When zoomed, its projected path is kept inside the view and it remains tappable
   even where the path points toward the viewer. It thickens toward the head and lighter chevrons run along it toward the head,
   so the way to follow it is plain even when the head is behind the puzzle (drawn faintly
   there); it casts a shadow, which shows its depth. It is rebuilt as the view turns, so it
