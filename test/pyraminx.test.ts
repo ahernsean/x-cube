@@ -15,6 +15,8 @@ test("pyraminx names: points own letters and opposite faces own colors", () => {
   assert.deepEqual(P.turnedOver!.flatView!.faces.map(face => face.name), ["Yellow", "Green", "Red", "Blue"]);
   assert.deepEqual(P.edgeLabels!.map(label => label.kind), [...Array(4).fill("point"), ...Array(4).fill("color")]);
   assert.deepEqual(P.edgeLabels!.slice(0, 4).map(label => label.letter), ["U", "B", "L", "R"]);
+  assert.deepEqual(P.edgeLabels!.slice(0, 4).map(label => label.word), ["Up", "Back", "Left", "Right"]);
+  assert.deepEqual(P.edgeLabels!.slice(0, 4).map(label => label.overWord), ["Down", "Back", "Right", "Left"]);
   for (let i = 0; i < 4; i++) {
     const point = P.edgeLabels![i], face = P.edgeLabels![i + 4];
     assert.deepEqual(point.colors!.slice().sort(), P.colors.filter((_, j) => j !== i).sort());

@@ -25,6 +25,7 @@ points wherever letters appear: turns, tips and view pills. Name its faces by co
 For the Pyraminx, U, L, R and B (D when held point down) are points; its faces are
 the yellow, green, red and blue faces. In the solved hold, each point is opposite
 the face whose color its tip and center lack: U–yellow, B–green, L–red, R–blue.
+Point pills may spell those letters as Up, Left, Right, Back and Down when they expand.
 Words such as "front" may describe where a face is now, but are not its name.
 
 A **layer** is a slab of pieces that turns together: one side's 3x3x3 layer with

@@ -137,6 +137,8 @@ colors throughout the Lab. U, B, L and R name points only. Each point is opposit
 the face whose color its tip and center lack: U–yellow, B–green, L–red, R–blue.
 The 3D view has a pill for each point, showing its letter and three colors, and a
 pill for each face, showing its color. Tap a pill to look along that axis.
+After a pause, the point letters unfold to Up, Left, Right and Back (or Down
+when held point down), as on the cubes.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.

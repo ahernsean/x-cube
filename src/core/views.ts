@@ -31,6 +31,8 @@ export interface EdgeLabel {
   view: ViewButton;
   kind: "letter" | "point" | "color";
   letter?: string;
+  word?: string;
+  overWord?: string;
   colors?: readonly string[];
   colorsAt?: (state: State) => readonly Color[];
 }

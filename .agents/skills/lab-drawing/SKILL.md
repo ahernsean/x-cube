@@ -270,6 +270,7 @@ The Pyraminx's flat view has no shading: at rest none of its faces stands nearer
 The Pyraminx uses tetrahedral piece faces and Home plus four color-named face views.
 Its eight edge pills use the shared label placement: four point pills show a letter and
 three colors, and four face pills show color alone. A pill opens the view along its
-axis. The letters follow a point-down hold; face colors follow whole-puzzle rotations.
+axis. Point letters unfold to their full words after a pause. The letters follow a
+point-down hold; face colors follow whole-puzzle rotations.
 Its slot coordinates are turn references, not a measure of its drawn size: the shell
 has three one-unit triangles along an edge.
