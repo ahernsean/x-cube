@@ -229,4 +229,13 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
 
 The Twist Cube has no editor rules, so Edit puzzle is hidden.
 
-The Pyraminx uses the placement editor; vertex pieces follow the whole-puzzle hold together, and edge parity and flip are checked after that hold is undone.
+The Pyraminx is painted by color, as the 3x3x3 is: its shape never changes and each piece's
+colors are its own, so the colors say which piece is in each spot and how it is turned. Its
+stickers face its four faces, not the six grid directions (`paint-faces.ts`); it has no flat
+view, so its halos, Show and the arrow treat each spot as its solid piece, as placements do
+(`solidSpots`), and a sticker with no color yet is a dashed outline in its own triangle. Its
+centers aren't a frame of single colors, so no center rules apply, and it has no opposite
+colors (any two meet on an edge). Edge flips and swaps are checked after undoing the hold its
+centers show. Show picks a view where the haloed pieces are turned as far toward the viewer as
+the arrow asks (looking straight down a tip shows each of its faces at only a third), and the
+Hide pill stays off the haloed pieces when the edge of the view pushes it back over the puzzle.

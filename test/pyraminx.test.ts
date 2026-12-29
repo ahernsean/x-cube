@@ -6,7 +6,8 @@ import { parseAlg, formatAlg, notationHelp } from "../src/core/notation.ts";
 import { decodeState, encodeState, encodeSlots } from "../src/core/serialize.ts";
 import { ROTATIONS, ROT_INV, matVec } from "../src/core/geometry.ts";
 import { swipeLayers } from "../src/web/swipe.ts";
-import { placementDraft, placementChoices, fitPlacements } from "../src/core/edit.ts";
+import { fitColors, visibleColors } from "../src/core/edit.ts";
+import { PAINT_FACES } from "../src/core/paint-faces.ts";
 
 test("pyraminx: the tetrahedron has twelve symmetries and thirty-six stickers", () => {
   assert.equal(P.symmetries.length, 12);
@@ -96,9 +97,9 @@ test("pyraminx: rotation notation and the twelve holding orientations round trip
       const home = P.landmarkDirs.findIndex(v => v.every((x, k) => Math.abs(x - direction[k]) < 1e-9));
       assert.deepEqual(P.landmark(st, i)?.colors, P.landmark(State.solved(P), home)?.colors);
     }
-    const draft = placementDraft(st);
-    for (let i = 0; i < P.numSlots; i++) draft.matched.add(i);
-    assert.equal(fitPlacements(draft).level, "reachable");
+    const fit = fitColors(State.solved(P), visibleColors(st));
+    assert.equal(fit.level, "reachable", "the editor takes the colors of every hold");
+    assert.ok(fit.state!.equals(st));
   }
   for (const name of ["Uv", "Lv", "Rv", "Bv"]) {
     const alg = `${name} ${name}' ${name}2`;
@@ -121,17 +122,31 @@ test("pyraminx: swipe layers choose tips and vertex layers", () => {
   assert.deepEqual(bottom, {def: P.moveByName.get("U"), complement: true});
 });
 
-test("pyraminx: placement choices allow vertex pieces in rotated holds", () => {
-  const st = State.solved(P), slot = P.pieces.find(p=>p.name === "U.tip")!.home;
-  const choices = placementChoices(placementDraft(st),slot);
-  assert.ok(choices.available.length > 0);
-  assert.deepEqual(new Set(choices.available.map(({id}) => P.pieces[id].kind)), new Set(["tip"]));
-  assert.equal(new Set(choices.available.map(({id}) => id)).size, 4);
+test("pyraminx: the editor paints colors, and a turned position's colors fit back to it", () => {
+  const st = State.solved(P);
+  assert.ok(applyTurns(st, parseAlg("U l' R b B' L u r'", P)).ok);
+  const colors = visibleColors(st);
+  assert.equal(colors.filter((c) => c !== undefined).length, 36, "every sticker of the four faces is painted");
+  const fit = fitColors(State.solved(P), colors);
+  assert.equal(fit.level, "reachable");
+  assert.ok(fit.state!.equals(st), "the colors say which piece is in each spot and how it is turned");
 });
 
+test("pyraminx: the editor's color problems name the Pyraminx's pieces and never opposite colors", () => {
+  const colors = visibleColors(State.solved(P));
+  const tip = P.pieces.find((piece) => piece.name === "U.tip")!.home;
+  const faces = [...Array(PAINT_FACES).keys()].filter((d) => colors[tip * PAINT_FACES + d]);
+  const [a, b] = faces.map((d) => colors[tip * PAINT_FACES + d]);
+  const twice = [...colors];
+  twice[tip * PAINT_FACES + faces[1]] = a;
+  assert.match(fitColors(State.solved(P), twice).problems[0].text, /^No piece has two \w+ stickers/);
+  // Any two Pyraminx colors meet on an edge, so painting two on one piece is never "can never be on the same piece".
+  for (const problem of fitColors(State.solved(P), twice).problems) assert.doesNotMatch(problem.text, /can never be on the same piece/);
+  assert.notEqual(a, b);
+});
 
 test("pyraminx: the editor reports odd edge flips and permutations", () => {
-  const all = (st: State) => { const draft = placementDraft(st); for (let i=0;i<P.numSlots;i++) draft.matched.add(i); return fitPlacements(draft); };
+  const all = (st: State) => fitColors(State.solved(P), visibleColors(st));
   const edges = P.pieces.filter(p => p.kind === "edge");
   const a = edges[0].home, b = edges[1].home;
   const flipped = State.solved(P);

@@ -75,7 +75,11 @@ puzzle, so a puzzle can arrive before all of them.
 - **Editing:** color rules or placement rules in a file of its own (as `src/core/edit-pyraminx.ts`), listed in
   `EDITOR_RULES` (`src/core/edit-rules.ts`), with
   reachability from `fixedOrbitReachability` (`src/core/edit-reachability.ts`) for a
-  fixed-orbit puzzle. The Pyraminx uses its tetrahedral symmetries and a vertex frame that moves with the hold.
+  fixed-orbit puzzle. Color painting works on any puzzle whose stickers face the six grid
+  directions or its own face directions (`src/core/paint-faces.ts`, at most `PAINT_FACES`), so
+  a puzzle whose colors alone say which piece is where and how it is turned is painted, as the
+  Pyraminx is (its four faces; its tetrahedral symmetries as the poses). Placements are for a
+  puzzle whose shape is what tells pieces apart (the Axis Cube).
 - **Notation help:** `notationHelp` in `src/core/notation.ts` chooses its rows from the
   offered moves. Give moves of the same kind a shared `description` when they belong on
   one row. Write the standards note in `notationNote`, in WCA terms where the WCA has them: Article 12 of the [WCA Regulations](https://www.worldcubeassociation.org/regulations/full)

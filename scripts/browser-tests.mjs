@@ -4789,8 +4789,29 @@ labTest("edit: a visible placement can be selected and matched", async ({ page, 
   }
 });
 
+labTest("edit: the Pyraminx is edited by painting its colors, and Show brings the problem into view", async ({ page, check, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  await page.click("#edit-start"); await settle();
+  const status = () => page.locator("#edit-status").textContent();
+  check(await page.locator("#edit-palette").isVisible() && (await status()).startsWith("Valid"), `the palette is offered and the position shown is valid (${await status()})`);
+  const at = await probe("sticker", "U.tip", 1);
+  await page.click('[data-paint="Y"]'); await page.mouse.click(at.x, at.y); await settle();
+  check(/^Not valid: No piece has yellow, blue, and red arranged this way/.test(await status()), `a repainted triangle is a problem (${await status()})`);
+  check(JSON.stringify(await probe("haloed")) === JSON.stringify(["U.tip"]), "the halo marks the repainted tip");
+  await page.locator("#edit-status button").first().click(); await settle(); await page.waitForTimeout(1600);
+  const arrow = await probe("haloArrow");
+  check(arrow.behind.length === 0, `Show turns the tip toward the viewer, so no arrow is needed (${JSON.stringify(arrow)})`);
+  const pill = await page.locator("#halo-hide").boundingBox(), tip = await probe("sticker", "U.tip", 1);
+  check(tip && !(tip.x > pill.x && tip.x < pill.x + pill.width && tip.y > pill.y && tip.y < pill.y + pill.height), "the Hide pill is clear of the tip");
+  await page.mouse.click(tip.x, tip.y); await settle();
+  check(/^Not valid: One sticker has no color yet/.test(await status()), `a tap with the color it has clears it (${await status()})`);
+  await page.click('[data-paint="G"]'); await page.mouse.click(tip.x, tip.y); await settle();
+  check((await status()).startsWith("Valid") && await page.locator("#edit-done").isEnabled(), "painted back, the colors are valid");
+  await page.click("#edit-cancel"); await settle();
+});
+
 labTest("edit: duplicate placements draw with shading", async ({ page, check, probe, settle }) => {
-  for (const puzzle of [AXIS_CUBE, PYRAMINX]) {
+  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements")) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await settle();
     const draft = placementDraft(State.solved(puzzle));
@@ -8477,12 +8498,10 @@ labTest("gestures: a swipe on the other side of a cut moves the touched side", a
   await page.click("#undo"); await settle();
   check(JSON.stringify(await snapshot()) === JSON.stringify(initial), "undo after a reload restores the entire saved state");
   await probe("restoreDebug", saved); await settle();
-  const draft = JSON.parse(await probe("debugInfo"));
-  draft.edit = {shape: draft.current, placement: {position: draft.current}, spot: null};
-  await probe("restoreDebug", JSON.stringify(draft)); await settle();
-  check(await page.locator("#edit-done").isEnabled(), "the rotated placement is complete");
+  await page.click("#edit-start"); await settle();
+  check(await page.locator("#edit-done").isEnabled(), "the rotated position's colors are valid");
   await page.click("#edit-done"); await settle();
-  check(await page.locator("#hold").textContent() === hold, "finishing a rotated placement keeps the hold");
+  check(await page.locator("#hold").textContent() === hold, "finishing an edit of a rotated position keeps the hold");
   const futureDump = {...JSON.parse(saved), base:initial.base, turns:"U Uv' L", cursor:0, view:initial.view, turnGroups:[[0,2]]};
   await probe("restoreDebug", JSON.stringify(futureDump)); await settle();
   const future = await snapshot(), point = await probe("sticker", "L.axial", 1);
