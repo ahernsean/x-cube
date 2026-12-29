@@ -1,9 +1,10 @@
 // Puzzles as data (PuzzleDef: slots, pieces, moves), states, and applying turns.
 // The X-Cube and the 3x3x3 are two definitions built the same way (buildPuzzle).
 
-import { VERTICES, PYRAMINX_COLORS, PYRAMINX_FACES, PYRAMINX_INTERIOR, pyraminxPieceFaces } from "./pyraminx.ts";
+import { VERTICES, PYRAMINX_COLORS, PYRAMINX_EDGE, PYRAMINX_FACES, PYRAMINX_INTERIOR, pyraminxPieceFaces } from "./pyraminx.ts";
 import { AXIS_COLORS, axisInShape, axisPieceFaces } from "./axis-cube.ts";
 import { DIRS, FACE_NAMES, NUM_ROT, ROT_DIR, ROT_INV, ROT_MUL, ROTATIONS, matVec, type Vec3 } from "./geometry.ts";
+import { cubeFlatView, tetrahedronFlatView, type FlatView } from "./flat-view.ts";
 import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, type PositionRanking } from "./state-index.ts";
@@ -308,7 +309,8 @@ export interface PuzzleDef<K extends string = string> {
   shape: ShapeRule;
   colors: readonly Color[];
   opposites: Partial<Record<Color, Color>>;
-  flatView: boolean;
+  /** The flat view's faces and their arrangement, or null for a puzzle without one. */
+  flatView: FlatView | null;
   /** Unit-cube grid cells with axis-aligned faces, for direction-indexed helpers. */
   gridFaces: boolean;
   editableShape: boolean;
@@ -670,7 +672,7 @@ export const XCUBE: PuzzleDef<XCubeKind> = {
   shape: { changes: true, name: "X shape", test: matchesSolvedOccupancy },
   colors: ["W", "Y", "G", "B", "R", "O"],
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
-  flatView: true,
+  flatView: cubeFlatView(2),
   editableShape: true,
   extensionFaces: new Map(xCubeGrid.slotPos.flatMap((p, slot) => {
     const axis = p.findIndex((c) => Math.abs(c) === gridOf(xCubeGrid).range);
@@ -730,7 +732,7 @@ export const CUBE3: PuzzleDef<CubeKind> = {
   shape: { changes: false, test: matchesSolvedOccupancy },
   colors: ["W", "Y", "G", "B", "R", "O"],
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
-  flatView: true,
+  flatView: cubeFlatView(1),
   editableShape: false,
   edgeLabels: true,
   landmarkNoun: "center",
@@ -762,7 +764,7 @@ export const AXIS_CUBE: PuzzleDef<CubeKind> = {
   shape: { changes: true, name: "Cube shape", test: axisInShape },
   colors: ["W", "Y", "G", "B", "R", "P"],
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "P", P: "R" },
-  flatView: false,
+  flatView: null,
   gridFaces: false,
   landmarkColors: "two-color",
   stateCode: {
@@ -857,7 +859,7 @@ export const PYRAMINX: PuzzleDef = {
   pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
     volumeDetail: 3, volumeReach: 0.2},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
-  flatView: false, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
+  flatView: tetrahedronFlatView(PYRAMINX_FACES, VERTICES, PYRAMINX_EDGE), editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
   landmarkDirs: PYRAMINX_FACES,
   landmark(st, i) {
     const slot = 4 + i, piece = st.puzzle.pieces[st.occ[slot]];

@@ -97,10 +97,10 @@ test("puzzle: indexed center frames use slot symmetries", () => {
   assert.ok(encodeState(st).startsWith("C1:"));
 });
 
-test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle has no flat view, grid faces or editable shape", () => {
+test("puzzle: grid-only code refuses a puzzle without a grid, and such a puzzle has no grid faces or editable shape", () => {
   assert.throws(() => gridOf({ ...CUBE3, name: "Test puzzle", grid: null }), /Test puzzle has no grid/);
   for (const P of PUZZLES)
-    assert.ok(P.grid || (!P.flatView && !P.gridFaces && !P.editableShape), `${P.name} has grid-only features without a grid`);
+    assert.ok(P.grid || (!P.gridFaces && !P.editableShape), `${P.name} has grid-only features without a grid`);
 });
 
 /** A puzzle spec from bare positions, every slot filled, with placeholder faces. */

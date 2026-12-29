@@ -21,7 +21,7 @@ to zoom, then tap the zoom button to return to the fitted view.
 | 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
 | Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
 | Twist Cube | Not yet | Not yet | Not yet | No | No | `T2:` and 24 letters |
-| Pyraminx | Not yet | Not yet | Placing pieces | No | No | `P2:` and 13 letters |
+| Pyraminx | Not yet | Not yet | Placing pieces | Yes | No | `P2:` and 13 letters |
 
 - **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
   could follow, each with its turns, the pieces it moves and where they go. It skips stages
@@ -130,6 +130,10 @@ against the physical puzzle. `Uv Lv Rv Bv` rotate the whole puzzle like the name
 vertex; they are not WCA notation. A swipe on the opposite side of a cut records a
 vertex turn and a rotation together. Undo takes back both, and the forward-one button
 can redo them as one operation.
+
+The flat view unfolds the puzzle: the front is in the middle, with the left, right and bottom
+faces each joined to it along the edge they share. The faces are named in full there, since
+`L` and `R` are vertices.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
