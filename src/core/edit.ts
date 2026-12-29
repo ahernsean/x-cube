@@ -111,6 +111,9 @@ function competing(a: ReturnType<typeof attempt>) {
 export function fitColors(shape: State, colors: FaceColors): Fit {
   const rules = editorRules(shape.puzzle);
   const strict = attempt(shape, colors, rules.pose);
+  // Colors say where pieces are, not how the puzzle is held: the fit keeps the hold
+  // (point down on a Pyraminx), which names its turns and views.
+  if (strict.state) strict.state.over = shape.over;
   const incomplete = unfinished(colors, strict.slots);
   if (strict.state) {
     if (incomplete && rules.needsEveryColor) return { level: "possible", state: null, problems: [] };
@@ -121,6 +124,7 @@ export function fitColors(shape: State, colors: FaceColors): Fit {
 
   const loose = rules.colorRuleFace ? attempt(shape, colors, anyPose) : null;
   const looseState = loose?.state ?? null;
+  if (looseState) looseState.over = shape.over;
   const failed = loose && !looseState ? loose : strict;
   const pose = failed === strict ? rules.pose : anyPose;
   const priority = rules.priorityProblems?.(shape, colors) ?? [];

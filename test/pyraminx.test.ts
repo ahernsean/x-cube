@@ -246,3 +246,13 @@ test("pyraminx: of an edge's two like stickers, the hint names the one whose fix
   const fixed = paint.slice(); fixed[slot * PAINT_FACES + face] = "G";
   assert.equal(fitColors(shape, fixed as any).level, "reachable", "recolored as the hint says, turns can reach it");
 });
+
+test("pyraminx: a color fit keeps the puzzle held point down", () => {
+  const st = State.solved(P);
+  applyTurns(st, parseAlg("R u' z2 L", P));
+  assert.equal(st.over, true);
+  const fit = fitColors(st, visibleColors(st));
+  assert.equal(fit.level, "reachable");
+  assert.equal(fit.state!.over, true);
+  assert.equal(encodeState(fit.state!), encodeState(st));
+});
