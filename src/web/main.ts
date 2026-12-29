@@ -240,6 +240,11 @@ function heldGrip(over = shownOver) {
   return over && P.turnedOver ? P.turnedOver.grip : P.grips[0];
 }
 /** Turn and view button labels as the puzzle is held now. */
+/** A turn button's name the way the puzzle is held now (point down, L's button says R). */
+function heldButtonName(b: HTMLElement): string {
+  const def = P.moveByName.get(b.dataset.move ?? "");
+  return def === undefined ? b.dataset.move ?? "" : turnName({ def, amount: 1 }, P, shownOver);
+}
 function renderHeldNames() {
   // A button takes the place of the one its new name had (point down, R where R was), or keeps its own.
   const place = (button: HTMLElement) => {
@@ -4157,7 +4162,7 @@ function render() {
     b.classList.toggle("blocked", !!blocked);
     const held = b.classList.contains("inverted");
     const order = P.moves[def].order, amount = modifierAmount(app.modifier, order);
-    setText(b, b.dataset.move! + suffixFor(held ? invertAmount(amount, order) : amount, order));
+    setText(b, heldButtonName(b) + suffixFor(held ? invertAmount(amount, order) : amount, order));
   }
 
   // flat view
@@ -4368,7 +4373,7 @@ function pressTip(b: HTMLElement | null, text = "", inverted = false) {
     tip.hidden = true;
     return;
   }
-  const name = b.dataset.move ?? "";
+  const name = heldButtonName(b);
   const key = document.createElement("span");
   key.className = "tip-key";
   key.textContent = text.startsWith(name) ? name : text;
@@ -4403,7 +4408,7 @@ function bindMoveButtons() {
       if (refused) inverted = false;
       const order = P.moves[P.moveByName.get(name)!].order, selected = modifierAmount(app.modifier, order);
       const amount = inverted ? invertAmount(selected, order) : selected;
-      setText(b, name + suffixFor(amount, order));
+      setText(b, heldButtonName(b) + suffixFor(amount, order));
       b.classList.toggle("inverted", inverted);
       // Under a finger the key is highlighted the whole time it is touched, as a phone keyboard's is.
       b.classList.toggle("pressed", touch && active !== null && !refused);
