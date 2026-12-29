@@ -213,14 +213,17 @@ function centerHint(puzzle: PuzzleDef, home: number[], allows: (home: number, di
  * centers it is the color no center shows. "Probably" for one answer, "maybe" for several:
  * the counts give the fewest stickers to change, and more than that may be wrong. Null when
  * the counts can't say: a sticker of that kind with no color yet, or nothing missing.
- * `wrong` is how many of the spots are wrong at least.
+ * `wrong` is how many of the spots are wrong at least. With `reaches` (whether turns can
+ * reach some position showing the given colors), of several ways to fix the spots only
+ * those after which turns can reach the colors are offered, when some are: a Pyraminx
+ * edge's two red stickers looked alike to the counts, and the wrong one left an edge flipped.
  */
-export function missingColors(rules: ColorRules, shape: State, colors: FaceColors, spots: number[], wrong = 1): Hint | null {
-  const h = hintFor(rules, shape, colors, spots, wrong);
+export function missingColors(rules: ColorRules, shape: State, colors: FaceColors, spots: number[], wrong = 1, reaches?: (colors: FaceColors) => boolean): Hint | null {
+  const h = hintFor(rules, shape, colors, spots, wrong, reaches);
   return h === null ? null : typeof h === "string" ? { text: h } : h;
 }
 
-function hintFor(rules: ColorRules, shape: State, colors: FaceColors, spots: number[], wrong: number): string | Hint | null {
+function hintFor(rules: ColorRules, shape: State, colors: FaceColors, spots: number[], wrong: number, reaches?: (colors: FaceColors) => boolean): string | Hint | null {
   const { puzzle } = shape;
   const kind = kindOf(shape, spots[0]);
   const lead = spots.length === 1 ? "This sticker" : `${cap(numberWord(wrong))} of these`;
@@ -324,6 +327,14 @@ function hintFor(rules: ColorRules, shape: State, colors: FaceColors, spots: num
   // A hint is worth reading only while it is short: a fix of more than two stickers is
   // more a guess than a hint.
   if (!options.length || best > HINT_STICKERS) return null;
+  if (reaches && options.length > 1) {
+    const good = options.filter((o) => {
+      const tried = colors.slice();
+      for (const [, to, face] of o.changes) tried[o.spot * PAINT_FACES + face] = to;
+      return reaches(tried);
+    });
+    if (good.length && good.length < options.length) return fixesText(colors, spots, good, wrong);
+  }
   return fixesText(colors, spots, options, wrong);
 }
 

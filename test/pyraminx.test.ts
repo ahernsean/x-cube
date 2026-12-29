@@ -232,3 +232,17 @@ test("pyraminx: a tip whose colors aren't its center's is named, with what each 
   const fixed = visibleColors(shape).map((c, i) => paint[i] === undefined ? undefined : c);
   assert.equal(fitColors(shape, fixed as any).level, "reachable");
 });
+
+test("pyraminx: of an edge's two like stickers, the hint names the one whose fix turns can reach", () => {
+  // The owner's edit: an edge shows red twice. The counts say one red should be green, and
+  // either looked alike to them, but one of the two leaves an edge flipped.
+  const shape = decodeState("P2:PKSI BZGT RBLI G");
+  const paint = [...".RBG..Y.RB..GB.Y..GRY....GRB..B.YR..YG.B..YGR.....YG..RY.....G.B..Y.B....RB...R..R.."].map((c) => c === "." ? undefined : c);
+  const fit = fitColors(shape, paint as any);
+  const p = fit.problems[0];
+  assert.match(p.text, /^No piece has two red stickers\. Its circled red sticker should probably be green$/);
+  assert.equal(p.marks?.length, 1, "the sticker meant is circled");
+  const { slot, face } = p.marks![0];
+  const fixed = paint.slice(); fixed[slot * PAINT_FACES + face] = "G";
+  assert.equal(fitColors(shape, fixed as any).level, "reachable", "recolored as the hint says, turns can reach it");
+});

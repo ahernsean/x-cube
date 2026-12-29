@@ -138,12 +138,17 @@ function colorProblems(
   pose: PoseRule, looseFit: boolean, incomplete: boolean,
 ): Problem[] {
   const problems: Problem[] = [];
+  // Whether turns can reach a position showing these colors: what a hint's fixes are checked by.
+  const reaches = (tried: FaceColors) => {
+    const fit = attempt(shape, tried, rules.pose);
+    return !!fit.state && !!rules.reachable(shape, tried, { ...fit, state: fit.state }).state;
+  };
   for (const s of failed.slots) {
     if (failed.cand.get(s)!.length) continue;
     const cs = shownColors(colors, s);
     const kind = kindOf(shape, s);
     const text = looseFit ? `No piece has ${listColors(cs)} arranged this way` : noPiece(shape, rules, s, cs);
-    const hint = missingColors(rules, shape, colors, [s]) ?? swapHint(shape, colors, s, rules.pose);
+    const hint = missingColors(rules, shape, colors, [s], 1, reaches) ?? swapHint(shape, colors, s, rules.pose);
     const p = hinted(text, [s], hint, looseFit ? "One of its stickers has the wrong color" : undefined);
     // The halo outlines the whole piece. Show turns to the ring on its one sticker.
     const face = [...Array(PAINT_FACES).keys()].find((d) => shownSticker(colors[s * PAINT_FACES + d]));
@@ -159,7 +164,7 @@ function colorProblems(
     const shown = new Set(spots.map((t) => listColors(shownColors(colors, t))));
     const n = cap(numberWord(spots.length)), k = numberWord(g.ids.size);
     const kind = rules.kindNames[kindOf(shape, spots[0])][1];
-    const hint = missingColors(rules, shape, colors, spots, spots.length - g.ids.size);
+    const hint = missingColors(rules, shape, colors, spots, spots.length - g.ids.size, reaches);
     if (looseFit) {
       const out = new Set(spots.map((t) => colors[t * PAINT_FACES + rules.colorRuleFace!(t)]));
       const [o] = out;
