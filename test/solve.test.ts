@@ -432,7 +432,10 @@ test("solve: every method solves sampled positions and lessons change only the n
     const rnd = random(187);
     for (let i = 0; i < 12; i++) {
       const st = State.solved(puzzle);
-      for (let n = 0; n < 25; n++) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      for (let n = 0; n < 25; n++) {
+        const def = rnd(puzzle.moves.length);
+        applyTurn(st, { def, amount: 1 + rnd(puzzle.moves[def].order - 1) });
+      }
       const lessons = [...planLessons(st)];
       const centers = lessons.findIndex((step) => step.stage === "cubeCenters");
       const lastLayer = lessons.findIndex((step) => step.stage.startsWith("cubeBottom"));
@@ -586,7 +589,7 @@ test("solve: a layer step names the centers its pieces are placed against: on th
   const up = st.occ[AXIS_CUBE.slotAtXYZ(0, 1, 0)];
   const [edges] = planSteps(st, "kinds", 4);
   assert.equal(edges.stage, "cubeTopEdges");
-  assert.deepEqual(edges.referenceCenterPieces, [up], "the edges step: the center on top alone");
+  assert.deepEqual(edges.referencePieces, [up], "the edges step: the center on top alone");
   applyTurns(st, edges.turns);
   // The edges are solved one a step; the corners' step comes after the rest of them.
   let step = planSteps(st, "kinds", 4).next().value!;
@@ -594,7 +597,7 @@ test("solve: a layer step names the centers its pieces are placed against: on th
     applyTurns(st, step.turns);
     step = planSteps(st, "kinds", 4).next().value!;
   }
-  assert.deepEqual(step.referenceCenterPieces, [st.occ[AXIS_CUBE.slotAtXYZ(0, 1, 0)]], "the corners step: the center on top alone");
+  assert.deepEqual(step.referencePieces, [st.occ[AXIS_CUBE.slotAtXYZ(0, 1, 0)]], "the corners step: the center on top alone");
   // The 3x3x3's white corners: the white center among the centers named by color.
   const cube = State.solved(CUBE3);
   applyTurns(cube, parseAlg("R U R' U' F2 D L R", CUBE3));

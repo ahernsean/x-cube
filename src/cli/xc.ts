@@ -26,12 +26,13 @@ function main(argv: string[]) {
     : coded?.puzzle ?? fail(`name the puzzle with --puzzle ${PUZZLES.map(p => p.id).join("|")}, or start from a state code with --state`);
   if (coded && coded.puzzle !== puzzle) fail(`the state code is for ${coded.puzzle.name}`);
   const start = coded ?? State.solved(puzzle);
-  const turns = parseAlg(alg, puzzle);
+  // Turns are named as the puzzle is held where they start (point down, the bottom point is D).
   if (args.has("--from")) {
-    const setup = applyTurns(start, parseAlg(args.get("--from")!, puzzle));
+    const setup = applyTurns(start, parseAlg(args.get("--from")!, puzzle, start.over));
     if (!setup.ok) fail(`setup failed: ${setup.error}`);
   }
-  const base = { ok: true, command, puzzle: puzzle.id, start: encodeState(start), alg: formatAlg(turns, puzzle), turns: turns.length };
+  const turns = parseAlg(alg, puzzle, start.over);
+  const base = { ok: true, command, puzzle: puzzle.id, start: encodeState(start), alg: formatAlg(turns, puzzle, start.over), turns: turns.length };
   const st = start.clone();
   switch (command) {
     case "show": case "effect": {
@@ -48,8 +49,9 @@ function main(argv: string[]) {
     case "steps": {
       const steps = [];
       for (let i = 0; i < turns.length; i++) {
+        const name = turnName(turns[i], puzzle, st.over);
         const r = applyTurns(st, [turns[i]]);
-        steps.push(r.ok ? { turn: i + 1, name: turnName(turns[i], puzzle), ok: true, status: status(st) } : { turn: i + 1, name: turnName(turns[i], puzzle), ok: false, error: r.error?.replace(/^turn 1 /, `turn ${i + 1} `) });
+        steps.push(r.ok ? { turn: i + 1, name, ok: true, status: status(st) } : { turn: i + 1, name, ok: false, error: r.error?.replace(/^turn 1 /, `turn ${i + 1} `) });
         if (!r.ok) break;
       }
       return { ...base, steps };
