@@ -6458,7 +6458,8 @@ function bestPlacementView(slots: number[], marks: readonly { slot: number; face
   for (const q of views) {
     const eye = eyeFrom(q);
     const score = faces.reduce((sum, [s, face]) => {
-      const cos = placedFaceView(s, face, eye, 0.2, solids);
+      // As turned toward the viewer as slotSeen asks, so the view Show picks never brings the arrow.
+      const cos = placedFaceView(s, face, eye, 0.4, solids);
       return cos > 0 ? sum + 10 + cos : sum;
     }, 0);
     if (score > highest) (best = q), (highest = score);
@@ -9674,6 +9675,8 @@ function placeHidePill() {
     else for (const v of P.pieces[edit.shown.occ[s]].faces.flatMap((f) => f.vertices))
       drawn.push(at(new THREE.Vector3(...matVec(ROTATIONS[edit.shown.ori[s]], v)).add(new THREE.Vector3(...P.slotPos[s]))));
   }
+  const haloPts: [number, number][] = haloSlots().flatMap((t) => !solid ? [at(new THREE.Vector3(...P.slotPos[t]))]
+    : P.pieces[edit!.shown.occ[t]].faces.flatMap((f) => f.vertices).map((v) => at(new THREE.Vector3(...matVec(ROTATIONS[edit!.shown.ori[t]], v)).add(new THREE.Vector3(...P.slotPos[t])))));
   const edge = (cx: number, cy: number) => Math.max(...drawn.map(([px, py]) => (px - center[0]) * cx + (py - center[1]) * cy)) + unit * (solid ? 0.25 : 0.75);
   // Off the halo's arrow: the first of the ways round (straight out, then turning further each try) that clears it.
   const arrowPts: [number, number][] = haloArrow?.visible && haloArrowFade.value > 0 ? haloArrow.userData.screen : [];
@@ -9683,7 +9686,9 @@ function placeHidePill() {
     const far = edge(cx, cy) + Math.abs(cx) * hw + Math.abs(cy) * hh;
     x = Math.min(el.clientWidth - hw - 4, Math.max(hw + 4, center[0] + cx * far));
     y = Math.min(el.clientHeight - hh - 4, Math.max(hh + 4, center[1] + cy * far));
-    if (!arrowPts.some(([px, py]) => Math.abs(px - x) < hw + 10 && Math.abs(py - y) < hh + 10)) break;
+    // Kept inside the view, it may be pushed back over the puzzle: then not over a haloed piece either.
+    const over = (pts: [number, number][], pad: number) => pts.some(([px, py]) => Math.abs(px - x) < hw + pad && Math.abs(py - y) < hh + pad);
+    if (!over(arrowPts, 10) && !over(haloPts, 4)) break;
   }
   pill.style.left = `${x}px`;
   pill.style.top = `${y}px`;
