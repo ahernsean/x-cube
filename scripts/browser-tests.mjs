@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
 import { EDITOR_RULES, placementChoices, placementDraft } from "../src/core/edit.ts";
 import { parseAlg, turnsLike } from "../src/core/notation.ts";
-import { AXIS_CUBE, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, COLORS, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
@@ -1574,17 +1574,17 @@ labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back"
       names: [...names].sort().join(),
       right: names.every((name) => shown[name].length === 9 && shown[name].every((s) => s.drawn?.slot === s.slot && s.drawn.color === s.color)),
       yellow: names.find((name) => shown[name].every((s) => s.color === "Y")),
-      frontAbove: middle(shown.Front) < middle(shown.Top ?? shown.Bottom),
+      frontAbove: middle(shown.Green) < middle(shown.Yellow),
       whole: faces.every((r) => r.top >= panel.top && r.bottom <= panel.bottom && r.left >= panel.left && r.right <= panel.right),
       clear: faces.every((r) => r.right <= info.left || r.top >= info.bottom || r.bottom <= info.top),
     };
   });
   const flat = async () => { await page.click('[data-tab="flat"]'); await settle(); return read(); };
   const up = await flat();
-  check(up.names === "Bottom,Front,Left,Right" && up.right && up.yellow === "Bottom" && up.frontAbove && up.whole && up.clear, `point up, yellow is the bottom face, below the front (${JSON.stringify(up)})`);
+  check(up.names === "Blue,Green,Red,Yellow" && up.right && up.yellow === "Yellow" && up.frontAbove && up.whole && up.clear, `point up, yellow is the bottom face, below the front (${JSON.stringify(up)})`);
   await play("z2");
   const over = await flat();
-  check(over.names === "Front,Left,Right,Top" && over.right && over.yellow === "Top" && !over.frontAbove && over.whole && over.clear, `after z2, point down, yellow is the top face, above the front, and the ⓘ is clear of the faces (${JSON.stringify(over)})`);
+  check(over.names === "Blue,Green,Red,Yellow" && over.right && over.yellow === "Yellow" && !over.frontAbove && over.whole && over.clear, `after z2, point down, yellow is the top face, above the front, and the ⓘ is clear of the faces (${JSON.stringify(over)})`);
   await play("R");
   check((await flat()).right, "a turn point down shows where the model has it");
   await page.selectOption("#puzzle-picker", "cube3"); await settle();
@@ -1597,7 +1597,7 @@ labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back"
 for (const [size, context] of [["phone", { viewport: { width: 390, height: 844 } }], ["wide screen", { viewport: { width: 1200, height: 900 } }]]) labTest(`drawing: on a ${size}, each name in the Pyraminx's flat view is beside its own face, clear of the glow`, async ({ page, check, play, settle }) => {
   if (size === "phone") await page.click('[data-tab="flat"]');
   const pyraminx = PUZZLES.find((p) => p.id === "pyraminx");
-  for (const [view, pointUp] of [[pyraminx.flatView, "Front"], [pyraminx.turnedOver.flatView, null]]) {
+  for (const [view, pointUp] of [[pyraminx.flatView, "Green"], [pyraminx.turnedOver.flatView, null]]) {
     await settle();
     const { labels, px } = await page.evaluate(() => {
       const net = document.getElementById("net").getBoundingClientRect();
@@ -1606,7 +1606,7 @@ for (const [size, context] of [["phone", { viewport: { width: 390, height: 844 }
     // How far a label's box is from a face's triangle, in puzzle units: three stickers to an edge.
     const apart = (label, face) => {
       const { box, extent } = view.faces.find((f) => f.name === face), unit = box.w / (extent.right - extent.left), toPage = px / view.width;
-      const up = (face === "Front") === (pointUp === "Front") ? 1 : -1;
+      const up = (face === "Green") === (pointUp === "Green") ? 1 : -1;
       const corner = [[0, up * Math.sqrt(3)], [-1.5, -up * Math.sqrt(3) / 2], [1.5, -up * Math.sqrt(3) / 2]].map(([x, y]) => [(box.x + (x - extent.left) * unit) * toPage, (box.y + (extent.top - y) * unit) * toPage]);
       let least = Infinity;
       corner.forEach(([ax, ay], i) => {
@@ -1712,7 +1712,7 @@ labTest("drawing: a Pyraminx face turning in its plane stops halfway to its neig
   for (let i = 0; i < 200 && !((await done()) >= 0.45); i++) await page.clock.fastForward(16);
   const at = await done();
   const png = (await page.locator("#net-canvas").screenshot()).toString("base64");
-  const front = PUZZLES.find((p) => p.id === "pyraminx").flatView.faces.find((f) => f.name === "Front");
+  const front = PUZZLES.find((p) => p.id === "pyraminx").flatView.faces.find((f) => f.name === "Green");
   const green = await page.evaluate(async ({ png, box, extent, stop }) => {
     const img = new Image();
     img.src = `data:image/png;base64,${png}`;
@@ -3633,7 +3633,11 @@ labTest("edge labels: each listed puzzle keeps its labels and a definition can h
     await page.selectOption("#puzzle-picker", id);
     // The first draw for the selected puzzle updates the labels and clears the busy notice.
     await page.locator("#busy").waitFor({ state: "hidden" });
-    if (!PUZZLES.find(p => p.id === id).edgeLabels) { assert.equal(await labels.count(), 0); continue; }
+    if (id === "pyraminx") {
+      assert.equal(await labels.count(), 8);
+      assert.deepEqual(await labels.locator(".cmp-key").allTextContents(), ["U", "B", "L", "R"]);
+      continue;
+    }
     assert.deepEqual(await labels.locator(".cmp-word").allTextContents(), ["Right", "Left", "Up", "Down", "Front", "Back"]);
     const names = await labels.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     for (const [i, face] of [..."RLUDFB"].entries()) {
@@ -3643,11 +3647,61 @@ labTest("edge labels: each listed puzzle keeps its labels and a definition can h
       else assert.equal(names[i], `Look at the ${face} face`);
     }
   }
-  await probe("setLandmarkPresentation", { edgeLabels: false });
+  const selected = await page.locator("#puzzle-picker").inputValue();
+  const original = PUZZLES.find(p => p.id === selected).edgeLabels;
+  await probe("setLandmarkPresentation", { edgeLabels: undefined });
   assert.equal(await labels.count(), 0);
-  await probe("setLandmarkPresentation", { edgeLabels: true });
-  assert.equal(await labels.count(), 6);
+  await probe("setLandmarkPresentation", { edgeLabels: original });
+  assert.equal(await labels.count(), original.length);
 });
+
+labTest("pyraminx pills: points and faces show distinct names and open their axes", async ({ page, probe, settle, play }) => {
+  await settle();
+  const pills = page.locator(".compass .cmp");
+  assert.equal(await pills.count(), 8);
+  assert.deepEqual(await pills.locator(".cmp-key").allTextContents(), ["U", "B", "L", "R"]);
+  assert.equal(await pills.locator(".cmp-triple path").count(), 12);
+  for (let i = 0; i < 4; i++) {
+    const actual = await pills.nth(i).locator(".cmp-triple path").evaluateAll(paths => paths.map(path => path.getAttribute("fill")).sort());
+    const expected = PYRAMINX.colors.filter((_, j) => j !== i).map(color => `#${COLORS[color].screen.toString(16).padStart(6, "0")}`).sort();
+    assert.deepEqual(actual, expected);
+  }
+  assert.deepEqual(await pills.evaluateAll(els => els.slice(4).map(el => el.getAttribute("aria-label"))),
+    ["Look at the yellow face", "Look at the green face", "Look at the red face", "Look at the blue face"]);
+  assert.deepEqual(await page.locator("#views button").allTextContents(), ["Home", "Yellow", "Green", "Red", "Blue"]);
+  const bounds = await pills.evaluateAll(els => {
+    const scene = document.getElementById("scene").getBoundingClientRect();
+    const boxes = els.map(el => el.getBoundingClientRect());
+    const controls = [...document.querySelectorAll(".stage > .corner:not([hidden])")].map(el => el.getBoundingClientRect());
+    const clear = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    return {inside: boxes.every(b => b.left >= scene.left && b.right <= scene.right && b.top >= scene.top && b.bottom <= scene.bottom),
+      separate: boxes.every((b, i) => boxes.slice(i + 1).every(other => clear(b, other)) && controls.every(other => clear(b, other))),
+      width: document.documentElement.scrollWidth <= document.documentElement.clientWidth};
+  });
+  assert.deepEqual(bounds, {inside: true, separate: true, width: true});
+  await zoomGesture(page, [[-20, 0], [20, 0]], [[0, -40], [0, 40]]);
+  const zoom = await probe("viewZoom");
+  assert.ok(zoom > 1);
+  for (let i = 0; i < 4; i++) {
+    await pills.nth(i + 4).evaluate(el => el.click()); await settle();
+    assert.ok(Math.abs((await probe("viewZoom")) - zoom) < 0.02);
+    const fromPill = await probe("view");
+    await page.locator(`#views button`).nth(i + 1).click(); await settle();
+    assert.equal(moved(fromPill, await probe("view")), false);
+  }
+  for (let i = 0; i < 4; i++) {
+    await pills.nth(i).evaluate(el => el.click()); await settle();
+    assert.ok(Math.abs((await probe("viewZoom")) - zoom) < 0.02);
+    const view = await probe("view");
+    const expected = PYRAMINX.edgeLabels[i].view.orientation;
+    assert.equal(moved(view, expected), false);
+  }
+  await play("z2");
+  assert.deepEqual(await pills.locator(".cmp-key").allTextContents(), ["D", "B", "R", "L"]);
+  assert.deepEqual(await page.locator("#views button").allTextContents(), ["Home", "Yellow", "Green", "Red", "Blue"]);
+  await page.click('[data-tab="flat"]');
+  assert.deepEqual((await page.locator("#net .netlabel").allTextContents()).sort(), ["Blue", "Green", "Red", "Yellow"]);
+}, { puzzle: "pyraminx", context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 /** Wait for the final width and the draw that places the labels at that width. */
 async function waitForCompassWords(page, spelled) {
@@ -5087,18 +5141,18 @@ labTest("edit: the Pyraminx is edited by painting its colors, and Show brings th
   check(/^Not valid: No piece has yellow, blue, and red arranged this way/.test(await status()), `a repainted triangle is a problem (${await status()})`);
   check(JSON.stringify(await probe("haloed")) === JSON.stringify(["U.tip"]), "the halo marks the repainted tip");
   // In the flat view too, on each face the tip shows on, and not on the bottom, where it doesn't.
-  const flat = Object.fromEntries(await Promise.all(["Front", "Left", "Right", "Bottom"].map(async (f) => [f, await probe("haloPixels", f)])));
-  check(flat.Front > 0 && flat.Left > 0 && flat.Right > 0 && flat.Bottom === 0, `the flat view halos the tip on its three faces (${JSON.stringify(flat)})`);
+  const flat = Object.fromEntries(await Promise.all(["Green", "Blue", "Red", "Yellow"].map(async (f) => [f, await probe("haloPixels", f)])));
+  check(flat.Green > 0 && flat.Blue > 0 && flat.Red > 0 && flat.Yellow === 0, `the flat view halos the tip on its three faces (${JSON.stringify(flat)})`);
   await page.locator("#edit-status button").first().click(); await settle(); await page.waitForTimeout(1600);
   const arrow = await probe("haloArrow");
   check(arrow.behind.length === 0, `Show turns the tip toward the viewer, so no arrow is needed (${JSON.stringify(arrow)})`);
   const pill = await page.locator("#halo-hide").boundingBox(), tip = await probe("sticker", "U.tip", 1);
   check(tip && !(tip.x > pill.x && tip.x < pill.x + pill.width && tip.y > pill.y && tip.y < pill.y + pill.height), "the Hide pill is clear of the tip");
-  const paleBefore = await probe("flatPalePixels", "Front");
+  const paleBefore = await probe("flatPalePixels", "Green");
   await page.mouse.click(tip.x, tip.y); await settle();
   check(/^Not valid: One sticker has no color yet/.test(await status()), `a tap with the color it has clears it (${await status()})`);
   // Its dashed outline shows in the flat view too, on the face it is on.
-  const paleAfter = await probe("flatPalePixels", "Front");
+  const paleAfter = await probe("flatPalePixels", "Green");
   check(paleAfter > paleBefore + 20, `the flat view draws the uncolored sticker's dashed outline (${paleBefore} -> ${paleAfter})`);
   await page.click('[data-paint="G"]'); await page.mouse.click(tip.x, tip.y); await settle();
   check((await status()).startsWith("Valid") && await page.locator("#edit-done").isEnabled(), "painted back, the colors are valid");

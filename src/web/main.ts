@@ -275,9 +275,9 @@ function renderHeldNames() {
   }
 }
 
-function lookAtFace(direction: Vec3) {
-  const view = P.views.buttons.find(({ face }) => face && dot(face, direction) > 1 - 1e-6);
-  if (view) goToView(buttonView(view));
+function lookAtLabel(label: HTMLElement) {
+  const item = P.edgeLabels?.[Number(label.dataset.labelIndex)];
+  if (item) goToView(buttonView(item.view));
 }
 
 /** The view turning: to `to`, or, with `spin`, that many radians about the screen's vertical axis and back where it began. */
@@ -1655,7 +1655,6 @@ function resize() {
 
 // Edge labels: which face of the puzzle points up, down, left, right and at you.
 const COMPASS_FACES = ["R", "L", "U", "D", "F", "B"];
-const COMPASS_NAMES = ["Right", "Left", "Up", "Down", "Front", "Back"];
 
 /**
  * The edge labels spell out their faces' names ("Back" for B) once the puzzle has gone
@@ -1683,6 +1682,19 @@ function compassStir() {
   }, COMPASS_QUIET_MS);
 }
 let compassKey = "";
+function buildCompass() {
+  const compass = $("compass");
+  compass.hidden = !P.edgeLabels;
+  compass.replaceChildren(...(P.edgeLabels ?? []).map((_, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cmp";
+    button.id = `compass-${i}`;
+    button.dataset.labelIndex = String(i);
+    return button;
+  }));
+  compassKey = "";
+}
 /** Label scale for an axis pointing straight away from you and straight at you. */
 const COMPASS_MIN = 0.85, COMPASS_MAX = 1.5;
 /** An axis whose projection is shorter than this (sine of its angle from the line of sight) shows head-on: a dot or a cross, not an arrow. */
@@ -1749,14 +1761,15 @@ const COMPASS_HEAD_ON = 0.26; // about 15 degrees from straight at you or away
  */
 function updateCompass() {
   if (!P.edgeLabels) return;
+  const labels = P.edgeLabels;
   const canvas = renderer.domElement as HTMLCanvasElement;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   // Center assignments can change in the draft while the turn list is idle.
   const draft = edit?.placement;
   const key = draft
-    ? `${P.id}|edit|${P.landmarkDirs.map((_, landmarkIndex) => matchedCenter(draft, landmarkIndex)).join()}`
-    : `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}`;
+    ? `${P.id}|edit|${P.landmarkDirs.map((_, landmarkIndex) => matchedCenter(draft, landmarkIndex)).join()}|${shownOver}`
+    : `${P.id}|${app.cursor}|${app.baseLabel}|${app.history.length}|${shownOver}`;
   const refreshText = key !== compassKey;
   compassKey = key;
   const toScreenXY = (v: any) => {
@@ -1769,24 +1782,35 @@ function updateCompass() {
   const items: { el: HTMLElement; x: number; y: number; x0: number; y0: number; dir: any; dx: number; dy: number; inPlane: number; vis: number; away: boolean; vertical: boolean; hw: number; hh: number; scale: number; z: number }[] = [];
   // The camera's focal length in CSS pixels, for the arrows' perspective (compassArrowAngle).
   const focal = camera.zoom * h / 2 / Math.tan((camera.fov * Math.PI) / 360);
-  for (let d = 0; d < 6; d++) {
+  for (const [d, item] of labels.entries()) {
     const el = document.getElementById(`compass-${d}`);
     if (!el) continue;
     if (refreshText) {
       const axis = P.landmarkColors === "two-color";
-      const landmarkIndex = landmarkIndexForDirection(P, DIRS[d]);
+      const landmarkIndex = landmarkIndexForDirection(P, item.direction);
       const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
-      const fill = a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
+      const colors = (item.colorsAt?.(draft?.position ?? app.current) ?? item.colors) as Color[] | undefined;
+      const fill = item.kind === "point" ? (colors?.[0] ? colorCss(colors[0]) : "transparent") : a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
       const gradient = b
         ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
         : "";
-      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg><span class="cmp-word"><span class="cmp-key">${COMPASS_FACES[d]}</span><span class="cmp-rest">${COMPASS_NAMES[d].slice(1)}</span></span>`;
-      const look = axis ? `Look along the ${COMPASS_FACES[d]} axis` : `Look at the ${COMPASS_FACES[d]} face`;
-      const center = axis && a && b ? `, ${COLOR_NAME[a]} and ${COLOR_NAME[b]} ${P.landmarkNoun}`
-        : draft && !a ? `, ${P.landmarkNoun} still needs matching` : "";
-      el.setAttribute("aria-label", look + center);
+      const swatch = colors?.length === 3 ? `<svg class="cmp-triple" viewBox="0 0 24 22" aria-hidden="true">${colors.map((color, i) => `<path d="${["M12 1 L12 12 L2 20 Z", "M12 1 L22 20 L12 12 Z", "M2 20 L12 12 L22 20 Z"][i]}" fill="${colorCss(color)}"/>`).join("")}</svg>` : "";
+      const name = item.kind === "letter" ? item.view.label : item.letter ?? "";
+      const word = item.kind === "color" ? "" : `<span class="cmp-word"><span class="cmp-key">${name[0]}</span><span class="cmp-rest">${name.slice(1)}</span></span>`;
+      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}</svg>${swatch}${word}`;
+      const letter = item.kind === "point" && shownOver ? ({U: "D", L: "R", R: "L"} as Record<string, string>)[item.letter ?? ""] ?? item.letter : item.letter;
+      if (item.kind === "point") {
+        el.querySelector(".cmp-key")!.textContent = letter ?? "";
+        el.setAttribute("aria-label", `Look at the ${letter} point, ${colors?.map(c => COLOR_NAME[c]).join(", ")}`);
+      } else if (item.kind === "color") el.setAttribute("aria-label", `Look at the ${a ? COLOR_NAME[a] : "unknown"} face`);
+      else {
+        const look = axis ? `Look along the ${name[0]} axis` : `Look at the ${name[0]} face`;
+        const center = axis && a && b ? `, ${COLOR_NAME[a]} and ${COLOR_NAME[b]} ${P.landmarkNoun}`
+          : draft && !a ? `, ${P.landmarkNoun} still needs matching` : "";
+        el.setAttribute("aria-label", look + center);
+      }
     }
-    const dir = new THREE.Vector3(DIRS[d][0], DIRS[d][1], DIRS[d][2]).applyQuaternion(pivot.quaternion); // world
+    const dir = new THREE.Vector3(...item.direction).applyQuaternion(pivot.quaternion); // world
     const [tx, ty] = toScreenXY(dir.clone().multiplyScalar(3));
     let dx = tx - ox, dy = ty - oy;
     const len = Math.hypot(dx, dy);
@@ -3048,7 +3072,7 @@ function bindOrbit(el: HTMLElement) {
         tap && tap.ok && e.type === "pointerup" && now - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < SWIPE_PX;
       if (isTap && label) {
         const d = Number(label.id.replace("compass-", ""));
-        if (DIRS[d]) lookAtFace(DIRS[d]);
+        if (P.edgeLabels?.[d]) lookAtLabel(label);
         lastTap = null;
       } else if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
       else if (isTap && edit) {
@@ -4966,7 +4990,9 @@ function infoHelp(): string[] {
   const gestures = solving
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view and pinch to zoom."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin and pinch to zoom. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
-  const labels = P.landmarkColors === "two-color"
+  const labels = P.edgeLabels?.some(label => label.kind === "point")
+    ? "The point pills show each point's letter and three colors. The face pills show colors. Tap a pill to look straight at that point or face. A dot means its axis points at you; a cross, away."
+    : P.landmarkColors === "two-color"
     ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun}. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
   const height = "Drag the grip on the bottom edge of the 3D view to change its height. Double tap the grip to reset it back to the default.";
@@ -5812,6 +5838,7 @@ function buildViewButtons() {
 
 function updatePuzzleControls() {
   buildViewButtons();
+  buildCompass();
   buildMoveButtons();
   // A puzzle whose turns all come round in three (the Pyraminx) has no double turn: its 2 would be ′.
   const doubles = offersDoubleTurns(P);
@@ -5839,7 +5866,6 @@ function updatePuzzleControls() {
     button.addEventListener("click", pick);
     palette.insertBefore(button, shapeTool);
   }
-  $("compass").hidden = !P.edgeLabels;
   $("hold").classList.toggle("axis-hold", P.landmarkColors === "two-color");
   $("edit-start").hidden = !EDITOR_RULES.has(P);
   keepPanelInView(() => {
@@ -6089,12 +6115,11 @@ function bindUI() {
   $("modal-backdrop").addEventListener("click", nudgeDialog);
   $("alg").addEventListener("input", () => render());
   // Keyboard activation turns the view; pointer taps and drags are handled by bindOrbit.
-  for (const el of document.querySelectorAll<HTMLElement>(".cmp"))
-    el.addEventListener("click", (e) => {
-      if (e.detail !== 0) return;
-      const d = Number(el.id.replace("compass-", ""));
-      if (DIRS[d]) lookAtFace(DIRS[d]);
-    });
+  $("compass").addEventListener("click", (e) => {
+    if (e.detail !== 0 || !(e.target instanceof Element)) return;
+    const label = e.target.closest<HTMLElement>(".cmp");
+    if (label) lookAtLabel(label);
+  });
   $("speed").addEventListener("input", (e) => {
     speedMs = speedFromSlider(Number((e.target as HTMLInputElement).value));
     showSpeedTip();
@@ -10955,8 +10980,7 @@ function installProbe() {
     /** Change presentation data on the selected definition for browser tests. */
     setLandmarkPresentation: (data: Partial<Pick<PuzzleDef, "edgeLabels" | "landmarkNoun">>) => {
       Object.assign(P, data);
-      $("compass").hidden = !P.edgeLabels;
-      compassKey = "";
+      buildCompass();
       updateCompass();
       lostKey = "";
       renderLost();
