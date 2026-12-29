@@ -96,6 +96,24 @@ test("cli: codes select puzzles and invalid inputs fail on stdout", () => {
   }
 });
 
+test("cli: turns are read and named in the hold they start in, point down included", () => {
+  const over = State.solved(PYRAMINX);
+  applyTurns(over, parseAlg("z2", PYRAMINX));
+  const code = encodeState(over);
+  // Point down, D turns the bottom point, the one U turns point up.
+  const expected = over.clone();
+  applyTurns(expected, parseAlg("D", PYRAMINX, true));
+  const shown = JSON.parse(xc("show", "D", "--state", code).out);
+  assert.equal(shown.ok, true, JSON.stringify(shown));
+  assert.equal(shown.alg, "D");
+  const turned = JSON.parse(xc("encode", "D", "--state", code).out);
+  assert.equal(turned.code, encodeState(expected));
+  // A setup that turns the puzzle over leaves the turns after it point down.
+  const fromSolved = JSON.parse(xc("encode", "D", "--from", "z2", "--puzzle", "pyraminx").out);
+  assert.equal(fromSolved.code, encodeState(expected));
+  assert.deepEqual(JSON.parse(xc("steps", "D z2 U", "--state", code).out).steps.map((s: { name: string }) => s.name), ["D", "z2", "U"]);
+});
+
 test("cli: a command without a puzzle or a state code is refused, not guessed", () => {
   for (const command of ["show", "steps", "effect", "order", "encode", "solve"]) {
     const r = xc(command, "R"); assert.equal(r.status, 1);
