@@ -2987,14 +2987,17 @@ for (const { id, name } of PUZZLES) labTest(`turn buttons: the ${name} offers an
   // Thirty turns of curved pieces take most of a minute to draw where there is no GPU.
   await settle(120000);
   const shuffled = (await probe("shuffleTurns")).split(" ");
-  check(shuffled.length === 30 && shuffled.every((turn) => shuffle.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
+  // Turned over (the Pyraminx after z2), a shuffle's turns are named as held.
+  const over = decodeState(await probe("state")).over;
+  const named = shuffle.map((name) => over ? definition.turnedOver.names[definition.moveByName.get(name)] : name);
+  check(shuffled.length === 30 && shuffled.every((turn) => named.includes(turn.replace(/[2']$/, ""))), `${id}: a shuffle uses only the offered layers`);
 }, { url: hostedUrl, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
 labTest("turn buttons: the Pyraminx rotations turn and fit on a phone", async ({page, check, probe, settle}) => {
   await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
   await page.click('[data-tab="turn"]');
   const rows = await readTurnPad(page), help = (await probe("notationRows")).join(" ");
-  check(JSON.stringify(rows) === JSON.stringify([["Layers","U L R B",""],["Tips","u l r b",""],["Rotate","Uv Lv Rv Bv",""]]), "the three rows contain the offered turns");
+  check(JSON.stringify(rows) === JSON.stringify([["Layers","U L R B",""],["Tips","u l r b",""],["Rotate","Uv Lv Rv Bv z2",""]]), "the three rows contain the offered turns");
   check(["Uv", "Lv", "Rv", "Bv"].every(name => help.split(/\s+/).includes(name)), "notation help lists the rotations");
   check(await page.locator("#turn-pad .pad-note").count() === 0, "diagonal rotation axes are not labeled as cube axes");
   for (const move of ["Uv", "Lv", "Rv", "Bv"]) {
@@ -3004,6 +3007,36 @@ labTest("turn buttons: the Pyraminx rotations turn and fit on a phone", async ({
     check(decodeState(await probe("state")).equals(before), `${move} rotates the whole puzzle`);
   }
   check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the rotation buttons fit at 390 px");
+}, {url:hostedUrl, context:{viewport:{width:390,height:844},hasTouch:true}});
+
+labTest("turn buttons: z2 turns the Pyraminx over, and turns are named point down", async ({page, check, probe, settle}) => {
+  await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
+  await page.click('[data-tab="turn"]');
+  // Where the view puts the point that was on top: up on the screen, then down.
+  const topPoint = async () => {
+    const [x, y, z, w] = await probe("view"), v = [1, 1, 1].map((c) => c / Math.sqrt(3));
+    const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+    return v[1] + w * t[1] + (z * t[0] - x * t[2]);
+  };
+  check(await topPoint() > 0, "held point up, the U point is up on the screen");
+  check((await page.textContent("#hold-sides")).includes("bottom"), "the Hold line names the bottom face");
+  await page.locator('[data-move="z2"]').click(); await settle();
+  const over = decodeState(await probe("state"));
+  check(over.over, "z2 turns the puzzle over");
+  check(await topPoint() < 0, `the view shows the U point at the bottom (${await topPoint()})`);
+  check((await page.textContent("#hold-sides")).includes("up"), `the Hold line names the face on top (${await page.textContent("#hold-sides")})`);
+  const labels = () => page.locator("#turn-pad .pad-group").evaluateAll((rows) => rows.map((row) => [
+    row.querySelector(".pad-label").textContent, [...row.querySelectorAll("[data-move]")].map((button) => button.textContent).join(" "), ""]));
+  const rows = await labels();
+  check(JSON.stringify(rows) === JSON.stringify([["Layers","D L R B",""],["Tips","d l r b",""],["Rotate","Dv Lv Rv Bv z2",""]]), `point down, the buttons are named as held (${JSON.stringify(rows)})`);
+  await page.locator('[data-move="U"]').click(); await settle();
+  const turned = over.clone();
+  applyTurns(turned, parseAlg("D", turned.puzzle, true));
+  check(decodeState(await probe("state")).equals(turned), "the button named D turns the bottom point");
+  check((await page.locator("#history .tok").allTextContents()).join(" ") === "z2 D", "the turn list names the turn D");
+  await page.locator('[data-move="z2"]').click(); await settle();
+  check(await topPoint() > 0 && !decodeState(await probe("state")).over, "z2 again turns it back");
+  check(JSON.stringify((await labels())[0]) === JSON.stringify(["Layers","U L R B",""]), "and the names with it");
 }, {url:hostedUrl, context:{viewport:{width:390,height:844},hasTouch:true}});
 
 labTest("turn buttons: named groups appear in order with their own styling", async ({ page, probe, settle }) => {
