@@ -118,7 +118,13 @@ every operation, on every puzzle and device, including work that blocks the page
   headings are hidden (the tabs name them). On an iPhone every turn button shows without
   scrolling, and the flat view is sized to show whole, its ⓘ over its empty corner. Help and switches open in panels over the views; messages float
   over the top of the screen (on wide screens, near the bottom) and fade after
-  4 seconds (8 for errors) or a tap. When a swipe or turn button is refused, the message
+  4 seconds (8 for errors) or a tap. Like the dialogs, a message over the page sits at the
+  page's top level, outside every column: inside the 3D view's column, sticky on a wide
+  screen, Safari stacked it under the panels beside it, and an iPad showed the "Name
+  algorithm" field over "Debug info copied". Anything that floats over the page goes there.
+  A message that answers a control can show beside it instead (`setMessage`'s place given
+  as that control's box, read when tapped since the control may close; `placeMessageNear`):
+  Copy debug info's shows just below where the Copy button was, kept on screen. When a swipe or turn button is refused, the message
   appears at the top of the 3D viewport on every screen size. **Wide** (900 px and up,
   an iPad in landscape): the 3D view and the strip on the left, staying put, and the
   panels stacked in a column on the right, each collapsing from its heading; no tabs.
