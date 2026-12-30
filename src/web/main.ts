@@ -2144,7 +2144,7 @@ function drawShaftDepth(cam: any) {
 const frameRate = new FrameRate();
 let fpsTimer = 0;
 const fpsShown = tunable("debug.fps", { label: "FPS", group: "Drawing", default: false,
-  help: "Shows over the 3D view how fast it draws while something moves: frames a second, and the longest wait between two. Green is good, yellow questionable, orange slow, red bad. It reads Idle when nothing moves.",
+  help: "Shows over the 3D view how fast it draws while something moves: frames a second and the longest wait between two. Green is good, yellow questionable, orange slow, red bad. It reads Idle when nothing moves.",
   onChange: (on) => showFps(on) });
 function showFps(on: boolean) {
   const out = $("fps");
@@ -2174,7 +2174,7 @@ let fasterMotionOn = fasterMotion.value;
 /** Off by default: with one ray, a reflection's edge is sharp and follows the film's bumps, so it looks blotchy. */
 const oneRay = tunable("debug.oneRay", {
   label: "Simpler reflections in motion", group: "Drawing", default: false,
-  help: "Reflect other pieces in the stickers with one ray instead of five while anything moves. Faster, but blotchy.",
+  help: "Reflect other pieces in the stickers with one ray instead of five while anything moves. Faster but blotchy.",
   onChange: (enabled: boolean) => {
     puzzleReflections?.setQuality({ oneRay: enabled });
     requestDraw();
@@ -5423,7 +5423,7 @@ async function copyDebug() {
     $("info-pop").hidden = true;
     $("info-btn").setAttribute("aria-expanded", "false");
   }
-  if (copied) setMessage(kept !== null ? `Debug info copied, and saved for Claude at ${at}` : "Debug info copied", "ok", [], near);
+  if (copied) setMessage(kept !== null ? `Debug info copied and saved for Claude at ${at}` : "Debug info copied", "ok", [], near);
   else setMessage(kept !== null ? `Debug info saved for Claude at ${at}. Select and copy it to paste it too` : "Select and copy the debug info", kept !== null ? "ok" : "info");
   render();
 }
@@ -10859,7 +10859,7 @@ function renderEdit() {
         ? "Follow the cuts on your puzzle, then tap the matching spot. Gray pieces still need matching."
         : ""
       : edit.paint === "shape"
-      ? "Tap an extension piece to remove it, or a gray box to add one. Drag to tumble the view."
+      ? "Tap an extension piece to remove it or a gray box to add one. Drag to tumble the view."
       : "Pick a color, then tap stickers to color them; tap one again to clear it. Drag to tumble the view.";
   $("edit-hint").hidden = !($("edit-hint").textContent);
   if (level === "reachable") {

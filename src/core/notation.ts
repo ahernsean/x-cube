@@ -271,7 +271,7 @@ export function notationHelp(puzzle: PuzzleDef): { rows: NotationRow[]; note: st
   const groupSecond = offered.find((move) => move.kind === firstMove.kind &&
     move.axis.some((component, axis) => component !== firstMove.axis[axis]))?.name ?? nextMove?.name ?? first;
   const example = `(${first} ${groupSecond})`;
-  rows.push({ notation: `${example}3  ${example}′`, meaning: "A group repeated, or undone: its turns in reverse order, each the other way." });
-  rows.push({ notation: "[A, B]  [A: B]", meaning: "A B A′ B′, and A B A′." });
+  rows.push({ notation: `${example}3  ${example}′`, meaning: "A group repeated or undone: its turns in reverse order, each the other way." });
+  rows.push({ notation: "[A, B]  [A: B]", meaning: "A B A′ B′ and A B A′." });
   return { rows, note: puzzle.notationNote ?? "" };
 }

@@ -108,8 +108,8 @@ test("notation: every listed puzzle keeps its exact help text", () => {
     { notation: "S", meaning: "The middle slice between F and B, turned like F." },
     { notation: "x y z", meaning: "The whole puzzle, rotated like R, U and F." },
     { notation: "R′  R2", meaning: "′ is counterclockwise, 2 a half turn." },
-    { notation: "(R U)3  (R U)′", meaning: "A group repeated, or undone: its turns in reverse order, each the other way." },
-    { notation: "[A, B]  [A: B]", meaning: "A B A′ B′, and A B A′." },
+    { notation: "(R U)3  (R U)′", meaning: "A group repeated or undone: its turns in reverse order, each the other way." },
+    { notation: "[A, B]  [A: B]", meaning: "A B A′ B′ and A B A′." },
   ];
   const note = "R L U D F B, x y z, ′ and 2 are the WCA's notation (WCA Regulations, Article 12). M, E and S are not in the Regulations; they are the usual names for the middle slices.";
   assert.deepEqual(notationHelp(XCUBE), {

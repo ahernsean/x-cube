@@ -53,7 +53,7 @@ matters. A fix gets a browser test that starts the same way.
   With the shared database it also keeps a copy there, in the `debug` collection (`json`,
   `savedAt`, `source`; the newest 20, `DEBUG_KEEP`), where an agent reads it with the
   artifact's database tools: the owner can say "look at the latest debug info" instead of
-  pasting it ("Debug info copied, and saved for Claude at Nov 20, 2026, 1:19:52 AM", the
+  pasting it ("Debug info copied and saved for Claude at Nov 20, 2026, 1:19:52 AM", the
   time as the saved copies' list gives it; the `debug-info` skill says how to read and
   reproduce it).
   **Paste debug info**, beside it, puts the position, the view and the edit back, and a

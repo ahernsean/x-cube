@@ -8255,10 +8255,11 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
     }
     check(l.phase !== "up" && l.phase !== "front", `no question asks for a face's color, which may show nowhere (${l.text})`);
     if (l.phase === "orient") {
-      check(/Hold your puzzle with a face toward you, as you have been, without turning anything\. Is a vertex on top, or a face\?$/.test(l.text) && l.answers.join() === "held,over",
+      check(/Hold your puzzle with a face toward you, as you have been, without turning anything\. Is a vertex on top or a face\?$/.test(l.text) && l.answers.join() === "held,over",
         `it asks only whether a vertex or a face is on top (${l.text}; ${l.answers})`);
       check(!!(await probe("lostPick", 1)), "a slipped puzzle is picked");
       check((await probe("lostAnswer")) === (over ? "over" : "held"), "the step's own hold is the answer to expect");
+      check((await page.$$eval("#lost-opts button", (bs) => bs.map((b) => b.textContent))).join() === "Vertex,Face", "the answers read Vertex and Face");
       await page.click(`#lost-opts [data-lost="${said ? "over" : "held"}"]`);
       await settle();
       continue;
