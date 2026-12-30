@@ -24,7 +24,7 @@ that turn with that piece.
 | 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
 | Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
 | Twist Cube | Not yet | Not yet | Not yet | No | No | `T2:` and 24 letters |
-| Pyraminx | Yes | Not yet | Colors | Yes | Yes | `P2:` and 13 letters |
+| Pyraminx | Yes | Yes | Colors | Yes | Yes | `P2:` and 13 letters |
 
 - **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
   could follow, each with its turns, the pieces it moves and where they go. It skips stages
@@ -134,29 +134,37 @@ vertex turn and a rotation together. Undo takes back both, and the forward-one b
 can redo them as one operation.
 
 The flat view unfolds the puzzle: the green face is in the middle, with the blue,
-red and yellow faces joined along their shared edges. Held point down, the whole
+red and yellow faces joined along their shared edges. Held vertex down, the whole
 flat view turns over too; `z2` turns it in step with the 3D view. Face names are
-colors throughout the Lab. U, B, L and R name points only. Each point is opposite
+colors throughout the Lab. U, B, L and R name vertices only. Each vertex is opposite
 the face whose color its tip and center lack: U–yellow, B–green, L–red, R–blue.
-The 3D view has a pill for each point, showing its letter and three colors, and a
+The 3D view has a pill for each vertex, showing its letter and three colors, and a
 pill for each face, showing its color. Tap a pill to look along that axis.
-After a pause, the point letters unfold to Up, Left, Right and Back (or Down
-when held point down), as on the cubes.
+After a pause, the vertex letters unfold to Up, Left, Right and Back (or Down
+when held vertex down), as on the cubes.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
-Held point up, a face is on the bottom, as the WCA describes (Regulation 12e1). `z2`
-turns the whole puzzle over, keeping the front face toward you, so it is held point
-down with a face on top; the Lab's view and its turn buttons turn over with it. Point
-down, the point underneath is `D` (`d` its tip, `Dv` the rotation about it) and the
-top face's three points are `L R B` where they now are, so `L` and `R` trade places.
+Held vertex up, a face is on the bottom, as the WCA describes (Regulation 12e1). `z2`
+turns the whole puzzle over, keeping the front face toward you, so it is held vertex
+down with a face on top; the Lab's view and its turn buttons turn over with it. Vertex
+down, the vertex underneath is `D` (`d` its tip, `Dv` the rotation about it) and the
+top face's three vertices are `L R B` where they now are, so `L` and `R` trade places.
 The WCA has no notation for that hold; `D` is the Lab's own.
-`P2:` codes hold reachable positions, including the hold (point up or down), in 13 letters; `P1:` codes hold slot-by-slot
+`P2:` codes hold reachable positions, including the hold (vertex up or down), in 13 letters; `P1:` codes hold slot-by-slot
 positions that turns cannot reach. Edit puzzle paints its colors, as on the 3x3x3: each
 piece's colors are its own, so they say which piece is in each spot and how it is turned.
 The step guide matches the tips, then the centers, then turns the puzzle over to solve
 the three yellow edges with yellow on top, then turns it back to solve the last three
-edges. Lost? is not yet available for the Pyraminx.
+edges. Lost? first asks whether a vertex or a face is on top, as you hold the puzzle with a face
+toward you. A face may show no sticker of its own color until the centers are solved, so
+its questions name a face only by where it is ("On the face toward you, what color is the
+sticker shown in the ring?"), and the stickers it asks about also tell which way you hold
+the puzzle. It asks about the face toward you and the one on top first, with the puzzle on
+screen as you hold it, and turns the view only when it has to. Until it shows the puzzle
+it found, the hold line and the colors on the vertex and face pills are hidden, since they
+would show its guess. So it finds a slip even if you forgot to turn the puzzle over, or turned it
+when you shouldn't have.
 
 ## Where to run it
 

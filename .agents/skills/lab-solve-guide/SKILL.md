@@ -352,7 +352,34 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   which keeps it short.
 
 The Twist Cube has no solve method, so the Solve panel and Lost? are hidden. The Pyraminx
-has a step guide (`solve-pyraminx.ts`) but no Lost? yet (`supportsLost: false`). Its guide
+has a step guide (`solve-pyraminx.ts`) and Lost?. A face's color is the one its center
+pieces lack, so it shows on no piece until the centers are solved, and the person can't
+tell their hold by color (`holdByCenters` is false where `landmarkNoun` is "face"). Lost?
+asks only whether a vertex or a face is on top, held with a face toward you
+(`TurnedOver.lostQuestion`, phase "orient"), then holds every candidate each of the 12
+ways the puzzle's symmetries allow, turned over as told (`heldAs`, `everyHold`), and its
+sticker questions tell the hold apart along with the slip. They name a face only by where
+it is ("On the face toward you, what color is the sticker shown in the ring?",
+`LOST_FACE_PLACES`). Since nothing on the puzzle tells which face a question means but
+where it is as held, the questions about the face toward the person or the one on top come
+first (`inHeldView`), asked with the puzzle shown as held, the same view each time, and the
+view turns only once none of those tells the candidates apart: about 1 question in 15, where
+asking wherever splits best had half of them out of view, for 0.2 more questions a solve
+step on average and 11 at most with two stacked mistakes (9 before). Until it shows the
+puzzle found, the hold line is hidden and the vertex and face pills show no colors
+(`lostHidesColors`): they would be the colors of Lost?'s best guess, which may not be the
+person's puzzle or not held their way. Every turn Lost? writes (the last-turn choices, the
+slip, Back on track) is named as the puzzle was held then, vertex up or down, following each
+`z2` and a slipped one (`overBefore`). The answer to the first question sets the hold the Lab shows (the
+candidate's grip ends with `z2` where needed), so a person who forgot to turn the puzzle
+over, or turned it when they shouldn't have, is found too. Over the simulated interviews,
+after that one question: 4.3 sticker questions on average over two steps (6 at most), 5.5
+over the whole solve (7), 5.8 with the last turn misremembered (7), 7.8 with two stacked
+mistakes (9); asking two tips' colors first would have fixed the hold in two questions,
+leaving the 2.8, 3.8, 4.2 and 6.4 that a known hold needs, a third to a half question more
+in all. The ring fits each sticker by its outline and the view keeps the puzzle up as held,
+since no Pyraminx sticker points along a cube direction
+(`isOffGridQuestion`, `lookFromHeld`). Its guide
 follows the owner's order: the tips, then the centers, in whatever hold the person has
 (a tip step keeps its center in color; a center step, the other three centers and their
 tips, which it is matched to, since the edges are still scrambled);

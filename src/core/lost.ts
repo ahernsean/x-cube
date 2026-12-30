@@ -10,7 +10,10 @@
 // say the puzzle is where it should be. Candidates that look the same are one candidate.
 //
 // The person may hold the puzzle any way, so the interview first asks which center color is
-// up and which is in front, and every candidate is turned whole to be held that way. Then
+// up and which is in front, and every candidate is turned whole to be held that way. Where
+// no piece shows a side's color (a Pyraminx face: its color is the one its center pieces
+// lack), it asks only whether the puzzle is turned over, and every candidate is turned
+// every way it can be held, which the questions tell apart along with the slips. Then
 // each question is about one spot of the puzzle as held: the color on one face of one
 // piece, or whether a spot of an extension holds a piece at all. The question asked is
 // the one whose answers split the candidates left most evenly.
@@ -156,9 +159,8 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
  * target is (by its up and front centers): one search, without turning every candidate.
  */
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
-  const [upGrip, frontGrip] = target.puzzle.grips[0].directions;
-  const up = centerColor(target, upGrip.direction), front = centerColor(target, frontGrip.direction);
-  if (!up || !front) return undefined;
+  const hold = holdOf(target);
+  if (!hold) return undefined;
   const held = symmetryTurns(target.puzzle).map(({ turns }) => run(target, turns));
   // A cheap first look (the colors facing away on the extension spots) before the full one.
   const prints = target.puzzle.extensionFaces && new Set(held.map(outerPrint));
@@ -167,7 +169,8 @@ export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate
   for (const c of cands) {
     if (prints && !prints.has(outerPrint(c.state))) continue;
     if (!keys.has(c.state.appearanceKey())) continue;
-    const found = holdAs([c], up, front).find((h) => h.state.appearanceKey() === want);
+    // Held as the target is, turned over or not as well (which no appearance shows).
+    const found = heldAs([c], hold).find((h) => h.state.appearanceKey() === want && h.state.over === target.over);
     if (found) return found;
   }
   return undefined;
@@ -255,6 +258,78 @@ const symmetryTurns = perPuzzle((P) => P.symmetryTurns.filter(({ rotation }) => 
   return { turns, upFrom: rotatedLandmark(P, inv, up.direction), frontFrom: rotatedLandmark(P, inv, front.direction) };
 }));
 
+/**
+ * How the person says they hold the puzzle: the colors of its up and front centers, or,
+ * where no piece shows a side's color (`holdByCenters`), only whether it is turned over.
+ */
+export type Hold = { up: string; front: string } | { over: boolean };
+
+/**
+ * Whether the person can tell their hold by center colors. Not where a side's landmark is
+ * the side itself (`landmarkNoun` "face", the Pyraminx): its color shows on no piece
+ * until the centers are solved.
+ */
+export const holdByCenters = (P: PuzzleDef): boolean => P.landmarkNoun !== "face";
+
+/** The hold a person with this puzzle in hand would tell, as it is held now. */
+export function holdOf(st: State): Hold | null {
+  const P = st.puzzle;
+  if (!holdByCenters(P)) return { over: st.over };
+  const [up, front] = P.grips[0].directions;
+  const upColor = centerColor(st, up.direction), frontColor = centerColor(st, front.direction);
+  return upColor && frontColor ? { up: upColor, front: frontColor } : null;
+}
+
+/** Whether a turn, made by this amount, turns the whole puzzle over (an odd amount of a turnsOver move). */
+const turnsOver = (P: PuzzleDef, t: Turn): boolean => !!P.moves[t.def].turnsOver && t.amount % 2 === 1;
+
+/**
+ * Whether the person held the puzzle turned over just before turn k of `turns` (from a
+ * start held `startOver`), as the candidate made them: a slip that left out or added a
+ * turn-over changes the hold for the turns after it. Turn names follow it.
+ */
+export function overBefore(P: PuzzleDef, turns: readonly Turn[], startOver: boolean, k: number, c?: Candidate): boolean {
+  let over = startOver;
+  for (let j = 0; j < k && j < turns.length; j++) if (turnsOver(P, turns[j])) over = !over;
+  const flips = (planned: Turn, as: readonly Turn[]) => as.filter((t) => turnsOver(P, t)).length % 2 !== (turnsOver(P, planned) ? 1 : 0);
+  if (c && c.slip !== "none" && c.at < k && flips(turns[c.at], c.as)) over = !over;
+  if (c?.second && c.second.at < k && flips(turns[c.second.at], c.second.as)) over = !over;
+  return over;
+}
+
+/** Turns each candidate whole to the hold the person told: by its centers, or every way it can be held, turned over as told. */
+export function heldAs(cands: Candidate[], hold: Hold): Candidate[] {
+  return "up" in hold ? holdAs(cands, hold.up, hold.front) : everyHold(cands, hold.over);
+}
+
+/**
+ * Each candidate turned whole every way the puzzle's symmetries hold it (the way it is
+ * held first), turned over or not as told, by the puzzle's turn-over move (which moves no
+ * piece). Held alike, candidates that look the same are one, the first kept.
+ */
+function everyHold(cands: Candidate[], over: boolean): Candidate[] {
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const c of cands) {
+    const P = c.state.puzzle;
+    const turnOver = P.moves.findIndex((m) => m.turnsOver);
+    const from = c.grip.length ? run(c.state, invertTurns(c.grip, P)) : c.state;
+    for (const { turns } of symmetryTurns(P)) {
+      const grip = [...turns];
+      const st = run(from, grip);
+      if (st.over !== over && turnOver >= 0) {
+        const t = { def: turnOver, amount: 1 };
+        applyTurn(st, t);
+        grip.push(t);
+      }
+      const key = st.appearanceKey();
+      if (!seen.has(key)) out.push({ ...c, state: st, grip });
+      seen.add(key);
+    }
+  }
+  return out;
+}
+
 /** Turns each candidate whole so the given centers are up and in front, as the person holds it. */
 export function holdAs(cands: Candidate[], up: string, front: string): Candidate[] {
   const out: Candidate[] = [];
@@ -289,34 +364,42 @@ export function nearestSide(P: PuzzleDef, normal: Vec3): number {
   return nearest(P.landmarkDirs, normal);
 }
 
+/** The hold the person uses: the puzzle's first grip, or its turned-over one (State.over). */
+function heldGripOf(P: PuzzleDef, over = false) {
+  return over && P.turnedOver ? P.turnedOver.grip : P.grips[0];
+}
+
+const frameUp = perPuzzle((P) => makeFrame(P, false)), frameOver = perPuzzle((P) => makeFrame(P, true));
 /** Right, up and front as the puzzle is held, in the puzzle's own coordinates. */
-const heldFrame = perPuzzle((P) => {
+const heldFrame = (P: PuzzleDef, over = false) => (over ? frameOver : frameUp)(P);
+function makeFrame(P: PuzzleDef, over: boolean) {
   const unit = (v: Vec3): Vec3 => {
     const length = Math.hypot(...v);
     return [v[0] / length, v[1] / length, v[2] / length];
   };
-  const grip = P.grips[0];
+  const grip = heldGripOf(P, over);
   const up = unit(grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction]);
   const toward = P.landmarkDirs[grip.directions[1].direction];
   const along = dot(toward, up);
   const front = unit([toward[0] - along * up[0], toward[1] - along * up[1], toward[2] - along * up[2]]);
   const right: Vec3 = [up[1] * front[2] - up[2] * front[1], up[2] * front[0] - up[0] * front[2], up[0] * front[1] - up[1] * front[0]];
   return [right, up, front] as const;
-});
+}
 
 /** A direction as the person holds the puzzle: +x right, +y up, +z toward them. */
-function asHeld(P: PuzzleDef, v: Vec3): Vec3 {
-  const [right, up, front] = heldFrame(P);
+function asHeld(P: PuzzleDef, v: Vec3, over = false): Vec3 {
+  const [right, up, front] = heldFrame(P, over);
   return [dot(v, right), dot(v, up), dot(v, front)];
 }
 
 /**
  * Where a side of the puzzle is as the person holds it, as an index into DIRS (right,
  * left, top, bottom, front, back): the nearest, so a Pyraminx face tilted up toward the
- * person is the side facing them.
+ * person is the side facing them. Turned over (State.over), top and bottom and left and
+ * right trade places.
  */
-export function heldSide(P: PuzzleDef, side: number): number {
-  return nearest(DIRS, asHeld(P, P.landmarkDirs[side]));
+export function heldSide(P: PuzzleDef, side: number, over = false): number {
+  return nearest(DIRS, asHeld(P, P.landmarkDirs[side], over));
 }
 
 interface HeldFace {
@@ -389,6 +472,15 @@ export function questionFace(st: State, q: Extract<Question, { kind: "color" }>)
   return faceToward(st, q)?.face;
 }
 
+/**
+ * Whether a color question's sticker points along none of a cube's six directions, so it
+ * is not the face of a grid cell: the Lab rings it by its own outline and checks that the
+ * view shows it (the Axis Cube's tilted stickers, every Pyraminx sticker).
+ */
+export function isOffGridQuestion(q: Question | null): boolean {
+  return q?.kind === "color" && dot(q.normal, DIRS[nearest(DIRS, q.normal)]) < 1 - 1e-8;
+}
+
 /** Whether a color question's sticker points between the puzzle's sides rather than straight out of one. */
 export function isTiltedQuestion(P: PuzzleDef, q: Question | null): boolean {
   return q?.kind === "color" && dot(q.normal, P.landmarkDirs[nearestSide(P, q.normal)]) < 1 - 1e-8;
@@ -429,9 +521,9 @@ export function answerOf(st: State, q: Question): Answer | null {
 export const canBeEmpty = (P: PuzzleDef, s: number) => P.extensionFaces?.has(s) ?? false;
 
 /** Top, front and right, as the puzzle is held, are easiest to look at. Bottom and back are hardest. */
-function spotCost(P: PuzzleDef, q: Question): number {
-  const p = asHeld(P, P.slotPos[q.slot]);
-  const v = DIRS[heldSide(P, questionSide(P, q))];
+function spotCost(P: PuzzleDef, q: Question, over = false): number {
+  const p = asHeld(P, P.slotPos[q.slot], over);
+  const v = DIRS[heldSide(P, questionSide(P, q), over)];
   let cost = 0;
   if (v[1] < 0 || p[1] < 0) cost += 2;
   if (v[2] < 0 || p[2] < 0) cost += 1;
@@ -443,7 +535,7 @@ function spotCost(P: PuzzleDef, q: Question): number {
 /** Questions about the visible faces of the reference, in held side order. */
 function* questions(reference: State): Generator<Question> {
   const P = reference.puzzle;
-  const held = (f: HeldFace) => heldSide(P, f.side);
+  const held = (f: HeldFace) => heldSide(P, f.side, reference.over);
   for (let slot = 0; slot < P.numSlots; slot++) {
     const faces = [...facesAt(reference, slot)].sort((a, b) => held(a) - held(b));
     for (const f of faces) {
@@ -456,16 +548,38 @@ function* questions(reference: State): Generator<Question> {
 export type ShapeQuestions = "color-only" | "missing-face" | "whole-piece";
 
 /**
+ * Whether a question is about a face the person sees without turning anything: the side
+ * facing them, or the one on top, as they hold the puzzle.
+ */
+export function inHeldView(P: PuzzleDef, q: Question, over = false): boolean {
+  const side = heldSide(P, questionSide(P, q), over);
+  return side === 4 || side === 2;
+}
+
+/**
  * The question that splits the candidates best: the fewest left after the worst answer,
  * then the easiest spot to look at. Null when no question tells them apart (or one is left).
+ *
+ * Where the hold isn't told by center colors (`holdByCenters`: a Pyraminx's faces show no
+ * color of their own until its centers are solved), nothing on the puzzle tells the person
+ * which face a question means but where it is as they hold it, so the questions about a
+ * face they see without turning anything come first (`inHeldView`), and the view turns
+ * only once none of those tells the candidates apart. On the cubes, a question names its
+ * side by a center color, and the question that splits best is asked wherever it is.
  */
 export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole-piece", previous: Question | null = null): Question | null {
+  const P = cands[0]?.state.puzzle;
+  return (P && !holdByCenters(P) && chooseQuestion(cands, shapes, previous, true)) || chooseQuestion(cands, shapes, previous, false);
+}
+
+function chooseQuestion(cands: Candidate[], shapes: ShapeQuestions, previous: Question | null, inView: boolean): Question | null {
   if (cands.length < 2) return null;
   let best: Question | null = null, bestWorst = Infinity, bestCost = Infinity;
   const shapeSplits = new Map<number, number>();
   const nearby: { question: Question; worst: number; cost: number }[] = [];
   const reference = cands[0].state;
   for (const q of questions(reference)) {
+    if (inView && !inHeldView(reference.puzzle, q, reference.over)) continue;
     const groups = new Map<Answer, number>();
     const tilted = q.kind === "color" && isTiltedQuestion(reference.puzzle, q);
     let missingFace = false;
@@ -479,7 +593,7 @@ export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole
       groups.set(a, (groups.get(a) ?? 0) + 1);
     }
     if (!groups.size) continue;
-    const cost = spotCost(reference.puzzle, q);
+    const cost = spotCost(reference.puzzle, q, reference.over);
     let question: Question = q;
     let worst = Math.max(...groups.values());
     if (tilted && (shapes === "whole-piece" || missingFace)) {

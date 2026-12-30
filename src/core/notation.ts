@@ -47,7 +47,7 @@ export function parseAlg(src: string, puzzle: PuzzleDef, over = false): Turn[] {
   return parseNames(src, labels).map(({ def, amount }, at) => {
     const name = labels.moves[def].name;
     const real = held ? puzzle.turnedOver!.names.indexOf(name) : puzzle.moveByName.get(name) ?? -1;
-    if (real < 0) throw new ParseError(`${name} is a turn only when held ${held ? "point up" : "point down"} (turn ${at + 1})`, 0);
+    if (real < 0) throw new ParseError(`${name} is a turn only when held ${held ? "vertex up" : "vertex down"} (turn ${at + 1})`, 0);
     if (puzzle.moves[real].turnsOver && amount % 2) held = !held;
     return { def: real, amount };
   });
@@ -271,7 +271,7 @@ export function notationHelp(puzzle: PuzzleDef): { rows: NotationRow[]; note: st
   const groupSecond = offered.find((move) => move.kind === firstMove.kind &&
     move.axis.some((component, axis) => component !== firstMove.axis[axis]))?.name ?? nextMove?.name ?? first;
   const example = `(${first} ${groupSecond})`;
-  rows.push({ notation: `${example}3  ${example}′`, meaning: "A group repeated, or undone: its turns in reverse order, each the other way." });
-  rows.push({ notation: "[A, B]  [A: B]", meaning: "A B A′ B′, and A B A′." });
+  rows.push({ notation: `${example}3  ${example}′`, meaning: "A group repeated or undone: its turns in reverse order, each the other way." });
+  rows.push({ notation: "[A, B]  [A: B]", meaning: "A B A′ B′ and A B A′." });
   return { rows, note: puzzle.notationNote ?? "" };
 }

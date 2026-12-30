@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, heldSide, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, holdOf, inHeldView, overBefore, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -1835,7 +1835,7 @@ function updateCompass() {
     const axis = P.landmarkColors === "two-color";
     const landmarkIndex = landmarkIndexForDirection(P, item.direction);
     const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
-    const colors = (item.colorsAt?.(state) ?? item.colors) as Color[] | undefined;
+    const colors = lostHidesColors() ? undefined : (item.colorsAt?.(state) ?? item.colors) as Color[] | undefined;
     const rawSectors = item.kind === "point" ? colors ?? [] : b ? [a, b] : [];
     const sectorColors = rawSectors.slice() as Color[];
     if (sectorColors.length >= 2) {
@@ -1857,7 +1857,7 @@ function updateCompass() {
       const letter = item.kind === "point" ? name[0] : item.letter;
       if (item.kind === "point") {
         el.querySelector(".cmp-key")!.textContent = letter ?? "";
-        el.setAttribute("aria-label", `Look at the ${letter} point, ${colors?.map(c => COLOR_NAME[c]).join(", ")}`);
+        el.setAttribute("aria-label", `Look at the ${letter} vertex${colors ? `, ${colors.map(c => COLOR_NAME[c]).join(", ")}` : ""}`);
       } else if (item.kind === "color") el.setAttribute("aria-label", `Look at the ${a ? COLOR_NAME[a] : "unknown"} face`);
       else {
         const look = axis ? `Look along the ${name[0]} axis` : `Look at the ${name[0]} face`;
@@ -2029,14 +2029,27 @@ function matchedCenter(draft: PlacementDraft, landmarkIndex: number): number | u
   return s !== undefined && draft.matched.has(s) ? draft.position.occ[s] : undefined;
 }
 
+/**
+ * Whether the colors of the sides and vertices are kept off the hold line and the pills:
+ * during Lost? on a puzzle whose hold the person tells only by stickers (a Pyraminx, whose
+ * faces show no color of their own until its centers are solved), until it shows the
+ * puzzle found. They would be the colors of Lost?'s best guess so far, which may not be
+ * the person's puzzle, or not held as they hold it.
+ */
+function lostHidesColors(): boolean {
+  return !!lost && !holdByCenters(P) && lost.phase !== "confirm" && lost.phase !== "giveup";
+}
+
 /** Only confirmed centers can name an axis while choosing placements. */
 function shownCenterColors(st: State, landmarkIndex: number): Color[] {
+  if (lostHidesColors()) return [];
   const draft = edit?.placement;
   if (draft && matchedCenter(draft, landmarkIndex) === undefined) return [];
   return centerColors(draft?.position ?? st, landmarkIndex);
 }
 
 function renderHold(st: State) {
+  $("hold").style.visibility = lostHidesColors() ? "hidden" : "";
   const centerName = (landmarkIndex: number) => shownCenterColors(st, landmarkIndex).map((c) => COLOR_NAME[c]).join(" and ") || "?";
   const directions = heldGrip(st.over).directions;
   setHtml($("hold-sides"), directions.map(({ direction, word }, i) => `<span>${centerName(direction)} ${word}${i < directions.length - 1 ? "," : ""}</span>`).join(" "));
@@ -2144,7 +2157,7 @@ function drawShaftDepth(cam: any) {
 const frameRate = new FrameRate();
 let fpsTimer = 0;
 const fpsShown = tunable("debug.fps", { label: "FPS", group: "Drawing", default: false,
-  help: "Shows over the 3D view how fast it draws while something moves: frames a second, and the longest wait between two. Green is good, yellow questionable, orange slow, red bad. It reads Idle when nothing moves.",
+  help: "Shows over the 3D view how fast it draws while something moves: frames a second and the longest wait between two. Green is good, yellow questionable, orange slow, red bad. It reads Idle when nothing moves.",
   onChange: (on) => showFps(on) });
 function showFps(on: boolean) {
   const out = $("fps");
@@ -2174,7 +2187,7 @@ let fasterMotionOn = fasterMotion.value;
 /** Off by default: with one ray, a reflection's edge is sharp and follows the film's bumps, so it looks blotchy. */
 const oneRay = tunable("debug.oneRay", {
   label: "Simpler reflections in motion", group: "Drawing", default: false,
-  help: "Reflect other pieces in the stickers with one ray instead of five while anything moves. Faster, but blotchy.",
+  help: "Reflect other pieces in the stickers with one ray instead of five while anything moves. Faster but blotchy.",
   onChange: (enabled: boolean) => {
     puzzleReflections?.setQuality({ oneRay: enabled });
     requestDraw();
@@ -5122,7 +5135,7 @@ function infoHelp(): string[] {
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view and pinch to zoom."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin and pinch to zoom. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
   const labels = P.edgeLabels?.some(label => label.kind === "point")
-    ? "The point pills show each point's letter and three colors in thirds that turn with its tip. The face pills show colors. Tap a pill to look straight at that point or face. A dot means its axis points at you; a cross, away."
+    ? "The vertex pills show each vertex's letter and three colors in thirds that turn with its tip. The face pills show colors. Tap a pill to look straight at that vertex or face. A dot means its axis points at you; a cross, away."
     : P.landmarkColors === "two-color"
     ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun} in halves that turn with it. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
@@ -5423,7 +5436,7 @@ async function copyDebug() {
     $("info-pop").hidden = true;
     $("info-btn").setAttribute("aria-expanded", "false");
   }
-  if (copied) setMessage(kept !== null ? `Debug info copied, and saved for Claude at ${at}` : "Debug info copied", "ok", [], near);
+  if (copied) setMessage(kept !== null ? `Debug info copied and saved for Claude at ${at}` : "Debug info copied", "ok", [], near);
   else setMessage(kept !== null ? `Debug info saved for Claude at ${at}. Select and copy it to paste it too` : "Select and copy the debug info", kept !== null ? "ok" : "info");
   render();
 }
@@ -5739,7 +5752,7 @@ function restoreNext() {
       const at = planner.indexOf(goes, options);
       const holds = formatAlg(app.history.slice(s.start, s.start + back.length), from.puzzle, from.over) === s.alg;
       if (plan && at >= 0 && holds && back.length) {
-        const g: Guide = { step: recoverStep(back, s.index, from.puzzle), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
+        const g: Guide = { step: recoverStep(back, s.index, from.puzzle, from.over), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
         trail.push(g);
         r.got++;
         if (s.shown) r.shown = g;
@@ -6783,12 +6796,12 @@ function nextPlacementSpot() {
   if (duration > 0.1) goToView([view.x, view.y, view.z, view.w], NEXT_SPOT_MS_PER_QUARTER);
 }
 
-function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = [], solids = placedFaces): any {
+function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = [], solids = placedFaces, look = lookFrom): any {
   const faces = slots.flatMap((s) => solids[s].filter((f, i) => f.sticker &&
     (!marks.length || marks.some((m) => m.slot === s && m.face === i))).map((f) => [s, f] as const));
   const views = [pivot.quaternion.clone(), ...presetQuaternions()];
-  for (const s of slots) views.push(lookFrom(new THREE.Vector3(...P.slotPos[s])));
-  for (const [, f] of faces) views.push(lookFrom(new THREE.Vector3(...f.normal)));
+  for (const s of slots) views.push(look(new THREE.Vector3(...P.slotPos[s])));
+  for (const [, f] of faces) views.push(look(new THREE.Vector3(...f.normal)));
   let best = views[0], highest = -1;
   for (const q of views) {
     const eye = eyeFrom(q);
@@ -7696,9 +7709,11 @@ interface Lost {
   last: number;
   /** The steps those turns are: every step back to back before the one Lost? was asked from, and that one. */
   steps: Guide[];
-  phase: "last" | "up" | "front" | "up-orientation" | "front-orientation" | "ask" | "confirm" | "giveup";
+  phase: "last" | "up" | "front" | "orient" | "up-orientation" | "front-orientation" | "ask" | "confirm" | "giveup";
   up: string | null;
   front: string | null;
+  /** Where no piece shows a side's color (`holdByCenters`), whether the person said the puzzle is turned over, in place of up and front. */
+  over: boolean | null;
   orientCenters: boolean;
   upOrientation: number | null;
   frontOrientation: number | null;
@@ -7770,9 +7785,10 @@ function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters
     all: turns,
     last: turns.length - 1,
     steps,
-    phase: g.step.turns.length > 1 ? "last" : "up",
+    phase: g.step.turns.length > 1 ? "last" : lostHoldPhase(),
     up: null,
     front: null,
+    over: null,
     orientCenters,
     upOrientation: null,
     frontOrientation: null,
@@ -7893,22 +7909,17 @@ function answerLost(a: string) {
     if (a !== "unknown" && (!a.startsWith("t:") || !(k >= 0 && k < l.all.length))) return;
     setLostLast(l, k);
     showCandidate(l.expected);
-    l.phase = "up";
+    l.phase = lostHoldPhase();
+  } else if (l.phase === "orient") {
+    if (a !== "held" && a !== "over") return;
+    l.over = a === "over";
+    holdLost(l, { over: l.over });
   } else if (l.phase === "up") {
     l.up = a;
     l.phase = "front";
   } else if (l.phase === "front") {
     l.front = a;
-    l.cands = holdAs(l.cands, l.up!, l.front);
-    // The puzzle shown is the step's, held as the person holds theirs, so the spots asked about are where theirs are.
-    const held = holdAs([l.expected], l.up!, l.front)[0];
-    if (held) {
-      l.expected = held;
-      showCandidate(held);
-    }
-    if (l.orientCenters && l.cands.length) {
-      askLostCenter(l, P.grips[0].directions[0].direction);
-    } else nextLostQuestion();
+    holdLost(l, { up: l.up!, front: l.front });
   } else if (lostCenterLandmarkIndex(l) !== null && l.question) {
     const slot = l.question.slot;
     const placement = lostCenterChoices(slot).get(a);
@@ -7947,6 +7958,28 @@ function answerLost(a: string) {
     return giveUpLost("So it isn't the way I found, and that was the only one left that fits your answers.");
   }
   render();
+}
+
+/**
+ * The first question about the hold: which center is up, or, where no piece shows a
+ * side's color (a Pyraminx face), whether the puzzle is turned over.
+ */
+function lostHoldPhase(): Lost["phase"] {
+  return holdByCenters(P) ? "up" : "orient";
+}
+
+/** Holds every candidate as the person told, shows the step's position held so, and goes on to the questions. */
+function holdLost(l: Lost, hold: Hold) {
+  l.cands = heldAs(l.cands, hold);
+  // The puzzle shown is the step's, held as the person holds theirs, so the spots asked about are where theirs are.
+  const held = heldAs([l.expected], hold)[0];
+  if (held) {
+    l.expected = held;
+    showCandidate(held);
+  }
+  if (l.orientCenters && l.cands.length) {
+    askLostCenter(l, P.grips[0].directions[0].direction);
+  } else nextLostQuestion();
 }
 
 /** Asks the next question, or, with one candidate left (or none to tell the rest apart), shows it. */
@@ -7994,6 +8027,11 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
 const LOST_VIEW_MS_PER_QUARTER = 1600;
 /** Where a side is as the puzzle is held, in DIRS order (`heldSide`). */
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
+/**
+ * Where a face is, for a puzzle whose sides are named by their own color (a Pyraminx face),
+ * which may show no sticker of that color yet: "On the face toward you".
+ */
+const LOST_FACE_PLACES = ["On the face on the right", "On the face on the left", "On the face on top", "On the face on the bottom", "On the face toward you", "On the face around on the back"];
 
 /** The closest colored landmark to the mark in the view used for this question. */
 function lostCenterLandmark(q: Question, view: any): string {
@@ -8053,12 +8091,14 @@ function lostQuestionWords(q: Question): string {
     return landmark ? `In this view, the ring is ${landmark}. ${ask}` : ask;
   }
   const side = questionSide(P, q);
+  const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
+  // Where the landmark is the side itself, its color may show nowhere yet: the side is named only by where it is.
+  if (P.landmarkNoun === "face") return `Look at your puzzle, not the screen. ${LOST_FACE_PLACES[heldSide(P, side, shownOver)]}, ${ask}`;
   const colors = sideCenterColors(app.current, side);
   const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
-  const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
   if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
   const article = colors.length > 1 ? "the" : "a";
-  return `Look at your puzzle, not the screen. ${LOST_SIDES[heldSide(P, side)]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
+  return `Look at your puzzle, not the screen. ${LOST_SIDES[heldSide(P, side, shownOver)]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
 }
 
 /** What a candidate's slip was, in words. */
@@ -8071,23 +8111,25 @@ function slipWords(c: Candidate): string {
   // Which step and which of its turns.
   const [step, at] = lostTurnStep(l, c.at);
   const puzzle = l.from.puzzle;
-  const want = turnName(l.all[c.at], puzzle);
+  // Each turn is named as the puzzle was held then (a Pyraminx may be held vertex down), as the person made the turns.
+  const held = (k: number) => overBefore(puzzle, l.all, l.from.over, k, c);
+  const want = turnName(l.all[c.at], puzzle, held(c.at));
   const which = `Turn ${at + 1} of step ${step.index}, ${want},`;
   // A last turn other than the one named: say which it was.
   const [lastStep, lastAt] = lostTurnStep(l, c.last);
-  const also = c.last === l.last ? "" : ` The last turn you made was turn ${lastAt + 1} of step ${lastStep.index}, ${turnName(l.all[c.last], puzzle)}.`;
+  const also = c.last === l.last ? "" : ` The last turn you made was turn ${lastAt + 1} of step ${lastStep.index}, ${turnName(l.all[c.last], puzzle, held(c.last))}.`;
   const madeAs = c.as[0];
   if (c.second) {
     const [step2, at2] = lostTurnStep(l, c.second.at);
-    const how2 = c.second.slip === "skipped" ? "was left out" : c.second.slip === "twice" ? "was made twice" : `was made as ${turnName(c.second.as[0], puzzle)}`;
-    const how1 = c.slip === "skipped" ? "was left out" : c.slip === "twice" ? "was made twice" : `was made as ${turnName(madeAs, puzzle)}`;
-    return `Two turns went another way: turn ${at + 1} of step ${step.index}, ${want}, ${how1}, and turn ${at2 + 1}${step2 === step ? "" : ` of step ${step2.index}`}, ${turnName(l.all[c.second.at], puzzle)}, ${how2}.${also}`;
+    const how2 = c.second.slip === "skipped" ? "was left out" : c.second.slip === "twice" ? "was made twice" : `was made as ${turnName(c.second.as[0], puzzle, held(c.second.at))}`;
+    const how1 = c.slip === "skipped" ? "was left out" : c.slip === "twice" ? "was made twice" : `was made as ${turnName(madeAs, puzzle, held(c.at))}`;
+    return `Two turns went another way: turn ${at + 1} of step ${step.index}, ${want}, ${how1}, and turn ${at2 + 1}${step2 === step ? "" : ` of step ${step2.index}`}, ${turnName(l.all[c.second.at], puzzle, held(c.second.at))}, ${how2}.${also}`;
   }
   switch (c.slip) {
     case "amount":
     case "layer":
     case "face":
-      return `${which} was made as ${turnName(madeAs, puzzle)}.${also}`;
+      return `${which} was made as ${turnName(madeAs, puzzle, held(c.at))}.${also}`;
     case "skipped":
       return `${which} was left out.${also}`;
     case "twice":
@@ -8134,7 +8176,7 @@ function acceptLost(c: Candidate) {
     setMessage(`${words} There is nothing to undo: Next step gives step ${base.index} again.`, "info");
     return render();
   }
-  const step = recoverStep(back, base.index, base.from.puzzle);
+  const step = recoverStep(back, base.index, base.from.puzzle, c.state.over);
   app.history = [...l.saved.history.slice(0, l.start), ...c.made, ...c.grip, ...back];
   jump(at);
   // It isn't one of the plan's steps: it stands before the first step of the slip's, which
@@ -8194,11 +8236,12 @@ function lostStepTurns(l: Lost): number[] {
 }
 
 /** A Back on track step: the turns that undo a slip, back to where step `index` began. */
-function recoverStep(back: Turn[], index: number, puzzle: PuzzleDef): SolveStep {
+/** A Back on track step: `back` written as the puzzle is held where it starts (`over`: turned over). */
+function recoverStep(back: Turn[], index: number, puzzle: PuzzleDef, over: boolean): SolveStep {
   return {
     stage: "recover",
     goal: `Undo the turns you made, back to where step ${index} began. Then Next step gives step ${index} again`,
-    alg: formatAlg(back, puzzle),
+    alg: formatAlg(back, puzzle, over),
     turns: back,
     moved: [],
     free: [],
@@ -8245,11 +8288,12 @@ function lostToEdit(c: Candidate | null) {
 /** Done in Edit puzzle from Lost?: the person's puzzle is known exactly, so look for the way that gives it. */
 function lostFromEdit(l: Lost, target: State) {
   lostEdit = null;
-  const up = centerColor(target, P.grips[0].directions[0].direction), front = centerColor(target, P.grips[0].directions[1].direction);
+  const hold = holdOf(target);
   const key = target.appearanceKey();
   // Known exactly, every last turn from a few before the one named to the end is cheap to try.
   const ends = [...l.all.keys()].filter((j) => j >= l.last - 6).sort((a, b) => Math.abs(a - l.last) - Math.abs(b - l.last));
-  let found = up && front ? holdAs(endCandidates(l.from, l.all, ends, lostStepTurns(l)), up, front).find((c) => c.state.appearanceKey() === key) : undefined;
+  // Held as the edited puzzle is, turned over or not as well (which no appearance shows).
+  let found = hold ? heldAs(endCandidates(l.from, l.all, ends, lostStepTurns(l)), hold).find((c) => c.state.appearanceKey() === key && c.state.over === target.over) : undefined;
   // Two stacked mistakes in the step asked from, stopping after any of its turns (the turn
   // named may be wrong, or not known): the first that looks like the puzzle edited.
   const g = l.steps[l.steps.length - 1];
@@ -8278,26 +8322,37 @@ function lostEditCancel(l: Lost) {
   jump(l.saved.cursor);
 }
 
-/** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right. */
+/** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right, with the puzzle up as it is held. */
 function lookAtSpot(q: Question) {
+  resetViewZoom();
+  if (!holdByCenters(P) && inHeldView(P, q, shownOver)) {
+    // Nothing on the puzzle says which face a question means but where it is as held, so
+    // a face in view is asked about with the puzzle shown as the person holds it: from the
+    // front, a little above and to the right, the same view for every such question.
+    const { up, front } = heldAxes();
+    const right = new THREE.Vector3().crossVectors(up, front);
+    const v = front.multiplyScalar(2).addScaledVector(up, 0.9).addScaledVector(right, 0.35);
+    const held = lookFromHeld(v);
+    goToView([held.x, held.y, held.z, held.w], LOST_VIEW_MS_PER_QUARTER);
+    return;
+  }
   const out = questionDirection(P, q);
   const v = new THREE.Vector3(...out).multiplyScalar(2).add(new THREE.Vector3(0.35, 0.45, 0.35));
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
-  let q4 = lookFrom(v);
+  let q4 = lookFromHeld(v);
   if (q.kind === "shape") {
-    q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current));
+    q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current), lookFromHeld);
   }
-  if (q.kind === "color" && isTiltedQuestion(P, q)) {
+  if (q.kind === "color" && isOffGridQuestion(q)) {
     const index = questionFace(app.current, q);
     if (index !== undefined) {
       const solids = placedFacesIn(app.current);
       if (placedFaceView(q.slot, solids[q.slot][index], eyeFrom(q4), 0.2, solids) < 0) {
-        q4 = bestPlacementView([q.slot], [{ slot: q.slot, face: index }], solids);
+        q4 = bestPlacementView([q.slot], [{ slot: q.slot, face: index }], solids, lookFromHeld);
       }
     }
   }
   // As slowly as the slowest turn, so the person can follow which way the puzzle goes.
-  resetViewZoom();
   goToView([q4.x, q4.y, q4.z, q4.w], LOST_VIEW_MS_PER_QUARTER);
 }
 
@@ -8322,7 +8377,7 @@ function placeLostMarker() {
     const n = new THREE.Vector3(...q.normal);
     const index = questionFace(app.current, q);
     const face = index === undefined ? undefined : P.pieces[app.current.occ[q.slot]].faces[index];
-    const tilted = isTiltedQuestion(P, q);
+    const tilted = isOffGridQuestion(q);
     const shape = tilted && face ? guideFace(q.slot, app.current.ori[q.slot], face) : null;
     const radius = shape && face ? faceRingRadius(face.vertices) : 0.42;
     for (const [w, c] of [[0.075, 0x111111], [0.045, 0xffffff]] as const) {
@@ -8390,7 +8445,7 @@ function renderLost() {
   if (!lost) return void (lostKey = "");
   const l = lost;
   ($("lost-undo") as HTMLButtonElement).disabled = !l.undo.length;
-  const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
+  const key = `${l.phase}|${l.up}|${l.over}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
   if (key === lostKey) return;
   lostKey = key;
   lostLandmarkView = "";
@@ -8404,16 +8459,20 @@ function renderLost() {
     text = `Let's find where your puzzle went another way. Which turn of step ${g.index} did you make last? If you made them all, it's the last one.`;
     const off = g.start - l.start;
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
+  } else if (l.phase === "orient") {
+    const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
+    text = `${intro}${P.turnedOver!.lostQuestion.question}`;
+    answers = ["held", "over"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
-    text = `${intro}Hold your puzzle as you have been, without turning anything. Which ${P.landmarkNoun}${paired ? "" : " color"} ${P.grips[0].directions[0].question}?`;
+    text = `${intro}Hold your puzzle as you have been, without turning anything. Which ${P.landmarkNoun}${paired ? "" : " color"} ${heldGrip().directions[0].question}?`;
     answers = centerChoices(P);
   } else if (l.phase === "front") {
-    text = `Which ${P.landmarkNoun}${paired ? "" : " color"} ${P.grips[0].directions[1].question}?`;
+    text = `Which ${P.landmarkNoun}${paired ? "" : " color"} ${heldGrip().directions[1].question}?`;
     answers = centerChoices(P, l.up);
   } else if (centerPictures && l.question) {
     const name = (centerLandmarkIndex === P.grips[0].directions[0].direction ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
-    const side = centerLandmarkIndex === P.grips[0].directions[0].direction ? P.grips[0].directions[0].position : P.grips[0].directions[1].position;
+    const side = centerLandmarkIndex === P.grips[0].directions[0].direction ? heldGrip().directions[0].position : heldGrip().directions[1].position;
     text = `Keep holding your puzzle the same way. Which picture matches how the ${name} ${P.landmarkNoun} sits ${side}?`;
     answers = [...centerPictures.keys()];
   } else if (l.phase === "ask") {
@@ -8449,7 +8508,7 @@ function renderLost() {
         <canvas width="160" height="120" aria-hidden="true"></canvas></button>`;
       if (a.startsWith("t:")) {
         const k = Number(a.slice(2));
-        return `<button class="btn small lost-text lost-turn${k === l.all.length - 1 ? " primary" : ""}" data-lost="${a}">${turnName(l.all[k], l.from.puzzle)}</button>`;
+        return `<button class="btn small lost-text lost-turn${k === l.all.length - 1 ? " primary" : ""}" data-lost="${a}">${turnName(l.all[k], l.from.puzzle, overBefore(l.from.puzzle, l.all, l.from.over, k))}</button>`;
       }
       if (a === "unknown") return `<span class="lost-break"></span><button class="btn small lost-text" data-lost="unknown">I don't know</button>`;
       if (a === "empty") return `<button class="btn small lost-text" data-lost="empty">No piece here</button>`;
@@ -8463,6 +8522,7 @@ function renderLost() {
       }
       if (a in COLORS) return `<button class="lost-swatch" data-lost="${a}" aria-label="${LOST_ANSWER_NAME[a as Answer]}"><i style="background:${colorCss(a as Color)}"></i>${LOST_ANSWER_NAME[a as Answer]}</button>`;
       if (a === "black") return `<button class="lost-swatch" data-lost="black" aria-label="No sticker"><i class="bare"></i>No sticker</button>`;
+      if (l.phase === "orient") return `<button class="btn small lost-text" data-lost="${a}">${P.turnedOver!.lostQuestion[a as "held" | "over"]}</button>`;
       const label = l.phase === "confirm" ? (a === "yes" ? "Yes" : "No") : LOST_ANSWER_NAME[a as Answer];
       return `<button class="btn small lost-text${l.phase === "confirm" && a === "yes" ? " primary" : ""}" data-lost="${a}">${label}</button>`;
     })
@@ -10461,6 +10521,30 @@ function lookFrom(v: any): any {
 }
 
 /**
+ * Looks from v with the direction the person holds up kept up on screen (or, looking along
+ * it, their front kept toward the top or bottom), in the puzzle's own coordinates, by the
+ * hold shown (turned over or not). On the cubes, held white up and green front, this is
+ * lookFrom; a Pyraminx is held point up.
+ */
+function lookFromHeld(v: any): any {
+  const { up, front } = heldAxes();
+  const z = v.clone().normalize(), along = z.dot(up);
+  const top = Math.abs(along) > 0.9 ? front.multiplyScalar(along > 0 ? -1 : 1) : up;
+  const x = new THREE.Vector3().crossVectors(top, z).normalize();
+  const y = new THREE.Vector3().crossVectors(z, x);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).invert();
+}
+
+/** Up and front as the person holds the puzzle (the hold shown, turned over or not), in the puzzle's own coordinates. */
+function heldAxes(): { up: any; front: any } {
+  const grip = heldGrip();
+  const up = new THREE.Vector3(...(grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction])).normalize();
+  const front = new THREE.Vector3(...P.landmarkDirs[grip.directions[1].direction]);
+  front.addScaledVector(up, -front.dot(up)).normalize();
+  return { up, front };
+}
+
+/**
  * Turns the 3D view to show the highlighted pieces' stickers best (for a shape problem,
  * all their faces): the most of them unblocked, then each as squarely as possible. Tries the preset views and looking from
  * between the stickers' directions. Only on the owner's tap: a halo appearing never moves the view.
@@ -10809,7 +10893,7 @@ function renderEdit() {
         ? "Follow the cuts on your puzzle, then tap the matching spot. Gray pieces still need matching."
         : ""
       : edit.paint === "shape"
-      ? "Tap an extension piece to remove it, or a gray box to add one. Drag to tumble the view."
+      ? "Tap an extension piece to remove it or a gray box to add one. Drag to tumble the view."
       : "Pick a color, then tap stickers to color them; tap one again to clear it. Drag to tumble the view.";
   $("edit-hint").hidden = !($("edit-hint").textContent);
   if (level === "reachable") {
@@ -11724,7 +11808,7 @@ function installProbe() {
       lost && {
         phase: lost.phase,
         cands: lost.cands.length,
-        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[heldSide(P, questionSide(P, lost.question))]}` : `${P.slotName(lost.question.slot)}?`),
+        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[heldSide(P, questionSide(P, lost.question), shownOver)]}` : `${P.slotName(lost.question.slot)}?`),
         answers: [...document.querySelectorAll<HTMLElement>("#lost-opts [data-lost]")].map((b) => b.dataset.lost),
         marked: !!lostMarker,
         outlined: !!lostOutlined(),
@@ -11748,7 +11832,7 @@ function installProbe() {
     },
     /** Picks candidate i of those left as the person's puzzle (by the turns made), for lostAnswer to answer as. */
     lostPick: (i: number) => {
-      lostTruth = lost?.phase === "up" || lost?.phase === "last" ? (lost.cands[i] ?? null) : null;
+      lostTruth = lost?.phase === "up" || lost?.phase === "orient" || lost?.phase === "last" ? (lost.cands[i] ?? null) : null;
       return lostTruth && lostTruth.slip;
     },
     /** The answer the picked candidate's puzzle gives to the question asked now. */
@@ -11758,7 +11842,8 @@ function installProbe() {
       if (l.phase === "last") return `t:${l.all.length - 1}`;
       if (l.phase === "up") return centerColor(lostTruth.state, P.grips[0].directions[0].direction);
       if (l.phase === "front") return centerColor(lostTruth.state, P.grips[0].directions[1].direction);
-      const held = holdAs([lostTruth], l.up!, l.front!)[0].state;
+      if (l.phase === "orient") return lostTruth.state.over ? "over" : "held";
+      const held = heldAs([lostTruth], l.over === null ? { up: l.up!, front: l.front! } : { over: l.over })[0].state;
       if (lostCenterLandmarkIndex(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
       if (l.phase === "ask") {
         const answer = answerOf(held, l.question!);

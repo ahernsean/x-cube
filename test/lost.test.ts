@@ -1,13 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTurn, type Turn } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTurn, type PuzzleDef, type Turn } from "../src/core/puzzle.ts";
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdByCenters, holdOf, inHeldView, overBefore, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
+/** A random turn of any move, by any amount short of a whole turn. */
+const randomTurn = (puzzle: PuzzleDef, rnd: (n: number) => number): Turn => {
+  const def = rnd(puzzle.moves.length);
+  return { def, amount: (1 + rnd(Math.max(1, puzzle.moves[def].order - 1))) as 1 | 2 | 3 };
+};
+/** Some way of holding the puzzle: on the cubes one of four fixed ones, else one of its symmetries. */
+const someHold = (puzzle: PuzzleDef, rnd: (n: number) => number): Turn[] => {
+  const k = rnd(4);
+  try {
+    return parseAlg(["", "y", "x2", "z y'"][k], puzzle);
+  } catch {
+    return [...puzzle.symmetryTurns[k * Math.floor(puzzle.symmetryTurns.length / 4)].turns];
+  }
+};
 
 test("lost: landmarks and questions follow the puzzle's faces", () => {
   const cube = { first: "W", all: ["W", "Y", "G", "B", "R", "O"], next: ["G", "B", "R", "O"] };
@@ -49,7 +63,7 @@ test("lost: reordering landmarks keeps the interview questions and their center 
     })),
   };
 
-  function interview(puzzle: typeof XCUBE) {
+  function interview(puzzle: PuzzleDef) {
     const all = slipCandidates(State.solved(puzzle), parseAlg("R U F", puzzle));
     const truth = all.find((candidate) => candidate.at === 2 && candidate.slip === "skipped")!;
     const [upGrip, frontGrip] = puzzle.grips[0].directions;
@@ -161,7 +175,7 @@ test("lost: from the centers and a few stickers the interview finds the slip, an
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 3; k++) {
       const st = State.solved(puzzle);
-      for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      for (let i = 30; i > 0; i--) applyTurn(st, randomTurn(puzzle, rnd));
       const cur = st.clone();
       let prev: { start: State; turns: Turn[] } | null = null;
       for (const step of solveSteps(st, "kinds").slice(0, 12)) {
@@ -172,11 +186,11 @@ test("lost: from the centers and a few stickers the interview finds the slip, an
         const truth = all[rnd(all.length)];
         // The person holds the puzzle some way of their own.
         const held = truth.state.clone();
-        for (const t of parseAlg(["", "y", "x2", "z y'"][rnd(4)], held.puzzle)) applyTurn(held, t);
-        const up = centerColor(held, UP)!, front = centerColor(held, FRONT)!;
-        let group = holdAs(all, up, front);
-        const real = holdAs([truth], up, front)[0];
-        assert.equal(real.state.appearanceKey(), held.appearanceKey(), "the hold keeps the piece orientations");
+        for (const t of someHold(puzzle, rnd)) applyTurn(held, t);
+        const hold = holdOf(held)!;
+        let group = heldAs(all, hold);
+        const real = heldAs([truth], hold).find((c) => c.state.appearanceKey() === held.appearanceKey())!;
+        assert.ok(real, "the person's puzzle, held their way, is among the candidates as told");
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           const a = answerOf(real.state, q);
@@ -207,7 +221,7 @@ test("lost: a slip several turns back, in an earlier step, is found from the who
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 4; k++) {
       const st = State.solved(puzzle);
-      for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      for (let i = 30; i > 0; i--) applyTurn(st, randomTurn(puzzle, rnd));
       const steps = solveSteps(st, "kinds");
       for (const n of [6, 9, 12]) {
         // The person followed n steps and knows their last turn; the slip was 1 to 5 turns before it.
@@ -215,9 +229,9 @@ test("lost: a slip several turns back, in an earlier step, is found from the who
         const all = slipCandidates(st, turns);
         const near = all.filter((c) => c.at >= turns.length - 6 && c.at < turns.length - 1);
         const truth = near[rnd(near.length)];
-        const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
-        let group = holdAs(all, up, front);
-        const real = holdAs([truth], up, front)[0];
+        const hold = holdOf(truth.state)!;
+        let group = heldAs(all, hold);
+        const real = heldAs([truth], hold)[0];
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           group = narrow(group, q, answerOf(real.state, q)!);
@@ -253,7 +267,7 @@ test("lost: a last turn misremembered by up to two turns either way is still fou
     let interviews = 0, total = 0, most = 0;
     for (let k = 0; k < 4; k++) {
       const st = State.solved(puzzle);
-      for (let i = 30; i > 0; i--) applyTurn(st, { def: rnd(puzzle.moves.length), amount: (1 + rnd(3)) as 1 | 2 | 3 });
+      for (let i = 30; i > 0; i--) applyTurn(st, randomTurn(puzzle, rnd));
       const steps = solveSteps(st, "kinds");
       for (const n of [6, 9, 12]) {
         const turns = steps.slice(0, n).flatMap((s) => s.turns);
@@ -265,9 +279,9 @@ test("lost: a last turn misremembered by up to two turns either way is still fou
         const truth = made[rnd(made.length)];
         const stops = [...turns.keys()].filter((j) => j >= stepStart);
         const all = endCandidates(st, turns, [said, said - 1, said + 1, said - 2, said + 2], stops);
-        const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
-        let group = holdAs(all, up, front);
-        const held = holdAs([truth], up, front)[0];
+        const hold = holdOf(truth.state)!;
+        let group = heldAs(all, hold);
+        const held = heldAs([truth], hold)[0];
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           group = narrow(group, q, answerOf(held.state, q)!);
@@ -305,12 +319,18 @@ test("lost: two stacked mistakes in a step's turns are found from a few answers"
   for (const puzzle of PUZZLES.filter(p => METHODS.has(p) && METHODS.get(p)?.supportsLost !== false)) {
     const rnd = random(3);
     let interviews = 0, total = 0, most = 0;
-    for (const scramble of [
+    const scrambles = puzzle === PYRAMINX ? [
+      "R U L' B U' R' L B' U R L' B' R U' L B",
+      "L B' U R' B L' U' R B' L U R' B' U L' R",
+      "U' R B L' U B' R' L U' B R L' U' R' B' L",
+      "B L' R U B' U' L R' B U' L' R B' U R' L'",
+    ] : [
       "R U F' L2 D B R' U2 F D' L B2 R U' F2 D L' B U R2",
       "M F U2 L' B D R2 B' R F2 E U R' D2 F L",
       "B U' F2 D2 L F R' U B L2 F' U2 D R' B2 L",
       "D' R U2 F' M L' D2 B L U F' R2 B2 D R' F2",
-    ]) {
+    ];
+    for (const scramble of scrambles) {
       const at = State.solved(puzzle);
       for (const t of parseAlg(scramble, puzzle)) assert.ok(applyTurn(at, t));
       const original = solveSteps(at).flatMap((step) => step.turns).slice(0, 14);
@@ -324,9 +344,9 @@ test("lost: two stacked mistakes in a step's turns are found from a few answers"
       const two = all.filter((c) => c.second);
       for (let r = 0; r < 3; r++) {
         const truth = two[rnd(two.length)];
-        const up = centerColor(truth.state, UP)!, front = centerColor(truth.state, FRONT)!;
-        let group = holdAs(all, up, front);
-        const held = holdAs([truth], up, front)[0];
+        const hold = holdOf(truth.state)!;
+        let group = heldAs(all, hold);
+        const held = heldAs([truth], hold)[0];
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           group = narrow(group, q, answerOf(held.state, q)!);
@@ -342,7 +362,10 @@ test("lost: two stacked mistakes in a step's turns are found from a few answers"
         most = Math.max(most, asked);
       }
     }
-    assert.ok(most <= 10, `${interviews} interviews, at most ${most} questions`);
+    // Where the hold is told by stickers (the Pyraminx), the faces in view are asked about
+    // first, so the view turns less often at the cost of a question or two at most.
+    const limit = holdByCenters(puzzle) ? 10 : 11;
+    assert.ok(most <= limit, `${interviews} interviews, at most ${most} questions`);
     console.log(`${puzzle.name} two stacked mistakes: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
   }
 });
@@ -365,10 +388,12 @@ test("lost: knowing the puzzle exactly, two slips are found wherever the person 
   // Codex's example for Continue search: made as R B' L' F' U2 R' D, two slips seven turns
   // apart, and stopped there; then held turned a quarter about the vertical.
   for (const puzzle of PUZZLES.filter(p => METHODS.has(p) && METHODS.get(p)?.supportsLost !== false)) {
+    // On the Pyraminx: the same two slips and stop, held turned a third about its top point.
+    const [made, madeAs] = puzzle === PYRAMINX ? ["R' B' L' U' B R' L' U'", "R B' L' U' B R' L Uv"] : ["R' B' L' F' U2 R' D' U'", "R B' L' F' U2 R' D y"];
     const start = State.solved(puzzle);
-    const turns = parseAlg("R' B' L' F' U2 R' D' U'", puzzle);
+    const turns = parseAlg(made, puzzle);
     const target = State.solved(puzzle);
-    for (const t of parseAlg("R B' L' F' U2 R' D y", puzzle)) applyTurn(target, t);
+    for (const t of parseAlg(madeAs, puzzle)) applyTurn(target, t);
     const found = findAsHeld(twoSlips(start, turns, 0, null, turns.map((_, i) => i)), target);
     assert.ok(found, puzzle.name);
     assert.equal(found.last, 6, "stopped after turn 7");
@@ -380,6 +405,53 @@ test("lost: knowing the puzzle exactly, two slips are found wherever the person 
   const t0 = performance.now();
   assert.equal(findAsHeld(twoSlips(start, long, 0, null, long.map((_, i) => i)), parseAlg("R U F D L B R2 U2", start.puzzle).reduce((st, t) => (applyTurn(st, t), st), State.solved(XCUBE))), undefined);
   console.log(`no match over ${long.length} turns: ${Math.round(performance.now() - t0)} ms`);
+});
+
+test("lost: a turn is named as the puzzle was held then, a slipped turn-over included", () => {
+  const P = PYRAMINX;
+  const turns = parseAlg("R z2 R D", P);
+  assert.equal(overBefore(P, turns, false, 1), false);
+  assert.equal(overBefore(P, turns, false, 3), true, "after z2 the puzzle is held vertex down");
+  // Leaving out the turn-over moves no piece, so no candidate of its own shows it; as a slip, it keeps the hold.
+  const missed = { ...slipCandidates(State.solved(P), turns)[0], at: 1, slip: "skipped" as const, as: [] };
+  assert.equal(overBefore(P, turns, false, 3, missed), false, "with the turn-over left out, it is still held vertex up");
+});
+
+test("lost: an edited Pyraminx is found held as edited, turned over or not", () => {
+  const P = PYRAMINX;
+  const turns = parseAlg("R z2 R'", P);
+  // The person left out the turn-over: their puzzle is back where it began, held vertex up.
+  const target = State.solved(P);
+  const found = findAsHeld(slipCandidates(State.solved(P), turns), target)!;
+  assert.ok(found, "a candidate looks like the edited puzzle");
+  assert.equal(found.state.appearanceKey(), target.appearanceKey());
+  assert.equal(found.state.over, false, "held vertex up, as edited");
+});
+
+test("lost: on the Pyraminx, faces in view are asked about first, and the view turns only when none of them tells the rest apart", () => {
+  const P = PYRAMINX, rnd = random(31);
+  let interviews = 0, asked = 0, outOfView = 0;
+  for (let k = 0; k < 3; k++) {
+    const st = State.solved(P);
+    for (let i = 30; i > 0; i--) applyTurn(st, randomTurn(P, rnd));
+    for (const step of solveSteps(st.clone(), "kinds").slice(0, 8)) {
+      const all = slipCandidates(st, step.turns);
+      const truth = all[rnd(all.length)];
+      const hold = holdOf(truth.state)!;
+      let group = heldAs(all, hold);
+      const real = heldAs([truth], hold)[0];
+      for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
+        if (!inHeldView(P, q, group[0].state.over)) outOfView++;
+        group = narrow(group, q, answerOf(real.state, q)!);
+        asked++;
+      }
+      assert.equal(group[0].state.appearanceKey(), real.state.appearanceKey());
+      interviews++;
+      for (const t of step.turns) applyTurn(st, t);
+    }
+  }
+  // Asked wherever it splits best, about half the questions were out of view.
+  assert.ok(interviews >= 20 && outOfView <= asked / 10, `${interviews} interviews, ${outOfView} of ${asked} questions out of view`);
 });
 
 test("lost: a Pyraminx question is about the face its sticker is on, named where that face is held", () => {
@@ -399,6 +471,9 @@ test("lost: a Pyraminx question is about the face its sticker is on, named where
   // Held yellow bottom, green front: red is on the right and blue on the left.
   const held = Object.fromEntries(P.landmarkDirs.map((_, side) => [sideCenterColors(st, side).join(""), heldSide(P, side)]));
   assert.deepEqual(held, { Y: 3, G: 4, R: 0, B: 1 });
+  // Turned over, point down: yellow is on top, and red and blue trade sides.
+  const over = Object.fromEntries(P.landmarkDirs.map((_, side) => [sideCenterColors(st, side).join(""), heldSide(P, side, true)]));
+  assert.deepEqual(over, { Y: 2, G: 4, R: 1, B: 0 });
   for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) {
     assert.deepEqual(puzzle.landmarkDirs.map((_, side) => DIRS[heldSide(puzzle, side)]), puzzle.landmarkDirs, `${puzzle.name}: sides are where they are held`);
   }

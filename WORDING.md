@@ -20,12 +20,17 @@ puzzle is held now. The Hold line says which center is up, in front and on the r
 Since the puzzle may be held either way up, a stage of a solve is named by color
 ("Yellow core edges"), not by place.
 
-When a puzzle's turns are named for points rather than sides, its letters name the
-points wherever letters appear: turns, tips and view pills. Name its faces by color.
-For the Pyraminx, U, L, R and B (D when held point down) are points; its faces are
-the yellow, green, red and blue faces. In the solved hold, each point is opposite
-the face whose color its tip and center lack: U–yellow, B–green, L–red, R–blue.
-Point pills may spell those letters as Up, Left, Right, Back and Down when they expand.
+When a puzzle's turns are named for vertices rather than sides, its letters name the
+vertices wherever letters appear: turns, tips and view pills. Name its faces by color.
+For the Pyraminx, U, L, R and B (D when held vertex down) are vertices, the WCA's word
+(Regulations 12e2 and 12e3); never "point", which no source uses. Its pieces are tips
+(the WCA's word, Regulation 5b6), centers (the three-color pieces under the tips) and
+edges. Its faces are the yellow, green, red and blue faces. In the solved hold, each
+vertex is opposite the face whose color its tip and center lack: U–yellow, B–green,
+L–red, R–blue. Vertex pills may spell those letters as Up, Left, Right, Back and Down
+when they expand. Until its centers are solved, a face may show no sticker of its own
+color, so a question about the puzzle in the person's hand names a face only by where
+it is ("the face toward you"), never by its color.
 Words such as "front" may describe where a face is now, but are not its name.
 
 A **layer** is a slab of pieces that turns together: one side's 3x3x3 layer with
