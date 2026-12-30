@@ -3726,6 +3726,29 @@ labTest("edge labels: two and three color sectors turn with their pieces", async
   }
 }, { context: { viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 } });
 
+labTest("edge labels: two-color sectors stay continuous as an axis crosses screen up", async ({ page, probe, settle }) => {
+  for (const [puzzle, index] of [["axis", 2], ["twist", 0]]) {
+    if (puzzle !== "axis") {
+      await page.selectOption("#puzzle-picker", puzzle);
+      await page.locator("#busy").waitFor({ state: "hidden" });
+      await settle();
+    }
+    const phases = [];
+    for (const degrees of [-6, -4, -2, -1, 0, 1, 2, 4, 6]) {
+      const angle = degrees * Math.PI / 180;
+      const s = Math.sin(angle / 2), c = Math.cos(angle / 2);
+      const view = index === 2 ? [s, 0, 0, c]
+        : [s * Math.SQRT1_2, -s * Math.SQRT1_2, c * Math.SQRT1_2, c * Math.SQRT1_2];
+      await probe("setView", view);
+      const phase = Number(/rotate\(([-\d.]+)\)/.exec(await page.locator(`#compass-${index} .cmp-sectors`).getAttribute("transform"))?.[1]);
+      assert.ok(Number.isFinite(phase), `${puzzle} center has a two-color sector angle`);
+      phases.push(phase);
+    }
+    const shifts = phases.slice(1).map((phase, i) => Math.abs(((phase - phases[i] + 540) % 360) - 180));
+    assert.ok(shifts.every(shift => shift < 30), `${puzzle} center halves stay continuous across vertical (${phases.join(", ")}°)`);
+  }
+}, { puzzle: "axis" });
+
 labTest("edge labels: a point's color sectors follow a tip during its turn", async ({ page, probe, settle }) => {
   const phase = async () => Number(/rotate\(([-\d.]+)\)/.exec(await page.locator("#compass-0 .cmp-sectors").getAttribute("transform"))?.[1]);
   const shift = (a, b) => Math.abs(((b - a + 540) % 360) - 180);

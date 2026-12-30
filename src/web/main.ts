@@ -1749,11 +1749,20 @@ function compassSectorPath(index: number, count: number): string {
   return `M0,0 L${at(start)} A${radius},${radius} 0 0 1 ${at(end)} Z`;
 }
 
+/** A tangent reference that follows each indicator's axis as the view moves. */
+const compassSectorFrames = new WeakMap<HTMLElement, {axis: any; up: any}>();
 /** The first color faces its sticker; for two colors the dividing line bisects the two stickers. */
-function compassSectorAngle(axis: any, normals: any[]): number {
-  const up = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y);
-  if (up.lengthSq() < 1e-4) up.set(0, 0, 1).addScaledVector(axis, -axis.z);
+function compassSectorAngle(label: HTMLElement, axis: any, normals: any[]): number {
+  const frame = compassSectorFrames.get(label);
+  const up = frame ? frame.up.clone() : new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y);
+  if (frame) {
+    const turn = new THREE.Quaternion();
+    if (frame.axis.dot(axis) < -0.999999) turn.setFromAxisAngle(frame.up, Math.PI);
+    else turn.setFromUnitVectors(frame.axis, axis);
+    up.applyQuaternion(turn).addScaledVector(axis, -up.dot(axis));
+  } else if (up.lengthSq() < 1e-4) up.set(0, 0, 1).addScaledVector(axis, -axis.z);
   up.normalize();
+  compassSectorFrames.set(label, {axis: axis.clone(), up: up.clone()});
   const right = new THREE.Vector3().crossVectors(up, axis).normalize();
   const flat = normals.map(normal => normal.clone().addScaledVector(axis, -normal.dot(axis)).normalize());
   const first = flat.length === 2 ? flat[0].clone().sub(flat[1]) : flat[0];
@@ -1875,7 +1884,7 @@ function updateCompass() {
           : new THREE.Vector3(...matVec(ROTATIONS[state.ori[slot!]], normal)).applyQuaternion(pivot.quaternion);
       }).filter((normal): normal is any => !!normal);
       if (normals.length === sectorColors.length) {
-        const angle = compassSectorAngle(dir, normals);
+        const angle = compassSectorAngle(el, dir, normals);
         el.querySelector<SVGElement>(".cmp-sectors")?.setAttribute("transform", `rotate(${angle.toFixed(2)})`);
       }
     }
@@ -11493,6 +11502,13 @@ function installProbe() {
       };
     },
     view: () => pivot.quaternion.toArray(),
+    /** Put the 3D view at an exact angle for browser checks of its indicators. */
+    setView: (q: Quat) => {
+      pivot.quaternion.set(q[0], q[1], q[2], q[3]).normalize();
+      pivot.updateMatrixWorld(true);
+      updateCompass();
+      requestDraw();
+    },
     /** Client coordinates of a point in the puzzle's frame. */
     screenPoint: (point: Vec3) => toScreen(canvas(), new THREE.Vector3(...point)),
     cameraDistance: () => camera.position.z,
