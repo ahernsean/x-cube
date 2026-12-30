@@ -155,8 +155,8 @@ test("pyraminx solve: yellow edges are solved point down, yellow up, and the las
   const plan = solveSteps(st);
   const turnOvers = plan.filter((step) => step.turns.some((turn) => PYRAMINX.moves[turn.def].turnsOver));
   assert.deepEqual(turnOvers.map((step) => step.goal), [
-    "Turn the puzzle over, point down, so yellow is on top and green is in front",
-    "Turn the puzzle back over, point up, so yellow is on the bottom and blue is in front",
+    "Turn the puzzle over, vertex down, so yellow is on top and green is in front",
+    "Turn the puzzle back over, vertex up, so yellow is on the bottom and blue is in front",
   ]);
   for (const step of plan) {
     checkHold(st, step, "plan");
