@@ -250,7 +250,11 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   Earlier saved interviews replay with their original questions.
   Then it asks, one at a time, the question whose answers split the candidates left most evenly (then the spot easiest to
   look at: top, front and right before bottom and back), each saying where to look on the
-  puzzle as the person holds it, by the side and its center, with no colon (`lostQuestionWords`:
+  puzzle as the person holds it, by the side and its center, with no colon. A side is one
+  of the puzzle's own (its landmark directions: a cube's six, the Pyraminx's four faces), and
+  its words say where it is as held (`heldSide`: the Pyraminx held yellow bottom, green front
+  has its other two faces to the right and the left), never the nearest cube direction, which
+  ties three ways for a Pyraminx face (`lostQuestionWords`:
   "Look at your puzzle, not the screen. Over on the right side, the one with a red center,
   what color is the sticker shown in the ring?"; the centers' colors are the same in every
   candidate held that way; a play-tester lost track of which way was up as the view turned
@@ -268,7 +272,8 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   settles after a drag or a view change. The ring
   fits the sticker's polygon. If another piece hides the sticker in the first view,
   Lost? uses the placement editor's visibility check to find a clearer angle.
-  If candidates show different shapes at a tilted sticker's spot, Lost? compares the
+  A sticker is tilted when it points between the puzzle's sides (the Axis Cube's), not out
+  of one, so no Pyraminx sticker is. If candidates show different shapes at a tilted sticker's spot, Lost? compares the
   whole piece there, even when a face points the same way in those shapes. The halo
   marks the piece, and the pictures follow the view, like the placement editor's
   thumbnails. When the marked piece is a center, the question names its two colors,
