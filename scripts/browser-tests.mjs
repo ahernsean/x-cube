@@ -8244,7 +8244,7 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
     return vy + w * ty + (z * tx - x * tz);
   };
   const where = said ? "on the right|on the left|on top|toward you" : "on the right|on the left|on the bottom|toward you";
-  let asked = 0;
+  let asked = 0, heldView = null, turnedAway = 0;
   for (let k = 0; k < 16; k++) {
     const l = await probe("lost");
     if (l.phase === "confirm") break;
@@ -8272,12 +8272,19 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
       const point = r && await probe("sticker", r.slot, r.face);
       const hit = r && await probe("at3d", r.x, r.y);
       check(!!r && Math.hypot(point.x - r.x, point.y - r.y) < 3 && hit?.slot === r.slot && hit?.face === r.face, `the ring is centered on the visible sticker asked about (${JSON.stringify(r)})`);
-      // Looking down at the face on top, or up at the one on the bottom, up points into the screen.
-      if (!/the face (on top|on the bottom)/.test(l.text)) check(upOnScreen(await probe("view")) > 0.7, `the view shows the puzzle ${said ? "point down" : "point up"}, as it is held`);
+      // A face in view (toward you, or on top) is asked about with the puzzle shown as held, the same view each time.
+      if (/the face (toward you|on top)/.test(l.text)) {
+        const v = await probe("view");
+        heldView ??= v;
+        check(v.every((x, i) => Math.abs(x - heldView[i]) < 1e-3), `a face in view is asked about without turning the puzzle (${l.text})`);
+      } else turnedAway++;
+      // Looking up at the face on the bottom, up points into the screen.
+      if (!/the face on the bottom/.test(l.text)) check(upOnScreen(await probe("view")) > 0.7, `the view shows the puzzle ${said ? "point down" : "point up"}, as it is held`);
     }
     await page.click(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`);
     await settle();
   }
+  check(heldView !== null && turnedAway < asked, `the first questions are about faces in view (${asked - turnedAway} of ${asked})`);
   const found = await probe("lost");
   check(asked > 0 && found.phase === "confirm" && (await probe("lostAnswer")) === "yes", `after ${asked} questions it shows the puzzle found (${found.text})`);
   await page.click(`#lost-opts [data-lost="yes"]`);

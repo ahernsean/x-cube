@@ -531,16 +531,38 @@ function* questions(reference: State): Generator<Question> {
 export type ShapeQuestions = "color-only" | "missing-face" | "whole-piece";
 
 /**
+ * Whether a question is about a face the person sees without turning anything: the side
+ * facing them, or the one on top, as they hold the puzzle.
+ */
+export function inHeldView(P: PuzzleDef, q: Question, over = false): boolean {
+  const side = heldSide(P, questionSide(P, q), over);
+  return side === 4 || side === 2;
+}
+
+/**
  * The question that splits the candidates best: the fewest left after the worst answer,
  * then the easiest spot to look at. Null when no question tells them apart (or one is left).
+ *
+ * Where the hold isn't told by center colors (`holdByCenters`: a Pyraminx's faces show no
+ * color of their own until its centers are solved), nothing on the puzzle tells the person
+ * which face a question means but where it is as they hold it, so the questions about a
+ * face they see without turning anything come first (`inHeldView`), and the view turns
+ * only once none of those tells the candidates apart. On the cubes, a question names its
+ * side by a center color, and the question that splits best is asked wherever it is.
  */
 export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole-piece", previous: Question | null = null): Question | null {
+  const P = cands[0]?.state.puzzle;
+  return (P && !holdByCenters(P) && chooseQuestion(cands, shapes, previous, true)) || chooseQuestion(cands, shapes, previous, false);
+}
+
+function chooseQuestion(cands: Candidate[], shapes: ShapeQuestions, previous: Question | null, inView: boolean): Question | null {
   if (cands.length < 2) return null;
   let best: Question | null = null, bestWorst = Infinity, bestCost = Infinity;
   const shapeSplits = new Map<number, number>();
   const nearby: { question: Question; worst: number; cost: number }[] = [];
   const reference = cands[0].state;
   for (const q of questions(reference)) {
+    if (inView && !inHeldView(reference.puzzle, q, reference.over)) continue;
     const groups = new Map<Answer, number>();
     const tilted = q.kind === "color" && isTiltedQuestion(reference.puzzle, q);
     let missingFace = false;

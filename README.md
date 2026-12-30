@@ -160,7 +160,8 @@ edges. Lost? first asks whether a vertex or a face is on top, as you hold the pu
 toward you. A face may show no sticker of its own color until the centers are solved, so
 its questions name a face only by where it is ("On the face toward you, what color is the
 sticker shown in the ring?"), and the stickers it asks about also tell which way you hold
-the puzzle. So it finds a slip even if you forgot to turn the puzzle over, or turned it
+the puzzle. It asks about the face toward you and the one on top first, with the puzzle on
+screen as you hold it, and turns the view only when it has to. So it finds a slip even if you forgot to turn the puzzle over, or turned it
 when you shouldn't have.
 
 ## Where to run it

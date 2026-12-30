@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, inHeldView, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -8307,6 +8307,18 @@ function lostEditCancel(l: Lost) {
 
 /** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right, with the puzzle up as it is held. */
 function lookAtSpot(q: Question) {
+  resetViewZoom();
+  if (!holdByCenters(P) && inHeldView(P, q, shownOver)) {
+    // Nothing on the puzzle says which face a question means but where it is as held, so
+    // a face in view is asked about with the puzzle shown as the person holds it: from the
+    // front, a little above and to the right, the same view for every such question.
+    const { up, front } = heldAxes();
+    const right = new THREE.Vector3().crossVectors(up, front);
+    const v = front.multiplyScalar(2).addScaledVector(up, 0.9).addScaledVector(right, 0.35);
+    const held = lookFromHeld(v);
+    goToView([held.x, held.y, held.z, held.w], LOST_VIEW_MS_PER_QUARTER);
+    return;
+  }
   const out = questionDirection(P, q);
   const v = new THREE.Vector3(...out).multiplyScalar(2).add(new THREE.Vector3(0.35, 0.45, 0.35));
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
@@ -8324,7 +8336,6 @@ function lookAtSpot(q: Question) {
     }
   }
   // As slowly as the slowest turn, so the person can follow which way the puzzle goes.
-  resetViewZoom();
   goToView([q4.x, q4.y, q4.z, q4.w], LOST_VIEW_MS_PER_QUARTER);
 }
 
@@ -10499,15 +10510,21 @@ function lookFrom(v: any): any {
  * lookFrom; a Pyraminx is held point up.
  */
 function lookFromHeld(v: any): any {
-  const grip = heldGrip();
-  const up = new THREE.Vector3(...(grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction])).normalize();
-  const front = new THREE.Vector3(...P.landmarkDirs[grip.directions[1].direction]);
-  front.addScaledVector(up, -front.dot(up)).normalize();
+  const { up, front } = heldAxes();
   const z = v.clone().normalize(), along = z.dot(up);
   const top = Math.abs(along) > 0.9 ? front.multiplyScalar(along > 0 ? -1 : 1) : up;
   const x = new THREE.Vector3().crossVectors(top, z).normalize();
   const y = new THREE.Vector3().crossVectors(z, x);
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).invert();
+}
+
+/** Up and front as the person holds the puzzle (the hold shown, turned over or not), in the puzzle's own coordinates. */
+function heldAxes(): { up: any; front: any } {
+  const grip = heldGrip();
+  const up = new THREE.Vector3(...(grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction])).normalize();
+  const front = new THREE.Vector3(...P.landmarkDirs[grip.directions[1].direction]);
+  front.addScaledVector(up, -front.dot(up)).normalize();
+  return { up, front };
 }
 
 /**

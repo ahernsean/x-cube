@@ -360,7 +360,12 @@ asks only whether a vertex or a face is on top, held with a face toward you
 ways the puzzle's symmetries allow, turned over as told (`heldAs`, `everyHold`), and its
 sticker questions tell the hold apart along with the slip. They name a face only by where
 it is ("On the face toward you, what color is the sticker shown in the ring?",
-`LOST_FACE_PLACES`). The answer to the first question sets the hold the Lab shows (the
+`LOST_FACE_PLACES`). Since nothing on the puzzle tells which face a question means but
+where it is as held, the questions about the face toward the person or the one on top come
+first (`inHeldView`), asked with the puzzle shown as held, the same view each time, and the
+view turns only once none of those tells the candidates apart: about 1 question in 15, where
+asking wherever splits best had half of them out of view, for 0.2 more questions a solve
+step on average and 11 at most with two stacked mistakes (9 before). The answer to the first question sets the hold the Lab shows (the
 candidate's grip ends with `z2` where needed), so a person who forgot to turn the puzzle
 over, or turned it when they shouldn't have, is found too. Over the simulated interviews,
 after that one question: 4.3 sticker questions on average over two steps (6 at most), 5.5

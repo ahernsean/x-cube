@@ -4,7 +4,7 @@ import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTur
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdOf, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdByCenters, holdOf, inHeldView, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
@@ -362,7 +362,10 @@ test("lost: two stacked mistakes in a step's turns are found from a few answers"
         most = Math.max(most, asked);
       }
     }
-    assert.ok(most <= 10, `${interviews} interviews, at most ${most} questions`);
+    // Where the hold is told by stickers (the Pyraminx), the faces in view are asked about
+    // first, so the view turns less often at the cost of a question or two at most.
+    const limit = holdByCenters(puzzle) ? 10 : 11;
+    assert.ok(most <= limit, `${interviews} interviews, at most ${most} questions`);
     console.log(`${puzzle.name} two stacked mistakes: ${interviews} interviews, ${(total / interviews).toFixed(1)} questions on average, ${most} at most`);
   }
 });
@@ -402,6 +405,32 @@ test("lost: knowing the puzzle exactly, two slips are found wherever the person 
   const t0 = performance.now();
   assert.equal(findAsHeld(twoSlips(start, long, 0, null, long.map((_, i) => i)), parseAlg("R U F D L B R2 U2", start.puzzle).reduce((st, t) => (applyTurn(st, t), st), State.solved(XCUBE))), undefined);
   console.log(`no match over ${long.length} turns: ${Math.round(performance.now() - t0)} ms`);
+});
+
+test("lost: on the Pyraminx, faces in view are asked about first, and the view turns only when none of them tells the rest apart", () => {
+  const P = PYRAMINX, rnd = random(31);
+  let interviews = 0, asked = 0, outOfView = 0;
+  for (let k = 0; k < 3; k++) {
+    const st = State.solved(P);
+    for (let i = 30; i > 0; i--) applyTurn(st, randomTurn(P, rnd));
+    for (const step of solveSteps(st.clone(), "kinds").slice(0, 8)) {
+      const all = slipCandidates(st, step.turns);
+      const truth = all[rnd(all.length)];
+      const hold = holdOf(truth.state)!;
+      let group = heldAs(all, hold);
+      const real = heldAs([truth], hold)[0];
+      for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
+        if (!inHeldView(P, q, group[0].state.over)) outOfView++;
+        group = narrow(group, q, answerOf(real.state, q)!);
+        asked++;
+      }
+      assert.equal(group[0].state.appearanceKey(), real.state.appearanceKey());
+      interviews++;
+      for (const t of step.turns) applyTurn(st, t);
+    }
+  }
+  // Asked wherever it splits best, about half the questions were out of view.
+  assert.ok(interviews >= 20 && outOfView <= asked / 10, `${interviews} interviews, ${outOfView} of ${asked} questions out of view`);
 });
 
 test("lost: a Pyraminx question is about the face its sticker is on, named where that face is held", () => {
