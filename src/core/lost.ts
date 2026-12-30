@@ -159,9 +159,8 @@ export function* twoSlips(start: State, turns: readonly Turn[], from = 0, seen: 
  * target is (by its up and front centers): one search, without turning every candidate.
  */
 export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate | undefined {
-  const [upGrip, frontGrip] = target.puzzle.grips[0].directions;
-  const up = centerColor(target, upGrip.direction), front = centerColor(target, frontGrip.direction);
-  if (!up || !front) return undefined;
+  const hold = holdOf(target);
+  if (!hold) return undefined;
   const held = symmetryTurns(target.puzzle).map(({ turns }) => run(target, turns));
   // A cheap first look (the colors facing away on the extension spots) before the full one.
   const prints = target.puzzle.extensionFaces && new Set(held.map(outerPrint));
@@ -170,7 +169,8 @@ export function findAsHeld(cands: Iterable<Candidate>, target: State): Candidate
   for (const c of cands) {
     if (prints && !prints.has(outerPrint(c.state))) continue;
     if (!keys.has(c.state.appearanceKey())) continue;
-    const found = holdAs([c], up, front).find((h) => h.state.appearanceKey() === want);
+    // Held as the target is, turned over or not as well (which no appearance shows).
+    const found = heldAs([c], hold).find((h) => h.state.appearanceKey() === want && h.state.over === target.over);
     if (found) return found;
   }
   return undefined;

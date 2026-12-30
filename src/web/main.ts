@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, inHeldView, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, holdOf, inHeldView, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -8285,11 +8285,12 @@ function lostToEdit(c: Candidate | null) {
 /** Done in Edit puzzle from Lost?: the person's puzzle is known exactly, so look for the way that gives it. */
 function lostFromEdit(l: Lost, target: State) {
   lostEdit = null;
-  const up = centerColor(target, P.grips[0].directions[0].direction), front = centerColor(target, P.grips[0].directions[1].direction);
+  const hold = holdOf(target);
   const key = target.appearanceKey();
   // Known exactly, every last turn from a few before the one named to the end is cheap to try.
   const ends = [...l.all.keys()].filter((j) => j >= l.last - 6).sort((a, b) => Math.abs(a - l.last) - Math.abs(b - l.last));
-  let found = up && front ? holdAs(endCandidates(l.from, l.all, ends, lostStepTurns(l)), up, front).find((c) => c.state.appearanceKey() === key) : undefined;
+  // Held as the edited puzzle is, turned over or not as well (which no appearance shows).
+  let found = hold ? heldAs(endCandidates(l.from, l.all, ends, lostStepTurns(l)), hold).find((c) => c.state.appearanceKey() === key && c.state.over === target.over) : undefined;
   // Two stacked mistakes in the step asked from, stopping after any of its turns (the turn
   // named may be wrong, or not known): the first that looks like the puzzle edited.
   const g = l.steps[l.steps.length - 1];

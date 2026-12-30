@@ -407,6 +407,17 @@ test("lost: knowing the puzzle exactly, two slips are found wherever the person 
   console.log(`no match over ${long.length} turns: ${Math.round(performance.now() - t0)} ms`);
 });
 
+test("lost: an edited Pyraminx is found held as edited, turned over or not", () => {
+  const P = PYRAMINX;
+  const turns = parseAlg("R z2 R'", P);
+  // The person left out the turn-over: their puzzle is back where it began, held vertex up.
+  const target = State.solved(P);
+  const found = findAsHeld(slipCandidates(State.solved(P), turns), target)!;
+  assert.ok(found, "a candidate looks like the edited puzzle");
+  assert.equal(found.state.appearanceKey(), target.appearanceKey());
+  assert.equal(found.state.over, false, "held vertex up, as edited");
+});
+
 test("lost: on the Pyraminx, faces in view are asked about first, and the view turns only when none of them tells the rest apart", () => {
   const P = PYRAMINX, rnd = random(31);
   let interviews = 0, asked = 0, outOfView = 0;
