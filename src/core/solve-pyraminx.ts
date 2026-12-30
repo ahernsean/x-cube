@@ -170,7 +170,7 @@ export const pyraminxMethod: SolveMethod = {
     const name = (direction: number) => after.puzzle.landmark(after, direction)?.colors.map((color) => COLOR_NAME[color]).join(" and ") ?? "the face";
     const where = `${name(0)} is ${after.over ? "on top" : "on the bottom"} and ${name(1)} is in front`;
     if (before.over === after.over) return `Rotate the puzzle so ${where}`;
-    return after.over ? `Turn the puzzle over, point down, so ${where}` : `Turn the puzzle back over, point up, so ${where}`;
+    return after.over ? `Turn the puzzle over, vertex down, so ${where}` : `Turn the puzzle back over, vertex up, so ${where}`;
   },
   *operations(st) {
     yield () => {

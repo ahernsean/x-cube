@@ -247,8 +247,8 @@ test("pyraminx: z2 turns the puzzle over without moving a piece, and turns are n
   // Point down, the bottom point is D and the front face's top points swap sides.
   assert.deepEqual(parseAlg("z2 D L R B d Dv", P).map((t) => P.moves[t.def].name), ["z2", "U", "R", "L", "B", "u", "Uv"]);
   assert.deepEqual(parseAlg("D'", P, true), [{ def: name("U"), amount: 2 }]);
-  assert.throws(() => parseAlg("D", P), /only when held point down/);
-  assert.throws(() => parseAlg("z2 U", P), /only when held point up/);
+  assert.throws(() => parseAlg("D", P), /only when held vertex down/);
+  assert.throws(() => parseAlg("z2 U", P), /only when held vertex up/);
   assert.equal(formatAlg(parseAlg("R z2 D L' z2 U", P), P), "R z2 D L' z2 U");
   assert.equal(formatAlg(parseAlg("D L'", P, true), P, true), "D L'");
   assert.equal(formatAlg(parseAlg("D L'", P, true), P), "U R'");

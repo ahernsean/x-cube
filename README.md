@@ -134,24 +134,24 @@ vertex turn and a rotation together. Undo takes back both, and the forward-one b
 can redo them as one operation.
 
 The flat view unfolds the puzzle: the green face is in the middle, with the blue,
-red and yellow faces joined along their shared edges. Held point down, the whole
+red and yellow faces joined along their shared edges. Held vertex down, the whole
 flat view turns over too; `z2` turns it in step with the 3D view. Face names are
-colors throughout the Lab. U, B, L and R name points only. Each point is opposite
+colors throughout the Lab. U, B, L and R name vertices only. Each vertex is opposite
 the face whose color its tip and center lack: U–yellow, B–green, L–red, R–blue.
-The 3D view has a pill for each point, showing its letter and three colors, and a
+The 3D view has a pill for each vertex, showing its letter and three colors, and a
 pill for each face, showing its color. Tap a pill to look along that axis.
-After a pause, the point letters unfold to Up, Left, Right and Back (or Down
-when held point down), as on the cubes.
+After a pause, the vertex letters unfold to Up, Left, Right and Back (or Down
+when held vertex down), as on the cubes.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
-Held point up, a face is on the bottom, as the WCA describes (Regulation 12e1). `z2`
-turns the whole puzzle over, keeping the front face toward you, so it is held point
-down with a face on top; the Lab's view and its turn buttons turn over with it. Point
-down, the point underneath is `D` (`d` its tip, `Dv` the rotation about it) and the
-top face's three points are `L R B` where they now are, so `L` and `R` trade places.
+Held vertex up, a face is on the bottom, as the WCA describes (Regulation 12e1). `z2`
+turns the whole puzzle over, keeping the front face toward you, so it is held vertex
+down with a face on top; the Lab's view and its turn buttons turn over with it. Vertex
+down, the vertex underneath is `D` (`d` its tip, `Dv` the rotation about it) and the
+top face's three vertices are `L R B` where they now are, so `L` and `R` trade places.
 The WCA has no notation for that hold; `D` is the Lab's own.
-`P2:` codes hold reachable positions, including the hold (point up or down), in 13 letters; `P1:` codes hold slot-by-slot
+`P2:` codes hold reachable positions, including the hold (vertex up or down), in 13 letters; `P1:` codes hold slot-by-slot
 positions that turns cannot reach. Edit puzzle paints its colors, as on the 3x3x3: each
 piece's colors are its own, so they say which piece is in each spot and how it is turned.
 The step guide matches the tips, then the centers, then turns the puzzle over to solve

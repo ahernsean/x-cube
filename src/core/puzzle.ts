@@ -865,7 +865,7 @@ const tetraMoves = [0, 2, 3, 1].flatMap((i): MoveSpec[] => {
   // turnsOver move, and the Lab turns the view.
   {name: "z2", kind: "rotation", turnPadGroup: {id: "rotation", label: "Rotate"}, axis: [2 / Math.sqrt(6), -1 / Math.sqrt(6), -1 / Math.sqrt(6)], order: 2, ccw: 1,
     layer: () => false, layerOrder: 5, turnsOver: true,
-    description: "The whole puzzle turned over, keeping the front face toward you: point up becomes point down, and back."},
+    description: "The whole puzzle turned over, keeping the front face toward you: vertex up becomes vertex down, and back."},
 ]);
 /** Held point down, the bottom point is D and the front face's top points swap sides: U↔D, L↔R. */
 const overName = (name: string) => name.replace(/^[UuLlRr]/, (c) => ({U: "D", u: "d", L: "R", l: "r", R: "L", r: "l"})[c]!);
@@ -946,7 +946,7 @@ export const PYRAMINX: PuzzleDef = {
   },
   symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,
   turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv", "z2"],
-  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3), held point up. Held point down, after z2, the point underneath is D (d its tip), and the top points are L R B as before. D, Uv Lv Rv Bv Dv and z2 are not WCA notation for the Pyraminx; z2 is the WCA's rotation letter (12a4).",
+  notationNote: "U L R B and u l r b are the WCA's notation (WCA Regulations 12e2 and 12e3), held vertex up. Held vertex down, after z2, the vertex underneath is D (d its tip), and the top points are L R B as before. D, Uv Lv Rv Bv Dv and z2 are not WCA notation for the Pyraminx; z2 is the WCA's rotation letter (12a4).",
   stateCode: {ranking: withTurnedOver(buildTetrahedronRanking(tetra)), index: {prefix: "P2:", letters: 13, checkPrime: 1367791063n, checkRemainder: 4n}, slots: {prefix: "P1:"}},
 };
 

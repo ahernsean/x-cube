@@ -1857,7 +1857,7 @@ function updateCompass() {
       const letter = item.kind === "point" ? name[0] : item.letter;
       if (item.kind === "point") {
         el.querySelector(".cmp-key")!.textContent = letter ?? "";
-        el.setAttribute("aria-label", `Look at the ${letter} point, ${colors?.map(c => COLOR_NAME[c]).join(", ")}`);
+        el.setAttribute("aria-label", `Look at the ${letter} vertex, ${colors?.map(c => COLOR_NAME[c]).join(", ")}`);
       } else if (item.kind === "color") el.setAttribute("aria-label", `Look at the ${a ? COLOR_NAME[a] : "unknown"} face`);
       else {
         const look = axis ? `Look along the ${name[0]} axis` : `Look at the ${name[0]} face`;
@@ -5122,7 +5122,7 @@ function infoHelp(): string[] {
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view and pinch to zoom."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin and pinch to zoom. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
   const labels = P.edgeLabels?.some(label => label.kind === "point")
-    ? "The point pills show each point's letter and three colors in thirds that turn with its tip. The face pills show colors. Tap a pill to look straight at that point or face. A dot means its axis points at you; a cross, away."
+    ? "The vertex pills show each vertex's letter and three colors in thirds that turn with its tip. The face pills show colors. Tap a pill to look straight at that vertex or face. A dot means its axis points at you; a cross, away."
     : P.landmarkColors === "two-color"
     ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun} in halves that turn with it. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";

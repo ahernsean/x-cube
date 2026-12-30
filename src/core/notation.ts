@@ -47,7 +47,7 @@ export function parseAlg(src: string, puzzle: PuzzleDef, over = false): Turn[] {
   return parseNames(src, labels).map(({ def, amount }, at) => {
     const name = labels.moves[def].name;
     const real = held ? puzzle.turnedOver!.names.indexOf(name) : puzzle.moveByName.get(name) ?? -1;
-    if (real < 0) throw new ParseError(`${name} is a turn only when held ${held ? "point up" : "point down"} (turn ${at + 1})`, 0);
+    if (real < 0) throw new ParseError(`${name} is a turn only when held ${held ? "vertex up" : "vertex down"} (turn ${at + 1})`, 0);
     if (puzzle.moves[real].turnsOver && amount % 2) held = !held;
     return { def: real, amount };
   });
