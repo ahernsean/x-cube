@@ -5576,6 +5576,7 @@ function restoreDebug(json: string) {
   } else if (EDITOR_RULES.has(P) && d.edit) restoreEdit(d.edit);
   if (!d.edit && !L && d.pausedTurn) restorePausedTurn(d.pausedTurn);
   render();
+  updateCompass();
 }
 
 /** Restore the displayed frame and the remaining playback, without advancing the history. */

@@ -3791,6 +3791,8 @@ labTest("edge labels: point sectors match sticker directions after a closed view
     return Math.atan2(aligned.reduce((sum, [x]) => sum + x, 0), aligned.reduce((sum, [, y]) => sum + y, 0)) * 180 / Math.PI;
   };
   const initial = await Promise.all([0, 1, 2, 3].map(phase));
+  assert.ok(delta(initial[0], 0) < 5, `Up puts green behind, red left, and blue right (${initial[0]}°)`);
+  assert.ok(delta(initial[1], 180) < 5, `Back puts yellow below, red left, and blue right (${initial[1]}°)`);
   for (const index of [0, 1, 2, 3]) {
     const wanted = await expected(index);
     assert.ok(delta(initial[index], wanted) < 3,
