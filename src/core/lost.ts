@@ -214,10 +214,9 @@ export function centerColor(st: State, landmarkIndex: number): string | null {
   return st.puzzle.landmark(st, landmarkIndex)?.colors.join("") ?? null;
 }
 
-/** Landmark colors for a cube side, when the puzzle has a landmark on that axis. */
-export function sideCenterColors(st: State, cubeSide: number): Color[] {
-  const landmarkIndex = landmarkIndexForDirection(st.puzzle, DIRS[cubeSide]);
-  return landmarkIndex < 0 ? [] : st.puzzle.landmark(st, landmarkIndex)?.colors ?? [];
+/** The landmark colors on one of the puzzle's sides (an index into landmarkDirs). */
+export function sideCenterColors(st: State, side: number): Color[] {
+  return st.puzzle.landmark(st, side)?.colors ?? [];
 }
 
 /** Names to offer for the hold, excluding the up center and its opposite once known. */
@@ -275,31 +274,82 @@ export function holdAs(cands: Candidate[], up: string, front: string): Candidate
 }
 
 
-/** Pick the first axis in direction order when the normal points equally along two. */
-export function nearestSide(normal: Vec3): number {
-  let side = 0;
-  for (let d = 1; d < DIRS.length; d++) if (dot(normal, DIRS[d]) > dot(normal, DIRS[side]) + 1e-8) side = d;
-  return side;
+/** The index of the direction nearest v, the first in order when v points equally along two. */
+function nearest(directions: readonly Vec3[], v: Vec3): number {
+  let best = 0;
+  for (let d = 1; d < directions.length; d++) if (dot(v, directions[d]) > dot(v, directions[best]) + 1e-8) best = d;
+  return best;
+}
+
+/**
+ * The puzzle's side nearest a direction, as an index into its landmarkDirs: one of a
+ * cube's six sides, or one of the Pyraminx's four faces.
+ */
+export function nearestSide(P: PuzzleDef, normal: Vec3): number {
+  return nearest(P.landmarkDirs, normal);
+}
+
+/** Right, up and front as the puzzle is held, in the puzzle's own coordinates. */
+const heldFrame = perPuzzle((P) => {
+  const unit = (v: Vec3): Vec3 => {
+    const length = Math.hypot(...v);
+    return [v[0] / length, v[1] / length, v[2] / length];
+  };
+  const grip = P.grips[0];
+  const up = unit(grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction]);
+  const toward = P.landmarkDirs[grip.directions[1].direction];
+  const along = dot(toward, up);
+  const front = unit([toward[0] - along * up[0], toward[1] - along * up[1], toward[2] - along * up[2]]);
+  const right: Vec3 = [up[1] * front[2] - up[2] * front[1], up[2] * front[0] - up[0] * front[2], up[0] * front[1] - up[1] * front[0]];
+  return [right, up, front] as const;
+});
+
+/** A direction as the person holds the puzzle: +x right, +y up, +z toward them. */
+function asHeld(P: PuzzleDef, v: Vec3): Vec3 {
+  const [right, up, front] = heldFrame(P);
+  return [dot(v, right), dot(v, up), dot(v, front)];
+}
+
+/**
+ * Where a side of the puzzle is as the person holds it, as an index into DIRS (right,
+ * left, top, bottom, front, back): the nearest, so a Pyraminx face tilted up toward the
+ * person is the side facing them.
+ */
+export function heldSide(P: PuzzleDef, side: number): number {
+  return nearest(DIRS, asHeld(P, P.landmarkDirs[side]));
 }
 
 interface HeldFace {
   face: number;
   normal: Vec3;
+  /** The nearest of the puzzle's sides (landmarkDirs). */
   side: number;
+  /** Whether the face points straight out of that side. */
   aligned: boolean;
+  /** The cube direction (DIRS) the face points straight along, or -1: only there can a neighboring piece cover it. */
+  cube: number;
   color: Color | null;
 }
 
 const heldFaces = perPuzzle((P) => P.pieces.flatMap((piece) => ROTATIONS.map((rotation) =>
   piece.faces.map(({ normal, sticker }, face): HeldFace => {
     const held = matVec(rotation, normal);
-    const side = nearestSide(held);
-    return { face, normal: held, side, aligned: dot(held, DIRS[side]) > 1 - 1e-8, color: sticker?.color ?? null };
+    const side = nearestSide(P, held);
+    const cube = nearest(DIRS, held);
+    return {
+      face, normal: held, side, aligned: dot(held, P.landmarkDirs[side]) > 1 - 1e-8,
+      cube: dot(held, DIRS[cube]) > 1 - 1e-8 ? cube : -1, color: sticker?.color ?? null,
+    };
   }),
 )));
 
+/** Whether a face can be seen: one pointing straight along a cube direction can be covered by the piece beside it. */
+function faceShows(st: State, slot: number, f: HeldFace): boolean {
+  return f.cube < 0 || isExposed(st, slot, f.cube);
+}
+
 const axisColors = perPuzzle((P) => heldFaces(P).map((faces) =>
-  DIRS.map((_, d) => faces.find((f) => f.aligned && f.side === d)?.color),
+  DIRS.map((_, d) => faces.find((f) => f.cube === d)?.color),
 ));
 
 function facesAt(st: State, slot: number): readonly HeldFace[] {
@@ -324,14 +374,14 @@ export function questionDirection(P: PuzzleDef, q: Question): Vec3 {
   return DIRS[P.extensionFaces!.get(q.slot)!];
 }
 
-/** The nearest cube side, indexed into DIRS. */
+/** The puzzle's side the question is about, as an index into its landmarkDirs. */
 export function questionSide(P: PuzzleDef, q: Question): number {
-  return nearestSide(questionDirection(P, q));
+  return nearestSide(P, questionDirection(P, q));
 }
 
-/** For a whole-piece question, use the nearest axis of the face being compared. */
-export function pieceShapeQuestion(q: Extract<Question, { kind: "color" }>): Extract<Question, { kind: "shape" }> {
-  return { kind: "shape", slot: q.slot, direction: DIRS[nearestSide(q.normal)] };
+/** For a whole-piece question, use the side nearest the face being compared. */
+export function pieceShapeQuestion(P: PuzzleDef, q: Extract<Question, { kind: "color" }>): Extract<Question, { kind: "shape" }> {
+  return { kind: "shape", slot: q.slot, direction: P.landmarkDirs[nearestSide(P, q.normal)] };
 }
 
 /** The face on the shown piece that the question points to, if present. */
@@ -339,8 +389,9 @@ export function questionFace(st: State, q: Extract<Question, { kind: "color" }>)
   return faceToward(st, q)?.face;
 }
 
-export function isTiltedQuestion(q: Question | null): boolean {
-  return q?.kind === "color" && dot(q.normal, DIRS[nearestSide(q.normal)]) < 1 - 1e-8;
+/** Whether a color question's sticker points between the puzzle's sides rather than straight out of one. */
+export function isTiltedQuestion(P: PuzzleDef, q: Question | null): boolean {
+  return q?.kind === "color" && dot(q.normal, P.landmarkDirs[nearestSide(P, q.normal)]) < 1 - 1e-8;
 }
 
 const orientedShapes = perPuzzle((P) => buildAppearances(P.pieces, false));
@@ -370,17 +421,17 @@ export function answerOf(st: State, q: Question): Answer | null {
   if (st.occ[q.slot] < 0) return null;
   if (q.kind === "shape") return shapeAt(st, q.slot);
   const f = faceToward(st, q);
-  if (f?.aligned && !isExposed(st, q.slot, f.side)) return null;
+  if (f && !faceShows(st, q.slot, f)) return null;
   return f?.color ?? "black";
 }
 
 /** Whether a spot can be empty in some shape. */
 export const canBeEmpty = (P: PuzzleDef, s: number) => P.extensionFaces?.has(s) ?? false;
 
-/** Top, front and right are easiest to look at. Bottom and back are hardest. */
+/** Top, front and right, as the puzzle is held, are easiest to look at. Bottom and back are hardest. */
 function spotCost(P: PuzzleDef, q: Question): number {
-  const p = P.slotPos[q.slot];
-  const v = DIRS[questionSide(P, q)];
+  const p = asHeld(P, P.slotPos[q.slot]);
+  const v = DIRS[heldSide(P, questionSide(P, q))];
   let cost = 0;
   if (v[1] < 0 || p[1] < 0) cost += 2;
   if (v[2] < 0 || p[2] < 0) cost += 1;
@@ -392,10 +443,11 @@ function spotCost(P: PuzzleDef, q: Question): number {
 /** Questions about the visible faces of the reference, in held side order. */
 function* questions(reference: State): Generator<Question> {
   const P = reference.puzzle;
+  const held = (f: HeldFace) => heldSide(P, f.side);
   for (let slot = 0; slot < P.numSlots; slot++) {
-    const faces = [...facesAt(reference, slot)].sort((a, b) => a.side - b.side);
-    for (const { face, normal, aligned, side, color } of faces) {
-      if (aligned ? isExposed(reference, slot, side) : color !== null) yield { kind: "color", slot, face, normal };
+    const faces = [...facesAt(reference, slot)].sort((a, b) => held(a) - held(b));
+    for (const f of faces) {
+      if (f.cube >= 0 ? isExposed(reference, slot, f.cube) : f.color !== null) yield { kind: "color", slot, face: f.face, normal: f.normal };
     }
     if (canBeEmpty(P, slot)) yield { kind: "filled", slot };
   }
@@ -415,7 +467,7 @@ export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole
   const reference = cands[0].state;
   for (const q of questions(reference)) {
     const groups = new Map<Answer, number>();
-    const tilted = q.kind === "color" && isTiltedQuestion(q);
+    const tilted = q.kind === "color" && isTiltedQuestion(reference.puzzle, q);
     let missingFace = false;
     for (const c of cands) {
       const a = answerOf(c.state, q);
@@ -443,7 +495,7 @@ export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole
       }
       const shapeWorst = shapeSplits.get(q.slot)!;
       if (shapeWorst < cands.length) {
-        question = pieceShapeQuestion(q);
+        question = pieceShapeQuestion(reference.puzzle, q);
         worst = shapeWorst;
       }
     }

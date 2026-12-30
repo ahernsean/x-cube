@@ -4,7 +4,7 @@ import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTur
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
@@ -31,7 +31,7 @@ test("lost: landmarks and questions follow the puzzle's faces", () => {
     assert.deepEqual(centerChoices(puzzle, want.first), want.next, puzzle.name);
     assert.equal(puzzle.slotPos.some((_, s) => canBeEmpty(puzzle, s)), puzzle.moves.some((m) => !!m.needsFull));
   }
-  assert.equal(nearestSide([2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
+  assert.equal(nearestSide(XCUBE, [2 / 3, 2 / 3, -1 / 3]), 0, "equal components use direction order");
 });
 
 test("lost: reordering landmarks keeps the interview questions and their center colors", () => {
@@ -66,7 +66,7 @@ test("lost: reordering landmarks keeps the interview questions and their center 
       const colors = sideCenterColors(expected, side);
       const answer = answerOf(truth.state, question)!;
       assert.ok(colors.length, "the question names the center on its side");
-      questions.push({ question, side, colors, answer });
+      questions.push({ question, side: puzzle.landmarkDirs[side], colors, answer });
       candidates = narrow(candidates, question, answer);
       previous = question;
     }
@@ -380,4 +380,42 @@ test("lost: knowing the puzzle exactly, two slips are found wherever the person 
   const t0 = performance.now();
   assert.equal(findAsHeld(twoSlips(start, long, 0, null, long.map((_, i) => i)), parseAlg("R U F D L B R2 U2", start.puzzle).reduce((st, t) => (applyTurn(st, t), st), State.solved(XCUBE))), undefined);
   console.log(`no match over ${long.length} turns: ${Math.round(performance.now() - t0)} ms`);
+});
+
+test("lost: a Pyraminx question is about the face its sticker is on, named where that face is held", () => {
+  const P = PYRAMINX, st = State.solved(P);
+  for (let slot = 0; slot < P.numSlots; slot++) {
+    const piece = P.pieces[st.occ[slot]];
+    piece.faces.forEach((f, face) => {
+      if (!f.sticker) return;
+      const q = { kind: "color" as const, slot, face, normal: f.normal };
+      const side = questionSide(P, q);
+      const along = P.landmarkDirs[side].reduce((sum, c, i) => sum + c * f.normal[i], 0);
+      assert.ok(along > 1 - 1e-8, `${P.slotName(slot)} face ${face}: the side is the face it points out of`);
+      assert.equal(isTiltedQuestion(P, q), false, "a sticker on a face is not between sides");
+      assert.deepEqual(sideCenterColors(st, side), [f.sticker.color], "solved, the face's color is the sticker's");
+    });
+  }
+  // Held yellow bottom, green front: the other two faces are to the right and the left.
+  const sides = P.landmarkDirs.map((_, side) => heldSide(P, side));
+  assert.deepEqual(sides.slice(0, 2), [3, 4], "the yellow face is the bottom, the green one faces the person");
+  assert.deepEqual([...sides.slice(2)].sort(), [0, 1]);
+  for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) {
+    assert.deepEqual(puzzle.landmarkDirs.map((_, side) => DIRS[heldSide(puzzle, side)]), puzzle.landmarkDirs, `${puzzle.name}: sides are where they are held`);
+  }
+
+  // An interview asks about stickers, each on one face, and finds the slip.
+  const all = slipCandidates(st, parseAlg("R U' L B", P));
+  const truth = all.find((c) => c.at === 1 && c.slip === "skipped")!;
+  let candidates = all, previous = null, asked = 0;
+  while (candidates.length > 1) {
+    const question = bestQuestion(candidates, "whole-piece", previous);
+    assert.ok(question && question.kind === "color", "a color question");
+    assert.equal(isTiltedQuestion(P, question), false);
+    candidates = narrow(candidates, question, answerOf(truth.state, question)!);
+    previous = question;
+    asked++;
+  }
+  assert.ok(asked > 0);
+  assert.equal(candidates[0].state.appearanceKey(), truth.state.appearanceKey());
 });

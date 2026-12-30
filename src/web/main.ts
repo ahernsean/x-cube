@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, heldSide, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -7881,7 +7881,7 @@ function answerLost(a: string) {
   if (a === "different-shape" && l.phase === "ask" && l.question?.kind === "color") {
     const q = l.question;
     if (shapeChoices(l.cands, q.slot).size < 2) return giveUpLost("The piece on your puzzle has a different shape there.");
-    showLostQuestion(l, pieceShapeQuestion(q));
+    showLostQuestion(l, pieceShapeQuestion(P, q));
     return render();
   }
   if (a === "empty") return giveUpLost("Your puzzle has no piece there, and every way I looked at has one.");
@@ -7970,9 +7970,9 @@ function showLostQuestion(l: Lost, q: Question) {
   l.phase = "ask";
   l.question = q;
   const reference = l.cands[0];
-  if (q.kind === "shape" || isTiltedQuestion(q) && l.shapeQuestions === "whole-piece") {
+  if (q.kind === "shape" || isTiltedQuestion(P, q) && l.shapeQuestions === "whole-piece") {
     if (!samePieceShape(app.current, reference.state, q.slot)) showCandidate(reference);
-  } else if (q.kind === "color" && isTiltedQuestion(q) && questionFace(app.current, q) === undefined) {
+  } else if (q.kind === "color" && isTiltedQuestion(P, q) && questionFace(app.current, q) === undefined) {
     // Replays can point to a face that the puzzle shown lacks.
     showCandidate(reference);
   }
@@ -7992,7 +7992,7 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
 
 /** Lost?'s turns of the view to each spot asked about: the slowest turn speed (the speed slider's slow end). */
 const LOST_VIEW_MS_PER_QUARTER = 1600;
-/** Side names indexed in DIRS order. */
+/** Where a side is as the puzzle is held, in DIRS order (`heldSide`). */
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
 
 /** The closest colored landmark to the mark in the view used for this question. */
@@ -8052,13 +8052,13 @@ function lostQuestionWords(q: Question): string {
     const ask = "What color is the sticker at the circled spot on your puzzle?";
     return landmark ? `In this view, the ring is ${landmark}. ${ask}` : ask;
   }
-  const cubeSide = questionSide(P, q);
-  const colors = sideCenterColors(app.current, cubeSide);
+  const side = questionSide(P, q);
+  const colors = sideCenterColors(app.current, side);
   const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
   if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
   const article = colors.length > 1 ? "the" : "a";
-  return `Look at your puzzle, not the screen. ${LOST_SIDES[cubeSide]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
+  return `Look at your puzzle, not the screen. ${LOST_SIDES[heldSide(P, side)]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
 }
 
 /** What a candidate's slip was, in words. */
@@ -8287,7 +8287,7 @@ function lookAtSpot(q: Question) {
   if (q.kind === "shape") {
     q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current));
   }
-  if (q.kind === "color" && isTiltedQuestion(q)) {
+  if (q.kind === "color" && isTiltedQuestion(P, q)) {
     const index = questionFace(app.current, q);
     if (index !== undefined) {
       const solids = placedFacesIn(app.current);
@@ -8322,7 +8322,7 @@ function placeLostMarker() {
     const n = new THREE.Vector3(...q.normal);
     const index = questionFace(app.current, q);
     const face = index === undefined ? undefined : P.pieces[app.current.occ[q.slot]].faces[index];
-    const tilted = isTiltedQuestion(q);
+    const tilted = isTiltedQuestion(P, q);
     const shape = tilted && face ? guideFace(q.slot, app.current.ori[q.slot], face) : null;
     const radius = shape && face ? faceRingRadius(face.vertices) : 0.42;
     for (const [w, c] of [[0.075, 0x111111], [0.045, 0xffffff]] as const) {
@@ -8420,7 +8420,7 @@ function renderLost() {
     const q = l.question!;
     text = lostQuestionWords(q);
     const options = answersTo(l.cands, q);
-    const tilted = isTiltedQuestion(q);
+    const tilted = isTiltedQuestion(P, q);
     answers = [
       ...options.filter((a) => !tilted || a !== "black"),
       ...(tilted ? ["different-shape"] : []),
@@ -8438,7 +8438,7 @@ function renderLost() {
   const question = l.question;
   const shapes: ReadonlyMap<string, { id: number; ori: number }> | null =
     centerPictures ?? (question?.kind === "shape" && l.phase === "ask" ? shapeChoices(l.cands, question.slot) : null);
-  const tilted = isTiltedQuestion(question);
+  const tilted = isTiltedQuestion(P, question);
   const twoChoices = answers.filter((a) => a !== "different-shape").length === 3;
   $("lost-opts").classList.toggle("lost-shapes", !!shapes);
   setHtml($("lost-opts"), answers
@@ -11724,7 +11724,7 @@ function installProbe() {
       lost && {
         phase: lost.phase,
         cands: lost.cands.length,
-        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[questionSide(P, lost.question)]}` : `${P.slotName(lost.question.slot)}?`),
+        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[heldSide(P, questionSide(P, lost.question))]}` : `${P.slotName(lost.question.slot)}?`),
         answers: [...document.querySelectorAll<HTMLElement>("#lost-opts [data-lost]")].map((b) => b.dataset.lost),
         marked: !!lostMarker,
         outlined: !!lostOutlined(),
@@ -11762,7 +11762,7 @@ function installProbe() {
       if (lostCenterLandmarkIndex(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
       if (l.phase === "ask") {
         const answer = answerOf(held, l.question!);
-        if (answer === "black" && isTiltedQuestion(l.question)) return "different-shape";
+        if (answer === "black" && isTiltedQuestion(P, l.question)) return "different-shape";
         return answer ?? (held.occ[l.question!.slot] < 0 ? "empty" : "none");
       }
       return held.appearanceKey() === l.cands[0].state.appearanceKey() ? "yes" : "no";
