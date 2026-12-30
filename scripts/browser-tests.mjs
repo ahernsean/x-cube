@@ -3861,6 +3861,26 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
   assert.deepEqual((await page.locator("#net .netlabel").allTextContents()).sort(), ["Blue", "Green", "Red", "Yellow"]);
 }, { puzzle: "pyraminx", context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
+labTest("pyraminx pills: point views keep the held top above each point", async ({ page, probe, play, settle }) => {
+  const screenY = (q, v) => {
+    const [x, y, z, w] = q;
+    const [vx, vy, vz] = v;
+    const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+    return vy + w * ty + z * tx - x * tz;
+  };
+  for (const over of [false, true]) {
+    if (over) await play("z2");
+    for (let i = 0; i < 4; i++) {
+      await page.locator(`#compass-${i}`).evaluate(el => el.click());
+      await settle();
+      const top = over
+        ? i === 0 ? PYRAMINX.edgeLabels[1].direction : PYRAMINX.landmarkDirs[0]
+        : i === 0 ? PYRAMINX.landmarkDirs[1] : PYRAMINX.edgeLabels[0].direction;
+      assert.ok(screenY(await probe("view"), top) > 0.5, `${over ? "point down" : "point up"}: ${PYRAMINX.edgeLabels[i].letter} has its held top above it`);
+    }
+  }
+}, { puzzle: "pyraminx", context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
 /** Wait for the final width and the draw that places the labels at that width. */
 async function waitForCompassWords(page, spelled) {
   await page.waitForFunction((spelled) => {

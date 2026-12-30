@@ -907,8 +907,9 @@ const pyraminxEdgeLabels: EdgeLabel[] = [
     direction, kind: "point" as const, letter: vertexNames[i],
     word: ["Up", "Back", "Left", "Right"][i], overWord: ["Down", "Back", "Right", "Left"][i],
     colors: solvedPointColors(i), colorsAt: (st: State) => shownPointColors(st, i), colorSlotAt: () => i,
-    view: {id: `point-${i}`, label: vertexNames[i], orientation: faceView(direction, PYRAMINX_FACES[i === 0 ? 1 : 0]),
-      overOrientation: faceView(direction, PYRAMINX_FACES[i === 0 ? 1 : 0])},
+    view: {id: `point-${i}`, label: vertexNames[i],
+      orientation: faceView(direction, i === 0 ? PYRAMINX_FACES[1] : VERTICES[0]),
+      overOrientation: faceView(direction, i === 0 ? VERTICES[1] : PYRAMINX_FACES[0])},
   })),
   ...faceEdgeLabels(pyraminxViews, "color"),
 ];

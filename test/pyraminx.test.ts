@@ -30,6 +30,20 @@ test("pyraminx names: points own letters and opposite faces own colors", () => {
   assert.deepEqual(P.turnedOver!.viewLabels, {});
 });
 
+test("pyraminx names: point views put the held top above each point", () => {
+  const screen = (view: readonly [number, number, number, number], direction: readonly number[]) =>
+    new THREE.Vector3(...direction).applyQuaternion(new THREE.Quaternion(...view));
+  for (let i = 0; i < 4; i++) {
+    const point = P.edgeLabels![i];
+    const up = i === 0 ? P.landmarkDirs[1] : P.edgeLabels![0].direction;
+    const overUp = i === 0 ? P.edgeLabels![1].direction : P.landmarkDirs[0];
+    for (const [view, top] of [[point.view.orientation, up], [point.view.overOrientation!, overUp]] as const) {
+      assert.ok(screen(view, point.direction).normalize().z > 0.99, `${point.letter} faces the viewer`);
+      assert.ok(screen(view, top).y > 0.5, `${point.letter} keeps the held top above it`);
+    }
+  }
+});
+
 test("pyraminx names: a tip turn rotates the three colors in its point pill", () => {
   const st = State.solved(P), point = P.edgeLabels![0];
   const before = point.colorsAt!(st);
