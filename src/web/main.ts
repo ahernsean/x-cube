@@ -6783,12 +6783,12 @@ function nextPlacementSpot() {
   if (duration > 0.1) goToView([view.x, view.y, view.z, view.w], NEXT_SPOT_MS_PER_QUARTER);
 }
 
-function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = [], solids = placedFaces): any {
+function bestPlacementView(slots: number[], marks: readonly { slot: number; face: number }[] = [], solids = placedFaces, look = lookFrom): any {
   const faces = slots.flatMap((s) => solids[s].filter((f, i) => f.sticker &&
     (!marks.length || marks.some((m) => m.slot === s && m.face === i))).map((f) => [s, f] as const));
   const views = [pivot.quaternion.clone(), ...presetQuaternions()];
-  for (const s of slots) views.push(lookFrom(new THREE.Vector3(...P.slotPos[s])));
-  for (const [, f] of faces) views.push(lookFrom(new THREE.Vector3(...f.normal)));
+  for (const s of slots) views.push(look(new THREE.Vector3(...P.slotPos[s])));
+  for (const [, f] of faces) views.push(look(new THREE.Vector3(...f.normal)));
   let best = views[0], highest = -1;
   for (const q of views) {
     const eye = eyeFrom(q);
@@ -8278,21 +8278,21 @@ function lostEditCancel(l: Lost) {
   jump(l.saved.cursor);
 }
 
-/** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right. */
+/** Turns the 3D view so the spot asked about faces the viewer, tipped a little toward the top and the right, with the puzzle up as it is held. */
 function lookAtSpot(q: Question) {
   const out = questionDirection(P, q);
   const v = new THREE.Vector3(...out).multiplyScalar(2).add(new THREE.Vector3(0.35, 0.45, 0.35));
   if (Math.abs(out[1]) === 1) v.set(out[0] * 2 + 0.3, out[1] * 2, out[2] * 2 + 0.6);
-  let q4 = lookFrom(v);
+  let q4 = lookFromHeld(v);
   if (q.kind === "shape") {
-    q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current));
+    q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current), lookFromHeld);
   }
   if (q.kind === "color" && isOffGridQuestion(q)) {
     const index = questionFace(app.current, q);
     if (index !== undefined) {
       const solids = placedFacesIn(app.current);
       if (placedFaceView(q.slot, solids[q.slot][index], eyeFrom(q4), 0.2, solids) < 0) {
-        q4 = bestPlacementView([q.slot], [{ slot: q.slot, face: index }], solids);
+        q4 = bestPlacementView([q.slot], [{ slot: q.slot, face: index }], solids, lookFromHeld);
       }
     }
   }
@@ -10456,6 +10456,24 @@ function lookFrom(v: any): any {
   const z = v.clone().normalize();
   const up = Math.abs(z.y) > 0.9 ? new THREE.Vector3(0, 0, z.y > 0 ? -1 : 1) : new THREE.Vector3(0, 1, 0);
   const x = new THREE.Vector3().crossVectors(up, z).normalize();
+  const y = new THREE.Vector3().crossVectors(z, x);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).invert();
+}
+
+/**
+ * Looks from v with the direction the person holds up kept up on screen (or, looking along
+ * it, their front kept toward the top or bottom), in the puzzle's own coordinates, by the
+ * hold shown (turned over or not). On the cubes, held white up and green front, this is
+ * lookFrom; a Pyraminx is held point up.
+ */
+function lookFromHeld(v: any): any {
+  const grip = heldGrip();
+  const up = new THREE.Vector3(...(grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction])).normalize();
+  const front = new THREE.Vector3(...P.landmarkDirs[grip.directions[1].direction]);
+  front.addScaledVector(up, -front.dot(up)).normalize();
+  const z = v.clone().normalize(), along = z.dot(up);
+  const top = Math.abs(along) > 0.9 ? front.multiplyScalar(along > 0 ? -1 : 1) : up;
+  const x = new THREE.Vector3().crossVectors(top, z).normalize();
   const y = new THREE.Vector3().crossVectors(z, x);
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).invert();
 }
