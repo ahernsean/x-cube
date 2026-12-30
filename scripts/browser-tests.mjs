@@ -3788,9 +3788,17 @@ labTest("edge labels: rotating color slices stay inside their arrow", async ({ p
     assert.match(shape.clipOnParent, /^url\(#compass-shape-/);
     assert.equal(shape.parentTransform, null, `${puzzle} clipping does not rotate with the colors`);
     assert.ok(shape.discHidden, `${puzzle} does not draw a second shape under the arrow`);
-    await page.locator("#message").evaluate(el => { el.style.visibility = "hidden"; });
-    await icon.evaluate(svg => { svg.parentElement.style.opacity = "1"; });
-    const png = (await icon.screenshot()).toString("base64");
+    await icon.evaluate(svg => {
+      document.getElementById("test-sector-icon")?.remove();
+      const copy = svg.cloneNode(true);
+      copy.id = "test-sector-icon";
+      copy.querySelector("clipPath").id = "test-sector-clip";
+      copy.querySelector(".cmp-sector-clip").setAttribute("clip-path", "url(#test-sector-clip)");
+      Object.assign(copy.style, { position: "fixed", left: "0", top: "0", width: "96px", height: "96px",
+        backgroundColor: "#202020", opacity: "1", zIndex: "99999" });
+      document.body.append(copy);
+    });
+    const png = (await page.locator("#test-sector-icon").screenshot()).toString("base64");
     const { colored, outside } = await page.evaluate(async ({ png, colors, outline }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${png}`;
