@@ -166,6 +166,12 @@ Never do any of these without an explicit instruction from the owner:
 
 - One commit per change, so the owner can back out any single step.
 - Write or extend a test for every new or changed behavior.
+- **Keep `README.md` current in the same pull request.** When a change adds, removes or
+  changes something a person using the Lab would notice (a puzzle, a feature, how Edit
+  puzzle or the step guide works on a puzzle, the notation, a state code), update the
+  README's puzzle table, its feature list and that puzzle's section to match. A pull
+  request whose summary describes such a change and whose diff leaves the README alone
+  is not finished.
 - Name every test `<topic>: <what it checks>`, with a short lowercase topic shared by the
   tests of one area (`edit:`, `notation:`, `playback:`), so `--test-name-pattern="^topic:"`
   selects that area.
