@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, holdOf, inHeldView, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, holdOf, inHeldView, overBefore, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -5752,7 +5752,7 @@ function restoreNext() {
       const at = planner.indexOf(goes, options);
       const holds = formatAlg(app.history.slice(s.start, s.start + back.length), from.puzzle, from.over) === s.alg;
       if (plan && at >= 0 && holds && back.length) {
-        const g: Guide = { step: recoverStep(back, s.index, from.puzzle), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
+        const g: Guide = { step: recoverStep(back, s.index, from.puzzle, from.over), plan, at, extra: { steps: 1, turns: back.length }, index: s.index, start: s.start, from: from.clone(), focus: new Set(), free: new Set(), arrows: [] };
         trail.push(g);
         r.got++;
         if (s.shown) r.shown = g;
@@ -8111,23 +8111,25 @@ function slipWords(c: Candidate): string {
   // Which step and which of its turns.
   const [step, at] = lostTurnStep(l, c.at);
   const puzzle = l.from.puzzle;
-  const want = turnName(l.all[c.at], puzzle);
+  // Each turn is named as the puzzle was held then (a Pyraminx may be held vertex down), as the person made the turns.
+  const held = (k: number) => overBefore(puzzle, l.all, l.from.over, k, c);
+  const want = turnName(l.all[c.at], puzzle, held(c.at));
   const which = `Turn ${at + 1} of step ${step.index}, ${want},`;
   // A last turn other than the one named: say which it was.
   const [lastStep, lastAt] = lostTurnStep(l, c.last);
-  const also = c.last === l.last ? "" : ` The last turn you made was turn ${lastAt + 1} of step ${lastStep.index}, ${turnName(l.all[c.last], puzzle)}.`;
+  const also = c.last === l.last ? "" : ` The last turn you made was turn ${lastAt + 1} of step ${lastStep.index}, ${turnName(l.all[c.last], puzzle, held(c.last))}.`;
   const madeAs = c.as[0];
   if (c.second) {
     const [step2, at2] = lostTurnStep(l, c.second.at);
-    const how2 = c.second.slip === "skipped" ? "was left out" : c.second.slip === "twice" ? "was made twice" : `was made as ${turnName(c.second.as[0], puzzle)}`;
-    const how1 = c.slip === "skipped" ? "was left out" : c.slip === "twice" ? "was made twice" : `was made as ${turnName(madeAs, puzzle)}`;
-    return `Two turns went another way: turn ${at + 1} of step ${step.index}, ${want}, ${how1}, and turn ${at2 + 1}${step2 === step ? "" : ` of step ${step2.index}`}, ${turnName(l.all[c.second.at], puzzle)}, ${how2}.${also}`;
+    const how2 = c.second.slip === "skipped" ? "was left out" : c.second.slip === "twice" ? "was made twice" : `was made as ${turnName(c.second.as[0], puzzle, held(c.second.at))}`;
+    const how1 = c.slip === "skipped" ? "was left out" : c.slip === "twice" ? "was made twice" : `was made as ${turnName(madeAs, puzzle, held(c.at))}`;
+    return `Two turns went another way: turn ${at + 1} of step ${step.index}, ${want}, ${how1}, and turn ${at2 + 1}${step2 === step ? "" : ` of step ${step2.index}`}, ${turnName(l.all[c.second.at], puzzle, held(c.second.at))}, ${how2}.${also}`;
   }
   switch (c.slip) {
     case "amount":
     case "layer":
     case "face":
-      return `${which} was made as ${turnName(madeAs, puzzle)}.${also}`;
+      return `${which} was made as ${turnName(madeAs, puzzle, held(c.at))}.${also}`;
     case "skipped":
       return `${which} was left out.${also}`;
     case "twice":
@@ -8174,7 +8176,7 @@ function acceptLost(c: Candidate) {
     setMessage(`${words} There is nothing to undo: Next step gives step ${base.index} again.`, "info");
     return render();
   }
-  const step = recoverStep(back, base.index, base.from.puzzle);
+  const step = recoverStep(back, base.index, base.from.puzzle, c.state.over);
   app.history = [...l.saved.history.slice(0, l.start), ...c.made, ...c.grip, ...back];
   jump(at);
   // It isn't one of the plan's steps: it stands before the first step of the slip's, which
@@ -8234,11 +8236,12 @@ function lostStepTurns(l: Lost): number[] {
 }
 
 /** A Back on track step: the turns that undo a slip, back to where step `index` began. */
-function recoverStep(back: Turn[], index: number, puzzle: PuzzleDef): SolveStep {
+/** A Back on track step: `back` written as the puzzle is held where it starts (`over`: turned over). */
+function recoverStep(back: Turn[], index: number, puzzle: PuzzleDef, over: boolean): SolveStep {
   return {
     stage: "recover",
     goal: `Undo the turns you made, back to where step ${index} began. Then Next step gives step ${index} again`,
-    alg: formatAlg(back, puzzle),
+    alg: formatAlg(back, puzzle, over),
     turns: back,
     moved: [],
     free: [],
@@ -8505,7 +8508,7 @@ function renderLost() {
         <canvas width="160" height="120" aria-hidden="true"></canvas></button>`;
       if (a.startsWith("t:")) {
         const k = Number(a.slice(2));
-        return `<button class="btn small lost-text lost-turn${k === l.all.length - 1 ? " primary" : ""}" data-lost="${a}">${turnName(l.all[k], l.from.puzzle)}</button>`;
+        return `<button class="btn small lost-text lost-turn${k === l.all.length - 1 ? " primary" : ""}" data-lost="${a}">${turnName(l.all[k], l.from.puzzle, overBefore(l.from.puzzle, l.all, l.from.over, k))}</button>`;
       }
       if (a === "unknown") return `<span class="lost-break"></span><button class="btn small lost-text" data-lost="unknown">I don't know</button>`;
       if (a === "empty") return `<button class="btn small lost-text" data-lost="empty">No piece here</button>`;

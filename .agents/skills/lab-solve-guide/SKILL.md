@@ -368,7 +368,9 @@ asking wherever splits best had half of them out of view, for 0.2 more questions
 step on average and 11 at most with two stacked mistakes (9 before). Until it shows the
 puzzle found, the hold line is hidden and the vertex and face pills show no colors
 (`lostHidesColors`): they would be the colors of Lost?'s best guess, which may not be the
-person's puzzle or not held their way. The answer to the first question sets the hold the Lab shows (the
+person's puzzle or not held their way. Every turn Lost? writes (the last-turn choices, the
+slip, Back on track) is named as the puzzle was held then, vertex up or down, following each
+`z2` and a slipped one (`overBefore`). The answer to the first question sets the hold the Lab shows (the
 candidate's grip ends with `z2` where needed), so a person who forgot to turn the puzzle
 over, or turned it when they shouldn't have, is found too. Over the simulated interviews,
 after that one question: 4.3 sticker questions on average over two steps (6 at most), 5.5

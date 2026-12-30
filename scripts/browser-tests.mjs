@@ -8235,6 +8235,7 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
   }
   check((await probe("guide")).index === at, `step ${at} is shown`);
   check(await page.$eval("#lost", (b) => !b.hidden && !b.disabled), "Lost? is offered during a Pyraminx solve");
+  const stepAlg = (await probe("guide")).alg;
   await page.click("#lost");
   await settle();
   // The direction held up (the U point, or the yellow face held point down), as the view shows it: +y is up on screen.
@@ -8249,6 +8250,8 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
     const l = await probe("lost");
     if (l.phase === "confirm") break;
     if (l.phase === "last") {
+      const names = await page.$$eval("#lost-opts .lost-turn", (bs) => bs.map((b) => b.textContent).join(" "));
+      check(names === stepAlg, `the turns to choose from are named as the step writes them, held as it is (${names}; ${stepAlg})`);
       await page.click(`#lost-opts [data-lost="${l.answers[l.answers.length - 2]}"]`);
       await settle();
       continue;
@@ -8295,7 +8298,15 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
   check(await page.$eval("#hold", (el) => getComputedStyle(el).visibility) === "visible", "the hold line comes back with the puzzle found");
   await page.click(`#lost-opts [data-lost="yes"]`);
   await settle();
-  check((await probe("guide")).stage === "recover", "Yes loads Back on track");
+  const back = await probe("guide");
+  check(back.stage === "recover", "Yes loads Back on track");
+  // Held vertex down there is no U, and held vertex up no D: the turns are written as the puzzle is held, which z2 turns over.
+  let heldOver = said, named = true;
+  for (const name of back.alg.split(/\s+/)) {
+    if (name === "z2") heldOver = !heldOver;
+    else if ((heldOver ? /^[Uu]/ : /^[Dd]/).test(name)) named = false;
+  }
+  check(named, `Back on track's turns are named as the puzzle is held (${back.alg})`);
 }
 
 labTest("lost: the Pyraminx interview asks whether a vertex is on top, names faces by where they are, rings each sticker with the puzzle point up, and finds a slip", (lab) => pyraminxInterview(lab, 2, false), { puzzle: "pyraminx", motion: true });

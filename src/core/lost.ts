@@ -280,6 +280,23 @@ export function holdOf(st: State): Hold | null {
   return upColor && frontColor ? { up: upColor, front: frontColor } : null;
 }
 
+/** Whether a turn, made by this amount, turns the whole puzzle over (an odd amount of a turnsOver move). */
+const turnsOver = (P: PuzzleDef, t: Turn): boolean => !!P.moves[t.def].turnsOver && t.amount % 2 === 1;
+
+/**
+ * Whether the person held the puzzle turned over just before turn k of `turns` (from a
+ * start held `startOver`), as the candidate made them: a slip that left out or added a
+ * turn-over changes the hold for the turns after it. Turn names follow it.
+ */
+export function overBefore(P: PuzzleDef, turns: readonly Turn[], startOver: boolean, k: number, c?: Candidate): boolean {
+  let over = startOver;
+  for (let j = 0; j < k && j < turns.length; j++) if (turnsOver(P, turns[j])) over = !over;
+  const flips = (planned: Turn, as: readonly Turn[]) => as.filter((t) => turnsOver(P, t)).length % 2 !== (turnsOver(P, planned) ? 1 : 0);
+  if (c && c.slip !== "none" && c.at < k && flips(turns[c.at], c.as)) over = !over;
+  if (c?.second && c.second.at < k && flips(turns[c.second.at], c.second.as)) over = !over;
+  return over;
+}
+
 /** Turns each candidate whole to the hold the person told: by its centers, or every way it can be held, turned over as told. */
 export function heldAs(cands: Candidate[], hold: Hold): Candidate[] {
   return "up" in hold ? holdAs(cands, hold.up, hold.front) : everyHold(cands, hold.over);

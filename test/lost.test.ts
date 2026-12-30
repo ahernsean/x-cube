@@ -4,7 +4,7 @@ import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTur
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdByCenters, holdOf, inHeldView, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdByCenters, holdOf, inHeldView, overBefore, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
@@ -405,6 +405,16 @@ test("lost: knowing the puzzle exactly, two slips are found wherever the person 
   const t0 = performance.now();
   assert.equal(findAsHeld(twoSlips(start, long, 0, null, long.map((_, i) => i)), parseAlg("R U F D L B R2 U2", start.puzzle).reduce((st, t) => (applyTurn(st, t), st), State.solved(XCUBE))), undefined);
   console.log(`no match over ${long.length} turns: ${Math.round(performance.now() - t0)} ms`);
+});
+
+test("lost: a turn is named as the puzzle was held then, a slipped turn-over included", () => {
+  const P = PYRAMINX;
+  const turns = parseAlg("R z2 R D", P);
+  assert.equal(overBefore(P, turns, false, 1), false);
+  assert.equal(overBefore(P, turns, false, 3), true, "after z2 the puzzle is held vertex down");
+  // Leaving out the turn-over moves no piece, so no candidate of its own shows it; as a slip, it keeps the hold.
+  const missed = { ...slipCandidates(State.solved(P), turns)[0], at: 1, slip: "skipped" as const, as: [] };
+  assert.equal(overBefore(P, turns, false, 3, missed), false, "with the turn-over left out, it is still held vertex up");
 });
 
 test("lost: an edited Pyraminx is found held as edited, turned over or not", () => {
