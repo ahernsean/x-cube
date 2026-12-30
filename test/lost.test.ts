@@ -396,10 +396,9 @@ test("lost: a Pyraminx question is about the face its sticker is on, named where
       assert.deepEqual(sideCenterColors(st, side), [f.sticker.color], "solved, the face's color is the sticker's");
     });
   }
-  // Held yellow bottom, green front: the other two faces are to the right and the left.
-  const sides = P.landmarkDirs.map((_, side) => heldSide(P, side));
-  assert.deepEqual(sides.slice(0, 2), [3, 4], "the yellow face is the bottom, the green one faces the person");
-  assert.deepEqual([...sides.slice(2)].sort(), [0, 1]);
+  // Held yellow bottom, green front: red is on the right and blue on the left.
+  const held = Object.fromEntries(P.landmarkDirs.map((_, side) => [sideCenterColors(st, side).join(""), heldSide(P, side)]));
+  assert.deepEqual(held, { Y: 3, G: 4, R: 0, B: 1 });
   for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) {
     assert.deepEqual(puzzle.landmarkDirs.map((_, side) => DIRS[heldSide(puzzle, side)]), puzzle.landmarkDirs, `${puzzle.name}: sides are where they are held`);
   }
