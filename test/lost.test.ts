@@ -399,6 +399,9 @@ test("lost: a Pyraminx question is about the face its sticker is on, named where
   // Held yellow bottom, green front: red is on the right and blue on the left.
   const held = Object.fromEntries(P.landmarkDirs.map((_, side) => [sideCenterColors(st, side).join(""), heldSide(P, side)]));
   assert.deepEqual(held, { Y: 3, G: 4, R: 0, B: 1 });
+  // Turned over, point down: yellow is on top, and red and blue trade sides.
+  const over = Object.fromEntries(P.landmarkDirs.map((_, side) => [sideCenterColors(st, side).join(""), heldSide(P, side, true)]));
+  assert.deepEqual(over, { Y: 2, G: 4, R: 1, B: 0 });
   for (const puzzle of [XCUBE, CUBE3, AXIS_CUBE]) {
     assert.deepEqual(puzzle.landmarkDirs.map((_, side) => DIRS[heldSide(puzzle, side)]), puzzle.landmarkDirs, `${puzzle.name}: sides are where they are held`);
   }

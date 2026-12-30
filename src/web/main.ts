@@ -8058,7 +8058,7 @@ function lostQuestionWords(q: Question): string {
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
   if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
   const article = colors.length > 1 ? "the" : "a";
-  return `Look at your puzzle, not the screen. ${LOST_SIDES[heldSide(P, side)]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
+  return `Look at your puzzle, not the screen. ${LOST_SIDES[heldSide(P, side, shownOver)]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
 }
 
 /** What a candidate's slip was, in words. */
@@ -8406,14 +8406,14 @@ function renderLost() {
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
-    text = `${intro}Hold your puzzle as you have been, without turning anything. Which ${P.landmarkNoun}${paired ? "" : " color"} ${P.grips[0].directions[0].question}?`;
+    text = `${intro}Hold your puzzle as you have been, without turning anything. Which ${P.landmarkNoun}${paired ? "" : " color"} ${heldGrip().directions[0].question}?`;
     answers = centerChoices(P);
   } else if (l.phase === "front") {
-    text = `Which ${P.landmarkNoun}${paired ? "" : " color"} ${P.grips[0].directions[1].question}?`;
+    text = `Which ${P.landmarkNoun}${paired ? "" : " color"} ${heldGrip().directions[1].question}?`;
     answers = centerChoices(P, l.up);
   } else if (centerPictures && l.question) {
     const name = (centerLandmarkIndex === P.grips[0].directions[0].direction ? l.up : l.front)!.split("").map((color) => COLOR_NAME[color as Color]).join(" and ");
-    const side = centerLandmarkIndex === P.grips[0].directions[0].direction ? P.grips[0].directions[0].position : P.grips[0].directions[1].position;
+    const side = centerLandmarkIndex === P.grips[0].directions[0].direction ? heldGrip().directions[0].position : heldGrip().directions[1].position;
     text = `Keep holding your puzzle the same way. Which picture matches how the ${name} ${P.landmarkNoun} sits ${side}?`;
     answers = [...centerPictures.keys()];
   } else if (l.phase === "ask") {
@@ -11742,7 +11742,7 @@ function installProbe() {
       lost && {
         phase: lost.phase,
         cands: lost.cands.length,
-        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[heldSide(P, questionSide(P, lost.question))]}` : `${P.slotName(lost.question.slot)}?`),
+        question: lost.question && (lost.question.kind === "color" ? `${P.slotName(lost.question.slot)}/${COMPASS_FACES[heldSide(P, questionSide(P, lost.question), shownOver)]}` : `${P.slotName(lost.question.slot)}?`),
         answers: [...document.querySelectorAll<HTMLElement>("#lost-opts [data-lost]")].map((b) => b.dataset.lost),
         marked: !!lostMarker,
         outlined: !!lostOutlined(),

@@ -289,34 +289,42 @@ export function nearestSide(P: PuzzleDef, normal: Vec3): number {
   return nearest(P.landmarkDirs, normal);
 }
 
+/** The hold the person uses: the puzzle's first grip, or its turned-over one (State.over). */
+function heldGripOf(P: PuzzleDef, over = false) {
+  return over && P.turnedOver ? P.turnedOver.grip : P.grips[0];
+}
+
+const frameUp = perPuzzle((P) => makeFrame(P, false)), frameOver = perPuzzle((P) => makeFrame(P, true));
 /** Right, up and front as the puzzle is held, in the puzzle's own coordinates. */
-const heldFrame = perPuzzle((P) => {
+const heldFrame = (P: PuzzleDef, over = false) => (over ? frameOver : frameUp)(P);
+function makeFrame(P: PuzzleDef, over: boolean) {
   const unit = (v: Vec3): Vec3 => {
     const length = Math.hypot(...v);
     return [v[0] / length, v[1] / length, v[2] / length];
   };
-  const grip = P.grips[0];
+  const grip = heldGripOf(P, over);
   const up = unit(grip.tumbleUp ?? P.landmarkDirs[grip.directions[0].direction]);
   const toward = P.landmarkDirs[grip.directions[1].direction];
   const along = dot(toward, up);
   const front = unit([toward[0] - along * up[0], toward[1] - along * up[1], toward[2] - along * up[2]]);
   const right: Vec3 = [up[1] * front[2] - up[2] * front[1], up[2] * front[0] - up[0] * front[2], up[0] * front[1] - up[1] * front[0]];
   return [right, up, front] as const;
-});
+}
 
 /** A direction as the person holds the puzzle: +x right, +y up, +z toward them. */
-function asHeld(P: PuzzleDef, v: Vec3): Vec3 {
-  const [right, up, front] = heldFrame(P);
+function asHeld(P: PuzzleDef, v: Vec3, over = false): Vec3 {
+  const [right, up, front] = heldFrame(P, over);
   return [dot(v, right), dot(v, up), dot(v, front)];
 }
 
 /**
  * Where a side of the puzzle is as the person holds it, as an index into DIRS (right,
  * left, top, bottom, front, back): the nearest, so a Pyraminx face tilted up toward the
- * person is the side facing them.
+ * person is the side facing them. Turned over (State.over), top and bottom and left and
+ * right trade places.
  */
-export function heldSide(P: PuzzleDef, side: number): number {
-  return nearest(DIRS, asHeld(P, P.landmarkDirs[side]));
+export function heldSide(P: PuzzleDef, side: number, over = false): number {
+  return nearest(DIRS, asHeld(P, P.landmarkDirs[side], over));
 }
 
 interface HeldFace {
@@ -438,9 +446,9 @@ export function answerOf(st: State, q: Question): Answer | null {
 export const canBeEmpty = (P: PuzzleDef, s: number) => P.extensionFaces?.has(s) ?? false;
 
 /** Top, front and right, as the puzzle is held, are easiest to look at. Bottom and back are hardest. */
-function spotCost(P: PuzzleDef, q: Question): number {
-  const p = asHeld(P, P.slotPos[q.slot]);
-  const v = DIRS[heldSide(P, questionSide(P, q))];
+function spotCost(P: PuzzleDef, q: Question, over = false): number {
+  const p = asHeld(P, P.slotPos[q.slot], over);
+  const v = DIRS[heldSide(P, questionSide(P, q), over)];
   let cost = 0;
   if (v[1] < 0 || p[1] < 0) cost += 2;
   if (v[2] < 0 || p[2] < 0) cost += 1;
@@ -452,7 +460,7 @@ function spotCost(P: PuzzleDef, q: Question): number {
 /** Questions about the visible faces of the reference, in held side order. */
 function* questions(reference: State): Generator<Question> {
   const P = reference.puzzle;
-  const held = (f: HeldFace) => heldSide(P, f.side);
+  const held = (f: HeldFace) => heldSide(P, f.side, reference.over);
   for (let slot = 0; slot < P.numSlots; slot++) {
     const faces = [...facesAt(reference, slot)].sort((a, b) => held(a) - held(b));
     for (const f of faces) {
@@ -488,7 +496,7 @@ export function bestQuestion(cands: Candidate[], shapes: ShapeQuestions = "whole
       groups.set(a, (groups.get(a) ?? 0) + 1);
     }
     if (!groups.size) continue;
-    const cost = spotCost(reference.puzzle, q);
+    const cost = spotCost(reference.puzzle, q, reference.over);
     let question: Question = q;
     let worst = Math.max(...groups.values());
     if (tilted && (shapes === "whole-piece" || missingFace)) {
