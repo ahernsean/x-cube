@@ -352,13 +352,23 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   which keeps it short.
 
 The Twist Cube has no solve method, so the Solve panel and Lost? are hidden. The Pyraminx
-has a step guide (`solve-pyraminx.ts`) and Lost?. Lost? names a Pyraminx face by its
-color, then where it is as held ("On the green face, the one facing you, ...", where the
-cubes say "On the side facing you, the one with a green center"; a side whose landmark is
-the side itself, `landmarkNoun` "face"). Its hold question, side words and spot costs follow
-the turned-over hold when the step is held point down ("Which face color is on top?"), as
-the yellow edges are. The ring fits each sticker by its outline and the view keeps the
-puzzle up as held, since no Pyraminx sticker points along a cube direction
+has a step guide (`solve-pyraminx.ts`) and Lost?. A face's color is the one its center
+pieces lack, so it shows on no piece until the centers are solved, and the person can't
+tell their hold by color (`holdByCenters` is false where `landmarkNoun` is "face"). Lost?
+asks only whether a vertex or a face is on top, held with a face toward you
+(`TurnedOver.lostQuestion`, phase "orient"), then holds every candidate each of the 12
+ways the puzzle's symmetries allow, turned over as told (`heldAs`, `everyHold`), and its
+sticker questions tell the hold apart along with the slip. They name a face only by where
+it is ("On the face toward you, what color is the sticker shown in the ring?",
+`LOST_FACE_PLACES`). The answer to the first question sets the hold the Lab shows (the
+candidate's grip ends with `z2` where needed), so a person who forgot to turn the puzzle
+over, or turned it when they shouldn't have, is found too. Over the simulated interviews,
+after that one question: 4.3 sticker questions on average over two steps (6 at most), 5.5
+over the whole solve (7), 5.8 with the last turn misremembered (7), 7.8 with two stacked
+mistakes (9); asking two tips' colors first would have fixed the hold in two questions,
+leaving the 2.8, 3.8, 4.2 and 6.4 that a known hold needs, a third to a half question more
+in all. The ring fits each sticker by its outline and the view keeps the puzzle up as held,
+since no Pyraminx sticker points along a cube direction
 (`isOffGridQuestion`, `lookFromHeld`). Its guide
 follows the owner's order: the tips, then the centers, in whatever hold the person has
 (a tip step keeps its center in color; a center step, the other three centers and their

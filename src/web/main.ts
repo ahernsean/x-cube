@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -7696,9 +7696,11 @@ interface Lost {
   last: number;
   /** The steps those turns are: every step back to back before the one Lost? was asked from, and that one. */
   steps: Guide[];
-  phase: "last" | "up" | "front" | "up-orientation" | "front-orientation" | "ask" | "confirm" | "giveup";
+  phase: "last" | "up" | "front" | "orient" | "up-orientation" | "front-orientation" | "ask" | "confirm" | "giveup";
   up: string | null;
   front: string | null;
+  /** Where no piece shows a side's color (`holdByCenters`), whether the person said the puzzle is turned over, in place of up and front. */
+  over: boolean | null;
   orientCenters: boolean;
   upOrientation: number | null;
   frontOrientation: number | null;
@@ -7770,9 +7772,10 @@ function startLost(shapeQuestions: ShapeQuestions = "whole-piece", orientCenters
     all: turns,
     last: turns.length - 1,
     steps,
-    phase: g.step.turns.length > 1 ? "last" : "up",
+    phase: g.step.turns.length > 1 ? "last" : lostHoldPhase(),
     up: null,
     front: null,
+    over: null,
     orientCenters,
     upOrientation: null,
     frontOrientation: null,
@@ -7893,22 +7896,17 @@ function answerLost(a: string) {
     if (a !== "unknown" && (!a.startsWith("t:") || !(k >= 0 && k < l.all.length))) return;
     setLostLast(l, k);
     showCandidate(l.expected);
-    l.phase = "up";
+    l.phase = lostHoldPhase();
+  } else if (l.phase === "orient") {
+    if (a !== "held" && a !== "over") return;
+    l.over = a === "over";
+    holdLost(l, { over: l.over });
   } else if (l.phase === "up") {
     l.up = a;
     l.phase = "front";
   } else if (l.phase === "front") {
     l.front = a;
-    l.cands = holdAs(l.cands, l.up!, l.front);
-    // The puzzle shown is the step's, held as the person holds theirs, so the spots asked about are where theirs are.
-    const held = holdAs([l.expected], l.up!, l.front)[0];
-    if (held) {
-      l.expected = held;
-      showCandidate(held);
-    }
-    if (l.orientCenters && l.cands.length) {
-      askLostCenter(l, P.grips[0].directions[0].direction);
-    } else nextLostQuestion();
+    holdLost(l, { up: l.up!, front: l.front });
   } else if (lostCenterLandmarkIndex(l) !== null && l.question) {
     const slot = l.question.slot;
     const placement = lostCenterChoices(slot).get(a);
@@ -7947,6 +7945,28 @@ function answerLost(a: string) {
     return giveUpLost("So it isn't the way I found, and that was the only one left that fits your answers.");
   }
   render();
+}
+
+/**
+ * The first question about the hold: which center is up, or, where no piece shows a
+ * side's color (a Pyraminx face), whether the puzzle is turned over.
+ */
+function lostHoldPhase(): Lost["phase"] {
+  return holdByCenters(P) ? "up" : "orient";
+}
+
+/** Holds every candidate as the person told, shows the step's position held so, and goes on to the questions. */
+function holdLost(l: Lost, hold: Hold) {
+  l.cands = heldAs(l.cands, hold);
+  // The puzzle shown is the step's, held as the person holds theirs, so the spots asked about are where theirs are.
+  const held = heldAs([l.expected], hold)[0];
+  if (held) {
+    l.expected = held;
+    showCandidate(held);
+  }
+  if (l.orientCenters && l.cands.length) {
+    askLostCenter(l, P.grips[0].directions[0].direction);
+  } else nextLostQuestion();
 }
 
 /** Asks the next question, or, with one candidate left (or none to tell the rest apart), shows it. */
@@ -7994,8 +8014,11 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
 const LOST_VIEW_MS_PER_QUARTER = 1600;
 /** Where a side is as the puzzle is held, in DIRS order (`heldSide`). */
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
-/** The same, after a side named by its own color (a Pyraminx face): "On the green face, the one facing you". */
-const LOST_FACE_PLACES = ["the one on the right", "the one on the left", "the one on top", "the one on the bottom", "the one facing you", "the one around on the back"];
+/**
+ * Where a face is, for a puzzle whose sides are named by their own color (a Pyraminx face),
+ * which may show no sticker of that color yet: "On the face toward you".
+ */
+const LOST_FACE_PLACES = ["On the face on the right", "On the face on the left", "On the face on top", "On the face on the bottom", "On the face toward you", "On the face around on the back"];
 
 /** The closest colored landmark to the mark in the view used for this question. */
 function lostCenterLandmark(q: Question, view: any): string {
@@ -8055,12 +8078,12 @@ function lostQuestionWords(q: Question): string {
     return landmark ? `In this view, the ring is ${landmark}. ${ask}` : ask;
   }
   const side = questionSide(P, q);
+  const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
+  // Where the landmark is the side itself, its color may show nowhere yet: the side is named only by where it is.
+  if (P.landmarkNoun === "face") return `Look at your puzzle, not the screen. ${LOST_FACE_PLACES[heldSide(P, side, shownOver)]}, ${ask}`;
   const colors = sideCenterColors(app.current, side);
   const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
-  const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
   if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
-  // Where the landmark is the side itself, the side is named by its color: faces carry colors only.
-  if (P.landmarkNoun === "face") return `Look at your puzzle, not the screen. On the ${name} face, ${LOST_FACE_PLACES[heldSide(P, side, shownOver)]}, ${ask}`;
   const article = colors.length > 1 ? "the" : "a";
   return `Look at your puzzle, not the screen. ${LOST_SIDES[heldSide(P, side, shownOver)]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
 }
@@ -8394,7 +8417,7 @@ function renderLost() {
   if (!lost) return void (lostKey = "");
   const l = lost;
   ($("lost-undo") as HTMLButtonElement).disabled = !l.undo.length;
-  const key = `${l.phase}|${l.up}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
+  const key = `${l.phase}|${l.up}|${l.over}|${l.asked}|${l.cands.length}|${l.why}|${l.question?.kind}`;
   if (key === lostKey) return;
   lostKey = key;
   lostLandmarkView = "";
@@ -8408,6 +8431,10 @@ function renderLost() {
     text = `Let's find where your puzzle went another way. Which turn of step ${g.index} did you make last? If you made them all, it's the last one.`;
     const off = g.start - l.start;
     answers = [...g.step.turns.map((_, k) => `t:${off + k}`), "unknown"];
+  } else if (l.phase === "orient") {
+    const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
+    text = `${intro}${P.turnedOver!.lostQuestion.question}`;
+    answers = ["held", "over"];
   } else if (l.phase === "up") {
     const intro = l.steps[l.steps.length - 1].step.turns.length > 1 ? "" : "Let's find where your puzzle went another way. ";
     text = `${intro}Hold your puzzle as you have been, without turning anything. Which ${P.landmarkNoun}${paired ? "" : " color"} ${heldGrip().directions[0].question}?`;
@@ -8467,6 +8494,7 @@ function renderLost() {
       }
       if (a in COLORS) return `<button class="lost-swatch" data-lost="${a}" aria-label="${LOST_ANSWER_NAME[a as Answer]}"><i style="background:${colorCss(a as Color)}"></i>${LOST_ANSWER_NAME[a as Answer]}</button>`;
       if (a === "black") return `<button class="lost-swatch" data-lost="black" aria-label="No sticker"><i class="bare"></i>No sticker</button>`;
+      if (l.phase === "orient") return `<button class="btn small lost-text" data-lost="${a}">${P.turnedOver!.lostQuestion[a as "held" | "over"]}</button>`;
       const label = l.phase === "confirm" ? (a === "yes" ? "Yes" : "No") : LOST_ANSWER_NAME[a as Answer];
       return `<button class="btn small lost-text${l.phase === "confirm" && a === "yes" ? " primary" : ""}" data-lost="${a}">${label}</button>`;
     })
@@ -11770,7 +11798,7 @@ function installProbe() {
     },
     /** Picks candidate i of those left as the person's puzzle (by the turns made), for lostAnswer to answer as. */
     lostPick: (i: number) => {
-      lostTruth = lost?.phase === "up" || lost?.phase === "last" ? (lost.cands[i] ?? null) : null;
+      lostTruth = lost?.phase === "up" || lost?.phase === "orient" || lost?.phase === "last" ? (lost.cands[i] ?? null) : null;
       return lostTruth && lostTruth.slip;
     },
     /** The answer the picked candidate's puzzle gives to the question asked now. */
@@ -11780,7 +11808,8 @@ function installProbe() {
       if (l.phase === "last") return `t:${l.all.length - 1}`;
       if (l.phase === "up") return centerColor(lostTruth.state, P.grips[0].directions[0].direction);
       if (l.phase === "front") return centerColor(lostTruth.state, P.grips[0].directions[1].direction);
-      const held = holdAs([lostTruth], l.up!, l.front!)[0].state;
+      if (l.phase === "orient") return lostTruth.state.over ? "over" : "held";
+      const held = heldAs([lostTruth], l.over === null ? { up: l.up!, front: l.front! } : { over: l.over })[0].state;
       if (lostCenterLandmarkIndex(l) !== null && l.question) return `o:${held.ori[l.question.slot]}`;
       if (l.phase === "ask") {
         const answer = answerOf(held, l.question!);

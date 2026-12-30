@@ -10,7 +10,10 @@
 // say the puzzle is where it should be. Candidates that look the same are one candidate.
 //
 // The person may hold the puzzle any way, so the interview first asks which center color is
-// up and which is in front, and every candidate is turned whole to be held that way. Then
+// up and which is in front, and every candidate is turned whole to be held that way. Where
+// no piece shows a side's color (a Pyraminx face: its color is the one its center pieces
+// lack), it asks only whether the puzzle is turned over, and every candidate is turned
+// every way it can be held, which the questions tell apart along with the slips. Then
 // each question is about one spot of the puzzle as held: the color on one face of one
 // piece, or whether a spot of an extension holds a piece at all. The question asked is
 // the one whose answers split the candidates left most evenly.
@@ -254,6 +257,61 @@ const symmetryTurns = perPuzzle((P) => P.symmetryTurns.filter(({ rotation }) => 
   const [up, front] = P.grips[0].directions;
   return { turns, upFrom: rotatedLandmark(P, inv, up.direction), frontFrom: rotatedLandmark(P, inv, front.direction) };
 }));
+
+/**
+ * How the person says they hold the puzzle: the colors of its up and front centers, or,
+ * where no piece shows a side's color (`holdByCenters`), only whether it is turned over.
+ */
+export type Hold = { up: string; front: string } | { over: boolean };
+
+/**
+ * Whether the person can tell their hold by center colors. Not where a side's landmark is
+ * the side itself (`landmarkNoun` "face", the Pyraminx): its color shows on no piece
+ * until the centers are solved.
+ */
+export const holdByCenters = (P: PuzzleDef): boolean => P.landmarkNoun !== "face";
+
+/** The hold a person with this puzzle in hand would tell, as it is held now. */
+export function holdOf(st: State): Hold | null {
+  const P = st.puzzle;
+  if (!holdByCenters(P)) return { over: st.over };
+  const [up, front] = P.grips[0].directions;
+  const upColor = centerColor(st, up.direction), frontColor = centerColor(st, front.direction);
+  return upColor && frontColor ? { up: upColor, front: frontColor } : null;
+}
+
+/** Turns each candidate whole to the hold the person told: by its centers, or every way it can be held, turned over as told. */
+export function heldAs(cands: Candidate[], hold: Hold): Candidate[] {
+  return "up" in hold ? holdAs(cands, hold.up, hold.front) : everyHold(cands, hold.over);
+}
+
+/**
+ * Each candidate turned whole every way the puzzle's symmetries hold it (the way it is
+ * held first), turned over or not as told, by the puzzle's turn-over move (which moves no
+ * piece). Held alike, candidates that look the same are one, the first kept.
+ */
+function everyHold(cands: Candidate[], over: boolean): Candidate[] {
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const c of cands) {
+    const P = c.state.puzzle;
+    const turnOver = P.moves.findIndex((m) => m.turnsOver);
+    const from = c.grip.length ? run(c.state, invertTurns(c.grip, P)) : c.state;
+    for (const { turns } of symmetryTurns(P)) {
+      const grip = [...turns];
+      const st = run(from, grip);
+      if (st.over !== over && turnOver >= 0) {
+        const t = { def: turnOver, amount: 1 };
+        applyTurn(st, t);
+        grip.push(t);
+      }
+      const key = st.appearanceKey();
+      if (!seen.has(key)) out.push({ ...c, state: st, grip });
+      seen.add(key);
+    }
+  }
+  return out;
+}
 
 /** Turns each candidate whole so the given centers are up and in front, as the person holds it. */
 export function holdAs(cands: Candidate[], up: string, front: string): Candidate[] {

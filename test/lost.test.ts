@@ -4,12 +4,10 @@ import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTur
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, holdAs, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdOf, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
-/** The landmarks the puzzle's hold names first and second (on the cubes, up and front). */
-const holdLandmarks = (puzzle: PuzzleDef) => puzzle.grips[0].directions.slice(0, 2).map((d) => d.direction);
 /** A random turn of any move, by any amount short of a whole turn. */
 const randomTurn = (puzzle: PuzzleDef, rnd: (n: number) => number): Turn => {
   const def = rnd(puzzle.moves.length);
@@ -189,11 +187,10 @@ test("lost: from the centers and a few stickers the interview finds the slip, an
         // The person holds the puzzle some way of their own.
         const held = truth.state.clone();
         for (const t of someHold(puzzle, rnd)) applyTurn(held, t);
-        const [upAt, frontAt] = holdLandmarks(puzzle);
-        const up = centerColor(held, upAt)!, front = centerColor(held, frontAt)!;
-        let group = holdAs(all, up, front);
-        const real = holdAs([truth], up, front)[0];
-        assert.equal(real.state.appearanceKey(), held.appearanceKey(), "the hold keeps the piece orientations");
+        const hold = holdOf(held)!;
+        let group = heldAs(all, hold);
+        const real = heldAs([truth], hold).find((c) => c.state.appearanceKey() === held.appearanceKey())!;
+        assert.ok(real, "the person's puzzle, held their way, is among the candidates as told");
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           const a = answerOf(real.state, q);
@@ -232,10 +229,9 @@ test("lost: a slip several turns back, in an earlier step, is found from the who
         const all = slipCandidates(st, turns);
         const near = all.filter((c) => c.at >= turns.length - 6 && c.at < turns.length - 1);
         const truth = near[rnd(near.length)];
-        const [upAt, frontAt] = holdLandmarks(puzzle);
-        const up = centerColor(truth.state, upAt)!, front = centerColor(truth.state, frontAt)!;
-        let group = holdAs(all, up, front);
-        const real = holdAs([truth], up, front)[0];
+        const hold = holdOf(truth.state)!;
+        let group = heldAs(all, hold);
+        const real = heldAs([truth], hold)[0];
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           group = narrow(group, q, answerOf(real.state, q)!);
@@ -283,10 +279,9 @@ test("lost: a last turn misremembered by up to two turns either way is still fou
         const truth = made[rnd(made.length)];
         const stops = [...turns.keys()].filter((j) => j >= stepStart);
         const all = endCandidates(st, turns, [said, said - 1, said + 1, said - 2, said + 2], stops);
-        const [upAt, frontAt] = holdLandmarks(puzzle);
-        const up = centerColor(truth.state, upAt)!, front = centerColor(truth.state, frontAt)!;
-        let group = holdAs(all, up, front);
-        const held = holdAs([truth], up, front)[0];
+        const hold = holdOf(truth.state)!;
+        let group = heldAs(all, hold);
+        const held = heldAs([truth], hold)[0];
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           group = narrow(group, q, answerOf(held.state, q)!);
@@ -349,10 +344,9 @@ test("lost: two stacked mistakes in a step's turns are found from a few answers"
       const two = all.filter((c) => c.second);
       for (let r = 0; r < 3; r++) {
         const truth = two[rnd(two.length)];
-        const [upAt, frontAt] = holdLandmarks(puzzle);
-        const up = centerColor(truth.state, upAt)!, front = centerColor(truth.state, frontAt)!;
-        let group = holdAs(all, up, front);
-        const held = holdAs([truth], up, front)[0];
+        const hold = holdOf(truth.state)!;
+        let group = heldAs(all, hold);
+        const held = heldAs([truth], hold)[0];
         let asked = 0;
         for (let q = bestQuestion(group); q; q = bestQuestion(group)) {
           group = narrow(group, q, answerOf(held.state, q)!);

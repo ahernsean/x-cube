@@ -156,8 +156,12 @@ positions that turns cannot reach. Edit puzzle paints its colors, as on the 3x3x
 piece's colors are its own, so they say which piece is in each spot and how it is turned.
 The step guide matches the tips, then the centers, then turns the puzzle over to solve
 the three yellow edges with yellow on top, then turns it back to solve the last three
-edges. Lost? names each face by its color, then where it is as you hold the puzzle ("On the
-green face, the one facing you"), held point up or turned over.
+edges. Lost? first asks whether a vertex or a face is on top, as you hold the puzzle with a face
+toward you. A face may show no sticker of its own color until the centers are solved, so
+its questions name a face only by where it is ("On the face toward you, what color is the
+sticker shown in the ring?"), and the stickers it asks about also tell which way you hold
+the puzzle. So it finds a slip even if you forgot to turn the puzzle over, or turned it
+when you shouldn't have.
 
 ## Where to run it
 

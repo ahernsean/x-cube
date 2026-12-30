@@ -317,6 +317,12 @@ export interface TurnedOver {
   grip: PuzzleGrip;
   /** View button labels by view id, where turning over changes them. */
   viewLabels: Readonly<Record<string, string>>;
+  /**
+   * Lost?'s question about whether the puzzle is turned over, asked where center colors
+   * can't tell the hold (a Pyraminx face's color shows on no piece until its centers are
+   * solved), and the words for each answer: held as `grips[0]`, and turned over.
+   */
+  lostQuestion: { question: string; held: string; over: string };
   /** The flat view as held turned over, its faces in the same order, or null for a puzzle without one. */
   flatView: FlatView | null;
 }
@@ -942,6 +948,7 @@ export const PYRAMINX: PuzzleDef = {
       {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
     ]},
     viewLabels: {},
+    lostQuestion: {question: "Hold your puzzle with a face toward you, as you have been, without turning anything. Is a vertex on top, or a face?", held: "A vertex", over: "A face"},
     flatView: turnFlatViewOver(pyraminxFlatView, {}),
   },
   symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,

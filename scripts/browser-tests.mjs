@@ -8218,7 +8218,11 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
 }, { motion: true });
 
 /** A Pyraminx Lost? interview from step `at` of the solve of "R U L' B", checked question by question. */
-async function pyraminxInterview({ page, check, probe, settle, play }, at, over) {
+/**
+ * Runs a Pyraminx Lost? interview from step `at`, which is held turned over when `over`;
+ * the person says they hold it turned over when `said` (not, when they forgot to turn it).
+ */
+async function pyraminxInterview({ page, check, probe, settle, play }, at, over, said = over) {
   await play("R U L' B");
   await page.click(`[data-tab="solve"]`);
   for (let k = 0; k < at; k++) {
@@ -8235,11 +8239,11 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over)
   await settle();
   // The direction held up (the U point, or the yellow face held point down), as the view shows it: +y is up on screen.
   const upOnScreen = (q) => {
-    const [x, y, z, w] = q, [vx, vy, vz] = PYRAMINX.grips[0].tumbleUp.map((c) => (over ? -c : c) / Math.sqrt(3));
+    const [x, y, z, w] = q, [vx, vy, vz] = PYRAMINX.grips[0].tumbleUp.map((c) => (said ? -c : c) / Math.sqrt(3));
     const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
     return vy + w * ty + (z * tx - x * tz);
   };
-  const where = over ? "on the right|on the left|on top|facing you" : "on the right|on the left|on the bottom|facing you";
+  const where = said ? "on the right|on the left|on top|toward you" : "on the right|on the left|on the bottom|toward you";
   let asked = 0;
   for (let k = 0; k < 16; k++) {
     const l = await probe("lost");
@@ -8249,21 +8253,26 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over)
       await settle();
       continue;
     }
-    if (l.phase === "up") {
-      check(new RegExp(`Which face color is ${over ? "on top" : "on the bottom"}\\?$`).test(l.text) && l.answers.length === 4, `it asks which face is ${over ? "on top" : "on the bottom"}, of all four (${l.text})`);
+    check(l.phase !== "up" && l.phase !== "front", `no question asks for a face's color, which may show nowhere (${l.text})`);
+    if (l.phase === "orient") {
+      check(/Hold your puzzle with a face toward you, as you have been, without turning anything\. Is a vertex on top, or a face\?$/.test(l.text) && l.answers.join() === "held,over",
+        `it asks only whether a vertex or a face is on top (${l.text}; ${l.answers})`);
       check(!!(await probe("lostPick", 1)), "a slipped puzzle is picked");
+      check((await probe("lostAnswer")) === (over ? "over" : "held"), "the step's own hold is the answer to expect");
+      await page.click(`#lost-opts [data-lost="${said ? "over" : "held"}"]`);
+      await settle();
+      continue;
     }
-    if (l.phase === "front") check(/^Which face color faces you\?$/.test(l.text) && l.answers.length === 3, `then which faces you, of the other three (${l.text})`);
     if (l.phase === "ask") {
       asked++;
-      check(new RegExp(`^Look at your puzzle, not the screen\\. On the (yellow|green|red|blue) face, the one (${where}), what color is the sticker shown in the ring\\?$`).test(l.text),
-        `the question names the face by its color, then where it is as held (${l.text})`);
+      check(new RegExp(`^Look at your puzzle, not the screen\\. On the face (${where}), what color is the sticker shown in the ring\\?$`).test(l.text),
+        `the question names the face only by where it is as held (${l.text})`);
       const r = await probe("lostRing");
       const point = r && await probe("sticker", r.slot, r.face);
       const hit = r && await probe("at3d", r.x, r.y);
       check(!!r && Math.hypot(point.x - r.x, point.y - r.y) < 3 && hit?.slot === r.slot && hit?.face === r.face, `the ring is centered on the visible sticker asked about (${JSON.stringify(r)})`);
       // Looking down at the face on top, or up at the one on the bottom, up points into the screen.
-      if (!/the one (on top|on the bottom)/.test(l.text)) check(upOnScreen(await probe("view")) > 0.7, `the view shows the puzzle ${over ? "point down" : "point up"}, as it is held`);
+      if (!/the face (on top|on the bottom)/.test(l.text)) check(upOnScreen(await probe("view")) > 0.7, `the view shows the puzzle ${said ? "point down" : "point up"}, as it is held`);
     }
     await page.click(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`);
     await settle();
@@ -8275,9 +8284,11 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over)
   check((await probe("guide")).stage === "recover", "Yes loads Back on track");
 }
 
-labTest("lost: the Pyraminx interview names faces by color, rings each sticker with the puzzle point up, and finds a slip", (lab) => pyraminxInterview(lab, 2, false), { puzzle: "pyraminx", motion: true });
+labTest("lost: the Pyraminx interview asks whether a vertex is on top, names faces by where they are, rings each sticker with the puzzle point up, and finds a slip", (lab) => pyraminxInterview(lab, 2, false), { puzzle: "pyraminx", motion: true });
 
-labTest("lost: held point down, the Pyraminx interview asks which face is on top and words sides as held", (lab) => pyraminxInterview(lab, 6, true), { puzzle: "pyraminx", motion: true });
+labTest("lost: held point down, the Pyraminx interview words faces as held and finds a slip", (lab) => pyraminxInterview(lab, 6, true), { puzzle: "pyraminx", motion: true });
+
+labTest("lost: a person who forgot to turn the Pyraminx over says a vertex is on top, and the interview still finds the slip", (lab) => pyraminxInterview(lab, 6, true, false), { puzzle: "pyraminx", motion: true });
 
 labTest("lost: giving up says so, and Edit puzzle opens Edit puzzle in full color with the solve kept", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, restored from debug info, then a sticker with a color no way gives.
