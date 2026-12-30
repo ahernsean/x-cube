@@ -161,7 +161,9 @@ toward you. A face may show no sticker of its own color until the centers are so
 its questions name a face only by where it is ("On the face toward you, what color is the
 sticker shown in the ring?"), and the stickers it asks about also tell which way you hold
 the puzzle. It asks about the face toward you and the one on top first, with the puzzle on
-screen as you hold it, and turns the view only when it has to. So it finds a slip even if you forgot to turn the puzzle over, or turned it
+screen as you hold it, and turns the view only when it has to. Until it shows the puzzle
+it found, the hold line and the colors on the vertex and face pills are hidden, since they
+would show its guess. So it finds a slip even if you forgot to turn the puzzle over, or turned it
 when you shouldn't have.
 
 ## Where to run it

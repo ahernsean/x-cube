@@ -365,7 +365,10 @@ where it is as held, the questions about the face toward the person or the one o
 first (`inHeldView`), asked with the puzzle shown as held, the same view each time, and the
 view turns only once none of those tells the candidates apart: about 1 question in 15, where
 asking wherever splits best had half of them out of view, for 0.2 more questions a solve
-step on average and 11 at most with two stacked mistakes (9 before). The answer to the first question sets the hold the Lab shows (the
+step on average and 11 at most with two stacked mistakes (9 before). Until it shows the
+puzzle found, the hold line is hidden and the vertex and face pills show no colors
+(`lostHidesColors`): they would be the colors of Lost?'s best guess, which may not be the
+person's puzzle or not held their way. The answer to the first question sets the hold the Lab shows (the
 candidate's grip ends with `z2` where needed), so a person who forgot to turn the puzzle
 over, or turned it when they shouldn't have, is found too. Over the simulated interviews,
 after that one question: 4.3 sticker questions on average over two steps (6 at most), 5.5

@@ -1835,7 +1835,7 @@ function updateCompass() {
     const axis = P.landmarkColors === "two-color";
     const landmarkIndex = landmarkIndexForDirection(P, item.direction);
     const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
-    const colors = (item.colorsAt?.(state) ?? item.colors) as Color[] | undefined;
+    const colors = lostHidesColors() ? undefined : (item.colorsAt?.(state) ?? item.colors) as Color[] | undefined;
     const rawSectors = item.kind === "point" ? colors ?? [] : b ? [a, b] : [];
     const sectorColors = rawSectors.slice() as Color[];
     if (sectorColors.length >= 2) {
@@ -1857,7 +1857,7 @@ function updateCompass() {
       const letter = item.kind === "point" ? name[0] : item.letter;
       if (item.kind === "point") {
         el.querySelector(".cmp-key")!.textContent = letter ?? "";
-        el.setAttribute("aria-label", `Look at the ${letter} vertex, ${colors?.map(c => COLOR_NAME[c]).join(", ")}`);
+        el.setAttribute("aria-label", `Look at the ${letter} vertex${colors ? `, ${colors.map(c => COLOR_NAME[c]).join(", ")}` : ""}`);
       } else if (item.kind === "color") el.setAttribute("aria-label", `Look at the ${a ? COLOR_NAME[a] : "unknown"} face`);
       else {
         const look = axis ? `Look along the ${name[0]} axis` : `Look at the ${name[0]} face`;
@@ -2029,14 +2029,27 @@ function matchedCenter(draft: PlacementDraft, landmarkIndex: number): number | u
   return s !== undefined && draft.matched.has(s) ? draft.position.occ[s] : undefined;
 }
 
+/**
+ * Whether the colors of the sides and vertices are kept off the hold line and the pills:
+ * during Lost? on a puzzle whose hold the person tells only by stickers (a Pyraminx, whose
+ * faces show no color of their own until its centers are solved), until it shows the
+ * puzzle found. They would be the colors of Lost?'s best guess so far, which may not be
+ * the person's puzzle, or not held as they hold it.
+ */
+function lostHidesColors(): boolean {
+  return !!lost && !holdByCenters(P) && lost.phase !== "confirm" && lost.phase !== "giveup";
+}
+
 /** Only confirmed centers can name an axis while choosing placements. */
 function shownCenterColors(st: State, landmarkIndex: number): Color[] {
+  if (lostHidesColors()) return [];
   const draft = edit?.placement;
   if (draft && matchedCenter(draft, landmarkIndex) === undefined) return [];
   return centerColors(draft?.position ?? st, landmarkIndex);
 }
 
 function renderHold(st: State) {
+  $("hold").style.visibility = lostHidesColors() ? "hidden" : "";
   const centerName = (landmarkIndex: number) => shownCenterColors(st, landmarkIndex).map((c) => COLOR_NAME[c]).join(" and ") || "?";
   const directions = heldGrip(st.over).directions;
   setHtml($("hold-sides"), directions.map(({ direction, word }, i) => `<span>${centerName(direction)} ${word}${i < directions.length - 1 ? "," : ""}</span>`).join(" "));

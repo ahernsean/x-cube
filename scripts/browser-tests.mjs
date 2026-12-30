@@ -8266,6 +8266,11 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
     }
     if (l.phase === "ask") {
       asked++;
+      const colorsShown = await page.evaluate(() => ({
+        hold: getComputedStyle(document.getElementById("hold")).visibility,
+        pills: [...document.querySelectorAll("[id^=compass-] svg.cmp-dir")].filter((svg) => svg.style.color !== "transparent" || svg.querySelector(".cmp-sectors path")).length,
+      }));
+      check(colorsShown.hold === "hidden" && colorsShown.pills === 0, `no guessed colors show on the hold line or the pills (${JSON.stringify(colorsShown)})`);
       check(new RegExp(`^Look at your puzzle, not the screen\\. On the face (${where}), what color is the sticker shown in the ring\\?$`).test(l.text),
         `the question names the face only by where it is as held (${l.text})`);
       const r = await probe("lostRing");
@@ -8287,6 +8292,7 @@ async function pyraminxInterview({ page, check, probe, settle, play }, at, over,
   check(heldView !== null && turnedAway < asked, `the first questions are about faces in view (${asked - turnedAway} of ${asked})`);
   const found = await probe("lost");
   check(asked > 0 && found.phase === "confirm" && (await probe("lostAnswer")) === "yes", `after ${asked} questions it shows the puzzle found (${found.text})`);
+  check(await page.$eval("#hold", (el) => getComputedStyle(el).visibility) === "visible", "the hold line comes back with the puzzle found");
   await page.click(`#lost-opts [data-lost="yes"]`);
   await settle();
   check((await probe("guide")).stage === "recover", "Yes loads Back on track");
