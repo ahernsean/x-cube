@@ -3655,6 +3655,22 @@ labTest("edge labels: each listed puzzle keeps its labels and a definition can h
   assert.equal(await labels.count(), original.length);
 });
 
+labTest("edge labels: every direction keeps an outlined pill", async ({ page, settle }) => {
+  for (const id of ["xcube", "pyraminx"]) {
+    await page.selectOption("#puzzle-picker", id);
+    await page.locator("#busy").waitFor({ state: "hidden" });
+    await settle();
+    const pills = await page.locator(".compass .cmp").evaluateAll(els => els.map(el => {
+      const style = getComputedStyle(el);
+      return { away: el.classList.contains("away"), outline: style.boxShadow, background: style.backgroundColor };
+    }));
+    assert.ok(pills.some(pill => pill.away) && pills.some(pill => !pill.away), `${id} has axes pointing both ways`);
+    assert.notEqual(pills[0].outline, "none", `${id} pills have an outline`);
+    assert.ok(pills.every(pill => pill.outline === pills[0].outline && pill.background === pills[0].background),
+      `${id} keeps the same capsule toward and away from the viewer`);
+  }
+}, { context: { viewport: { width: 440, height: 764 }, hasTouch: true } });
+
 labTest("pyraminx pills: points and faces show distinct names and open their axes", async ({ page, probe, settle, play }) => {
   await settle();
   const pills = page.locator(".compass .cmp");
