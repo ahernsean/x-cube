@@ -9,7 +9,7 @@ import { gridOf, type PuzzleGrid } from "./grid.ts";
 import { buildAppearances, gridPieceFaces, gridStickerColor, gridStickerColors, pieceStickerColors, type ShapeFace } from "./piece-faces.ts";
 import { buildFixedCoreRanking, buildXCubeRanking, buildTetrahedronRanking, withTurnedOver, type PositionRanking } from "./state-index.ts";
 import { TWIST_COLORS, twistPiece, twistShapeTest, type CurvedPiece } from "./twist-cube.ts";
-import { CUBE_VIEWS, tetrahedronViews, type PuzzleViews } from "./views.ts";
+import { CUBE_VIEWS, faceEdgeLabels, faceView, tetrahedronViews, type EdgeLabel, type PuzzleViews } from "./views.ts";
 
 // ---------------------------------------------------------------- puzzle definitions
 
@@ -338,7 +338,7 @@ export interface PuzzleDef<K extends string = string> {
   extensionFaces?: ReadonlyMap<number, number>;
   views: PuzzleViews;
   /** Whether the 3D view shows the six edge labels for the cube directions. */
-  edgeLabels: boolean;
+  edgeLabels?: readonly EdgeLabel[];
   /** Singular name of a piece that identifies a direction, used in Lost?'s questions. */
   landmarkNoun: string;
   /** How Hold and Lost? present landmarks and whether Lost? asks for their orientation. */
@@ -702,7 +702,7 @@ export const XCUBE: PuzzleDef<XCubeKind> = {
     const axis = p.findIndex((c) => Math.abs(c) === gridOf(xCubeGrid).range);
     return axis < 0 ? [] : [[slot, axis * 2 + (p[axis] < 0 ? 1 : 0)]];
   })),
-  edgeLabels: true,
+  edgeLabels: faceEdgeLabels(CUBE_VIEWS),
   landmarkNoun: "center",
   landmarkColors: "single",
   notationNote: CUBE_NOTATION_NOTE + " No standard covers the X-Cube's extensions, so r l u d f b are the Lab's own.",
@@ -758,7 +758,7 @@ export const CUBE3: PuzzleDef<CubeKind> = {
   opposites: { W: "Y", Y: "W", G: "B", B: "G", R: "O", O: "R" },
   flatView: cubeFlatView(1),
   editableShape: false,
-  edgeLabels: true,
+  edgeLabels: faceEdgeLabels(CUBE_VIEWS),
   landmarkNoun: "center",
   landmarkColors: "single",
   notationNote: CUBE_NOTATION_NOTE,
@@ -882,18 +882,48 @@ const tetraRotations = (() => {
   }
   return entries;
 })();
-const pyraminxFlatView = tetrahedronFlatView(PYRAMINX_FACES, VERTICES, PYRAMINX_EDGE);
+const pyraminxFaceNames = PYRAMINX_COLORS.map(color => COLOR_NAME[color][0].toUpperCase() + COLOR_NAME[color].slice(1));
+const pyraminxFlatView = tetrahedronFlatView(PYRAMINX_FACES, VERTICES, PYRAMINX_EDGE, pyraminxFaceNames);
+const pyraminxViews = tetrahedronViews(PYRAMINX_FACES, VERTICES[0], pyraminxFaceNames);
+/** Adjacent face colors clockwise as seen while looking straight at a point. */
+function pointColors(i: number, stickers: readonly {color: Color; normal: Vec3}[]): Color[] {
+  const direction = VERTICES[i], up = PYRAMINX_FACES[i === 0 ? 1 : 0];
+  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const dot = (a: Vec3, b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const x = cross(up, direction), y = cross(direction, x);
+  const angle = (normal: Vec3) => (Math.atan2(dot(normal, x), dot(normal, y)) + Math.PI * 2) % (Math.PI * 2);
+  return stickers.slice().sort((a, b) => angle(a.normal) - angle(b.normal))
+    .map(({color}) => color);
+}
+const solvedPointColors = (i: number) => pointColors(i, PYRAMINX_COLORS.flatMap((color, j) => j === i ? [] : [{color, normal: PYRAMINX_FACES[j]}]));
+function shownPointColors(st: State, i: number): Color[] {
+  const piece = st.puzzle.pieces[st.occ[i]];
+  if (!piece) return [];
+  return pointColors(i, piece.faces.flatMap(face => face.sticker ? [{color: face.sticker.color,
+    normal: matVec(ROTATIONS[st.ori[i]], face.normal)}] : []));
+}
+const pyraminxEdgeLabels: EdgeLabel[] = [
+  ...VERTICES.map((direction, i) => ({
+    direction, kind: "point" as const, letter: vertexNames[i],
+    word: ["Up", "Back", "Left", "Right"][i], overWord: ["Down", "Back", "Right", "Left"][i],
+    colors: solvedPointColors(i), colorsAt: (st: State) => shownPointColors(st, i), colorSlotAt: () => i,
+    view: {id: `point-${i}`, label: vertexNames[i],
+      orientation: faceView(direction, i === 0 ? PYRAMINX_FACES[1] : VERTICES[0]),
+      overOrientation: faceView(direction, i === 0 ? VERTICES[1] : PYRAMINX_FACES[0])},
+  })),
+  ...faceEdgeLabels(pyraminxViews, "color"),
+];
 export const PYRAMINX: PuzzleDef = {
   ...tetra,
   visibleInterior: true,
   // Larger than the 0.20 that fits the hollow the four layer cuts enclose, so the ball
   // fills the holes a turn opens at the face centers; tuned by eye.
   interiorBall: 0.415,
-  views: tetrahedronViews(PYRAMINX_FACES, VERTICES[0]),
+  views: pyraminxViews,
   pieceLook: {gap: 0.008, gapOnStickers: false, radius: 0.06, segments: 6, cornerMesh: "ring", stickerInset: 0.014, stickerRadius: 0.07,
     volumeDetail: 3, volumeReach: 0.2},
   shape: {changes: false, test: matchesSolvedOccupancy}, colors: PYRAMINX_COLORS, opposites: {},
-  flatView: pyraminxFlatView, editableShape: false, edgeLabels: false, landmarkNoun: "face", landmarkColors: "single",
+  flatView: pyraminxFlatView, editableShape: false, edgeLabels: pyraminxEdgeLabels, landmarkNoun: "face", landmarkColors: "single",
   landmarkDirs: PYRAMINX_FACES,
   landmark(st, i) {
     const slot = 4 + i, piece = st.puzzle.pieces[st.occ[slot]];
@@ -911,8 +941,8 @@ export const PYRAMINX: PuzzleDef = {
       {direction: 0, word: "up", question: "is on top", position: "on top", view: PYRAMINX_FACES[0]},
       {direction: 1, word: "front", question: "faces you", position: "in front", view: PYRAMINX_FACES[1]},
     ]},
-    viewLabels: {bottom: "Top", right: "Left", left: "Right"},
-    flatView: turnFlatViewOver(pyraminxFlatView, {Bottom: "Top", Right: "Left", Left: "Right"}),
+    viewLabels: {},
+    flatView: turnFlatViewOver(pyraminxFlatView, {}),
   },
   symmetryTurns: tetraRotations, faceColor: PYRAMINX_COLORS,
   turnButtons: ["U", "L", "R", "B", "u", "l", "r", "b", "Uv", "Lv", "Rv", "Bv", "z2"],

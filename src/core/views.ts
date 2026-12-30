@@ -1,4 +1,5 @@
 import { DIRS, type Vec3 } from "./geometry.ts";
+import type { Color, State } from "./puzzle.ts";
 
 /** A unit quaternion (x, y, z, w) that rotates the puzzle in front of the fixed camera. */
 export type ViewOrientation = readonly [number, number, number, number];
@@ -22,6 +23,27 @@ export interface PuzzleViews {
   buttons: readonly ViewButton[];
   /** Unit face directions in the puzzle's frame, along the turn axes for the Axis Cube. */
   faceDirs: readonly Vec3[];
+}
+
+/** One direction at the view's edge, with its own view and presentation. */
+export interface EdgeLabel {
+  direction: Vec3;
+  view: ViewButton;
+  kind: "letter" | "point" | "color";
+  letter?: string;
+  word?: string;
+  overWord?: string;
+  colors?: readonly string[];
+  colorsAt?: (state: State) => readonly Color[];
+  /** Slot of the piece whose sticker colors orient this indicator, when it is not a face landmark. */
+  colorSlotAt?: (state: State) => number | undefined;
+}
+
+export function faceEdgeLabels(views: PuzzleViews, kind: EdgeLabel["kind"] = "letter"): EdgeLabel[] {
+  return views.faceDirs.flatMap(direction => {
+    const view = views.buttons.find(button => button.face?.every((v, i) => v === direction[i]));
+    return view ? [{direction, view, kind}] : [];
+  });
 }
 
 export function axisQuat(ax: number, ay: number, az: number, angle: number): ViewOrientation {
@@ -56,7 +78,7 @@ export const CUBE_VIEWS: PuzzleViews = {
 };
 
 /** Orient a puzzle direction toward the viewer with another direction pointing up. */
-function faceView(face: Vec3, up: Vec3): ViewOrientation {
+export function faceView(face: Vec3, up: Vec3): ViewOrientation {
   const unit = (v: Vec3): Vec3 => { const n = Math.hypot(...v); return [v[0]/n, v[1]/n, v[2]/n]; };
   const z = unit(face);
   const x = unit([up[1]*z[2]-up[2]*z[1], up[2]*z[0]-up[0]*z[2], up[0]*z[1]-up[1]*z[0]]);
@@ -67,14 +89,14 @@ function faceView(face: Vec3, up: Vec3): ViewOrientation {
   return q as unknown as ViewOrientation;
 }
 
-export function tetrahedronViews(faces: readonly Vec3[], vertex: Vec3): PuzzleViews {
+export function tetrahedronViews(faces: readonly Vec3[], vertex: Vec3, colors: readonly string[]): PuzzleViews {
   const toward: Vec3 = [0, 1, 2].map(i => faces[1][i] + 0.55 * faces[3][i]) as unknown as Vec3;
   const home = faceView(toward, vertex);
   // Turned over, point down, the bottom face is on top: it is seen from above with the front
   // face toward you (back up on screen), and the sides with it up.
   const back = faces[1].map((x) => -x) as unknown as Vec3;
   return { home, faceDirs: faces, buttons: faces.map((face, i) => ({
-    id: ["bottom", "front", "right", "left"][i], label: ["Bottom", "Front", "Right", "Left"][i], face,
+    id: ["bottom", "front", "right", "left"][i], label: colors[i], face,
     orientation: faceView(face, i === 0 ? faces[1] : vertex),
     overOrientation: faceView(face, i === 0 ? back : faces[0]),
   })) };

@@ -14,6 +14,9 @@ Choose a puzzle with **Puzzle** in the Lab's **Start** panel. On every puzzle yo
 with the turn buttons, the turn field or swipes, shuffle, undo and redo, play turns back,
 and save positions. Drag the 3D view to look around, use two fingers to spin it and pinch
 to zoom, then tap the zoom button to return to the fitted view.
+The outlined pills around the 3D view look along the direction they name when tapped. Where a
+point or center has two or three colors, its indicator splits into equal color slices
+that turn with that piece.
 
 | Puzzle | Step guide | Lost? | Edit puzzle | Flat view | Algorithms list | State code |
 |---|---|---|---|---|---|---|
@@ -130,10 +133,15 @@ vertex; they are not WCA notation. A swipe on the opposite side of a cut records
 vertex turn and a rotation together. Undo takes back both, and the forward-one button
 can redo them as one operation.
 
-The flat view unfolds the puzzle: the front is in the middle, with the left, right and bottom
-faces each joined to it along the edge they share. Held point down, the whole flat view turns
-over too, with the top face above the front; `z2` turns it there in step with the 3D view. The faces are named in full there, since `L` and
-`R` are vertices.
+The flat view unfolds the puzzle: the green face is in the middle, with the blue,
+red and yellow faces joined along their shared edges. Held point down, the whole
+flat view turns over too; `z2` turns it in step with the 3D view. Face names are
+colors throughout the Lab. U, B, L and R name points only. Each point is opposite
+the face whose color its tip and center lack: U–yellow, B–green, L–red, R–blue.
+The 3D view has a pill for each point, showing its letter and three colors, and a
+pill for each face, showing its color. Tap a pill to look along that axis.
+After a pause, the point letters unfold to Up, Left, Right and Back (or Down
+when held point down), as on the cubes.
 
 Slot names use those vertex letters: `U.tip` and `U.axial` are the tip and axial at U;
 `UL` is the edge between U and L. Cycle output follows pieces between those names.
