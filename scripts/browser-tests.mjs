@@ -6865,7 +6865,7 @@ labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, che
     if (guide.stage === "pyraminxLastLayer") check((await page.locator("#hold").innerText()).includes("yellow bottom"), "yellow is on the bottom for the last-layer steps");
     if (guide.stage === "regrip" && /\bz2\b/.test(guide.alg)) turnedOver++;
     if (/^pyraminx(First|Last)Layer$/.test(guide.stage)) layers.add(guide.stage);
-    check(await page.locator("#lost").isHidden(), "Lost? is hidden during the Pyraminx solve");
+    check(await page.locator("#lost").isVisible(), "Lost? is offered during the Pyraminx solve");
     await page.click("#guide-start");
     await settle();
   }
