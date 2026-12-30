@@ -352,7 +352,14 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   which keeps it short.
 
 The Twist Cube has no solve method, so the Solve panel and Lost? are hidden. The Pyraminx
-has a step guide (`solve-pyraminx.ts`) but no Lost? yet (`supportsLost: false`). Its guide
+has a step guide (`solve-pyraminx.ts`) and Lost?. Lost? names a Pyraminx face by its
+color, then where it is as held ("On the green face, the one facing you, ...", where the
+cubes say "On the side facing you, the one with a green center"; a side whose landmark is
+the side itself, `landmarkNoun` "face"). Its hold question, side words and spot costs follow
+the turned-over hold when the step is held point down ("Which face color is on top?"), as
+the yellow edges are. The ring fits each sticker by its outline and the view keeps the
+puzzle up as held, since no Pyraminx sticker points along a cube direction
+(`isOffGridQuestion`, `lookFromHeld`). Its guide
 follows the owner's order: the tips, then the centers, in whatever hold the person has
 (a tip step keeps its center in color; a center step, the other three centers and their
 tips, which it is matched to, since the edges are still scrambled);

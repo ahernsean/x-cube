@@ -8217,6 +8217,68 @@ labTest("lost: the interview finds a slip from a few answers, and Yes loads a st
   check(fits, "the page is no wider than the screen");
 }, { motion: true });
 
+/** A Pyraminx Lost? interview from step `at` of the solve of "R U L' B", checked question by question. */
+async function pyraminxInterview({ page, check, probe, settle, play }, at, over) {
+  await play("R U L' B");
+  await page.click(`[data-tab="solve"]`);
+  for (let k = 0; k < at; k++) {
+    if (k) {
+      await page.click("#guide-start");
+      await page.waitForFunction(() => !document.getElementById("next-step").disabled, null, { timeout: 60000 });
+    }
+    await page.click("#next-step");
+    await settle();
+  }
+  check((await probe("guide")).index === at, `step ${at} is shown`);
+  check(await page.$eval("#lost", (b) => !b.hidden && !b.disabled), "Lost? is offered during a Pyraminx solve");
+  await page.click("#lost");
+  await settle();
+  // The direction held up (the U point, or the yellow face held point down), as the view shows it: +y is up on screen.
+  const upOnScreen = (q) => {
+    const [x, y, z, w] = q, [vx, vy, vz] = PYRAMINX.grips[0].tumbleUp.map((c) => (over ? -c : c) / Math.sqrt(3));
+    const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+    return vy + w * ty + (z * tx - x * tz);
+  };
+  const where = over ? "on the right|on the left|on top|facing you" : "on the right|on the left|on the bottom|facing you";
+  let asked = 0;
+  for (let k = 0; k < 16; k++) {
+    const l = await probe("lost");
+    if (l.phase === "confirm") break;
+    if (l.phase === "last") {
+      await page.click(`#lost-opts [data-lost="${l.answers[l.answers.length - 2]}"]`);
+      await settle();
+      continue;
+    }
+    if (l.phase === "up") {
+      check(new RegExp(`Which face color is ${over ? "on top" : "on the bottom"}\\?$`).test(l.text) && l.answers.length === 4, `it asks which face is ${over ? "on top" : "on the bottom"}, of all four (${l.text})`);
+      check(!!(await probe("lostPick", 1)), "a slipped puzzle is picked");
+    }
+    if (l.phase === "front") check(/^Which face color faces you\?$/.test(l.text) && l.answers.length === 3, `then which faces you, of the other three (${l.text})`);
+    if (l.phase === "ask") {
+      asked++;
+      check(new RegExp(`^Look at your puzzle, not the screen\\. On the (yellow|green|red|blue) face, the one (${where}), what color is the sticker shown in the ring\\?$`).test(l.text),
+        `the question names the face by its color, then where it is as held (${l.text})`);
+      const r = await probe("lostRing");
+      const point = r && await probe("sticker", r.slot, r.face);
+      const hit = r && await probe("at3d", r.x, r.y);
+      check(!!r && Math.hypot(point.x - r.x, point.y - r.y) < 3 && hit?.slot === r.slot && hit?.face === r.face, `the ring is centered on the visible sticker asked about (${JSON.stringify(r)})`);
+      // Looking down at the face on top, or up at the one on the bottom, up points into the screen.
+      if (!/the one (on top|on the bottom)/.test(l.text)) check(upOnScreen(await probe("view")) > 0.7, `the view shows the puzzle ${over ? "point down" : "point up"}, as it is held`);
+    }
+    await page.click(`#lost-opts [data-lost="${await probe("lostAnswer")}"]`);
+    await settle();
+  }
+  const found = await probe("lost");
+  check(asked > 0 && found.phase === "confirm" && (await probe("lostAnswer")) === "yes", `after ${asked} questions it shows the puzzle found (${found.text})`);
+  await page.click(`#lost-opts [data-lost="yes"]`);
+  await settle();
+  check((await probe("guide")).stage === "recover", "Yes loads Back on track");
+}
+
+labTest("lost: the Pyraminx interview names faces by color, rings each sticker with the puzzle point up, and finds a slip", (lab) => pyraminxInterview(lab, 2, false), { puzzle: "pyraminx", motion: true });
+
+labTest("lost: held point down, the Pyraminx interview asks which face is on top and words sides as held", (lab) => pyraminxInterview(lab, 6, true), { puzzle: "pyraminx", motion: true });
+
 labTest("lost: giving up says so, and Edit puzzle opens Edit puzzle in full color with the solve kept", async ({ page, check, probe, settle }) => {
   // A play-tester's solve, restored from debug info, then a sticker with a color no way gives.
   await page.evaluate((j) => window.xcubeProbe.restoreDebug(j), JSON.stringify({"lab":"x-cube debug 1","base":"X2:ZWWP GERE AWYC PYYQ PAJE XPAA NMEY ZLPZ PRKV ICYH NWOJ","turns":"U' D R U2 F L B R U' L2 U2 L2 U R2 U x2 l U l' F R F' l F R' F' U' l' y r' U' F' L' F r F' L F r' U r x2 r' U' F' L' F r F' L F r' U r l U l' F R F' l F R' F' U' l'","cursor":66,"current":"X2:RGDF GHXZ IFKR BYGR HSGS CZWX UPAH UNSQ ZCXN SOYI NNXI","view":[0.23561,-0.29558,-0.07547,0.92273],"solving":true,"order":"kinds","steps":[{"index":1,"stage":"shape","start":0,"alg":"U' D R","shown":false},{"index":2,"stage":"shape","start":3,"alg":"U2 F L","shown":false},{"index":3,"stage":"shape","start":6,"alg":"B R","shown":false},{"index":4,"stage":"core","start":8,"alg":"U' L2 U2","shown":false},{"index":5,"stage":"core","start":11,"alg":"L2 U R2","shown":false},{"index":6,"stage":"parity","start":14,"alg":"U","shown":false},{"index":7,"stage":"regrip","start":15,"alg":"x2","shown":false},{"index":8,"stage":"corners","start":16,"alg":"[l U: l' (F R F') l (F R' F')]","shown":false},{"index":9,"stage":"regrip","start":28,"alg":"y","shown":false},{"index":10,"stage":"corners","start":29,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":11,"stage":"regrip","start":41,"alg":"x2","shown":false},{"index":12,"stage":"corners","start":42,"alg":"[r' U': (F' L' F) r (F' L F) r']","shown":false},{"index":13,"stage":"corners","start":54,"alg":"[l U: l' (F R F') l (F R' F')]","shown":true}],"edit":null}));

@@ -164,7 +164,6 @@ function holdYellow(st: State, over: boolean): Turn[] | null {
 
 export const pyraminxMethod: SolveMethod = {
   questions: [],
-  supportsLost: false,
   setup: () => ({}),
   centerName: (st, direction) => st.puzzle.landmark(st, direction)?.colors.map((color) => COLOR_NAME[color]).join(" and ") ?? "the face",
   regripGoal: (before, after) => {

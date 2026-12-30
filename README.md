@@ -24,7 +24,7 @@ that turn with that piece.
 | 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
 | Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
 | Twist Cube | Not yet | Not yet | Not yet | No | No | `T2:` and 24 letters |
-| Pyraminx | Yes | Not yet | Colors | Yes | Yes | `P2:` and 13 letters |
+| Pyraminx | Yes | Yes | Colors | Yes | Yes | `P2:` and 13 letters |
 
 - **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
   could follow, each with its turns, the pieces it moves and where they go. It skips stages
@@ -156,7 +156,8 @@ positions that turns cannot reach. Edit puzzle paints its colors, as on the 3x3x
 piece's colors are its own, so they say which piece is in each spot and how it is turned.
 The step guide matches the tips, then the centers, then turns the puzzle over to solve
 the three yellow edges with yellow on top, then turns it back to solve the last three
-edges. Lost? is not yet available for the Pyraminx.
+edges. Lost? names each face by its color, then where it is as you hold the puzzle ("On the
+green face, the one facing you"), held point up or turned over.
 
 ## Where to run it
 
