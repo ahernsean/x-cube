@@ -1728,10 +1728,11 @@ const COMPASS_MIN = 0.85, COMPASS_MAX = 1.5;
  * part toward the viewer.
  */
 const COMPASS_ARROW: [number, number][] = [[-11, -3.6], [1, -3.6], [1, -8.5], [12, 0], [1, 8.5], [1, 3.6], [-11, 3.6]];
+const COMPASS_COLOR_ARROW: [number, number][] = [[-10, -6], [0, -6], [0, -9], [12, 0], [0, 9], [0, 6], [-10, 6]];
 const COMPASS_EYE = 30;
-function compassArrowPath(ux: number, uy: number, len: number, z: number): string {
+function compassArrowPath(ux: number, uy: number, len: number, z: number, points = COMPASS_ARROW): string {
   return (
-    COMPASS_ARROW.map(([t, w], i) => {
+    points.map(([t, w], i) => {
       const k = COMPASS_EYE / (COMPASS_EYE - z * t);
       const x = (ux * len * t - uy * w) * k, y = (uy * len * t + ux * w) * k;
       return `${i ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`;
@@ -1845,10 +1846,10 @@ function updateCompass() {
       el.dataset.presentationKey = presentationKey;
       const fill = item.kind === "point" ? (colors?.[0] ? colorCss(colors[0]) : "transparent") : a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
       const sectors = multi
-        ? `<defs><clipPath id="compass-shape-${d}" clipPathUnits="userSpaceOnUse"><path class="cmp-clip-arrow"/><circle r="8"/></clipPath></defs><g class="cmp-sectors" clip-path="url(#compass-shape-${d})">${sectorColors.map((color, i) => `<path d="${compassSectorPath(i, sectorColors.length)}" fill="${colorCss(color)}"/>`).join("")}</g>`
+        ? `<defs><clipPath id="compass-shape-${d}" clipPathUnits="userSpaceOnUse"><path class="cmp-clip-arrow"/><circle class="cmp-clip-disc" r="8"/></clipPath></defs><g class="cmp-sector-clip" clip-path="url(#compass-shape-${d})"><g class="cmp-sectors">${sectorColors.map((color, i) => `<path d="${compassSectorPath(i, sectorColors.length)}" fill="${colorCss(color)}"/>`).join("")}</g></g>`
         : "";
       const word = item.kind === "color" ? "" : `<span class="cmp-word"><span class="cmp-key">${name[0]}</span><span class="cmp-rest">${name.slice(1)}</span></span>`;
-      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="color:${fill}">${sectors}<path class="cmp-arrow"${multi ? ' fill="none"' : ""}/>${multi ? `<circle class="cmp-pie" r="8" fill="none"/>` : ""}<g class="cmp-toward"><circle r="8"${multi ? ' fill="none"' : ""}/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"${multi ? ' fill="none"' : ""}/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g></svg>${word}`;
+      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="color:${fill}">${sectors}<path class="cmp-arrow"${multi ? ' fill="none"' : ""}/><g class="cmp-toward"><circle r="8"${multi ? ' fill="none"' : ""}/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"${multi ? ' fill="none"' : ""}/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g></svg>${word}`;
       const letter = item.kind === "point" ? name[0] : item.letter;
       if (item.kind === "point") {
         el.querySelector(".cmp-key")!.textContent = letter ?? "";
@@ -1902,8 +1903,8 @@ function updateCompass() {
       arrow.style.display = headOn ? "none" : "";
       const clipArrow = svg.querySelector<SVGElement>(".cmp-clip-arrow");
       if (clipArrow) clipArrow.style.display = headOn ? "none" : "";
-      const pie = svg.querySelector<SVGElement>(".cmp-pie");
-      if (pie) pie.style.display = headOn ? "none" : "";
+      const clipDisc = svg.querySelector<SVGElement>(".cmp-clip-disc");
+      if (clipDisc) clipDisc.style.display = headOn ? "" : "none";
       svg.querySelector<SVGElement>(".cmp-toward")!.style.display = headOn && dir.z > 0 ? "" : "none";
       svg.querySelector<SVGElement>(".cmp-away")!.style.display = headOn && dir.z <= 0 ? "" : "none";
     }
@@ -1959,7 +1960,8 @@ function updateCompass() {
     if (arrow && it.inPlane >= COMPASS_HEAD_ON) {
       const [lx, ly] = compassArrowOffset(it.el);
       const a = compassArrowAngle(it, it.x + lx * it.scale, it.y + ly * it.scale, ox, oy, focal);
-      const path = compassArrowPath(Math.cos(a), Math.sin(a), Math.max(0.35, it.inPlane), it.dir.z);
+      const path = compassArrowPath(Math.cos(a), Math.sin(a), Math.max(0.35, it.inPlane), it.dir.z,
+        it.el.querySelector(".cmp-clip-arrow") ? COMPASS_COLOR_ARROW : COMPASS_ARROW);
       arrow.setAttribute("d", path);
       it.el.querySelector<SVGElement>(".cmp-clip-arrow")?.setAttribute("d", path);
       arrow.dataset.angle = ((a * 180) / Math.PI).toFixed(1);
@@ -2001,7 +2003,8 @@ function updateCompass() {
         if (arrow && it.inPlane >= COMPASS_HEAD_ON) {
           const [lx, ly] = compassArrowOffset(it.el);
           const angle = compassArrowAngle(it, it.x + lx * it.scale, it.y + ly * it.scale, ox, oy, focal);
-          const path = compassArrowPath(Math.cos(angle), Math.sin(angle), Math.max(0.35, it.inPlane), it.dir.z);
+          const path = compassArrowPath(Math.cos(angle), Math.sin(angle), Math.max(0.35, it.inPlane), it.dir.z,
+            it.el.querySelector(".cmp-clip-arrow") ? COMPASS_COLOR_ARROW : COMPASS_ARROW);
           arrow.setAttribute("d", path);
           it.el.querySelector<SVGElement>(".cmp-clip-arrow")?.setAttribute("d", path);
           arrow.dataset.angle = ((angle * 180) / Math.PI).toFixed(1);

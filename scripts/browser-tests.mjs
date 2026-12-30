@@ -3683,7 +3683,7 @@ labTest("edge labels: two and three color sectors turn with their pieces", async
     const phase = async () => Number(/rotate\(([-\d.]+)\)/.exec(await indicator.locator(".cmp-sectors").getAttribute("transform"))?.[1]);
     const before = await wedges();
     assert.equal(before.length, count, `${id} has ${count} color sectors`);
-    assert.equal(await indicator.locator(".cmp-pie").count(), 1, `${id} shows all sectors in one indicator`);
+    assert.equal(await indicator.locator(".cmp-sector-clip > .cmp-sectors").count(), 1, `${id} clips rotating sectors to a stationary outline`);
     const visibleColors = async colors => page.evaluate(async ({ png, colors }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${png}`;
@@ -3739,6 +3739,60 @@ labTest("edge labels: a point's color sectors follow a tip during its turn", asy
   assert.ok(Math.abs(shift(before, await phase()) - 120) < 2, "the sectors finish the tip's 120° turn");
 }, { puzzle: "pyraminx", motion: true, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
 
+labTest("edge labels: rotating color slices stay inside their arrow", async ({ page, play, settle }) => {
+  for (const [puzzle, index, turn] of [["axis", 1, "L"], ["pyraminx", 2, "l"]]) {
+    await page.selectOption("#puzzle-picker", puzzle);
+    await page.locator("#busy").waitFor({ state: "hidden" });
+    await settle();
+    await play(turn);
+    await page.locator("#scene").scrollIntoViewIfNeeded();
+    await settle();
+    await page.waitForTimeout(700); // the word unfolds and the pill settles at the edge
+    const icon = page.locator(`#compass-${index} .cmp-dir`);
+    const shape = await icon.evaluate(svg => {
+      const arrow = svg.querySelector(".cmp-arrow");
+      const clip = svg.querySelector(".cmp-clip-arrow");
+      const sectors = svg.querySelector(".cmp-sectors");
+      return {
+        arrow: arrow.getAttribute("d"), clip: clip.getAttribute("d"),
+        clipOnParent: sectors.parentElement.getAttribute("clip-path"),
+        parentTransform: sectors.parentElement.getAttribute("transform"),
+        discHidden: getComputedStyle(svg.querySelector(".cmp-clip-disc")).display === "none",
+        colors: [...sectors.querySelectorAll("path")].map(path => path.getAttribute("fill")),
+      };
+    });
+    assert.equal(shape.arrow, shape.clip, `${puzzle} colors use the visible arrow's exact outline`);
+    assert.match(shape.clipOnParent, /^url\(#compass-shape-/);
+    assert.equal(shape.parentTransform, null, `${puzzle} clipping does not rotate with the colors`);
+    assert.ok(shape.discHidden, `${puzzle} does not draw a second shape under the arrow`);
+    await page.locator("#message").evaluate(el => { el.style.visibility = "hidden"; });
+    await icon.evaluate(svg => { svg.parentElement.style.opacity = "1"; });
+    const png = (await icon.screenshot()).toString("base64");
+    const { colored, outside } = await page.evaluate(async ({ png, colors, outline }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+      const shape = new Path2D(outline);
+      const rgb = colors.map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+      let colored = 0, outside = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] < 200 || !rgb.some(color => color.reduce((d, c, j) => d + Math.abs(c - pixels[i + j]), 0) < 55)) continue;
+        colored++;
+        const x = (((i / 4) % image.width + 0.5) / image.width) * 26 - 13;
+        const y = ((Math.floor(i / 4 / image.width) + 0.5) / image.height) * 26 - 13;
+        if (![[-1, 0], [0, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dy]) => ctx.isPointInPath(shape, x + dx, y + dy))) outside++;
+      }
+      return { colored, outside };
+    }, { png, colors: shape.colors, outline: shape.arrow });
+    assert.ok(colored > 8, `${puzzle} renders its color slices (${colored} colored pixels)`);
+    assert.equal(outside, 0, `${puzzle} paints no color outside its arrow (${outside} pixels)`);
+  }
+}, { context: { viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 3 } });
+
 labTest("pyraminx pills: points and faces show distinct names and open their axes", async ({ page, probe, settle, play }) => {
   await settle();
   const pills = page.locator(".compass .cmp");
@@ -3749,7 +3803,7 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
   assert.equal(await pills.locator(".cmp-dir clipPath[id^='compass-shape-']").count(), 4);
   for (let i = 0; i < 4; i++) {
     assert.equal(await pills.nth(i).locator("svg").count(), 1, "one graphical indicator beside the point name");
-    assert.equal(await pills.nth(i).locator(".cmp-pie").count(), 1);
+    assert.equal(await pills.nth(i).locator(".cmp-sector-clip > .cmp-sectors").count(), 1);
     assert.equal(await pills.nth(i).locator(".cmp-clip-arrow").count(), 1);
     const actual = await pills.nth(i).locator(".cmp-dir .cmp-sectors path").evaluateAll(paths => paths.map(path => path.getAttribute("fill")).sort());
     const expected = PYRAMINX.colors.filter((_, j) => j !== i).map(color => `#${COLORS[color].screen.toString(16).padStart(6, "0")}`).sort();
