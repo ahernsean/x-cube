@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, heldSide, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -8287,7 +8287,7 @@ function lookAtSpot(q: Question) {
   if (q.kind === "shape") {
     q4 = bestPlacementView([q.slot], [], placedFacesIn(app.current));
   }
-  if (q.kind === "color" && isTiltedQuestion(P, q)) {
+  if (q.kind === "color" && isOffGridQuestion(q)) {
     const index = questionFace(app.current, q);
     if (index !== undefined) {
       const solids = placedFacesIn(app.current);
@@ -8322,7 +8322,7 @@ function placeLostMarker() {
     const n = new THREE.Vector3(...q.normal);
     const index = questionFace(app.current, q);
     const face = index === undefined ? undefined : P.pieces[app.current.occ[q.slot]].faces[index];
-    const tilted = isTiltedQuestion(P, q);
+    const tilted = isOffGridQuestion(q);
     const shape = tilted && face ? guideFace(q.slot, app.current.ori[q.slot], face) : null;
     const radius = shape && face ? faceRingRadius(face.vertices) : 0.42;
     for (const [w, c] of [[0.075, 0x111111], [0.045, 0xffffff]] as const) {

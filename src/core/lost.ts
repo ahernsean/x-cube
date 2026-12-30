@@ -389,6 +389,15 @@ export function questionFace(st: State, q: Extract<Question, { kind: "color" }>)
   return faceToward(st, q)?.face;
 }
 
+/**
+ * Whether a color question's sticker points along none of a cube's six directions, so it
+ * is not the face of a grid cell: the Lab rings it by its own outline and checks that the
+ * view shows it (the Axis Cube's tilted stickers, every Pyraminx sticker).
+ */
+export function isOffGridQuestion(q: Question | null): boolean {
+  return q?.kind === "color" && dot(q.normal, DIRS[nearest(DIRS, q.normal)]) < 1 - 1e-8;
+}
+
 /** Whether a color question's sticker points between the puzzle's sides rather than straight out of one. */
 export function isTiltedQuestion(P: PuzzleDef, q: Question | null): boolean {
   return q?.kind === "color" && dot(q.normal, P.landmarkDirs[nearestSide(P, q.normal)]) < 1 - 1e-8;
