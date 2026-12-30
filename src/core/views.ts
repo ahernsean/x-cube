@@ -35,6 +35,8 @@ export interface EdgeLabel {
   overWord?: string;
   colors?: readonly string[];
   colorsAt?: (state: State) => readonly Color[];
+  /** Slot of the piece whose sticker colors orient this indicator, when it is not a face landmark. */
+  colorSlotAt?: (state: State) => number | undefined;
 }
 
 export function faceEdgeLabels(views: PuzzleViews, kind: EdgeLabel["kind"] = "letter"): EdgeLabel[] {

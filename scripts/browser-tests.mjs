@@ -3671,6 +3671,74 @@ labTest("edge labels: every direction keeps an outlined pill", async ({ page, se
   }
 }, { context: { viewport: { width: 440, height: 764 }, hasTouch: true } });
 
+labTest("edge labels: two and three color sectors turn with their pieces", async ({ page, play, settle }) => {
+  for (const [id, turn, count, degrees] of [["axis", "R", 2, 90], ["twist", "R", 2, 90], ["pyraminx", "u", 3, 120]]) {
+    await page.selectOption("#puzzle-picker", id);
+    await page.locator("#busy").waitFor({ state: "hidden" });
+    await settle();
+    const indicator = page.locator("#compass-0 .cmp-dir");
+    const wedges = () => indicator.locator(".cmp-sectors path").evaluateAll(paths => paths.map(path => ({
+      color: path.getAttribute("fill"), path: path.getAttribute("d"),
+    })));
+    const phase = async () => Number(/rotate\(([-\d.]+)\)/.exec(await indicator.locator(".cmp-sectors").getAttribute("transform"))?.[1]);
+    const before = await wedges();
+    assert.equal(before.length, count, `${id} has ${count} color sectors`);
+    assert.equal(await indicator.locator(".cmp-pie").count(), 1, `${id} shows all sectors in one indicator`);
+    const visibleColors = async colors => page.evaluate(async ({ png, colors }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+      const rgb = colors.map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+      return rgb.map(color => {
+        let hits = 0;
+        for (let i = 0; i < pixels.length; i += 4)
+          if (pixels[i + 3] > 200 && color.reduce((d, c, j) => d + Math.abs(c - pixels[i + j]), 0) < 75) hits++;
+        return hits;
+      });
+    }, { png: (await indicator.screenshot()).toString("base64"), colors });
+    const visible = await visibleColors(before.map(wedge => wedge.color));
+    assert.ok(visible.every(hits => hits >= 4), `${id} renders every color in the indicator (${visible.join(", ")} pixels)`);
+    for (const wedge of before) {
+      const m = /^M0,0 L(-?[\d.]+),(-?[\d.]+) A40,40 0 0 1 (-?[\d.]+),(-?[\d.]+) Z$/.exec(wedge.path);
+      assert.ok(m, `${id} sector has a circular edge`);
+      const direction = (x, y) => Math.atan2(Number(x), -Number(y));
+      const span = (direction(m[3], m[4]) - direction(m[1], m[2]) + 2 * Math.PI) % (2 * Math.PI);
+      assert.ok(Math.abs(span * 180 / Math.PI - 360 / count) < 0.1, `${id} sector spans ${360 / count}°`);
+    }
+    const first = await phase();
+    assert.ok(Number.isFinite(first), `${id} has a piece angle`);
+    await play(turn);
+    assert.deepEqual(await wedges(), before, `${id} keeps the color order as the piece turns`);
+    const last = await phase();
+    const change = Math.abs(((last - first + 540) % 360) - 180);
+    assert.ok(Math.abs(change - degrees) < 2, `${id} indicator turns ${degrees}° with its piece (${change.toFixed(1)}°)`);
+    if (id === "pyraminx") {
+      await page.locator("#compass-0").evaluate(el => el.click());
+      await settle();
+      assert.equal(await indicator.locator(".cmp-arrow").evaluate(el => getComputedStyle(el).display), "none");
+      const headOn = await visibleColors(before.map(wedge => wedge.color));
+      assert.ok(headOn.every(hits => hits >= 4), `the head-on point still shows all three colors (${headOn.join(", ")} pixels)`);
+    }
+  }
+}, { context: { viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 } });
+
+labTest("edge labels: a point's color sectors follow a tip during its turn", async ({ page, probe, settle }) => {
+  const phase = async () => Number(/rotate\(([-\d.]+)\)/.exec(await page.locator("#compass-0 .cmp-sectors").getAttribute("transform"))?.[1]);
+  const shift = (a, b) => Math.abs(((b - a + 540) % 360) - 180);
+  const before = await phase();
+  await page.$eval("#speed", el => { el.value = "0"; el.dispatchEvent(new Event("input")); });
+  await page.evaluate(() => document.querySelector('[data-move="u"]').click());
+  await page.waitForFunction(() => { const t = window.xcubeProbe.turning(); return t.done > 0.35 && t.done < 0.65; }, null, { timeout: 15000 });
+  const middle = await phase();
+  assert.ok(shift(before, middle) > 25 && shift(before, middle) < 95, `the sectors turn partway with the tip (${shift(before, middle).toFixed(1)}°)`);
+  await settle();
+  assert.ok(Math.abs(shift(before, await phase()) - 120) < 2, "the sectors finish the tip's 120° turn");
+}, { puzzle: "pyraminx", motion: true, context: { viewport: { width: 390, height: 844 }, hasTouch: true } });
+
 labTest("pyraminx pills: points and faces show distinct names and open their axes", async ({ page, probe, settle, play }) => {
   await settle();
   const pills = page.locator(".compass .cmp");
@@ -3678,11 +3746,12 @@ labTest("pyraminx pills: points and faces show distinct names and open their axe
   assert.deepEqual(await pills.locator(".cmp-key").allTextContents(), ["U", "B", "L", "R"]);
   assert.deepEqual(await pills.locator(".cmp-word").allTextContents(), ["Up", "Back", "Left", "Right"]);
   await waitForCompassWords(page, true);
-  assert.equal(await pills.locator(".cmp-dir linearGradient[id^='point-colors-']").count(), 4);
+  assert.equal(await pills.locator(".cmp-dir clipPath[id^='compass-shape-']").count(), 4);
   for (let i = 0; i < 4; i++) {
     assert.equal(await pills.nth(i).locator("svg").count(), 1, "one graphical indicator beside the point name");
-    assert.match(await pills.nth(i).locator(".cmp-dir").getAttribute("style"), /fill:url\(#point-colors-/);
-    const actual = await pills.nth(i).locator(".cmp-dir linearGradient stop").evaluateAll(stops => [...new Set(stops.map(stop => stop.getAttribute("stop-color")))].sort());
+    assert.equal(await pills.nth(i).locator(".cmp-pie").count(), 1);
+    assert.equal(await pills.nth(i).locator(".cmp-clip-arrow").count(), 1);
+    const actual = await pills.nth(i).locator(".cmp-dir .cmp-sectors path").evaluateAll(paths => paths.map(path => path.getAttribute("fill")).sort());
     const expected = PYRAMINX.colors.filter((_, j) => j !== i).map(color => `#${COLORS[color].screen.toString(16).padStart(6, "0")}`).sort();
     assert.deepEqual(actual, expected);
   }

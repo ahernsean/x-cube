@@ -36,7 +36,7 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   screen, meets the edge of the 3D view. Tapping one uses the puzzle's preset for
   that face direction, and dragging from one follows the same swipe and tumble
   gestures as the view. Their
-  translucent pills blur the backdrop where supported; labels pointing away are fainter. Beside
+  outlined translucent pills blur the backdrop where supported; labels pointing away are fainter. Beside
   each letter, an arrow in the color of that face's center points the way the face's axis
   points on screen, shorter as the axis turns toward or away from the viewer, and drawn in
   perspective (`compassArrowPath`, `COMPASS_EYE`): a flat arrow lying along the axis, seen
@@ -81,7 +81,8 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   and forth too often while following a solve. The letter is bolder and darker than the rest of the word,
   since it is the face's letter in turn notation. On the left and right edges the word sits
   under the arrow, which keeps the label narrow; on the top and bottom, beside it.
-  The Axis Cube's labels point along the turn axes and show both colors of each center.
+  The Axis and Twist Cubes' two-color centers show two 180-degree slices in one indicator;
+  their angle follows the center's orientation. Single-color arrows keep their usual shape.
 - **Flat view:** the puzzle's faces as seen straight on, drawn from the same scene by
   orthographic cameras, so it animates, centered in its panel. Its ⓘ button explains how to read it.
   Which faces, how each is turned and where its box goes are data (`PuzzleDef.flatView`,
@@ -269,8 +270,8 @@ The Pyraminx's flat view has no shading: at rest none of its faces stands nearer
 
 The Pyraminx uses tetrahedral piece faces and Home plus four color-named face views.
 Its eight edge pills use the shared label placement: four point pills show a letter and
-three colors, and four face pills show color alone. A pill opens the view along its
-axis. Point letters unfold to their full words after a pause. The letters follow a
+three 120-degree color slices that turn with the tip, and four face pills show color alone.
+A pill opens the view along its axis. Point letters unfold to their full words after a pause. The letters follow a
 point-down hold; face colors follow whole-puzzle rotations.
 Its slot coordinates are turn references, not a measure of its drawn size: the shell
 has three one-unit triangles along an edge.

@@ -14,6 +14,9 @@ Choose a puzzle with **Puzzle** in the Lab's **Start** panel. On every puzzle yo
 with the turn buttons, the turn field or swipes, shuffle, undo and redo, play turns back,
 and save positions. Drag the 3D view to look around, use two fingers to spin it and pinch
 to zoom, then tap the zoom button to return to the fitted view.
+The outlined pills around the 3D view look along the direction they name when tapped. Where a
+point or center has two or three colors, its indicator splits into equal color slices
+that turn with that piece.
 
 | Puzzle | Step guide | Lost? | Edit puzzle | Flat view | Algorithms list | State code |
 |---|---|---|---|---|---|---|

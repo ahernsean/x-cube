@@ -1738,6 +1738,26 @@ function compassArrowPath(ux: number, uy: number, len: number, z: number): strin
     }).join(" ") + "Z"
   );
 }
+
+/** Equal slices about the indicator's middle, starting with a slice centered on screen up. */
+function compassSectorPath(index: number, count: number): string {
+  const radius = 40, half = Math.PI / count;
+  const at = (angle: number) => `${(radius * Math.sin(angle)).toFixed(2)},${(-radius * Math.cos(angle)).toFixed(2)}`;
+  const start = 2 * Math.PI * index / count - half;
+  const end = start + 2 * Math.PI / count;
+  return `M0,0 L${at(start)} A${radius},${radius} 0 0 1 ${at(end)} Z`;
+}
+
+/** The first color faces its sticker; for two colors the dividing line bisects the two stickers. */
+function compassSectorAngle(axis: any, normals: any[]): number {
+  const up = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y);
+  if (up.lengthSq() < 1e-4) up.set(0, 0, 1).addScaledVector(axis, -axis.z);
+  up.normalize();
+  const right = new THREE.Vector3().crossVectors(up, axis).normalize();
+  const flat = normals.map(normal => normal.clone().addScaledVector(axis, -normal.dot(axis)).normalize());
+  const first = flat.length === 2 ? flat[0].clone().sub(flat[1]) : flat[0];
+  return (Math.atan2(first.dot(right), first.dot(up)) * 180) / Math.PI;
+}
 /**
  * The angle on screen (radians, y down) of an edge label's arrow. A line along the face's
  * axis through the middle of the puzzle projects to the line the label sits on, so a label
@@ -1776,8 +1796,8 @@ const COMPASS_HEAD_ON = 0.26; // about 15 degrees from straight at you or away
  * (its outward normal from the center), as seen on screen, meets the edge of the 3D
  * view. Axes pointing toward you get a solid label, axes pointing away a dimmer one;
  * an axis pointing almost straight at you (or away) projects to almost nothing, so its
- * label fades out. Each label's arrow, in the color of that face's center, points the way
- * the face's axis points on screen, shortened as the axis turns toward or away from you;
+ * label fades out. Each label's arrow points along its axis on screen, shortened as the
+ * axis turns toward or away from you. Multi-color slices turn with their point or center;
  * nearly head-on it is a dot in a disc (toward you) or a cross (away), as on a diagram.
  */
 function updateCompass() {
@@ -1806,22 +1826,29 @@ function updateCompass() {
   for (const [d, item] of labels.entries()) {
     const el = document.getElementById(`compass-${d}`);
     if (!el) continue;
-    if (refreshText) {
-      const axis = P.landmarkColors === "two-color";
-      const landmarkIndex = landmarkIndexForDirection(P, item.direction);
-      const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
-      const colors = (item.colorsAt?.(draft?.position ?? app.current) ?? item.colors) as Color[] | undefined;
+    const state = draft?.position ?? app.current;
+    const axis = P.landmarkColors === "two-color";
+    const landmarkIndex = landmarkIndexForDirection(P, item.direction);
+    const [a, b] = landmarkIndex < 0 ? [] : shownCenterColors(app.current, landmarkIndex);
+    const colors = (item.colorsAt?.(state) ?? item.colors) as Color[] | undefined;
+    const rawSectors = item.kind === "point" ? colors ?? [] : b ? [a, b] : [];
+    const sectorColors = rawSectors.slice() as Color[];
+    if (sectorColors.length >= 2) {
+      const anchor = sectorColors.reduce((best, color, i) => P.colors.indexOf(color) < P.colors.indexOf(sectorColors[best]) ? i : best, 0);
+      sectorColors.push(...sectorColors.splice(0, anchor));
+    }
+    const multi = sectorColors.length === 2 || sectorColors.length === 3;
+    const name = item.kind === "letter" ? item.view.label : item.kind === "point"
+      ? (shownOver ? item.overWord : item.word) ?? item.letter ?? "" : "";
+    const presentationKey = `${name}|${a ?? ""}|${b ?? ""}|${colors?.join("") ?? ""}|${sectorColors.join("")}|${!!draft}`;
+    if (refreshText || el.dataset.presentationKey !== presentationKey) {
+      el.dataset.presentationKey = presentationKey;
       const fill = item.kind === "point" ? (colors?.[0] ? colorCss(colors[0]) : "transparent") : a ? colorCss(a) : draft ? "var(--muted)" : "transparent";
-      const gradient = b
-        ? `<linearGradient id="center-colors-${d}"><stop offset="50%" stop-color="${fill}"/><stop offset="50%" stop-color="${colorCss(b)}"/></linearGradient>`
+      const sectors = multi
+        ? `<defs><clipPath id="compass-shape-${d}" clipPathUnits="userSpaceOnUse"><path class="cmp-clip-arrow"/><circle r="8"/></clipPath></defs><g class="cmp-sectors" clip-path="url(#compass-shape-${d})">${sectorColors.map((color, i) => `<path d="${compassSectorPath(i, sectorColors.length)}" fill="${colorCss(color)}"/>`).join("")}</g>`
         : "";
-      const pointGradient = colors?.length === 3
-        ? `<linearGradient id="point-colors-${d}">${colors.map((color, i) => `<stop offset="${(i * 100) / 3}%" stop-color="${colorCss(color)}"/><stop offset="${((i + 1) * 100) / 3}%" stop-color="${colorCss(color)}"/>`).join("")}</linearGradient>`
-        : "";
-      const name = item.kind === "letter" ? item.view.label : item.kind === "point"
-        ? (shownOver ? item.overWord : item.word) ?? item.letter ?? "" : "";
       const word = item.kind === "color" ? "" : `<span class="cmp-word"><span class="cmp-key">${name[0]}</span><span class="cmp-rest">${name.slice(1)}</span></span>`;
-      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="${pointGradient ? `fill:url(#point-colors-${d})` : b ? `fill:url(#center-colors-${d})` : `color:${fill}`}"><path class="cmp-arrow"/><g class="cmp-toward"><circle r="8"/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g>${gradient}${pointGradient}</svg>${word}`;
+      el.innerHTML = `<svg class="cmp-dir" viewBox="-13 -13 26 26" aria-hidden="true" style="color:${fill}">${sectors}<path class="cmp-arrow"${multi ? ' fill="none"' : ""}/>${multi ? `<circle class="cmp-pie" r="8" fill="none"/>` : ""}<g class="cmp-toward"><circle r="8"${multi ? ' fill="none"' : ""}/><circle class="cmp-mark" r="2.6"/></g><g class="cmp-away"><circle r="8"${multi ? ' fill="none"' : ""}/><path class="cmp-mark" d="M-4.5,-4.5 L4.5,4.5 M4.5,-4.5 L-4.5,4.5"/></g></svg>${word}`;
       const letter = item.kind === "point" ? name[0] : item.letter;
       if (item.kind === "point") {
         el.querySelector(".cmp-key")!.textContent = letter ?? "";
@@ -1835,6 +1862,22 @@ function updateCompass() {
       }
     }
     const dir = new THREE.Vector3(...item.direction).normalize().applyQuaternion(pivot.quaternion); // world
+    if (multi) {
+      const slot = item.colorSlotAt?.(state) ?? (landmarkIndex < 0 ? undefined : state.puzzle.landmark(state, landmarkIndex)?.slot);
+      const piece = slot === undefined ? undefined : state.puzzle.pieces[state.occ[slot]];
+      const mesh = !draft && piece ? meshes[piece.id] : undefined;
+      const meshTurn = mesh?.getWorldQuaternion(new THREE.Quaternion());
+      const normals = sectorColors.map(color => {
+        const normal = piece?.faces.find(face => face.sticker?.color === color)?.normal;
+        if (!normal) return null;
+        return meshTurn ? new THREE.Vector3(...normal).applyQuaternion(meshTurn)
+          : new THREE.Vector3(...matVec(ROTATIONS[state.ori[slot!]], normal)).applyQuaternion(pivot.quaternion);
+      }).filter((normal): normal is any => !!normal);
+      if (normals.length === sectorColors.length) {
+        const angle = compassSectorAngle(dir, normals);
+        el.querySelector<SVGElement>(".cmp-sectors")?.setAttribute("transform", `rotate(${angle.toFixed(2)})`);
+      }
+    }
     const [tx, ty] = toScreenXY(dir.clone().multiplyScalar(3));
     let dx = tx - ox, dy = ty - oy;
     const len = Math.hypot(dx, dy);
@@ -1855,10 +1898,14 @@ function updateCompass() {
     const svg = el.firstElementChild as SVGElement | null;
     if (svg) {
       const headOn = inPlane < COMPASS_HEAD_ON;
-      const arrow = svg.children[0] as SVGElement;
+      const arrow = svg.querySelector<SVGElement>(".cmp-arrow")!;
       arrow.style.display = headOn ? "none" : "";
-      (svg.children[1] as SVGElement).style.display = headOn && dir.z > 0 ? "" : "none";
-      (svg.children[2] as SVGElement).style.display = headOn && dir.z <= 0 ? "" : "none";
+      const clipArrow = svg.querySelector<SVGElement>(".cmp-clip-arrow");
+      if (clipArrow) clipArrow.style.display = headOn ? "none" : "";
+      const pie = svg.querySelector<SVGElement>(".cmp-pie");
+      if (pie) pie.style.display = headOn ? "none" : "";
+      svg.querySelector<SVGElement>(".cmp-toward")!.style.display = headOn && dir.z > 0 ? "" : "none";
+      svg.querySelector<SVGElement>(".cmp-away")!.style.display = headOn && dir.z <= 0 ? "" : "none";
     }
     // Foreshortened: a label on an axis toward you is drawn larger, one away from you
     // smaller (no smaller than COMPASS_MIN, so it stays legible).
@@ -1912,7 +1959,9 @@ function updateCompass() {
     if (arrow && it.inPlane >= COMPASS_HEAD_ON) {
       const [lx, ly] = compassArrowOffset(it.el);
       const a = compassArrowAngle(it, it.x + lx * it.scale, it.y + ly * it.scale, ox, oy, focal);
-      arrow.setAttribute("d", compassArrowPath(Math.cos(a), Math.sin(a), Math.max(0.35, it.inPlane), it.dir.z));
+      const path = compassArrowPath(Math.cos(a), Math.sin(a), Math.max(0.35, it.inPlane), it.dir.z);
+      arrow.setAttribute("d", path);
+      it.el.querySelector<SVGElement>(".cmp-clip-arrow")?.setAttribute("d", path);
       arrow.dataset.angle = ((a * 180) / Math.PI).toFixed(1);
     }
     it.el.style.transform = `translate(${it.x}px, ${it.y}px) translate(-50%, -50%) scale(${it.scale.toFixed(3)})`;
@@ -1952,7 +2001,9 @@ function updateCompass() {
         if (arrow && it.inPlane >= COMPASS_HEAD_ON) {
           const [lx, ly] = compassArrowOffset(it.el);
           const angle = compassArrowAngle(it, it.x + lx * it.scale, it.y + ly * it.scale, ox, oy, focal);
-          arrow.setAttribute("d", compassArrowPath(Math.cos(angle), Math.sin(angle), Math.max(0.35, it.inPlane), it.dir.z));
+          const path = compassArrowPath(Math.cos(angle), Math.sin(angle), Math.max(0.35, it.inPlane), it.dir.z);
+          arrow.setAttribute("d", path);
+          it.el.querySelector<SVGElement>(".cmp-clip-arrow")?.setAttribute("d", path);
           arrow.dataset.angle = ((angle * 180) / Math.PI).toFixed(1);
         }
       }
@@ -5064,9 +5115,9 @@ function infoHelp(): string[] {
     ? "During a step, drag to tumble the view (a turn made on the screen would leave the step). While turns play, a tap pauses them at once, and another tap goes on. Two fingers spin the view and pinch to zoom."
     : "Swipe on the puzzle to turn a layer. Drag the background, or long press the puzzle and drag, to tumble the view. Two fingers spin and pinch to zoom. Double tap undoes the last turn. While turns play, a tap pauses them, and another tap goes on.";
   const labels = P.edgeLabels?.some(label => label.kind === "point")
-    ? "The point pills show each point's letter and three colors. The face pills show colors. Tap a pill to look straight at that point or face. A dot means its axis points at you; a cross, away."
+    ? "The point pills show each point's letter and three colors in thirds that turn with its tip. The face pills show colors. Tap a pill to look straight at that point or face. A dot means its axis points at you; a cross, away."
     : P.landmarkColors === "two-color"
-    ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun}. Tap a label to look along that axis.`
+    ? `The labels point along the turn axes and show the two colors of each ${P.landmarkNoun} in halves that turn with it. Tap a label to look along that axis.`
     : "The labels around the edge name the faces, each with an arrow the way that face points. A dot means that face points straight at you; a cross, straight away. Tap a label to turn that face toward you.";
   const height = "Drag the grip on the bottom edge of the 3D view to change its height. Double tap the grip to reset it back to the default.";
   const controls = P.edgeLabels ? [gestures, labels, height] : [gestures, height];
