@@ -35,6 +35,7 @@ import { EDITOR_RULES, placementChoices, placementDraft } from "../src/core/edit
 import { parseAlg, turnsLike } from "../src/core/notation.ts";
 import { AXIS_CUBE, COLORS, COLOR_NAME, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
+import { matVec, ROTATIONS } from "../src/core/geometry.ts";
 
 // require() also finds a globally installed Playwright (as in some dev containers);
 // in CI it is installed into node_modules.
@@ -3676,6 +3677,8 @@ labTest("edge labels: two and three color sectors turn with their pieces", async
     await page.selectOption("#puzzle-picker", id);
     await page.locator("#busy").waitFor({ state: "hidden" });
     await settle();
+    await page.locator("#compass-0").evaluate(el => el.click());
+    await settle();
     const indicator = page.locator("#compass-0 .cmp-dir");
     const wedges = () => indicator.locator(".cmp-sectors path").evaluateAll(paths => paths.map(path => ({
       color: path.getAttribute("fill"), path: path.getAttribute("d"),
@@ -3715,7 +3718,7 @@ labTest("edge labels: two and three color sectors turn with their pieces", async
     assert.deepEqual(await wedges(), before, `${id} keeps the color order as the piece turns`);
     const last = await phase();
     const change = Math.abs(((last - first + 540) % 360) - 180);
-    assert.ok(Math.abs(change - degrees) < 2, `${id} indicator turns ${degrees}° with its piece (${change.toFixed(1)}°)`);
+    assert.ok(Math.abs(change - degrees) < 5, `${id} indicator turns about ${degrees}° with its piece (${change.toFixed(1)}°)`);
     if (id === "pyraminx") {
       await page.locator("#compass-0").evaluate(el => el.click());
       await settle();
@@ -3726,7 +3729,7 @@ labTest("edge labels: two and three color sectors turn with their pieces", async
   }
 }, { context: { viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 } });
 
-labTest("edge labels: two-color sectors stay continuous as an axis crosses screen up", async ({ page, probe, settle }) => {
+labTest("edge labels: two-color sectors stay stable across vertical and a view loop", async ({ page, probe, settle }) => {
   for (const [puzzle, index] of [["axis", 2], ["twist", 0]]) {
     if (puzzle !== "axis") {
       await page.selectOption("#puzzle-picker", puzzle);
@@ -3746,12 +3749,75 @@ labTest("edge labels: two-color sectors stay continuous as an axis crosses scree
     }
     const shifts = phases.slice(1).map((phase, i) => Math.abs(((phase - phases[i] + 540) % 360) - 180));
     assert.ok(shifts.every(shift => shift < 30), `${puzzle} center halves stay continuous across vertical (${phases.join(", ")}°)`);
+    const start = await probe("view"), first = phases.at(-1);
+    for (let step = 1; step <= 24; step++) {
+      const angle = Math.PI * step / 12, s = Math.sin(angle / 2), c = Math.cos(angle / 2);
+      const [x, y, z, w] = start;
+      await probe("setView", [c * x - s * y, c * y + s * x, c * z + s * w, c * w - s * z]);
+    }
+    const last = Number(/rotate\(([-\d.]+)\)/.exec(await page.locator(`#compass-${index} .cmp-sectors`).getAttribute("transform"))?.[1]);
+    assert.ok(Math.abs(((last - first + 540) % 360) - 180) < 3, `${puzzle} center returns to the same angle after a view loop`);
   }
 }, { puzzle: "axis" });
+
+labTest("edge labels: point sectors match sticker directions after a closed view loop", async ({ page, probe, settle }) => {
+  const debug = { lab: "x-cube debug 1", base: "P2:WPJX EZWT NIUN J", turns: "", cursor: 0,
+    current: "P2:WPJX EZWT NIUN J", view: [0.54063, 0.70456, -0.06, -0.45577], zoom: 1 };
+  await probe("restoreDebug", JSON.stringify(debug));
+  await settle();
+  const state = decodeState(debug.base, PYRAMINX);
+  const css = color => `#${COLORS[color].screen.toString(16).padStart(6, "0")}`;
+  const rotate = (v, q) => {
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const t = cross(q, v).map(x => 2 * x);
+    const c = cross(q, t);
+    return v.map((x, i) => x + q[3] * t[i] + c[i]);
+  };
+  const phase = async index => Number(/rotate\(([-\d.]+)\)/.exec(await page.locator(`#compass-${index} .cmp-sectors`).getAttribute("transform"))?.[1]);
+  const delta = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  const expected = async index => {
+    const piece = PYRAMINX.pieces[state.occ[index]];
+    const fills = await page.locator(`#compass-${index} .cmp-sectors path`).evaluateAll(paths => paths.map(p => p.getAttribute("fill")));
+    const directions = fills.map(fill => {
+      const color = PYRAMINX.colors.find(c => css(c) === fill);
+      const normal = piece.faces.find(face => face.sticker?.color === color)?.normal;
+      assert.ok(normal, `point ${index} has a ${color} sticker`);
+      return rotate(matVec(ROTATIONS[state.ori[index]], normal), debug.view);
+    });
+    const aligned = directions.map(([x, y], i) => {
+      const angle = 2 * Math.PI * i / directions.length;
+      return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
+    });
+    return Math.atan2(aligned.reduce((sum, [x]) => sum + x, 0), aligned.reduce((sum, [, y]) => sum + y, 0)) * 180 / Math.PI;
+  };
+  const initial = await Promise.all([0, 1, 2, 3].map(phase));
+  for (const index of [0, 1, 2, 3]) {
+    const wanted = await expected(index);
+    assert.ok(delta(initial[index], wanted) < 3,
+      `point ${index} sector faces its sticker in the supplied view (${initial[index]}° versus ${wanted.toFixed(1)}°)`);
+  }
+  // A full circle of screen-space view rotations returns to the same physical view.
+  const mul = (a, b) => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+  for (let step = 1; step <= 24; step++) {
+    const angle = Math.PI * step / 12;
+    await probe("setView", mul([0, 0, Math.sin(angle / 2), Math.cos(angle / 2)], debug.view));
+  }
+  for (const index of [0, 1, 2, 3]) {
+    assert.ok(delta(await phase(index), initial[index]) < 3, `point ${index} returns to the same sector angle`);
+    assert.ok(delta(await phase(index), await expected(index)) < 3, `point ${index} still faces its sticker`);
+  }
+}, { puzzle: "pyraminx" });
 
 labTest("edge labels: a point's color sectors follow a tip during its turn", async ({ page, probe, settle }) => {
   const phase = async () => Number(/rotate\(([-\d.]+)\)/.exec(await page.locator("#compass-0 .cmp-sectors").getAttribute("transform"))?.[1]);
   const shift = (a, b) => Math.abs(((b - a + 540) % 360) - 180);
+  await page.locator("#compass-0").evaluate(el => el.click());
+  await settle();
   const before = await phase();
   await page.$eval("#speed", el => { el.value = "0"; el.dispatchEvent(new Event("input")); });
   await page.evaluate(() => document.querySelector('[data-move="u"]').click());

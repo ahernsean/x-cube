@@ -1749,24 +1749,19 @@ function compassSectorPath(index: number, count: number): string {
   return `M0,0 L${at(start)} A${radius},${radius} 0 0 1 ${at(end)} Z`;
 }
 
-/** A tangent reference that follows each indicator's axis as the view moves. */
-const compassSectorFrames = new WeakMap<HTMLElement, {axis: any; up: any}>();
-/** The first color faces its sticker; for two colors the dividing line bisects the two stickers. */
-function compassSectorAngle(label: HTMLElement, axis: any, normals: any[]): number {
-  const frame = compassSectorFrames.get(label);
-  const up = frame ? frame.up.clone() : new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y);
-  if (frame) {
-    const turn = new THREE.Quaternion();
-    if (frame.axis.dot(axis) < -0.999999) turn.setFromAxisAngle(frame.up, Math.PI);
-    else turn.setFromUnitVectors(frame.axis, axis);
-    up.applyQuaternion(turn).addScaledVector(axis, -up.dot(axis));
-  } else if (up.lengthSq() < 1e-4) up.set(0, 0, 1).addScaledVector(axis, -axis.z);
-  up.normalize();
-  compassSectorFrames.set(label, {axis: axis.clone(), up: up.clone()});
-  const right = new THREE.Vector3().crossVectors(up, axis).normalize();
-  const flat = normals.map(normal => normal.clone().addScaledVector(axis, -normal.dot(axis)).normalize());
-  const first = flat.length === 2 ? flat[0].clone().sub(flat[1]) : flat[0];
-  return (Math.atan2(first.dot(right), first.dot(up)) * 180) / Math.PI;
+/** Match the sectors to the stickers' screen directions, even when one sticker faces the camera. */
+function compassSectorAngle(normals: any[]): number {
+  if (normals.length === 2) {
+    const first = normals[0].clone().sub(normals[1]);
+    return (Math.atan2(first.x, first.y) * 180) / Math.PI;
+  }
+  let x = 0, y = 0;
+  normals.forEach((normal, i) => {
+    const angle = 2 * Math.PI * i / normals.length;
+    x += normal.x * Math.cos(angle) - normal.y * Math.sin(angle);
+    y += normal.x * Math.sin(angle) + normal.y * Math.cos(angle);
+  });
+  return (Math.atan2(x, y) * 180) / Math.PI;
 }
 /**
  * The angle on screen (radians, y down) of an edge label's arrow. A line along the face's
@@ -1876,7 +1871,7 @@ function updateCompass() {
       const slot = item.colorSlotAt?.(state) ?? (landmarkIndex < 0 ? undefined : state.puzzle.landmark(state, landmarkIndex)?.slot);
       const piece = slot === undefined ? undefined : state.puzzle.pieces[state.occ[slot]];
       const mesh = !draft && piece ? meshes[piece.id] : undefined;
-      const meshTurn = mesh?.getWorldQuaternion(new THREE.Quaternion());
+      const meshTurn = turning() ? mesh?.getWorldQuaternion(new THREE.Quaternion()) : undefined;
       const normals = sectorColors.map(color => {
         const normal = piece?.faces.find(face => face.sticker?.color === color)?.normal;
         if (!normal) return null;
@@ -1884,7 +1879,7 @@ function updateCompass() {
           : new THREE.Vector3(...matVec(ROTATIONS[state.ori[slot!]], normal)).applyQuaternion(pivot.quaternion);
       }).filter((normal): normal is any => !!normal);
       if (normals.length === sectorColors.length) {
-        const angle = compassSectorAngle(el, dir, normals);
+        const angle = compassSectorAngle(normals);
         el.querySelector<SVGElement>(".cmp-sectors")?.setAttribute("transform", `rotate(${angle.toFixed(2)})`);
       }
     }
