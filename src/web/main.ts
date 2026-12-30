@@ -7994,6 +7994,8 @@ function lostTurnStep(l: Lost, k: number): [Guide, number] {
 const LOST_VIEW_MS_PER_QUARTER = 1600;
 /** Where a side is as the puzzle is held, in DIRS order (`heldSide`). */
 const LOST_SIDES = ["Over on the right side", "Over on the left side", "Up on the top", "Down on the bottom", "On the side facing you", "Around on the back"];
+/** The same, after a side named by its own color (a Pyraminx face): "On the green face, the one facing you". */
+const LOST_FACE_PLACES = ["the one on the right", "the one on the left", "the one on top", "the one on the bottom", "the one facing you", "the one around on the back"];
 
 /** The closest colored landmark to the mark in the view used for this question. */
 function lostCenterLandmark(q: Question, view: any): string {
@@ -8057,6 +8059,8 @@ function lostQuestionWords(q: Question): string {
   const name = colors.map((c) => COLOR_NAME[c]).join(" and ");
   const ask = q.kind === "color" ? "what color is the sticker shown in the ring?" : "is there a piece here?";
   if (!name) return `Look at your puzzle, not the screen. ${ask[0].toUpperCase()}${ask.slice(1)}`;
+  // Where the landmark is the side itself, the side is named by its color: faces carry colors only.
+  if (P.landmarkNoun === "face") return `Look at your puzzle, not the screen. On the ${name} face, ${LOST_FACE_PLACES[heldSide(P, side, shownOver)]}, ${ask}`;
   const article = colors.length > 1 ? "the" : "a";
   return `Look at your puzzle, not the screen. ${LOST_SIDES[heldSide(P, side, shownOver)]}, the one with ${article} ${name} ${P.landmarkNoun}, ${ask}`;
 }
