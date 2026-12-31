@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { cross, dot, subtract } from "../src/core/polyhedron.ts";
 import { TWIST_CUBE } from "../src/core/puzzle.ts";
 import type { Vec3 } from "../src/core/geometry.ts";
-import { curvedBody, curvedSticker, ontoPiece, shapesToStore, useStoredShapes } from "../src/web/curved-mesh.ts";
+import { curvedBacking, curvedBody, curvedSticker, curvedTile, ontoPiece, shapesToStore, useStoredShapes } from "../src/web/curved-mesh.ts";
 
 const bodies = TWIST_CUBE.pieces.map((piece) => {
   const geometry = curvedBody(THREE, piece.curved!, TWIST_CUBE.pieceLook);
@@ -128,6 +128,9 @@ test("curved mesh: the shapes a page is built with give the meshes made from scr
   const meshes = (look: typeof TWIST_CUBE.pieceLook) => TWIST_CUBE.pieces.flatMap((piece) => [
     curvedBody(THREE, piece.curved!, look),
     ...piece.faces.filter((face) => face.sticker).map((face) => curvedSticker(THREE, piece.curved!, face, look).geometry),
+    // The flat view's.
+    curvedBacking(THREE, piece.curved!, look),
+    ...piece.faces.filter((face) => face.sticker).map((face) => curvedTile(THREE, piece.curved!, face, look).geometry),
   ]);
   const made = meshes(TWIST_CUBE.pieceLook), shapes = shapesToStore(THREE, [TWIST_CUBE]);
   const asked = new Set<string>();

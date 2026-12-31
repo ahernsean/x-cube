@@ -134,7 +134,7 @@ every operation, on every puzzle and device, including work that blocks the page
   colors and Start from here, then saved positions and the state code), **Turn** (the turn
   amount, the turn buttons, and the turn field), **Algorithms**, **Solve** (the step
   guide), **Flat** (the flat view). The Lab opens on Start. The Axis Cube has the Solve
-  panel and tab, including **Lost?** during a solve. The Flat panel and tab are hidden for it and the Twist Cube.
+  panel and tab, including **Lost?** during a solve. The Flat panel and tab are hidden for it.
 - **Playback:** the buttons form one strip (one rounded outline, faint lines between the
   buttons), and the counter ("7/9") sits right after it. **Every button is grayed out
   (disabled) when it can't do anything** right now: the backward buttons at the start, the

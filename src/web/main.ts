@@ -14,7 +14,7 @@ import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacem
 import { AXIS_LAYER_ALGORITHMS, CENTER_ALGORITHMS, CUBE3_ALGORITHMS, KNOWN_ALGORITHMS, PYRAMINX_ALGORITHMS, PYRAMINX_INSERTIONS, type KnownAlgorithm } from "../core/algorithms.ts";
 import { guideMotion } from "../core/solve-effects.ts";
 import { METHODS, nextStep as nextSolveStep, readSolveAnswers, solveContext, solveQuestions, type SolveAnswers, type SolveStep } from "../core/solve.ts";
-import { curvedBody, curvedSticker, useStoredShapes } from "./curved-mesh.ts";
+import { curvedBacking, curvedBody, curvedSticker, curvedTile, FLAT_TILE_INSET, useStoredShapes } from "./curved-mesh.ts";
 import { hasColor, pieceStickerColors, type ShapeFace } from "../core/piece-faces.ts";
 import { centroid, dot, subtract, type Plane } from "../core/polyhedron.ts";
 import { insetFaces, insetPieceFaces, polygonSticker, roundedPolyhedron, ballFaces } from "./polyhedron-mesh.ts";
@@ -653,6 +653,12 @@ function initScene(canvas: HTMLCanvasElement) {
     }
     return materials.get(c);
   };
+  // On a curved piece a flat-view tile is shaded by how far each point of it is from the viewer.
+  const slopeMats = new Map<Color, any>();
+  const slopeMatFor = (c: Color) => {
+    if (!slopeMats.has(c)) slopeMats.set(c, makeSlopeMaterial(new THREE.Color(STICKER[c])));
+    return slopeMats.get(c);
+  };
   paintMaterial = { sticker: (c) => matFor(c), tile: netMatFor, darkTile: netDarkMat, glow: glowMatFor };
   // Grays for the step guide: level 1 for pieces a step leaves alone, level 2 (darker)
   // for those it may leave anywhere, the same for every color.
@@ -814,7 +820,7 @@ function initScene(canvas: HTMLCanvasElement) {
       if (P.flatView) {
         // Flat-view faces: unlit, one per face, seen only by the flat view's cameras (layer 2),
         // in front of the piece's dark backing, which also hides deeper pieces.
-        const occluder = copyLook!.flat.body(grid ? undefined : roundedPolyhedron(THREE, insetFaces(c.faces, FLAT_BODY_INSET), 0, 1));
+        const occluder = copyLook!.flat.body(grid ? undefined : c.curved ? curvedBacking(THREE, c.curved, look) : roundedPolyhedron(THREE, insetFaces(c.faces, FLAT_BODY_INSET), 0, 1));
         registerProbeMesh(occluder, c.id);
         g.add(occluder);
         const tiles: FlatShadeFace[] = [];
@@ -823,7 +829,14 @@ function initScene(canvas: HTMLCanvasElement) {
           const col = face.sticker?.color;
           const mat = col ? netMatFor(col) : netDarkMat;
           let m: any;
-          if (grid) {
+          if (c.curved) {
+            if (!col) return; // the backing shows there
+            const made = curvedTile(THREE, c.curved, face, look);
+            m = copyLook!.flat.tile(slopeMatFor(col), made.geometry);
+            m.position.copy(made.position);
+            m.quaternion.copy(made.rotation);
+            m.onBeforeRender = (_r: any, _s: any, cam: any, _g: any, drawn: any) => setSlope(c.id, cam, drawn);
+          } else if (grid) {
             // Squares are placed by direction, so their edges line up with their shading's.
             m = copyLook!.flat.tile(mat);
             copyLook!.flat.place(m, d);
@@ -836,7 +849,7 @@ function initScene(canvas: HTMLCanvasElement) {
           registerProbeMesh(m, c.id, face);
           if (face.sticker) (tileMesh[c.id] ??= [])[face.sticker.index] = m;
           g.add(m);
-          tiles.push({ mesh: m, d });
+          tiles.push({ mesh: m, d, curved: !!c.curved });
         });
       }
       // The flat view's glow: for every pair of adjacent faces (a, b), a soft glow
@@ -954,6 +967,14 @@ function initScene(canvas: HTMLCanvasElement) {
         yield* compileShaderMesh(r, tile, flat, scene);
       } finally {
         tile.geometry.dispose();
+      }
+      if (puzzle.pieces.some((piece) => piece.curved)) {
+        const slope = copyLook!.flat.tile(slopeMatFor(color));
+        try {
+          yield* compileShaderMesh(r, slope, flat, scene);
+        } finally {
+          slope.geometry.dispose();
+        }
       }
       yield* compileShaderMesh(r, glowMesh(glowMatFor(color), example.mesh.geometry), flat, scene);
     }
@@ -1082,6 +1103,7 @@ const FACE_AXES: { ux: Vec3; uy: Vec3 }[] = [];
 interface FlatShadeFace {
   mesh: any;
   d: number; // face direction in the piece's own frame
+  curved: boolean; // part of it can face a camera that the rest faces away from
   cur?: number[]; // neighbor darkness currently drawn
 }
 const flatShadeFaces: FlatShadeFace[][] = [];
@@ -1142,10 +1164,9 @@ function flatBrightness(n: readonly number[], x: number, y: number) {
 }
 
 /** A flat-view square's width, in a piece's frame. */
-const FLAT_SQUARE = 0.92;
+const FLAT_SQUARE = 1 - 2 * FLAT_TILE_INSET;
 
-/** How far a polygon's flat-view tile and its dark backing stop inside the piece's faces. */
-const FLAT_TILE_INSET = (1 - FLAT_SQUARE) / 2;
+/** How far a polygon's dark backing in the flat view stops inside the piece's faces. */
 const FLAT_BODY_INSET = 0.01;
 
 /**
@@ -1197,6 +1218,86 @@ function shadeFlat<T>(mat: T): T {
       );
   };
   return mat;
+}
+
+// A curved piece's tiles in the flat view. Seen straight on, a slope looks as flat as a face
+// square to the view, so each piece gets darker from its nearest point to its farthest: an
+// angle alone changes too little on a gentle slope to show, and a depth measured from the
+// front of the puzzle leaves whatever is in a deep dip nearly black. A piece in a layer
+// behind the front one also fades toward gray.
+// The three values were tuned by eye by the owner.
+/** Higher keeps a slope bright longer before it gets dark; its brightest and darkest shades stay the same. */
+const SLOPE_GAMMA = 1.5;
+/** How much darker a slope's far end is than its near end. */
+const SLOPE_DARK = 0.52;
+/** How far a piece one layer behind the front one fades toward gray; each layer further fades what is left as much again. */
+const DEEP_FADE = 0.69;
+/** A piece whose tiles go back this far gets the full darkness; one that goes back less gets less. */
+const SLOPE_FULL = 0.4;
+
+function makeSlopeMaterial(color: any) {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: color }, nearest: { value: 0 }, farthest: { value: 0 }, darkness: { value: 0 }, fade: { value: 0 } },
+    vertexShader: `
+      varying float vHeight;
+      void main() {
+        vec4 seen = modelViewMatrix * vec4(position, 1.0);
+        vHeight = seen.z + ${NET_CAMERA_DISTANCE.toFixed(1)}; // above the puzzle's center, toward the camera
+        gl_Position = projectionMatrix * seen;
+      }`,
+    fragmentShader: `
+      uniform vec3 color;
+      uniform float nearest, farthest, darkness, fade;
+      varying float vHeight;
+      void main() {
+        float along = clamp((vHeight - farthest) / max(nearest - farthest, 1e-4), 0.0, 1.0);
+        float bright = 1.0 - darkness * (1.0 - pow(along, ${(1 / SLOPE_GAMMA).toFixed(4)}));
+        gl_FragColor = vec4(mix(color * bright, vec3(0.5), fade), 1.0);
+      }`,
+  });
+}
+
+/**
+ * A point counts toward its piece's nearest and farthest in full once its sticker faces the
+ * camera by this much (a dot product: about 9 degrees), and less the nearer it is to edge-on,
+ * so the shading doesn't jump as a sticker turns into sight, or flicker with rounding while
+ * one is exactly edge-on.
+ */
+const SLOPE_FACING = 0.15;
+
+/** A curved piece as a flat camera sees it: how near and far its tiles go where they face it, and how far toward gray its layer fades. */
+function slopeOf(id: number, cam: any) {
+  let nearest = -Infinity, farthest = Infinity;
+  const m = new THREE.Matrix4();
+  for (const { mesh } of flatShadeFaces[id]) {
+    const e = m.multiplyMatrices(cam.matrixWorldInverse, mesh.matrixWorld).elements;
+    const { position, normal } = mesh.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const facing = e[2] * normal.getX(i) + e[6] * normal.getY(i) + e[10] * normal.getZ(i);
+      if (facing <= 0) continue;
+      const height = e[2] * position.getX(i) + e[6] * position.getY(i) + e[10] * position.getZ(i) + e[14] + NET_CAMERA_DISTANCE;
+      // Edge-on, a point is moved past the whole piece, where it can't be its nearest or farthest.
+      const held = facing < SLOPE_FACING ? 2 * (1 - ease(facing / SLOPE_FACING)) : 0;
+      nearest = Math.max(nearest, height - held);
+      farthest = Math.min(farthest, height + held);
+    }
+  }
+  const center = new THREE.Vector3().setFromMatrixPosition(meshes[id].matrixWorld).applyMatrix4(cam.matrixWorldInverse).z + NET_CAMERA_DISTANCE;
+  const behind = Math.max(0, Math.max(...P.slotPos.map((p) => Math.max(...p))) - center);
+  // Evenly up to one layer back, so that rounding in a front piece's place fades nothing.
+  return { nearest, farthest, fade: behind < 1 ? DEEP_FADE * behind : 1 - Math.pow(1 - DEEP_FADE, behind) };
+}
+
+/** Sets a curved piece's shading for the flat camera about to draw one of its tiles. */
+function setSlope(id: number, cam: any, material: any) {
+  const u = material.uniforms;
+  if (!u?.nearest) return; // the probe draws tiles in plain colors
+  const { nearest, farthest, fade } = slopeOf(id, cam);
+  u.nearest.value = nearest;
+  u.farthest.value = farthest;
+  u.darkness.value = aoOn.flat && nearest > farthest ? SLOPE_DARK * Math.min(1, (nearest - farthest) / SLOPE_FULL) : 0;
+  u.fade.value = aoOn.flat ? fade : 0;
+  material.uniformsNeedUpdate = true;
 }
 
 // For Flat during a turn, a grid spot can be partly filled. Measure its distance
@@ -1544,7 +1645,7 @@ function applyGlowSettings() {
   for (const nc of netCams) {
     nc.cam.layers.set(NET_LAYER);
     nc.cam.layers.enable(nc.layer);
-    if (glowOn.flat) nc.cam.layers.enable(GLOWNET_LAYER);
+    if (glowOn.flat && P.flatView?.glow !== false) nc.cam.layers.enable(GLOWNET_LAYER);
   }
   if (draft) return;
   try {
@@ -3469,6 +3570,7 @@ function buildNet() {
   }
   $("flat-help").textContent = layout?.help ?? "";
   $("flat-help").hidden = !layout?.help;
+  $("flat-glow-help").hidden = layout?.glow === false;
   applyGlowSettings();
 }
 
@@ -3546,7 +3648,8 @@ function flatFacingMeshes() {
   scene.updateMatrixWorld();
   const flat: { mesh: any; n: any }[] = [];
   const consider = (mesh: any) => mesh.visible && flat.push({ mesh, n: mesh.getWorldDirection(new THREE.Vector3()) });
-  for (const list of flatShadeFaces) for (const f of list ?? []) consider(f.mesh);
+  // A curved tile has no one direction: every camera draws it, and WebGL leaves out what faces away.
+  for (const list of flatShadeFaces) for (const f of list ?? []) if (!f.curved) consider(f.mesh);
   for (const list of glows) for (const gl of list ?? []) {
     if (gl.mesh.visible) flat.push({ mesh: gl.mesh, n: new THREE.Vector3(...gl.normal).transformDirection(gl.mesh.matrixWorld) });
   }
@@ -11006,7 +11109,10 @@ function probeMaterial(code: number, mode: "id" | "color", drawn: any) {
   let hex: number;
   if (mode === "id") {
     hex = ((code & 255) << 16) | (((code >> 8) & 255) << 8) | (code >> 16);
-  } else hex = probeSurfaces[code - 1]?.face && drawn?.color ? drawn.color.getHex() : PROBE_PLASTIC;
+  } else {
+    const color = drawn?.color ?? drawn?.uniforms?.color?.value;
+    hex = probeSurfaces[code - 1]?.face && color ? color.getHex() : PROBE_PLASTIC;
+  }
   const key = mode + hex;
   if (!probeMats.has(key)) {
     const c = new THREE.Color();
@@ -12057,6 +12163,27 @@ function installProbe() {
         const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
         return [{ slot: P.slotName(s), piece: st.occ[s], color: f.sticker.color, x: box.x + x * box.w, y: box.y + y * box.h, drawn: probeDecode(ids, colors, w, h, x * w, y * h) }];
       }));
+    },
+    /** What one face of the flat view shows at points across it, in puzzle units right and up from its middle: the piece and color there (null for the background), and the color as drawn. */
+    flatAt(face: string, points: [number, number][]) {
+      const nc = netCams.find((c) => c.face === face);
+      if (!nc) return null;
+      const cam = aimNetCam(nc, flatQuaternion()), n = 420, { left, right, top } = nc.flat.extent;
+      const [ids, colors, drawn] = (["id", "color", "drawn"] as const).map((mode) => probeImage(cam, NET_LAYER, n, n, mode) as Uint8Array);
+      return points.map(([x, y]) => {
+        const px = ((x - left) / (right - left)) * n, py = ((top - y) / (right - left)) * n, i = ((n - 1 - Math.floor(py)) * n + Math.floor(px)) * 4;
+        return { hit: probeDecode(ids, colors, n, n, px, py), rgb: [...drawn.slice(i, i + 3)] };
+      });
+    },
+    /** How each curved piece is shaded in one face of the flat view, by the spot it is in, or started the turn from. */
+    flatSlopes(face: string) {
+      const nc = netCams.find((c) => c.face === face);
+      if (!nc) return null;
+      const cam = aimNetCam(nc, flatQuaternion());
+      scene.updateMatrixWorld();
+      cam.updateMatrixWorld();
+      const st = anim ? anim.before : app.current;
+      return Object.fromEntries(P.slotPos.map((_, s) => [P.slotName(s), slopeOf(st.occ[s], cam)]));
     },
     /** One face of the flat view as a grid of cells, top row first, as that face is seen. */
     flatFace(face: string) {

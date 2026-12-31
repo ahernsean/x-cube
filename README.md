@@ -23,7 +23,7 @@ that turn with that piece.
 | X-Cube | Yes | Yes | Colors, and the Shape tool | Yes | Yes | `X2:` and 44 letters |
 | 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
 | Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
-| Twist Cube | Yes | Yes | Not yet | No | No | `T2:` and 24 letters |
+| Twist Cube | Yes | Yes | Not yet | Yes | No | `T2:` and 24 letters |
 | Pyraminx | Yes | Yes | Colors | Yes | Yes | `P2:` and 13 letters |
 
 - **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
@@ -125,6 +125,11 @@ The guide counts a piece as solved when it looks solved: a side edge's unseen fl
 turn of the white or yellow center do not need their own steps. It can use those unseen
 turns to fix an edge or side center that looks out of place on its own. **Lost?** helps
 find the puzzle in your hand if you lose your place during the solve.
+
+The flat view shows the six sides as an unfolded cube, each seen straight on. A side face
+shows two colors, which meet along its diagonal when the puzzle is solved. A sticker gets
+darker as it slopes away from you, and pieces farther back are grayer; the **Shading**
+switch turns both off. It draws no glow.
 
 ## Pyraminx
 

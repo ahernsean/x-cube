@@ -830,6 +830,11 @@ export const TWIST_CUBE: PuzzleDef<CubeKind> = {
   shape: { changes: true, name: "Twist shape", test: twistShapeTest(twistPieces) },
   colors: CUBE3.colors,
   opposites: CUBE3.opposites,
+  flatView: {
+    ...cubeFlatView(1),
+    glow: false,
+    help: "Each side shows two colors, which meet along its diagonal. A sticker gets darker as it slopes away from you. Pieces farther back are grayer.",
+  },
   // White and yellow have one-color centers, so a turn can't be named for its two colors.
   moves: CUBE3.moves,
   stateCode: {
