@@ -1632,15 +1632,13 @@ labTest("drawing: the Twist Cube's flat view shows what a straight look at its c
     }
     check(sloped > 5 && rising === sloped, `after "${alg}": every sloped sticker in front gets darker toward its far end (${rising} of ${sloped})`);
   }
-  // The fade of a deeper layer goes by its setting, and the Shading switch turns it off.
+  // The Shading switch turns off the fade of a deeper layer.
   await page.click("#first"); await settle(); // solved, where the first deeper point was found
   const at = async () => (await probe("flatAt", deepest.face, [deepest.at]))[0].rgb;
-  const half = await at();
-  await probe("setTunable", "flat.deepFade", 1);
-  const full = await at();
+  const faded = await at();
   await flip("shade", false); await settle();
   const plain = await at();
-  check(gray(full) < 3 && gray(half) > 20 && gray(plain) > gray(half) + 20, `a deeper sticker fades toward gray (color left: ${gray(plain)} without shading, ${gray(half)} at the default, ${gray(full)} at 1)`);
+  check(gray(faded) < gray(plain) / 2, `a deeper sticker fades toward gray (color left: ${gray(plain)} without shading, ${gray(faded)} with it)`);
   await flip("shade", true);
   await page.click("#flat-info-btn");
   check(await page.locator("#flat-help").isVisible() && !(await page.locator("#flat-glow-help").isVisible()), "the flat view's ⓘ explains slopes and gray, and leaves out the glow this view doesn't draw");
@@ -1674,16 +1672,15 @@ labTest("drawing: the Twist Cube's flat view shades steadily as a layer turns, a
   applyTurns(messy, parseAlg(turns, P));
   await probe("restoreDebug", JSON.stringify({ ...saved, base: before, turns, cursor: 23, current: encodeState(messy), view: [0.69496, -0.08316, -0.08145, 0.70957] }));
   await settle();
-  await probe("setTunable", "flat.deepFade", 1);
   const wrong = [];
   for (const { name, normal } of P.flatView.faces) {
     const seen = await probe("flatSlopes", name);
     P.slotPos.forEach((p, s) => {
-      const front = p.reduce((sum, v, k) => sum + v * normal[k], 0) === 1, { fade } = seen[P.slotName(s)];
-      if (Math.abs(fade - (front ? 0 : 1)) > 1e-3) wrong.push(`${name} ${P.slotName(s)}: ${fade}`);
+      const behind = 1 - p.reduce((sum, v, k) => sum + v * normal[k], 0), { fade } = seen[P.slotName(s)];
+      if (behind ? fade < (behind === 1 ? 0.5 : 0.8) : fade > 1e-3) wrong.push(`${name} ${P.slotName(s)}: ${fade}`);
     });
   }
-  check(!wrong.length, `with the fade at 1, front pieces keep their color and deeper ones are gray (${wrong.join(", ") || "all"})`);
+  check(!wrong.length, `front pieces keep their color, and deeper ones fade toward gray (${wrong.join(", ") || "all"})`);
 }, { puzzle: "twist" });
 
 labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back", async ({ page, check, probe, play, settle }) => {
@@ -4805,9 +4802,7 @@ labTest("tuning: fixed settings leave no lighting, reflection or step guide slid
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
-  // The Twist Cube's flat view is still being tuned: once its settings are fixed, only "debug." ones are left.
-  const tuned = ["flat.slopeGamma", "flat.slopeDark", "flat.deepFade"];
-  check(rows.length > 0 && rows.every((k) => k.startsWith("debug.") || tuned.includes(k)), `only the Debug panel's own switches and the settings being tuned are listed (${rows.join(", ")})`);
+  check(rows.length > 0 && rows.every((k) => k.startsWith("debug.")), `only the Debug panel's own switches are listed (${rows.join(", ")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
 labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {

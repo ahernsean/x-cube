@@ -212,8 +212,8 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   dip nearly black). A piece in a layer behind the front one fades toward 50% gray. The
   nearest and farthest points are found from the tiles as each camera draws them
   (`slopeOf`), so they follow a turn; a sticker nearly
-  edge-on counts only in part (`SLOPE_FACING`), or the shade jumps as it turns into sight. The Shading switch turns all of it off. The settings are in the Debug
-  panel, group Flat view, until the owner settles them. `flatView.glow: false` leaves out
+  edge-on counts only in part (`SLOPE_FACING`), or the shade jumps as it turns into sight. The Shading switch turns all of it off. The owner
+  tuned the values by eye (`SLOPE_GAMMA`, `SLOPE_DARK`, `DEEP_FADE`). `flatView.glow: false` leaves out
   the glow there, and the flat view's help for it. The probe's `flatAt` reads any point.
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives

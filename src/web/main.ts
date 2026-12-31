@@ -1225,31 +1225,19 @@ function shadeFlat<T>(mat: T): T {
 // angle alone changes too little on a gentle slope to show, and a depth measured from the
 // front of the puzzle leaves whatever is in a deep dip nearly black. A piece in a layer
 // behind the front one also fades toward gray.
-const redrawFlat = () => {
-  flatKey = null;
-  requestDraw();
-};
-const slopeGamma = tunable("flat.slopeGamma", {
-  label: "Slope gamma", group: "Flat view", default: 2, min: 1, max: 4, step: 0.05,
-  help: "How long a sloped sticker stays bright before it gets dark, on the Twist Cube. Its brightest and darkest shades stay the same. Higher is brighter.",
-  onChange: redrawFlat,
-});
-const slopeDark = tunable("flat.slopeDark", {
-  label: "Slope darkness", group: "Flat view", default: 0.55, min: 0, max: 1, step: 0.01,
-  help: "How dark the far end of a sloped sticker gets, on the Twist Cube. At 0 slopes aren't shaded.",
-  onChange: redrawFlat,
-});
-const deepFade = tunable("flat.deepFade", {
-  label: "Fade deeper layers", group: "Flat view", default: 0.5, min: 0, max: 1, step: 0.01,
-  help: "How far each layer behind the front one fades toward gray, on the Twist Cube. At 1 deeper pieces are plain gray.",
-  onChange: redrawFlat,
-});
+// The three values were tuned by eye by the owner.
+/** Higher keeps a slope bright longer before it gets dark; its brightest and darkest shades stay the same. */
+const SLOPE_GAMMA = 1.5;
+/** How much darker a slope's far end is than its near end. */
+const SLOPE_DARK = 0.52;
+/** How far a piece one layer behind the front one fades toward gray; each layer further fades what is left as much again. */
+const DEEP_FADE = 0.69;
 /** A piece whose tiles go back this far gets the full darkness; one that goes back less gets less. */
 const SLOPE_FULL = 0.4;
 
 function makeSlopeMaterial(color: any) {
   return new THREE.ShaderMaterial({
-    uniforms: { color: { value: color }, nearest: { value: 0 }, farthest: { value: 0 }, darkness: { value: 0 }, fade: { value: 0 }, gamma: slopeGamma },
+    uniforms: { color: { value: color }, nearest: { value: 0 }, farthest: { value: 0 }, darkness: { value: 0 }, fade: { value: 0 } },
     vertexShader: `
       varying float vHeight;
       void main() {
@@ -1259,11 +1247,11 @@ function makeSlopeMaterial(color: any) {
       }`,
     fragmentShader: `
       uniform vec3 color;
-      uniform float nearest, farthest, darkness, fade, gamma;
+      uniform float nearest, farthest, darkness, fade;
       varying float vHeight;
       void main() {
         float along = clamp((vHeight - farthest) / max(nearest - farthest, 1e-4), 0.0, 1.0);
-        float bright = 1.0 - darkness * (1.0 - pow(along, 1.0 / gamma));
+        float bright = 1.0 - darkness * (1.0 - pow(along, ${(1 / SLOPE_GAMMA).toFixed(4)}));
         gl_FragColor = vec4(mix(color * bright, vec3(0.5), fade), 1.0);
       }`,
   });
@@ -1296,8 +1284,8 @@ function slopeOf(id: number, cam: any) {
   }
   const center = new THREE.Vector3().setFromMatrixPosition(meshes[id].matrixWorld).applyMatrix4(cam.matrixWorldInverse).z + NET_CAMERA_DISTANCE;
   const behind = Math.max(0, Math.max(...P.slotPos.map((p) => Math.max(...p))) - center);
-  // Evenly up to one layer back, so that rounding in a front piece's place fades nothing even at 1.
-  return { nearest, farthest, fade: behind < 1 ? deepFade.value * behind : 1 - Math.pow(1 - deepFade.value, behind) };
+  // Evenly up to one layer back, so that rounding in a front piece's place fades nothing.
+  return { nearest, farthest, fade: behind < 1 ? DEEP_FADE * behind : 1 - Math.pow(1 - DEEP_FADE, behind) };
 }
 
 /** Sets a curved piece's shading for the flat camera about to draw one of its tiles. */
@@ -1307,7 +1295,7 @@ function setSlope(id: number, cam: any, material: any) {
   const { nearest, farthest, fade } = slopeOf(id, cam);
   u.nearest.value = nearest;
   u.farthest.value = farthest;
-  u.darkness.value = aoOn.flat && nearest > farthest ? slopeDark.value * Math.min(1, (nearest - farthest) / SLOPE_FULL) : 0;
+  u.darkness.value = aoOn.flat && nearest > farthest ? SLOPE_DARK * Math.min(1, (nearest - farthest) / SLOPE_FULL) : 0;
   u.fade.value = aoOn.flat ? fade : 0;
   material.uniformsNeedUpdate = true;
 }
