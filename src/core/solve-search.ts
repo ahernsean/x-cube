@@ -119,9 +119,11 @@ interface Visit<T> {
 /** Easiest-first traversal for a finite graph with positive integer turn costs. */
 export function* easiestFirst<T, K>(
   start: T, costs: readonly number[], key: (state: T) => K, next: (state: T, move: number) => T,
+  additionalStarts: readonly T[] = [],
 ): Generator<Visit<T>> {
-  const best = new Map([[key(start), 0]]);
-  const waiting: Visit<T>[][] = [[{ state: start, cost: 0 }]];
+  const starts = [start, ...additionalStarts];
+  const best = new Map<K, number>(starts.map((state) => [key(state), 0]));
+  const waiting: Visit<T>[][] = [starts.map((state) => ({ state, cost: 0 }))];
   for (let cost = 0; cost < waiting.length; cost++) {
     for (const visit of waiting[cost] ?? []) {
       if (best.get(key(visit.state)) !== cost) continue;
