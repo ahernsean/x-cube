@@ -1269,29 +1269,46 @@ function makeSlopeMaterial(color: any) {
   });
 }
 
-/** Sets a curved piece's slope for the flat camera about to draw one of its tiles: how near and far its tiles go where they face it, and how far its layer is behind the front one. */
-function setSlope(id: number, cam: any, material: any) {
-  const u = material.uniforms;
-  if (!u?.nearest) return; // the probe draws tiles in plain colors
+/**
+ * A point counts toward its piece's nearest and farthest in full once its sticker faces the
+ * camera by this much (a dot product: about 9 degrees), and less the nearer it is to edge-on,
+ * so the shading doesn't jump as a sticker turns into sight, or flicker with rounding while
+ * one is exactly edge-on.
+ */
+const SLOPE_FACING = 0.15;
+
+/** A curved piece as a flat camera sees it: how near and far its tiles go where they face it, and how far toward gray its layer fades. */
+function slopeOf(id: number, cam: any) {
   let nearest = -Infinity, farthest = Infinity;
   const m = new THREE.Matrix4();
   for (const { mesh } of flatShadeFaces[id]) {
     const e = m.multiplyMatrices(cam.matrixWorldInverse, mesh.matrixWorld).elements;
     const { position, normal } = mesh.geometry.attributes;
     for (let i = 0; i < position.count; i++) {
-      if (e[2] * normal.getX(i) + e[6] * normal.getY(i) + e[10] * normal.getZ(i) <= 0) continue;
+      const facing = e[2] * normal.getX(i) + e[6] * normal.getY(i) + e[10] * normal.getZ(i);
+      if (facing <= 0) continue;
       const height = e[2] * position.getX(i) + e[6] * position.getY(i) + e[10] * position.getZ(i) + e[14] + NET_CAMERA_DISTANCE;
-      nearest = Math.max(nearest, height);
-      farthest = Math.min(farthest, height);
+      // Edge-on, a point is moved past the whole piece, where it can't be its nearest or farthest.
+      const held = facing < SLOPE_FACING ? 2 * (1 - ease(facing / SLOPE_FACING)) : 0;
+      nearest = Math.max(nearest, height - held);
+      farthest = Math.min(farthest, height + held);
     }
   }
-  const on = aoOn.flat && nearest > farthest;
+  const center = new THREE.Vector3().setFromMatrixPosition(meshes[id].matrixWorld).applyMatrix4(cam.matrixWorldInverse).z + NET_CAMERA_DISTANCE;
+  const behind = Math.max(0, Math.max(...P.slotPos.map((p) => Math.max(...p))) - center);
+  // Evenly up to one layer back, so that rounding in a front piece's place fades nothing even at 1.
+  return { nearest, farthest, fade: behind < 1 ? deepFade.value * behind : 1 - Math.pow(1 - deepFade.value, behind) };
+}
+
+/** Sets a curved piece's shading for the flat camera about to draw one of its tiles. */
+function setSlope(id: number, cam: any, material: any) {
+  const u = material.uniforms;
+  if (!u?.nearest) return; // the probe draws tiles in plain colors
+  const { nearest, farthest, fade } = slopeOf(id, cam);
   u.nearest.value = nearest;
   u.farthest.value = farthest;
-  u.darkness.value = on ? slopeDark.value * Math.min(1, (nearest - farthest) / SLOPE_FULL) : 0;
-  const center = new THREE.Vector3().setFromMatrixPosition(meshes[id].matrixWorld).applyMatrix4(cam.matrixWorldInverse).z + NET_CAMERA_DISTANCE;
-  const front = Math.max(...P.slotPos.map((p) => Math.max(...p)));
-  u.fade.value = aoOn.flat ? 1 - Math.pow(1 - deepFade.value, Math.max(0, front - center)) : 0;
+  u.darkness.value = aoOn.flat && nearest > farthest ? slopeDark.value * Math.min(1, (nearest - farthest) / SLOPE_FULL) : 0;
+  u.fade.value = aoOn.flat ? fade : 0;
   material.uniformsNeedUpdate = true;
 }
 
@@ -12169,6 +12186,16 @@ function installProbe() {
         const px = ((x - left) / (right - left)) * n, py = ((top - y) / (right - left)) * n, i = ((n - 1 - Math.floor(py)) * n + Math.floor(px)) * 4;
         return { hit: probeDecode(ids, colors, n, n, px, py), rgb: [...drawn.slice(i, i + 3)] };
       });
+    },
+    /** How each curved piece is shaded in one face of the flat view, by the spot it is in, or started the turn from. */
+    flatSlopes(face: string) {
+      const nc = netCams.find((c) => c.face === face);
+      if (!nc) return null;
+      const cam = aimNetCam(nc, flatQuaternion());
+      scene.updateMatrixWorld();
+      cam.updateMatrixWorld();
+      const st = anim ? anim.before : app.current;
+      return Object.fromEntries(P.slotPos.map((_, s) => [P.slotName(s), slopeOf(st.occ[s], cam)]));
     },
     /** One face of the flat view as a grid of cells, top row first, as that face is seen. */
     flatFace(face: string) {

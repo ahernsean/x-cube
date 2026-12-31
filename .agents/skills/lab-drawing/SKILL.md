@@ -211,7 +211,8 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   angle was too faint to see, and depth from the front of the puzzle made a piece in a deep
   dip nearly black). A piece in a layer behind the front one fades toward 50% gray. The
   nearest and farthest points are found from the tiles as each camera draws them
-  (`setSlope`), so they follow a turn. The Shading switch turns all of it off. The settings are in the Debug
+  (`slopeOf`), so they follow a turn; a sticker nearly
+  edge-on counts only in part (`SLOPE_FACING`), or the shade jumps as it turns into sight. The Shading switch turns all of it off. The settings are in the Debug
   panel, group Flat view, until the owner settles them. `flatView.glow: false` leaves out
   the glow there, and the flat view's help for it. The probe's `flatAt` reads any point.
 - **Shadows:** soft shadows from the single key light.
