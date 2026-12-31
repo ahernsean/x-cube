@@ -2491,7 +2491,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
-    twist: { palette: "W Y G B R O", edit: false, solve: false, flat: false, outer: false, shape: false },
+    twist: { palette: "W Y G B R O", edit: false, solve: true, flat: false, outer: false, shape: false },
     pyraminx: { palette: "Y G R B", edit: true, solve: true, flat: true, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
@@ -6844,6 +6844,23 @@ labTest("color editing: colors that turns can't reach", async ({ page, check, pr
 });
 
 // ---- The step guide.
+
+labTest("twist solve: the white-first guide draws paths and offers Lost?", async ({ page, check, play, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "twist");
+  await settle();
+  await play("R U F2 L D B");
+  await settle();
+  await page.click('[data-tab="solve"]');
+  check(await page.locator("#next-step").isVisible(), "the Twist Cube offers Start solving");
+  await nextStepOrSay(page);
+  await page.waitForFunction(() => !!window.xcubeProbe.guide());
+  const guide = await probe("guide");
+  check(guide.stage === "cubeTopEdges" && guide.paths.length > 0,
+    `the white-layer step follows pieces on curved stickers (${guide.stage}: ${guide.paths.join("; ")})`);
+  check(await page.locator("#lost").isVisible(), "Lost? is offered during the solve");
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+    "the guide fits the phone width");
+});
 
 labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, check, probe, settle }) => {
   await page.selectOption("#puzzle-picker", "pyraminx");

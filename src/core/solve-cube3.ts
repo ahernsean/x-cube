@@ -26,6 +26,7 @@ interface LayerMethodOptions extends Pick<SolveMethod, "questions" | "setup"> {
   initialTop?(st: State): SolveAnchor;
   anchor(st: State, direction: number): SolveAnchor;
   centerName(st: State, direction: number): string;
+  layerName?(st: State, direction: number): string;
   followColor?(st: State, direction: number): Color;
   words: LayerWords;
   centerAlgorithms?: readonly { alg: string }[];
@@ -274,7 +275,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const effects = describeChanges(actual, after, visible, (id) => lessonFocus.includes(id),
           (id, slot) => ids.includes(id) && solved(after, slot));
         const layerColor = options.followColor?.(state, layer);
-        const color = centerName(state, layer);
+        const color = options.layerName?.(state, layer) ?? centerName(state, layer);
         const label = stage.level === 0 ? stage.name : words.label(stage.name, color);
         const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
         const place = facing === "up" ? "top" : "bottom";

@@ -54,6 +54,7 @@ export function centerStages(motion: SolveMotion, algorithms: readonly { alg: st
   // turning, in the solve worker when the Lab asks for a plan.
   const routesByLast = new Map<number, Map<number, { cost: number; move: number; next: number }>>();
   const hidden = slots.map((slot, d) => puzzle.pieces[slot].faces.filter((face) => face.sticker).length === 1 ? d : -1).filter((d) => d >= 0);
+  const shown = slots.filter((_, d) => !visibleGoals || !hidden.includes(d));
   function buildRoutes(lastDirection?: number) {
     const result = new Map<number, { cost: number; move: number; next: number }>();
     const free = visibleGoals ? [...new Set([...hidden, ...(lastDirection === undefined ? [] : [lastDirection])])] : [];
@@ -92,19 +93,19 @@ export function centerStages(motion: SolveMotion, algorithms: readonly { alg: st
         lessons.push({ turns: action.turns.length, goal: "", part: "regrip" });
       } else {
         const upright = ROT_MUL[grips.reduce((pose, turn) => ROT_MUL[spin(turn) * NUM_ROT + pose], 0) * NUM_ROT + hold];
-        const changed = slots.flatMap((slot, d) => before.ori[slot] === after.ori[slot] ? [] : [name(before, d)]);
-        lessons.push({ turns: action.turns.length, goal: `Rotate ${changed.join(" and ")}`, alg: action.alg, part: "algorithm", lands: slots.filter((slot) => after.ori[slot] === upright).map((slot) => after.occ[slot]) });
+        const changed = slots.flatMap((slot, d) => (visibleGoals && hidden.includes(d)) || before.ori[slot] === after.ori[slot] ? [] : [name(before, d)]);
+        lessons.push({ turns: action.turns.length, goal: changed.length ? `Rotate ${changed.join(" and ")}` : "Set up the next center turn", alg: action.alg, part: "algorithm", lands: shown.filter((slot) => after.ori[slot] === upright).map((slot) => after.occ[slot]) });
       }
     }
     const held = after.clone();
     applyTurns(after, invertTurns(grips, puzzle));
-    const effects = describeChanges(st, after, slots, () => true, (_, slot) => after.ori[slot] === hold);
+    const effects = describeChanges(st, after, shown, () => true, (_, slot) => after.ori[slot] === hold);
     const stage: SolveStep["stage"] = lastDirection === undefined ? "cubeFinalCenters" : "cubeCenters";
     return { stage, label: lastDirection === undefined ? "Final centers" : "Centers",
       goal: "Orient the centers", alg: formatAlg(turns, puzzle), turns, lessons,
-      lessonFocus: slots.map((slot) => st.occ[slot]),
-      lessonSolved: slots.filter((slot) => after.ori[slot] === hold).map((slot) => st.occ[slot]),
-      ...describeChanges(st, held, slots, () => true, (id) => effects.lands.some((slot) => st.occ[slot] === id)),
+      lessonFocus: shown.map((slot) => st.occ[slot]),
+      lessonSolved: shown.filter((slot) => after.ori[slot] === hold).map((slot) => st.occ[slot]),
+      ...describeChanges(st, held, shown, () => true, (id) => effects.lands.some((slot) => st.occ[slot] === id)),
       parts: [{ name: "turns" as const, turns: turns.length }], regrip: "" };
   };
 }
