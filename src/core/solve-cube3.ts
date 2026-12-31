@@ -266,7 +266,9 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const after = actual.clone();
         applyTurns(after, actions.flatMap((action) => action.effect));
         // Solved as a person sees it: in the frame the step finishes its layer in.
-        const solved = (st: State, slot: number) => accepts(st.occ[slot], ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]]);
+        const solved = (st: State, slot: number) => options.visibleGoals
+          ? puzzle.orientedAppearance[st.occ[slot] * NUM_ROT + ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]]] === puzzle.orientedAppearance[st.occ[slot] * NUM_ROT + frame]
+          : ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === frame;
         const layer = stage.level < 0 ? DOWN : UP;
         const layerCenter = stage.level === 0 ? undefined : centerOnAxis(state, layer)?.piece.id;
         // The alignment turn carries the center too. Its rotation is visible in the guide.
