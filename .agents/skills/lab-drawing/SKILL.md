@@ -86,8 +86,8 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
 - **Flat view:** the puzzle's faces as seen straight on, drawn from the same scene by
   orthographic cameras, so it animates, centered in its panel. Its ⓘ button explains how to read it.
   Which faces, how each is turned and where its box goes are data (`PuzzleDef.flatView`,
-  made in `src/core/flat-view.ts`; null for a puzzle without one, the Axis and Twist Cubes):
-  an unfolded cube for the X-Cube and 3x3x3, and for the Pyraminx its front face with the
+  made in `src/core/flat-view.ts`; null for a puzzle without one, the Axis Cube):
+  an unfolded cube for the X-Cube, 3x3x3 and Twist Cube, and for the Pyraminx its front face with the
   other three joined to it, one large triangle, point down (held point down,
   `turnFlatViewOver` turns that half way round and renames the faces). While `z2` plays,
   `poseFlat` turns the finished picture in its plane, in step with the 3D view, from one
@@ -203,6 +203,17 @@ How the X-Cube Lab draws, in the owner's and previous agents' terms. Each entry 
   its corners, long points and the edges between stickers, and `interiorBallSteps` sets
   how finely the ball inside is divided. The shapes are made when the page is built, as
   making them takes about a second and would hold up the page before the busy notice shows.
+- **Curved pieces in the flat view:** `curvedTile` and `curvedBacking` (`curved-mesh.ts`)
+  draw them, with looks of their own that need far fewer triangles than the 3D body. The
+  backing is sunk a little behind the tiles except at its edges, or it shows through them.
+  Seen straight on a slope looks flat, so `makeSlopeMaterial` shades each piece from its
+  nearest point to its farthest, spread evenly, with a gamma (the owner's choice: shading by
+  angle was too faint to see, and depth from the front of the puzzle made a piece in a deep
+  dip nearly black). A piece in a layer behind the front one fades toward 50% gray. The
+  nearest and farthest points are found from the tiles as each camera draws them
+  (`setSlope`), so they follow a turn. The Shading switch turns all of it off. The settings are in the Debug
+  panel, group Flat view, until the owner settles them. `flatView.glow: false` leaves out
+  the glow there, and the flat view's help for it. The probe's `flatAt` reads any point.
 - **Shadows:** soft shadows from the single key light.
 - **Lighting:** a studio-room environment map supplies most of the light; one key light gives
   corner glints and shadows. The plastic has boosted specular reflectance plus a clear coat,

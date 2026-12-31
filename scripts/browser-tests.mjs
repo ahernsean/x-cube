@@ -1523,7 +1523,8 @@ labTest("drawing: a misdrawn piece is caught in both views", async ({ page, chec
 });
 
 labTest("drawing: each puzzle's flat view draws every sticker where the model has it", async ({ page, check, probe, play, settle }) => {
-  for (const { id, flatView, pieces } of PUZZLES.filter((p) => p.flatView)) {
+  // The Twist Cube's stickers slope, so more than one face can show part of one: its own test compares it with its pieces.
+  for (const { id, flatView, pieces } of PUZZLES.filter((p) => p.flatView && !p.pieces.some((piece) => piece.curved))) {
     await page.selectOption("#puzzle-picker", id);
     await settle();
     for (const alg of ["", "R U", id === "pyraminx" ? "b Lv" : "x"]) {
@@ -1563,6 +1564,87 @@ labTest("drawing: each puzzle's flat view draws every sticker where the model ha
   check(read.length === 4 && read.every(([, n, kinds]) => n === 9 && kinds === 1) && new Set(read.map((r) => r[3])).size === 4,
     `solved, the page shows nine stickers of one color on each of the Pyraminx's faces (${JSON.stringify(read)})`);
 });
+
+/**
+ * What a straight look at one face of the flat view meets first, found from the shapes of the
+ * pieces themselves: the piece, the color there (none on a cut) and its height toward the viewer.
+ */
+function lookAtFace(st, { normal, up }, x, y) {
+  const P = st.puzzle, right = [up[1] * normal[2] - up[2] * normal[1], up[2] * normal[0] - up[0] * normal[2], up[0] * normal[1] - up[1] * normal[0]];
+  for (let height = 1.55; height > -1.55; height -= 0.01) {
+    const p = [0, 1, 2].map((i) => x * right[i] + y * up[i] + height * normal[i]);
+    for (let s = 0; s < P.numSlots; s++) {
+      const m = ROTATIONS[st.ori[s]], from = p.map((v, i) => v - P.slotPos[s][i]);
+      if (from.some((v) => Math.abs(v) > 0.51)) continue;
+      const own = [0, 1, 2].map((i) => m[i] * from[0] + m[i + 3] * from[1] + m[i + 6] * from[2]); // turned back to the piece's own frame
+      const piece = P.pieces[st.occ[s]], depths = piece.curved.surfaces.map((surface) => surface.at(own).d);
+      const nearest = Math.max(...depths);
+      if (nearest > 0) continue;
+      const { sticker } = piece.curved.surfaces[depths.indexOf(nearest)];
+      return { piece: st.occ[s], sticker, color: sticker === null ? null : piece.faces.find((f) => f.sticker?.index === sticker).sticker.color, height, slot: s };
+    }
+  }
+  return null;
+}
+
+labTest("drawing: the Twist Cube's flat view shows what a straight look at its curved pieces does, shaded by depth", async ({ page, check, probe, play, settle, flip }) => {
+  const P = PUZZLES.find((p) => p.id === "twist"), { faces } = P.flatView;
+  const steps = [-0.36, -0.18, 0, 0.18, 0.36], across = [-1, 0, 1].flatMap((cell) => steps.map((d) => cell + d));
+  const st = State.solved(P);
+  let deepest = null; // a point in a deeper layer
+  const gray = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b);
+  for (const alg of ["", "R U F' L2 D B' R", "x"]) {
+    if (alg) await play(alg);
+    applyTurns(st, parseAlg(alg, P));
+    let compared = 0, dark = 0, deep = 0;
+    const wrong = [], bySticker = new Map();
+    for (const face of faces) {
+      // Leave out points near an edge, where the picture has its dark lines.
+      const points = across.flatMap((x) => across.map((y) => [x, y])).flatMap(([x, y]) => {
+        const want = lookAtFace(st, face, x, y);
+        const around = [[0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07], [0.05, 0.05], [-0.05, 0.05], [0.05, -0.05], [-0.05, -0.05]].map(([dx, dy]) => lookAtFace(st, face, x + dx, y + dy));
+        return want && around.every((a) => a && a.piece === want.piece && a.sticker === want.sticker) ? [{ x, y, want }] : [];
+      });
+      const drawn = await probe("flatAt", face.name, points.map(({ x, y }) => [x, y]));
+      points.forEach(({ x, y, want }, i) => {
+        const { hit, rgb } = drawn[i];
+        compared++;
+        if (want.color === null) dark++;
+        if (hit?.piece !== want.piece || (want.color === null ? !hit.plastic : hit.color !== want.color)) wrong.push(`${face.name} ${x.toFixed(2)},${y.toFixed(2)}: ${JSON.stringify(hit)}, want ${want.piece} ${want.color}`);
+        if (want.color === null) return;
+        const layer = Math.round(1 - P.slotPos[want.slot].reduce((sum, v, k) => sum + v * face.normal[k], 0));
+        if (layer) {
+          deep++;
+          deepest ??= { alg, face: face.name, at: [x, y], color: want.color, rgb };
+        } else {
+          const key = `${face.name} ${want.piece}`;
+          bySticker.set(key, [...(bySticker.get(key) ?? []), { height: want.height, light: Math.max(...rgb), color: want.color }]);
+        }
+      });
+    }
+    check(!wrong.length && compared > 400 && deep > 5 && (alg === "" || dark > 5), `after "${alg}": ${compared} points show the piece and color there, ${dark} of them dark cuts and ${deep} in deeper layers${wrong.length ? `; ${wrong.length} wrong: ${wrong.slice(0, 4).join("; ")}` : ""}`);
+    let sloped = 0, rising = 0;
+    for (const list of bySticker.values()) for (const color of new Set(list.map((p) => p.color))) {
+      const own = list.filter((p) => p.color === color).sort((a, b) => a.height - b.height), low = own[0], high = own.at(-1);
+      if (high.height - low.height < 0.1) continue;
+      sloped++;
+      if (high.light > low.light) rising++;
+    }
+    check(sloped > 5 && rising === sloped, `after "${alg}": every sloped sticker in front gets darker toward its far end (${rising} of ${sloped})`);
+  }
+  // The fade of a deeper layer goes by its setting, and the Shading switch turns it off.
+  await page.click("#first"); await settle(); // solved, where the first deeper point was found
+  const at = async () => (await probe("flatAt", deepest.face, [deepest.at]))[0].rgb;
+  const half = await at();
+  await probe("setTunable", "flat.deepFade", 1);
+  const full = await at();
+  await flip("shade", false); await settle();
+  const plain = await at();
+  check(gray(full) < 3 && gray(half) > 20 && gray(plain) > gray(half) + 20, `a deeper sticker fades toward gray (color left: ${gray(plain)} without shading, ${gray(half)} at the default, ${gray(full)} at 1)`);
+  await flip("shade", true);
+  await page.click("#flat-info-btn");
+  check(await page.locator("#flat-help").isVisible() && !(await page.locator("#flat-glow-help").isVisible()), "the flat view's ⓘ explains slopes and gray, and leaves out the glow this view doesn't draw");
+}, { puzzle: "twist" });
 
 labTest("drawing: the Pyraminx's flat view turns over with the puzzle, and back", async ({ page, check, probe, play, settle }) => {
   const read = () => page.evaluate(() => {
@@ -4683,7 +4765,9 @@ labTest("tuning: fixed settings leave no lighting, reflection or step guide slid
   await page.click("#info-btn");
   await page.click("#debug-panel-on");
   const rows = await page.$$eval("#tune-list .tune-row", (els) => els.map((e) => e.dataset.tune));
-  check(rows.length > 0 && rows.every((k) => k.startsWith("debug.")), `only the Debug panel's own switches are listed (${rows.join(", ")})`);
+  // The Twist Cube's flat view is still being tuned: once its settings are fixed, only "debug." ones are left.
+  const tuned = ["flat.slopeGamma", "flat.slopeDark", "flat.deepFade"];
+  check(rows.length > 0 && rows.every((k) => k.startsWith("debug.") || tuned.includes(k)), `only the Debug panel's own switches and the settings being tuned are listed (${rows.join(", ")})`);
 }, { url: hostedUrl, context: { ...labContext(), viewport: { width: 440, height: 820 } } });
 
 labTest("reflections: a tilted sticker reflects its yellow neighbor and loses the tint when the neighbor is gray", async ({ page, probe, check, settle, flip }) => {
@@ -5322,7 +5406,7 @@ labTest("glow: the drawn Flat view shows glow on every face", async ({ page, che
       }));
     }, [on, off]);
   };
-  for (const puzzle of PUZZLES.filter((p) => p.flatView).map((p) => p.id)) {
+  for (const puzzle of PUZZLES.filter((p) => p.flatView && p.flatView.glow !== false).map((p) => p.id)) {
     await page.selectOption("#puzzle-picker", puzzle); await settle();
     for (const position of ["solved", "turned"]) {
       if (position === "turned") { await page.locator('[data-tab="turn"]').click(); await play("R U"); }

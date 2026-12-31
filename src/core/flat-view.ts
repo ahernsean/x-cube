@@ -33,6 +33,8 @@ export interface FlatView {
   emptyCorner: "top" | "bottom";
   /** Said first in the flat view's help, where the arrangement needs explaining. */
   help?: string;
+  /** False where a face's own shading takes the place of the glow of the stickers around its edges. */
+  glow?: false;
 }
 
 /** The six faces of a puzzle on a cubic grid, as an unfolded cube. `range` is its largest slot coordinate. */
