@@ -270,6 +270,17 @@ class Builder {
     }
   }
 
+  /** The triangles of a sticker without its lip, and the vertices along its edge. */
+  withoutLip() {
+    const low = new Set(this.openLoops().flat()), edge = new Set<number>(), indices: number[] = [];
+    for (let t = 0; t < this.indices.length; t += 3) {
+      const corners = this.indices.slice(t, t + 3), top = corners.filter((v) => !low.has(v));
+      if (top.length === 3) indices.push(...corners);
+      else for (const v of top) edge.add(v);
+    }
+    return { indices, edge };
+  }
+
   /** A patch from rows of vertices of the same length. */
   sheet(rows: readonly (readonly number[])[]) {
     this.patch(rows.slice(1).flatMap((row, i) => row.slice(1).map((v, k) => [rows[i][k], row[k], v, rows[i][k + 1]] as const)));
@@ -528,24 +539,44 @@ function unpack(stored: string): Builder {
   return mesh;
 }
 
-type CurvedPuzzle = { id: string; pieceLook: PieceLook; pieces: readonly { id: number; curved?: CurvedPiece }[] };
-const shapeKey = (puzzle: CurvedPuzzle, piece: number, face: number) => `${puzzle.id} ${piece} ${face}`;
+/** How far a flat-view tile stops inside its face's edges, on every puzzle, leaving the dark lines between tiles. */
+export const FLAT_TILE_INSET = 0.04;
+/**
+ * The flat view's looks for a curved piece: colored tiles, and the dark backing behind them,
+ * which covers every face to its edges. Neither shows any rounding, so both need far fewer
+ * triangles than the 3D view's body. (A tile's inset comes off its corners' rounding.) The
+ * backing goes slightly past the cuts, so no light shows between neighboring pieces.
+ */
+const FLAT_TILE_LOOK: Partial<PieceLook> = { radius: 0.002, ridgeRadius: 0.002, cornerRadius: FLAT_TILE_INSET + 0.02, pointRadius: undefined, stickerInset: FLAT_TILE_INSET };
+const FLAT_BACK_LOOK: Partial<PieceLook> = { gap: -0.006, radius: 0.002, ridgeRadius: 0.002, cornerRadius: 0.002, pointRadius: undefined, stickerInset: 0 };
+/** One object per puzzle's look, since shapes are shared between pieces with the same look. */
+const flatLooks = new WeakMap<PieceLook, { tile: PieceLook; back: PieceLook }>();
+function flatLook(look: PieceLook) {
+  if (!flatLooks.has(look)) flatLooks.set(look, { tile: { ...look, ...FLAT_TILE_LOOK }, back: { ...look, ...FLAT_BACK_LOOK } });
+  return flatLooks.get(look)!;
+}
+
+type CurvedPuzzle = { id: string; pieceLook: PieceLook; flatView?: object | null; pieces: readonly { id: number; curved?: CurvedPiece }[] };
+/** Each look a puzzle's curved pieces are drawn in, by the name its shapes are stored under. */
+const looksOf = (puzzle: CurvedPuzzle): [string, PieceLook][] => [["", puzzle.pieceLook],
+  ...(puzzle.flatView ? Object.entries(flatLook(puzzle.pieceLook)).map(([name, look]): [string, PieceLook] => [` ${name}`, look]) : [])];
+const shapeKey = (puzzle: CurvedPuzzle, piece: number, face: number, look = "") => `${puzzle.id} ${piece} ${face}${look}`;
 /** Finds a shape made ahead of time, if there is one for this look. */
 let storedShape = (_piece: CurvedPiece, _look: PieceLook, _face: number): string | undefined => undefined;
 
 /** Every shape the puzzles' curved pieces need, for the page to be built with: making them takes a second or more. */
 export function shapesToStore(THREE: typeof Three, puzzles: readonly CurvedPuzzle[]): Record<string, string> {
   const shapes: Record<string, string> = {};
-  for (const puzzle of puzzles) {
+  for (const puzzle of puzzles) for (const [name, drawn] of looksOf(puzzle)) {
     const store = (build: ShapeBuild) => sharedByShape((_, piece, look, face) => {
       const mesh = build(THREE, piece, look, face);
-      shapes[shapeKey(puzzle, puzzle.pieces.find(({ curved }) => curved === piece)!.id, face)] = pack(mesh);
+      shapes[shapeKey(puzzle, puzzle.pieces.find(({ curved }) => curved === piece)!.id, face, name)] = pack(mesh);
       return mesh;
     });
     const body = store(buildBody), sticker = store(buildSticker);
     for (const { curved } of puzzle.pieces) if (curved) {
-      body(THREE, curved, puzzle.pieceLook);
-      curved.surfaces.forEach((surface, face) => { if (surface.sticker !== null) sticker(THREE, curved, puzzle.pieceLook, face); });
+      if (!name) body(THREE, curved, drawn); // the flat view draws a piece's faces alone
+      curved.surfaces.forEach((surface, face) => { if (surface.sticker !== null || name === " back") sticker(THREE, curved, drawn, face); });
     }
   }
   return shapes;
@@ -556,7 +587,8 @@ export function useStoredShapes(puzzles: readonly CurvedPuzzle[], shapes: Readon
   const owners = new Map(puzzles.flatMap((puzzle) => puzzle.pieces.flatMap(({ id, curved }) => curved ? [[curved, { puzzle, id }] as const] : [])));
   storedShape = (piece, look, face) => {
     const owner = owners.get(piece);
-    return owner && JSON.stringify(look) === JSON.stringify(owner.puzzle.pieceLook) ? shapes[shapeKey(owner.puzzle, owner.id, face)] : undefined;
+    const name = owner && looksOf(owner.puzzle).find(([, own]) => JSON.stringify(look) === JSON.stringify(own))?.[0];
+    return name === undefined ? undefined : shapes[shapeKey(owner!.puzzle, owner!.id, face, name)];
   };
 }
 
@@ -657,4 +689,32 @@ export function curvedSticker(THREE: typeof Three, piece: CurvedPiece, face: Sha
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.userData.reflectionOutline = flat.geometry;
   return { geometry, position: flat.position, rotation: flat.rotation };
+}
+
+/** A flat-view tile on a curved face. It has no lip, which would show as a thin line past the edge of a tile seen edge-on. */
+export function curvedTile(THREE: typeof Three, piece: CurvedPiece, face: ShapeFace, look: PieceLook) {
+  const own = piece.surfaces.findIndex((s) => s.sticker === face.sticker!.index), { tile } = flatLook(look);
+  const made = curvedSticker(THREE, piece, face, tile);
+  made.geometry.setIndex(stickerMesh(THREE, piece, tile, own).withoutLip().indices);
+  return made;
+}
+
+/** How far the middle of the flat view's backing is sunk into the piece: the tiles' triangles follow a curve differently, so any closer it shows through them. */
+const FLAT_BACK_SUNK = 0.02;
+/** The flat view's dark backing for a curved piece: all of its faces, to their edges, which stay in place so that neighboring faces meet. */
+export function curvedBacking(THREE: typeof Three, piece: CurvedPiece, look: PieceLook): Three.BufferGeometry {
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
+  piece.surfaces.forEach((_, face) => {
+    const mesh = stickerMesh(THREE, piece, flatLook(look).back, face), from = positions.length / 3;
+    const { indices: own, edge } = mesh.withoutLip();
+    mesh.positions.forEach((v, i) => positions.push(edge.has(Math.floor(i / 3)) ? v : v - FLAT_BACK_SUNK * mesh.normals[i]));
+    normals.push(...mesh.normals);
+    for (const i of own) indices.push(from + i);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  // Its plain material doesn't read them, but a shape without them would need a shader of its own.
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setIndex(indices);
+  return geometry;
 }

@@ -17,22 +17,22 @@ function placeOn({ normal, up, box, extent }: FlatFace, p: Vec3): [number, numbe
 
 const withFlat = PUZZLES.filter((P) => P.flatView);
 
-test("flat: every sticker of a puzzle with a flat view shows in exactly one face's box, inside the view", () => {
-  assert.deepEqual(withFlat.map((P) => P.id), ["xcube", "cube3", "pyraminx"]);
+test("flat: every sticker of a puzzle with a flat view shows in exactly one face's box (a sloped one in each face it leans toward), inside the view", () => {
+  assert.deepEqual(withFlat.map((P) => P.id), ["xcube", "cube3", "pyraminx", "twist"]);
   for (const P of withFlat) {
     const view = P.flatView!, seen = new Map<string, number>();
     const st = State.solved(P);
+    const sloped = P.pieces.some((piece) => piece.curved);
     let stickers = 0;
     for (let s = 0; s < P.numSlots; s++) for (const face of P.pieces[st.occ[s]]?.faces ?? []) {
       if (!face.sticker) continue;
       stickers++;
-      const shown = view.faces.filter((f) => dot(f.normal, face.normal) > 1 - 1e-6);
-      assert.equal(shown.length, 1, `${P.id}: one face shows it`);
+      const shown = view.faces.filter((f) => dot(f.normal, face.normal) > (sloped ? 1e-6 : 1 - 1e-6));
+      assert.ok(sloped ? shown.length >= 1 : shown.length === 1, `${P.id}: ${shown.length} faces show it`);
       seen.set(shown[0].name, (seen.get(shown[0].name) ?? 0) + 1);
-      const { box } = shown[0];
-      for (const v of face.vertices) {
-        const [x, y] = placeOn(shown[0], [0, 1, 2].map((i) => v[i] + P.slotPos[s][i]) as unknown as Vec3);
-        assert.ok(x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h, `${P.id} ${shown[0].name}: a corner at ${x}, ${y} is inside its box`);
+      for (const on of shown) for (const v of face.vertices) {
+        const { box } = on, [x, y] = placeOn(on, [0, 1, 2].map((i) => v[i] + P.slotPos[s][i]) as unknown as Vec3);
+        assert.ok(x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h, `${P.id} ${on.name}: a corner at ${x}, ${y} is inside its box`);
       }
     }
     assert.equal([...seen.values()].reduce((a, b) => a + b), stickers);
