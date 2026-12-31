@@ -703,15 +703,18 @@ export function curvedTile(THREE: typeof Three, piece: CurvedPiece, face: ShapeF
 const FLAT_BACK_SUNK = 0.02;
 /** The flat view's dark backing for a curved piece: all of its faces, to their edges, which stay in place so that neighboring faces meet. */
 export function curvedBacking(THREE: typeof Three, piece: CurvedPiece, look: PieceLook): Three.BufferGeometry {
-  const positions: number[] = [], indices: number[] = [];
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
   piece.surfaces.forEach((_, face) => {
     const mesh = stickerMesh(THREE, piece, flatLook(look).back, face), from = positions.length / 3;
     const { indices: own, edge } = mesh.withoutLip();
     mesh.positions.forEach((v, i) => positions.push(edge.has(Math.floor(i / 3)) ? v : v - FLAT_BACK_SUNK * mesh.normals[i]));
+    normals.push(...mesh.normals);
     for (const i of own) indices.push(from + i);
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  // Its plain material doesn't read them, but a shape without them would need a shader of its own.
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   geometry.setIndex(indices);
   return geometry;
 }

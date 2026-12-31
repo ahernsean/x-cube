@@ -142,7 +142,6 @@ test("curved mesh: the shapes a page is built with give the meshes made from scr
   for (const [i, mesh] of made.entries()) {
     assert.deepEqual([...read[i].index!.array], [...mesh.index!.array]);
     for (const [name, most] of [["position", 3e-5], ["normal", 6e-5]] as const) {
-      if (!mesh.hasAttribute(name)) continue; // the flat view's backing is one plain color
       const other = read[i].getAttribute(name).array;
       assert.ok(mesh.getAttribute(name).array.every((v, k) => Math.abs(v - other[k]) < most), `mesh ${i}'s ${name}`);
     }
