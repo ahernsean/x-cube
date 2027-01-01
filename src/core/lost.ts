@@ -25,6 +25,25 @@ import { parseAlg, simplify } from "./notation.ts";
 import { isExposed } from "./analyze.ts";
 import { State, applyTurn, invertTurns, landmarkIndexForDirection, type Color, type PuzzleDef, type Turn } from "./puzzle.ts";
 
+/** Distinct ways the center in a spot can look, regardless of whether Edit puzzle is offered. */
+export function centerOrientationChoices(st: State, slot: number): { id: number; ori: number }[] {
+  const { puzzle } = st;
+  const id = st.occ[slot];
+  const piece = puzzle.pieces[id];
+  if (piece?.kind !== "center") return [];
+  const home = puzzle.slotPos[piece.home], target = puzzle.slotPos[slot];
+  const seen = new Set<number>();
+  const choices: { id: number; ori: number }[] = [];
+  for (let ori = 0; ori < NUM_ROT; ori++) {
+    if (matVec(ROTATIONS[ori], home).some((value, axis) => value !== target[axis])) continue;
+    const look = puzzle.orientedAppearance[id * NUM_ROT + ori];
+    if (seen.has(look)) continue;
+    seen.add(look);
+    choices.push({ id, ori });
+  }
+  return choices;
+}
+
 /** One way the turns may have gone. */
 export interface Candidate {
   /** The turns the person made, as far as this candidate goes: only those the puzzle took (a slip can leave a later outer turn refused). */

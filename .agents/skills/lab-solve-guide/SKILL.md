@@ -245,8 +245,11 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   candidate and the puzzle shown to match. The definition's `landmarkNoun` supplies the
   name in the grip, sticker and picture questions. The Axis Cube names both
   colors of each center. After both names, it asks how the top center sits and then
-  how the front center sits, showing all four legal orientations in color. Each answer
-  narrows the candidates and colors that center on the puzzle in the selected orientation.
+  how the front center sits, showing each visibly distinct legal orientation in color.
+  These choices come from the puzzle's own center appearances, so Lost? also works when
+  Edit puzzle is unavailable. A center whose turns all look the same (the Twist Cube's
+  white and yellow centers) needs no orientation question. Each answer narrows the
+  candidates and colors that center on the puzzle in the selected orientation.
   Earlier saved interviews replay with their original questions.
   Then it asks, one at a time, the question whose answers split the candidates left most evenly (then the spot easiest to
   look at: top, front and right before bottom and back), each saying where to look on the

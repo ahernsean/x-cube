@@ -6981,6 +6981,39 @@ labTest("twist solve: the white-first guide draws paths and offers Lost?", async
     "the guide fits the phone width");
 });
 
+labTest("lost: the Twist Cube skips unseen center turns and finds a slip", async ({ page, play, probe, settle }) => {
+  await page.selectOption("#puzzle-picker", "twist");
+  await settle();
+  await play("R U F2 L D B");
+  await settle();
+  await page.click('[data-tab="solve"]');
+  await nextStepOrSay(page);
+  await page.click("#lost");
+  assert.equal((await probe("lost")).phase, "up", "the one-turn step starts with the hold question");
+  assert.equal(await probe("lostPick", 1), "amount", "the puzzle in hand has a slipped turn");
+  let sawFrontPictures = false;
+  for (let asked = 0; asked < 12; asked++) {
+    const q = await probe("lost");
+    if (q.phase === "confirm") break;
+    assert.notEqual(q.phase, "giveup");
+    assert.notEqual(q.phase, "up-orientation", "the white center has no visible turn to ask about");
+    if (q.phase === "front-orientation") {
+      sawFrontPictures = true;
+      assert.equal(q.answers.length, 4, "the two-color side center has four pictures without Edit puzzle");
+      assert.equal(await page.locator("#lost-opts .lost-shape canvas").count(), 4);
+    }
+    const answer = await probe("lostAnswer");
+    assert.ok(q.answers.includes(answer), `${q.phase}: the matching answer is offered`);
+    await page.locator(`#lost-opts [data-lost="${answer}"]`).click();
+    await settle();
+  }
+  assert.ok(sawFrontPictures, "Lost? asks about the visible side center");
+  assert.equal((await probe("lost")).phase, "confirm", "the interview finds the slipped position");
+  await page.click('#lost-opts [data-lost="yes"]');
+  await settle();
+  assert.equal((await probe("guide"))?.stage, "recover", "Yes loads Back on track");
+});
+
 labTest("pyraminx solve: the guide solves a shuffled puzzle", async ({ page, check, probe, settle }) => {
   await page.selectOption("#puzzle-picker", "pyraminx");
   await settle();
