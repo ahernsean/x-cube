@@ -27,25 +27,13 @@ export function centerStages(motion: SolveMotion, algorithms: readonly { alg: st
     const delta = read(after, 0);
     return { turns, alg, grip: false, cost: motion.cost(turns), previous: (key: number) => pack(delta.map((n, d) => digit(key, d) - n)) };
   });
-  const rotationNames = visibleGoals ? ["", ...["x", "x'", "x2", "y", "y'", "y2", "z", "z'", "z2"].flatMap((a) => [a, ...["x", "x'", "x2", "y", "y'", "y2", "z", "z'", "z2"].map((b) => `${a} ${b}`)])] : ["y", "y'", "y2", "x", "x'", "x2", "z", "z'"];
-  const rotationsSeen = new Set<number>();
+  // A colorless top or bottom center may absorb a side center's turn. Keep those
+  // centers on the vertical axis while the route regrips to reach all four sides.
+  const rotationNames = visibleGoals ? ["y", "y'", "y2"] : ["y", "y'", "y2", "x", "x'", "x2", "z", "z'"];
   for (const alg of rotationNames) {
     const turns = parseAlg(alg, puzzle);
-    const rotation = turns.reduce((pose, turn) => ROT_MUL[spin(turn) * NUM_ROT + pose], 0);
-    if (rotationsSeen.has(rotation)) continue;
-    rotationsSeen.add(rotation);
+    const rotation = spin(turns[0]);
     if (!puzzle.symmetries.includes(rotation)) continue;
-    if (visibleGoals) {
-      for (const algorithm of algorithms) {
-        const all = [...turns, ...parseAlg(algorithm.alg, puzzle), ...invertTurns(turns, puzzle)];
-        const after = State.solved(puzzle);
-        applyTurns(after, all);
-        const delta = read(after, 0);
-        actions.push({ turns: all, alg: `${alg} ${algorithm.alg} ${formatAlg(invertTurns(turns, puzzle), puzzle)}`, grip: false,
-          cost: motion.cost(all), previous: (key) => pack(delta.map((n, d) => digit(key, d) - n)) });
-      }
-      continue;
-    }
     actions.push({ turns, alg, grip: true, cost: motion.cost(turns) + (alg === "x2" ? 16 : 0),
       previous: (key) => pack(slots.map((_, d) => digit(key, ROT_DIR[rotation * 6 + d]))) });
   }
@@ -53,7 +41,11 @@ export function centerStages(motion: SolveMotion, algorithms: readonly { alg: st
   // Work backward once from upright. The table is built only when a center needs
   // turning, in the solve worker when the Lab asks for a plan.
   const routesByLast = new Map<number, Map<number, { cost: number; move: number; next: number }>>();
-  const hidden = slots.map((slot, d) => puzzle.pieces[slot].faces.filter((face) => face.sticker).length === 1 ? d : -1).filter((d) => d >= 0);
+  const hidden = slots.map((slot, d) => {
+    const id = puzzle.pieces[slot].id;
+    const home = puzzle.orientedAppearance[id * NUM_ROT];
+    return rotations[d].every((turn) => puzzle.orientedAppearance[id * NUM_ROT + turn] === home) ? d : -1;
+  }).filter((d) => d >= 0);
   const shown = slots.filter((_, d) => !visibleGoals || !hidden.includes(d));
   function buildRoutes(lastDirection?: number) {
     const result = new Map<number, { cost: number; move: number; next: number }>();

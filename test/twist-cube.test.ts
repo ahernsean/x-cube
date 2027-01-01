@@ -4,7 +4,7 @@ import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
 import { NUM_ROT, ROTATIONS, axisRotation, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { CUBE3, State, TWIST_CUBE, applyTurn, applyTurns, invertTurns } from "../src/core/puzzle.ts";
-import { solveContext, solveSteps } from "../src/core/solve.ts";
+import { planLessons, solveContext, solveSteps } from "../src/core/solve.ts";
 import { CENTER_ALGORITHMS } from "../src/core/algorithms.ts";
 import { decodeState, encodeState, stateCodePuzzle } from "../src/core/serialize.ts";
 
@@ -19,17 +19,19 @@ const colors = (name: string) => TWIST_CUBE.pieces.find((piece) => piece.name ==
 test("twist solve: starts with white and every sampled step changes what shows", () => {
   let seed = 71;
   const rnd = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 40; i++) {
     const st = at("");
     for (let j = 0; j < 25; j++) {
       const def = rnd(12);
       assert.ok(applyTurn(st, { def, amount: 1 + rnd(3) }));
     }
     assert.equal(solveContext(st, {}).top, "W");
-    for (const step of solveSteps(st)) {
+    for (const step of planLessons(st)) {
       const before = st.appearanceKey();
       assert.ok(applyTurns(st, step.turns).ok);
       if (step.stage !== "regrip") assert.notEqual(st.appearanceKey(), before, step.alg);
+      if (step.stage === "cubeCenters" || step.stage === "cubeFinalCenters")
+        assert.ok(step.turns.every((turn) => TWIST_CUBE.moves[turn.def].kind !== "rotation"), "center turns follow a separate regrip");
     }
     assert.ok(isSolved(st));
   }
