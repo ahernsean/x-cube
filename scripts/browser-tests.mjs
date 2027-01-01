@@ -6988,6 +6988,8 @@ labTest("lost: the Twist Cube skips unseen center turns and finds a slip", async
   await settle();
   await page.click('[data-tab="solve"]');
   await nextStepOrSay(page);
+  await page.waitForFunction(() => window.xcubeProbe.guide()?.stage === "cubeTopEdges");
+  await settle();
   await page.click("#lost");
   assert.equal((await probe("lost")).phase, "up", "the one-turn step starts with the hold question");
   assert.equal(await probe("lostPick", 1), "amount", "the puzzle in hand has a slipped turn");
