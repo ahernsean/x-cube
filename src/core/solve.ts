@@ -2,7 +2,7 @@
 // The guide plans the steps, regrips and checkpoints the person follows.
 import { isSolved } from "./analyze.ts";
 import { formatAlg, formatGrouped, parseAlg, simplify } from "./notation.ts";
-import { AXIS_CUBE, COLOR_NAME, CUBE3, PYRAMINX, XCUBE, applyTurn, applyTurns, centerOnAxis, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
+import { AXIS_CUBE, COLOR_NAME, CUBE3, PYRAMINX, TWIST_CUBE, XCUBE, applyTurn, applyTurns, centerOnAxis, rotationOf, type Color, type PuzzleDef, type State, type Turn } from "./puzzle.ts";
 import { unreachableReason } from "./serialize.ts";
 import { describeChanges } from "./solve-effects.ts";
 import { centerLayerWords, colorLayerWords, layerMethod } from "./solve-cube3.ts";
@@ -141,6 +141,18 @@ export const METHODS = new Map<PuzzleDef, SolveMethod>([
     centerName: (st, direction) => `the ${centerOnAxis(st, direction)!.colors.map((c) => COLOR_NAME[c]).join(" and ")} center`,
     words: centerLayerWords,
     centerAlgorithms: CENTER_ALGORITHMS,
+  })],
+  [TWIST_CUBE, layerMethod(TWIST_CUBE, {
+    questions: [],
+    setup: () => ({ top: "W" }),
+    initialTop: () => "W",
+    anchor: centerColor,
+    centerName: (st, direction) => `the ${centerOnAxis(st, direction)!.colors.map((c) => COLOR_NAME[c]).join(" and ")} center`,
+    layerName: (st, direction) => COLOR_NAME[centerColor(st, direction)],
+    followColor: centerColor,
+    words: colorLayerWords,
+    centerAlgorithms: CENTER_ALGORITHMS,
+    visibleGoals: true,
   })],
 ]);
 

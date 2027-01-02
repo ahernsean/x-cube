@@ -4,10 +4,21 @@ import { AXIS_CUBE, CUBE3, PYRAMINX, PUZZLES, TWIST_CUBE, XCUBE, State, applyTur
 import { DIRS, ROTATIONS, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
 import { METHODS, solveSteps } from "../src/core/solve.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdByCenters, holdOf, inHeldView, overBefore, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, centerOrientationChoices, heldSide, isTiltedQuestion, nearestSide, endCandidates, findAsHeld, heldAs, holdAs, holdByCenters, holdOf, inHeldView, overBefore, narrow, questionDirection, questionSide, shapeChoices, sideCenterColors, slipCandidates, twoSlipCandidates, twoSlips, wayBack } from "../src/core/lost.ts";
 
 const random = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), (seed >>> 12) % n);
 const UP = 2, FRONT = 4;
+
+test("lost: center pictures come from the puzzle even without Edit puzzle", () => {
+  for (const [puzzle, top, front] of [[AXIS_CUBE, 4, 4], [TWIST_CUBE, 1, 4]] as const) {
+    const st = State.solved(puzzle);
+    assert.equal(centerOrientationChoices(st, puzzle.slotAt(DIRS[UP])).length, top);
+    assert.equal(centerOrientationChoices(st, puzzle.slotAt(DIRS[FRONT])).length, front);
+  }
+  const twist = State.solved(TWIST_CUBE);
+  assert.equal(centerOrientationChoices(twist, TWIST_CUBE.slotAt(DIRS[3])).length, 1,
+    "yellow's turn is unseen too");
+});
 /** A random turn of any move, by any amount short of a whole turn. */
 const randomTurn = (puzzle: PuzzleDef, rnd: (n: number) => number): Turn => {
   const def = rnd(puzzle.moves.length);

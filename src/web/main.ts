@@ -33,7 +33,7 @@ import { randomTurns, seededRandom, shuffleMoveDefs } from "../core/scramble.ts"
 import { changedTunables, onTunables, resetTunables, setTunable, tunable, tunableText, tunables, type Tunable } from "./tuning.ts";
 import { axisQuat, type ViewButton, type ViewOrientation as Quat } from "../core/views.ts";
 import type { FlatFace } from "../core/flat-view.ts";
-import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, endCandidates, findAsHeld, heldAs, holdByCenters, holdOf, inHeldView, overBefore, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
+import { answerOf, answersTo, bestQuestion, canBeEmpty, centerChoices, centerColor, centerOrientationChoices, endCandidates, findAsHeld, heldAs, holdByCenters, holdOf, inHeldView, overBefore, type Hold, twoSlipCandidates, twoSlips, holdAs, heldSide, isOffGridQuestion, isTiltedQuestion, narrow, pieceShapeQuestion, questionDirection, questionFace, questionSide, samePieceShape, shapeChoices, sideCenterColors, slipCandidates, wayBack, type Answer, type Candidate, type Question, type ShapeQuestions } from "../core/lost.ts";
 
 declare const THREE: any;
 
@@ -7959,13 +7959,16 @@ function lostCenterLandmarkIndex(l: Lost): number | null {
 
 /** The placements the named center can take in this spot, as the puzzle is held. */
 function lostCenterChoices(slot: number) {
-  const id = app.current.occ[slot];
-  const { available } = placementChoices(placementDraft(app.current), slot);
-  return new Map(available.filter((p) => p.id === id).map((p) => [`o:${p.ori}`, p]));
+  return new Map(centerOrientationChoices(app.current, slot).map((p) => [`o:${p.ori}`, p]));
 }
 
 function askLostCenter(l: Lost, landmarkIndex: number) {
   const center = P.landmark(app.current, landmarkIndex)!;
+  if (lostCenterChoices(center.slot).size <= 1) {
+    if (landmarkIndex === P.grips[0].directions[0].direction) askLostCenter(l, P.grips[0].directions[1].direction);
+    else nextLostQuestion();
+    return;
+  }
   l.phase = landmarkIndex === P.grips[0].directions[0].direction ? "up-orientation" : "front-orientation";
   l.question = { kind: "shape", slot: center.slot, direction: P.landmarkDirs[landmarkIndex] };
   const label = P.grips[0].directions.find((entry) => entry.direction === landmarkIndex);
@@ -9067,9 +9070,11 @@ function lostKnown() {
     faces.set(face, color);
   };
   for (const [landmarkIndex, label, orientation] of [[P.grips[0].directions[0].direction, l.up, l.upOrientation], [P.grips[0].directions[1].direction, l.front, l.frontOrientation]] as const) {
-    if (!label || l.orientCenters && orientation === null) continue;
+    if (!label) continue;
     const center = st.puzzle.landmark(st, landmarkIndex);
-    if (!center || l.orientCenters && st.ori[center.slot] !== orientation) continue;
+    if (!center) continue;
+    const turnShows = lostCenterChoices(center.slot).size > 1;
+    if (l.orientCenters && turnShows && (orientation === null || st.ori[center.slot] !== orientation)) continue;
     const order = [...label] as Color[];
     center.piece.faces.forEach(({ sticker }, face) => {
       if (sticker) put(center.piece.id, face, order[center.colors.indexOf(sticker.color)]);

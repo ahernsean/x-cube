@@ -23,11 +23,15 @@ interface LayerWords {
 }
 
 interface LayerMethodOptions extends Pick<SolveMethod, "questions" | "setup"> {
+  initialTop?(st: State): SolveAnchor;
   anchor(st: State, direction: number): SolveAnchor;
   centerName(st: State, direction: number): string;
+  layerName?(st: State, direction: number): string;
   followColor?(st: State, direction: number): Color;
   words: LayerWords;
   centerAlgorithms?: readonly { alg: string }[];
+  centerStepName?: (st: State, direction: number) => string;
+  visibleGoals?: boolean;
 }
 
 export const colorLayerWords: LayerWords = {
@@ -89,7 +93,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
   const algorithms = taughtAlgorithms(motion);
   const { anchor, centerName, words } = options;
   // A center with algorithms of its own shows which way it is turned.
-  const aroundCenter = options.centerAlgorithms !== undefined;
+  const aroundCenter = options.centerAlgorithms !== undefined && !options.visibleGoals;
   let centers: ReturnType<typeof centerStages> | undefined;
   const bottom = QUARTERS.map((suffix) => ({ turns: parseAlg("D" + suffix, puzzle) }));
   const cornerPositions = [
@@ -110,7 +114,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
     { stage: "cubeSideEdges", name: "Side edges", goal: () => "Solve the edges in the middle layer", kind: "edge", level: 0, criterion: "solved",
       moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.insertRight.alg, "middle-layer insertion", true), ...algorithms.variants(CUBE3_ALGORITHMS.insertLeft.alg, "middle-layer insertion", true)] },
     { stage: "cubeBottomEdgeOrientation", name: "edge orientation", goal: words.goals["edge orientation"], kind: "edge", level: -1, criterion: "down",
-      moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.edgeOrientation.alg, "edge-orientation algorithm", true)] },
+      moves: [...bottom, ...algorithms.variants(CUBE3_ALGORITHMS.edgeOrientation.alg, "edge-orientation algorithm", true),
+        ...(options.visibleGoals ? [...algorithms.variants(CUBE3_ALGORITHMS.insertRight.alg, "middle-layer insertion", true), ...algorithms.variants(CUBE3_ALGORITHMS.insertLeft.alg, "middle-layer insertion", true)] : [])] },
     { stage: "cubeBottomCornerPositions", name: "corner positions", goal: words.goals["corner positions"], kind: "corner", level: -1, criterion: "position",
       moves: [...bottom, ...cornerPositions] },
     { stage: "cubeBottomCornerOrientation", name: "corner orientations", goal: words.goals["corner orientations"], kind: "corner", level: -1, criterion: "solved",
@@ -144,7 +149,7 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
     const localDown = ROT_DIR[ROT_INV[hold] * 6 + 3];
     const orientCenters = (lastDirection?: number) => {
       if (!options.centerAlgorithms) return null;
-      centers ??= centerStages(motion, options.centerAlgorithms, centerName);
+      centers ??= centerStages(motion, options.centerAlgorithms, options.centerStepName ?? centerName, options.visibleGoals);
       const actualHold = ROT_MUL[ROT_INV[normalize.rotation] * NUM_ROT + hold];
       return centers(actual, actualHold, lastDirection);
     };
@@ -162,7 +167,8 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       const edges = inLayer("edge");
       const placed = frames.filter((frame) => edges.every((id) => pose(id) === frame));
       const choices = !stage.turnable ? [hold] : stage.kind === "corner" && placed.length ? placed : frames;
-      const pieces = stage.align ? [...inLayer("edge"), ...inLayer("corner")] : inLayer(stage.kind);
+      const pieces = stage.align ? [...inLayer("edge"), ...inLayer("corner")] :
+        stage.stage === "cubeBottomEdgeOrientation" && options.visibleGoals ? [...inLayer("edge"), ...puzzle.pieces.filter(({ id, kind }) => kind === "edge" && SLOTS[POSE_SLOT[id][hold]][1] === 0).map(({ id }) => id)] : inLayer(stage.kind);
       // The layer's center joins its pieces unless the whole layer is solved already. Until
       // then turning it into place costs a few turns at most (the layer's edges taken down,
       // the top turned, and the edges brought back); once the layer is solved, that would
@@ -173,9 +179,13 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
       const ids = center ? [...pieces, ...inLayer("center")] : pieces;
       const start = ids.map(pose);
       const accepts = (frame: number) => (id: number, p: number) => {
-        if (stage.criterion === "down") return ROT_DIR[p * 6 + localDown] === 3;
+        if (stage.criterion === "down") return options.visibleGoals && SLOTS[POSE_SLOT[id][hold]][1] === 0
+          ? puzzle.orientedAppearance[id * NUM_ROT + p] === puzzle.orientedAppearance[id * NUM_ROT + hold]
+          : ROT_DIR[p * 6 + localDown] === 3;
         if (stage.criterion === "position") return POSE_SLOT[id][p] === POSE_SLOT[id][hold];
-        return p === frame;
+        return options.visibleGoals
+          ? puzzle.orientedAppearance[id * NUM_ROT + p] === puzzle.orientedAppearance[id * NUM_ROT + frame]
+          : p === frame;
       };
       const done = choices.some((frame) => ids.every((id, i) => accepts(frame)(id, start[i])));
       return { ids, accepts, choices, start, done };
@@ -256,16 +266,18 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         const after = actual.clone();
         applyTurns(after, actions.flatMap((action) => action.effect));
         // Solved as a person sees it: in the frame the step finishes its layer in.
-        const solved = (st: State, slot: number) => ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === frame;
+        const solved = (st: State, slot: number) => options.visibleGoals
+          ? puzzle.orientedAppearance[st.occ[slot] * NUM_ROT + ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]]] === puzzle.orientedAppearance[st.occ[slot] * NUM_ROT + frame]
+          : ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === frame;
         const layer = stage.level < 0 ? DOWN : UP;
         const layerCenter = stage.level === 0 ? undefined : centerOnAxis(state, layer)?.piece.id;
         // The alignment turn carries the center too. Its rotation is visible in the guide.
         const lessonFocus = stage.align && aroundCenter && layerCenter !== undefined ? [...ids, layerCenter] : ids;
-        const visible = puzzle.pieces.filter(({ kind }) => aroundCenter || kind !== "center").map(({ id }) => actual.occ.indexOf(id));
+        const visible = puzzle.pieces.filter(({ kind }) => options.centerAlgorithms || kind !== "center").map(({ id }) => actual.occ.indexOf(id));
         const effects = describeChanges(actual, after, visible, (id) => lessonFocus.includes(id),
           (id, slot) => ids.includes(id) && solved(after, slot));
         const layerColor = options.followColor?.(state, layer);
-        const color = centerName(state, layer);
+        const color = options.layerName?.(state, layer) ?? centerName(state, layer);
         const label = stage.level === 0 ? stage.name : words.label(stage.name, color);
         const facing = (flipped ? -stage.level : stage.level) < 0 ? "down" : "up";
         const place = facing === "up" ? "top" : "bottom";
@@ -279,7 +291,9 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
         // A center the step turns into place with its pieces (the Axis Cube's first layer):
         // until it is turned, nothing around it looks solved.
         const centers = ids.filter((id) => puzzle.pieces[id].kind === "center");
-        const solvedIn = (f: number) => (st: State, slot: number) => ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === f;
+        const solvedIn = (f: number) => (st: State, slot: number) => options.visibleGoals
+          ? puzzle.orientedAppearance[st.occ[slot] * NUM_ROT + ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]]] === puzzle.orientedAppearance[st.occ[slot] * NUM_ROT + f]
+          : ROT_MUL[normalize.rotation * NUM_ROT + st.ori[slot]] === f;
         // The first layer is built around its own center, whichever way the layer is turned, so
         // a checkpoint's pieces are solved as the layer is turned where it ends, not where the
         // step ends: as the center there is turned (the Axis Cube, whose center shows its turn),
@@ -359,5 +373,5 @@ export function layerMethod(puzzle: PuzzleDef, options: LayerMethodOptions): Sol
     yield () => orientCenters();
   }
 
-  return { questions: options.questions, setup: options.setup, centerName, operations, initialTop: (st) => anchor(st, UP) };
+  return { questions: options.questions, setup: options.setup, centerName, operations, initialTop: options.initialTop ?? ((st) => anchor(st, UP)) };
 }

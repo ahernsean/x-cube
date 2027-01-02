@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isHomeShape, isInShape, isSolved } from "../src/core/analyze.ts";
-import { NUM_ROT, axisRotation } from "../src/core/geometry.ts";
+import { NUM_ROT, ROTATIONS, axisRotation, matVec } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { CUBE3, State, TWIST_CUBE, applyTurns, invertTurns } from "../src/core/puzzle.ts";
+import { CUBE3, State, TWIST_CUBE, applyTurn, applyTurns, invertTurns } from "../src/core/puzzle.ts";
+import { planLessons, solveContext, solveSteps } from "../src/core/solve.ts";
+import { CENTER_ALGORITHMS } from "../src/core/algorithms.ts";
 import { decodeState, encodeState, stateCodePuzzle } from "../src/core/serialize.ts";
 
 const at = (alg: string, puzzle = TWIST_CUBE) => {
@@ -13,6 +15,49 @@ const at = (alg: string, puzzle = TWIST_CUBE) => {
 };
 const colors = (name: string) => TWIST_CUBE.pieces.find((piece) => piece.name === name)!.faces
   .flatMap(({ sticker }) => sticker ? [sticker.color] : []).sort().join("");
+
+test("twist solve: starts with white and every sampled step changes what shows", () => {
+  let seed = 71;
+  const rnd = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n);
+  for (let i = 0; i < 40; i++) {
+    const st = at("");
+    for (let j = 0; j < 25; j++) {
+      const def = rnd(12);
+      assert.ok(applyTurn(st, { def, amount: 1 + rnd(3) }));
+    }
+    assert.equal(solveContext(st, {}).top, "W");
+    for (const step of planLessons(st)) {
+      const before = st.appearanceKey();
+      assert.ok(applyTurns(st, step.turns).ok);
+      if (step.stage !== "regrip") assert.notEqual(st.appearanceKey(), before, step.alg);
+      if (step.stage === "cubeCenters" || step.stage === "cubeFinalCenters")
+        assert.ok(step.turns.every((turn) => TWIST_CUBE.moves[turn.def].kind !== "rotation"), "center turns follow a separate regrip");
+    }
+    assert.ok(isSolved(st));
+  }
+});
+
+test("twist solve: one visible edge flip can use a hidden side edge flip", () => {
+  const st = at("");
+  for (const name of ["DF", "FR"]) {
+    const piece = TWIST_CUBE.pieces.find((p) => p.name === name)!;
+    const home = TWIST_CUBE.slotPos[piece.home];
+    st.ori[piece.home] = Array.from({ length: NUM_ROT }, (_, r) => r).find((r) => r !== 0 &&
+      matVec(ROTATIONS[r], home).every((v, i) => v === home[i]))!;
+  }
+  assert.ok(!isSolved(st));
+  for (const step of solveSteps(st)) assert.ok(applyTurns(st, step.turns).ok);
+  assert.ok(isSolved(st));
+});
+
+test("twist solve: a side center turns visibly while the white center can balance it", () => {
+  const st = at(CENTER_ALGORITHMS[0].alg);
+  assert.ok(!isSolved(st));
+  const steps = solveSteps(st);
+  assert.ok(steps.some((step) => step.stage === "cubeCenters" || step.stage === "cubeFinalCenters"));
+  for (const step of steps) assert.ok(applyTurns(st, step.turns).ok);
+  assert.ok(isSolved(st));
+});
 
 test("twist: 26 pieces, with one-color white and yellow centers, two-color side centers and one-color side edges", () => {
   assert.equal(TWIST_CUBE.pieces.length, 26);

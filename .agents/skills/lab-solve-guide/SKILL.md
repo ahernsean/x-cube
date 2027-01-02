@@ -245,8 +245,11 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   candidate and the puzzle shown to match. The definition's `landmarkNoun` supplies the
   name in the grip, sticker and picture questions. The Axis Cube names both
   colors of each center. After both names, it asks how the top center sits and then
-  how the front center sits, showing all four legal orientations in color. Each answer
-  narrows the candidates and colors that center on the puzzle in the selected orientation.
+  how the front center sits, showing each visibly distinct legal orientation in color.
+  These choices come from the puzzle's own center appearances, so Lost? also works when
+  Edit puzzle is unavailable. A center whose turns all look the same (the Twist Cube's
+  white and yellow centers) needs no orientation question. Each answer narrows the
+  candidates and colors that center on the puzzle in the selected orientation.
   Earlier saved interviews replay with their original questions.
   Then it asks, one at a time, the question whose answers split the candidates left most evenly (then the spot easiest to
   look at: top, front and right before bottom and back), each saying where to look on the
@@ -351,8 +354,13 @@ How the Lab's guide behaves, in the owner's and previous agents' terms. The solv
   250 ms if the search is still running. Elsewhere the interview takes one mistake,
   which keeps it short.
 
-The Twist Cube has no solve method, so the Solve panel and Lost? are hidden. The Pyraminx
-has a step guide (`solve-pyraminx.ts`) and Lost?. A face's color is the one its center
+The Twist Cube has the shared layer guide and Lost?. It begins with white, follows
+what can be seen on the curved stickers, and gives no step just to turn a white or
+yellow center or flip a side edge unseen. A side center is named by both of its
+colors. `test/lost.test.ts` includes the Twist Cube in the shared interviews that
+find a slip and give Back on track turns.
+
+The Pyraminx has a step guide (`solve-pyraminx.ts`) and Lost?. A face's color is the one its center
 pieces lack, so it shows on no piece until the centers are solved, and the person can't
 tell their hold by color (`holdByCenters` is false where `landmarkNoun` is "face"). Lost?
 asks only whether a vertex or a face is on top, held with a face toward you

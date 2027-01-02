@@ -6,7 +6,7 @@ import { isHomeX, isSolved } from "../src/core/analyze.ts";
 import { fitColors, visibleColors } from "../src/core/edit.ts";
 import { DIRS } from "../src/core/geometry.ts";
 import { formatAlg, parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, FACE_COLOR, XCUBE, State, applyTurn, applyTurns, invertTurns, turnName, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, FACE_COLOR, TWIST_CUBE, XCUBE, State, applyTurn, applyTurns, invertTurns, turnName, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, unreachableReason } from "../src/core/serialize.ts";
 import { METHODS, nextStep, planLessons, planSteps, readSolveAnswers, solveContext, solveSteps, type Mode, type SolveStep } from "../src/core/solve.ts";
 import { guideMotion } from "../src/core/solve-effects.ts";
@@ -456,7 +456,9 @@ test("solve: every method solves sampled positions and lessons change only the n
         if (step.stage === "cubeCenters" || step.stage === "cubeFinalCenters") {
           assert.ok(step.moved.length && step.moved.every(([from, to]) =>
             from === to && puzzle.pieces[before.occ[from]].kind === "center"));
-          assert.deepEqual(step.free, []);
+          if (puzzle === TWIST_CUBE) assert.ok(step.free.every((slot) =>
+            ["U", "D"].includes(puzzle.pieces[before.occ[slot]].name)), "only an unseen center turn may be left free");
+          else assert.deepEqual(step.free, []);
         }
       }
       assert.ok(isSolved(st), puzzle.name);

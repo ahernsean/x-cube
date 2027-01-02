@@ -174,6 +174,16 @@ position and the starting center, so planning again partway through gives the re
 the same plan. The center route table is built on demand in the worker when the Lab
 plans a solve.
 
+**Twist Cube.** The same layer method starts with white. Its white and yellow centers
+look the same however they turn, and a side edge's flip in place does not show. Stage
+goals use `orientedAppearance` so those unseen turns do not get steps of their own.
+The first white edges line up with the side centers, as on the 3x3x3; the four side
+centers use the center algorithms, with the unseen white or yellow center allowed to
+balance a lone visible quarter turn. A last-layer edge that looks flipped alone can
+be corrected using an unseen middle-edge flip. Center algorithms regrip around the
+vertical axis to reach each side, and `planLessons` gives those regrips as separate
+steps. The center route table is built for the visible goals only when needed.
+
 A layer step marks a piece as landing (a ring in the guide) where the step ends with it
 solved as a person sees it: in place and turned, with the center it is placed against
 turned into place too. In the first layer that is against the layer's own center as the
