@@ -6255,7 +6255,11 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
       return page.locator("#message").textContent();
     };
     const bad = structuredClone(saved);
-    bad.edit.colors = ("WYGBROP".split("").find((c) => !palette.includes(c)) ?? "Z") + bad.edit.colors.slice(1);
+    const wrong = "WYGBROP".split("").find((c) => !palette.includes(c)) ?? "Z";
+    if (bad.edit.placement?.colors) {
+      const color = bad.edit.placement.colors.find((entry) => Object.keys(entry).length);
+      color[Object.keys(color)[0]] = wrong;
+    } else bad.edit.colors = wrong + bad.edit.colors.slice(1);
     await paste(bad);
     check(await page.locator("#debug-text").isVisible(), `${id}: rejects another puzzle's color`);
     if (await page.locator("#info-pop").isVisible()) await page.click("#info-btn");
@@ -6263,7 +6267,7 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
     await page.click("#edit-cancel");
     await settle();
   }
-});
+}, { url: hostedUrl });
 
 labTest("info: debug info records the last taps, and those from before a reload", async ({ page, check, probe, settle }) => {
   await page.click("#info-btn");
