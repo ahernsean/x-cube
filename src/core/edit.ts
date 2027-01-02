@@ -20,7 +20,7 @@ import {
 } from "./edit-fit.ts";
 import { EDITOR_RULES } from "./edit-rules.ts";
 import { shapeDraftColors } from "./edit-shape.ts";
-import { ROTATIONS } from "./geometry.ts";
+import { NUM_ROT, ROTATIONS } from "./geometry.ts";
 import { hasColor, pieceStickerColors } from "./piece-faces.ts";
 import { PAINT_FACES, paintColor, paintExposed } from "./paint-faces.ts";
 import { COLOR_NAME, State, type Color, type PuzzleDef } from "./puzzle.ts";
@@ -221,7 +221,12 @@ export function placementChoices(draft: PlacementDraft, slot: number) {
   const ids = [...puzzle.pieces].sort((a, b) => pieceStickerColors(b).length - pieceStickerColors(a).length);
   for (const { id } of ids) {
     const group = taken.has(id) ? choices.placed : choices.available;
-    for (const ori of ALL_ROTS) if (rules.pose(puzzle, slot, id, ori)) group.push({ id, ori });
+    const seen = new Set<number>();
+    for (const ori of ALL_ROTS) {
+      if (!rules.pose(puzzle, slot, id, ori)) continue;
+      const appearance = puzzle.orientedAppearance[id * NUM_ROT + ori];
+      if (!seen.has(appearance)) group.push({ id, ori }), seen.add(appearance);
+    }
   }
   return choices;
 }
@@ -272,7 +277,29 @@ export function fitPlacements(draft: PlacementDraft): Fit {
     return { level: null, state: null, problems };
   }
   const issue = rules.reachable(position);
-  return { level: issue ? "possible" : "reachable", state: position, problems: issue ? [issue] : [] };
+  if (!issue) return { level: "reachable", state: position, problems: [] };
+  // Invisible orientations can change the turn constraints without changing the
+  // chosen pieces' appearance. Find a reachable representative of those choices.
+  const equivalent = [...matched].map((s) => {
+    const id = position.occ[s], appearance = puzzle.orientedAppearance[id * NUM_ROT + position.ori[s]];
+    return { s, oris: ALL_ROTS.filter((ori) => rules.pose(puzzle, s, id, ori) &&
+      puzzle.orientedAppearance[id * NUM_ROT + ori] === appearance) };
+  }).filter(({ oris }) => oris.length > 1);
+  const candidate = position.clone();
+  const reachablePosition = rules.reachable;
+  function find(i: number): State | null {
+    if (i === equivalent.length) return reachablePosition(candidate) ? null : candidate.clone();
+    const { s, oris } = equivalent[i];
+    for (const ori of oris) {
+      candidate.ori[s] = ori;
+      const found = find(i + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  const reachable = equivalent.length ? find(0) : null;
+  return reachable ? { level: "reachable", state: reachable, problems: [] }
+    : { level: "possible", state: position, problems: [issue] };
 }
 
 /** The colors shown by a draft, including one whose shape is unfinished. */

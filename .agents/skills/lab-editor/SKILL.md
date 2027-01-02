@@ -13,8 +13,8 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   offers a **Shape** tool, so the shape and sticker colors can be set in either order.
   Drags tumble the view, and the turn controls are set aside.
   - **Axis Cube placements.** Edit opens from the position shown, with every piece gray.
-    Follow the cuts on the puzzle in hand, tap the corresponding spot, then choose the
-    piece as it sits there. The 24 possible choices for a spot use real piece geometry,
+    Tap a piece on screen, then choose the matching piece and which way it faces.
+    The 24 possible choices for a spot use real piece geometry,
     and their thumbnails follow the view as it tumbles. A choice redraws the spot in
     color. A gray piece is only a reference, so it takes none of the choices away.
     **Show used pieces** offers pieces confirmed elsewhere in their own labeled group,
@@ -238,7 +238,10 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   problems show without a halo because the colors alone cannot identify which piece
   was changed.
 
-The Twist Cube has no editor rules, so Edit puzzle is hidden.
+The Twist Cube offers a Shape tool and sticker colors independently. Shape opens pictures
+of the distinct shapes for the tapped spot; color taps identify the actual curved sticker.
+The fit matches the selected shape and colors to pieces, and tries invisible orientations
+when checking the 3x3x3 mechanism's turn constraints.
 
 The Pyraminx is painted by color, as the 3x3x3 is: its shape never changes and each piece's
 colors are its own, so the colors say which piece is in each spot and how it is turned. Its

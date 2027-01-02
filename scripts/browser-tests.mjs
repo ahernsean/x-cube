@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
 import { EDITOR_RULES, placementChoices, placementDraft } from "../src/core/edit.ts";
 import { parseAlg, turnsLike } from "../src/core/notation.ts";
-import { AXIS_CUBE, COLORS, COLOR_NAME, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, COLORS, COLOR_NAME, PYRAMINX, PUZZLES, TWIST_CUBE, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 import { matVec, ROTATIONS } from "../src/core/geometry.ts";
 
@@ -78,7 +78,9 @@ const proxyServer = process.env.HTTPS_PROXY || process.env.https_proxy;
 const proxy = proxyServer ? { server: proxyServer, bypass: process.env.NO_PROXY || process.env.no_proxy } : undefined;
 let browser;
 before(async () => {
-  browser = await playwright[engine].launch({ args: launchArgs, proxy });
+  browser = await playwright[engine].launch({ args: launchArgs, proxy,
+    ...(engine === "chromium" && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+  });
   console.log(`${engine} ${browser.version()}`);
 });
 
@@ -2610,7 +2612,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
-    twist: { palette: "W Y G B R O", edit: false, solve: false, flat: true, outer: false, shape: false },
+    twist: { palette: "W Y G B R O", edit: true, solve: false, flat: true, outer: false, shape: true },
     pyraminx: { palette: "Y G R B", edit: true, solve: true, flat: true, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
@@ -5502,7 +5504,7 @@ labTest("shading: the flat view's bands come from nearer neighbors, and live sha
 // ---- Piece placement editing.
 
 labTest("edit: a visible placement can be selected and matched", async ({ page, check, probe, settle, gesture }) => {
-  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements")) {
+  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements" && !EDITOR_RULES.get(p)?.shapeColors)) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await settle();
     await page.click("#edit-start");
@@ -5525,7 +5527,7 @@ labTest("edit: a visible placement can be selected and matched", async ({ page, 
     await page.click("#edit-cancel");
     await settle();
   }
-});
+}, { url: hostedUrl });
 
 labTest("edit: the Pyraminx is edited by painting its colors, and Show brings the problem into view", async ({ page, check, probe, settle }) => {
   await page.selectOption("#puzzle-picker", "pyraminx"); await settle();
@@ -5579,7 +5581,7 @@ labTest("edit: on the Pyraminx the arrow to a hidden piece runs close around the
 });
 
 labTest("edit: duplicate placements draw with shading", async ({ page, check, probe, settle }) => {
-  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements")) {
+  for (const puzzle of PUZZLES.filter(p => EDITOR_RULES.get(p)?.tool === "placements" && !EDITOR_RULES.get(p)?.shapeColors)) {
     await page.selectOption("#puzzle-picker", puzzle.id);
     await settle();
     const draft = placementDraft(State.solved(puzzle));
@@ -5600,6 +5602,55 @@ labTest("edit: duplicate placements draw with shading", async ({ page, check, pr
     await settle();
   }
 }, { url: hostedUrl });
+
+labTest("edit: Twist Cube sets shape and colors separately", async ({ page, check, probe, settle, gesture }) => {
+  await page.selectOption("#puzzle-picker", "twist");
+  check(await page.locator("#edit-start").isVisible(), "Edit puzzle is offered for the Twist Cube");
+  await page.click("#edit-start");
+  await settle();
+  check(await page.locator("#edit-palette").isVisible(), "shape and colors are offered together");
+  const done = page.locator("#edit-done");
+  check(await done.isEnabled(), "the starting position is valid");
+  const point = await probe("placementSpot", "U");
+  assert.ok(point, "the white center is visible");
+  await gesture([["pointerdown", point.x, point.y], ["pointerup", point.x, point.y]]);
+  check(await page.locator(".placement-card").count() === 3, "the center offers three distinct shapes");
+  await page.locator('.placement-card[aria-pressed="true"]').click();
+  check(await done.isEnabled(), "choosing the same shape keeps the colors");
+  await gesture([["pointerdown", point.x, point.y], ["pointerup", point.x, point.y]]);
+  await page.locator('.placement-card[aria-pressed="false"]').first().click();
+  check(await done.isDisabled(), "a changed shape waits for its colors to be checked");
+  const changedShape = JSON.parse(await probe("debugInfo"));
+  await page.click("#edit-cancel");
+  await probe("restoreDebug", JSON.stringify(changedShape)); await settle();
+  check(await done.isDisabled() && JSON.stringify(JSON.parse(await probe("debugInfo")).edit.placement.shapes) === JSON.stringify(changedShape.edit.placement.shapes),
+    "an unfinished shape edit is restored");
+  await page.click("#edit-cancel");
+  await page.click("#edit-start"); await settle();
+  await page.click('[data-paint="W"]');
+  const info = JSON.parse(await probe("debugInfo"));
+  const slot = TWIST_CUBE.slotAt([0, 1, 0]);
+  const piece = TWIST_CUBE.pieces[info.edit.placement.shapes[slot][0]];
+  const sticker = await probe("sticker", "U", piece.faces.find((face) => face.sticker).sticker.index);
+  assert.ok(sticker, "the white sticker is visible");
+  await gesture([["pointerdown", sticker.x, sticker.y], ["pointerup", sticker.x, sticker.y]]);
+  check(await done.isDisabled() && /no color/.test(await page.locator("#edit-status").innerText()), "a sticker can be cleared independently");
+  const saved = JSON.parse(await probe("debugInfo"));
+  await page.click("#edit-cancel");
+  await probe("restoreDebug", JSON.stringify(saved)); await settle();
+  check(await done.isDisabled() && /no color/.test(await page.locator("#edit-status").innerText()), "an unfinished color edit is restored");
+  await gesture([["pointerdown", sticker.x, sticker.y], ["pointerup", sticker.x, sticker.y]]);
+  check(await done.isEnabled(), "coloring it again restores a valid position");
+  await done.click();
+  check((await probe("state")).startsWith("T2:") && await page.locator("#base-label").innerText() === "Edited",
+    "Done sets the edited Twist Cube position");
+  const legacy = { lab: "x-cube debug 1", base: "T2:NKID DJIB PENZ YRJU IMTM WLXS", turns: "", cursor: 0,
+    view: [0.27243, -0.32075, -0.09688, 0.90195], zoom: 1,
+    edit: { shape: "T2:NKID DJIB PENZ YRJU IMTM WLXS", placement: { choices: [] }, spot: 15, selected: "", hidden: null } };
+  await probe("restoreDebug", JSON.stringify(legacy)); await settle();
+  check(await page.locator(".placement-card").count() === 3 && await page.locator("#edit-palette").isVisible(),
+    "the supplied debug info opens the shape picker and colors");
+}, { puzzle: "twist", url: hostedUrl });
 
 labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and restores an A1 draft", async ({ page, check, probe, settle, gesture }) => {
   const puzzle = AXIS_CUBE;
@@ -6204,7 +6255,11 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
       return page.locator("#message").textContent();
     };
     const bad = structuredClone(saved);
-    bad.edit.colors = ("WYGBROP".split("").find((c) => !palette.includes(c)) ?? "Z") + bad.edit.colors.slice(1);
+    const wrong = "WYGBROP".split("").find((c) => !palette.includes(c)) ?? "Z";
+    if (bad.edit.placement?.colors) {
+      const color = bad.edit.placement.colors.find((entry) => Object.keys(entry).length);
+      color[Object.keys(color)[0]] = wrong;
+    } else bad.edit.colors = wrong + bad.edit.colors.slice(1);
     await paste(bad);
     check(await page.locator("#debug-text").isVisible(), `${id}: rejects another puzzle's color`);
     if (await page.locator("#info-pop").isVisible()) await page.click("#info-btn");
@@ -6212,7 +6267,7 @@ labTest("info: debug edits use each puzzle's colors", async ({ page, check, prob
     await page.click("#edit-cancel");
     await settle();
   }
-});
+}, { url: hostedUrl });
 
 labTest("info: debug info records the last taps, and those from before a reload", async ({ page, check, probe, settle }) => {
   await page.click("#info-btn");

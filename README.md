@@ -23,7 +23,7 @@ that turn with that piece.
 | X-Cube | Yes | Yes | Colors, and the Shape tool | Yes | Yes | `X2:` and 44 letters |
 | 3x3x3 | Yes | Yes | Colors | Yes | Yes | `C2:` and 24 letters |
 | Axis Cube | Yes | Yes | Placing pieces | No | Yes | `A2:` and 24 letters |
-| Twist Cube | Not yet | Not yet | Not yet | Yes | No | `T2:` and 24 letters |
+| Twist Cube | Not yet | Not yet | Colors and shapes | Yes | No | `T2:` and 24 letters |
 | Pyraminx | Yes | Yes | Colors | Yes | Yes | `P2:` and 13 letters |
 
 - **Step guide:** **Start solving** in the **Solve** panel shows the solve as steps a person
@@ -33,7 +33,8 @@ that turn with that piece.
 - **Lost?** is for a puzzle in your hand that doesn't match the screen. It asks where a few
   pieces are, finds the position, and gives steps back on track.
 - **Edit puzzle** sets a position by hand: coloring stickers on the X-Cube, 3x3x3 and Pyraminx, or
-  choosing each piece and which way it faces on the Axis Cube. It says what is
+  choosing each piece and which way it faces on the Axis Cube, or choosing shapes and
+  coloring stickers on the Twist Cube. It says what is
   wrong with a position that can't be reached, and how to fix it. Debug info can save and
   restore an unfinished or invalid edit.
 - **State codes** copy a position from one place to another. A typo is refused rather than
@@ -125,6 +126,12 @@ shows two colors, which meet along its diagonal when the puzzle is solved. A sti
 darker as it slopes away from you, and pieces farther back are grayer; the **Shading**
 switch turns both off. It draws no glow.
 
+**Edit puzzle** lets you set shapes and sticker colors separately. Pick **Shape**, tap a
+piece, then choose the picture matching its shape. Pick a color and tap stickers to set
+their colors. The editor checks the position and enables **Done** when turns can reach it.
+The white and yellow centers and the side edges have ways of turning that look the same;
+the editor finds a reachable position without asking you to distinguish them.
+
 ## Pyraminx
 
 The **Pyraminx** is a four-sided pyramid. Hold it with a vertex up, a face flat on the
@@ -134,8 +141,8 @@ vertices, and B is the back vertex. `U L R B` turn the two layers at a vertex; l
 `u l r b` turn only the tip. Each turn is 120° clockwise looking at its vertex; a prime
 reverses it (WCA Regulations 12e2 and 12e3). Colors are placeholders pending a check
 against the physical puzzle. `Uv Lv Rv Bv` rotate the whole puzzle like the named
-vertex; they are not WCA notation. A swipe on the opposite side of a cut records a
-vertex turn and a rotation together. Undo takes back both, and the forward-one button
+vertex; they are not WCA notation. A swipe that turns the layers opposite a vertex records
+a vertex turn and a rotation together. Undo takes back both, and the forward-one button
 can redo them as one operation.
 
 The flat view unfolds the puzzle: the green face is in the middle, with the blue,

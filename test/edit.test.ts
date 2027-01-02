@@ -1,4 +1,5 @@
 import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../src/core/edit-shape.ts";
+import { fitShapedColors, setShape, shapeChoices, shapeKey, shapedDraft } from "../src/core/edit-shaped-colors.ts";
 // The editor (src/core/edit.ts): fitting painted sticker colors to real pieces, and
 // editing the shape.
 import assert from "node:assert/strict";
@@ -6,7 +7,7 @@ import { test } from "node:test";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
 import { NUM_ROT, ROT_INV } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, FACE_COLOR, PUZZLES, XCUBE, State, applyTurn, applyTurns, type Color, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, FACE_COLOR, PUZZLES, TWIST_CUBE, XCUBE, State, applyTurn, applyTurns, type Color, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, unreachableReason } from "../src/core/serialize.ts";
 
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
@@ -16,6 +17,106 @@ const after = (alg: string) => {
   return st;
 };
 const at = (x: number, y: number, z: number) => XCUBE.slotAt([x, y, z]);
+
+test("edit: Twist Cube fits shapes and sticker colors separately", () => {
+  for (const alg of ["", "R U F' L2 D", "F2 R U2 B' M E"]) {
+    const st = State.solved(TWIST_CUBE);
+    assert.ok(applyTurns(st, parseAlg(alg, TWIST_CUBE)).ok);
+    const draft = shapedDraft(st), fit = fitShapedColors(draft);
+    assert.equal(fit.level, "reachable", alg);
+    assert.equal(fit.state!.appearanceKey(), st.appearanceKey());
+    for (const s of [TWIST_CUBE.slotAt([0, 1, 0]), TWIST_CUBE.slotAt([1, 0, 1]), TWIST_CUBE.slotAt([1, 1, 1])]) {
+      const choices = shapeChoices(draft, s);
+      assert.equal(choices.length, 3);
+      assert.equal(new Set(choices.map(({ id, ori }) => shapeKey(TWIST_CUBE, id, ori))).size, 3);
+    }
+    const s = TWIST_CUBE.slotAt([0, 1, 0]), old = structuredClone(draft.colors[s]);
+    const other = shapeChoices(draft, s).find(({ id, ori }) => shapeKey(TWIST_CUBE, id, ori) !== shapeKey(TWIST_CUBE, st.occ[s], st.ori[s]))!;
+    assert.ok(setShape(draft, s, other));
+    assert.notEqual(fitShapedColors(draft).level, "reachable");
+    assert.ok(setShape(draft, s, { id: st.occ[s], ori: st.ori[s] }));
+    draft.colors[s] = old;
+    assert.equal(fitShapedColors(draft).level, "reachable");
+    const key = Object.keys(draft.colors[s])[0];
+    draft.colors[s][key] = undefined;
+    assert.notEqual(fitShapedColors(draft).level, "reachable");
+  }
+});
+
+test("edit: Twist Cube accepts invisible rotations but rejects a visibly twisted corner", () => {
+  const solved = State.solved(TWIST_CUBE), center = TWIST_CUBE.slotAt([0, 1, 0]);
+  const rules = EDITOR_RULES.get(TWIST_CUBE)!;
+  assert.equal(rules.tool, "placements");
+  if (rules.tool !== "placements") throw new Error("Expected placement rules");
+  const invisible = solved.clone();
+  const hiddenTurn = Array.from({ length: NUM_ROT }, (_, i) => i).find((ori) => ori !== 0 &&
+    TWIST_CUBE.orientedAppearance[invisible.occ[center] * NUM_ROT + ori] === TWIST_CUBE.orientedAppearance[invisible.occ[center] * NUM_ROT] &&
+    rules.pose(TWIST_CUBE, center, invisible.occ[center], ori) && !!rules.reachable(Object.assign(solved.clone(), { ori: Uint8Array.from(solved.ori, (v, i) => i === center ? ori : v) })));
+  assert.notEqual(hiddenTurn, undefined);
+  invisible.ori[center] = hiddenTurn!;
+  const fit = fitShapedColors(shapedDraft(invisible));
+  assert.equal(fit.level, "reachable");
+  assert.equal(fit.state!.appearanceKey(), invisible.appearanceKey());
+  const corner = TWIST_CUBE.slotAt([1, 1, 1]);
+  const turned = solved.clone();
+  turned.ori[corner] = Array.from({ length: NUM_ROT }, (_, i) => i).find((ori) => ori !== 0 && rules.pose(TWIST_CUBE, corner, turned.occ[corner], ori))!;
+  const bad = fitShapedColors(shapedDraft(turned));
+  assert.notEqual(bad.level, "reachable");
+  assert.ok(bad.problems.length);
+});
+
+test("edit: Twist Cube can enter a scrambled position by setting shapes and colors", () => {
+  const target = State.solved(TWIST_CUBE);
+  assert.ok(applyTurns(target, parseAlg("R U F' L2 D B R'", TWIST_CUBE)).ok);
+  const draft = shapedDraft(State.solved(TWIST_CUBE));
+  const wanted = shapedDraft(target);
+  for (const s of TWIST_CUBE.slotPos.keys()) {
+    const id = target.occ[s], ori = target.ori[s], key = shapeKey(TWIST_CUBE, id, ori);
+    const choice = shapeChoices(draft, s).find((c) => shapeKey(TWIST_CUBE, c.id, c.ori) === key);
+    assert.ok(choice);
+    assert.ok(setShape(draft, s, choice));
+    draft.colors[s] = { ...wanted.colors[s] };
+  }
+  const fit = fitShapedColors(draft);
+  assert.equal(fit.level, "reachable");
+  assert.equal(fit.state!.appearanceKey(), target.appearanceKey());
+});
+
+test("edit: Twist Cube offers each visible placement once and fits a reachable position", () => {
+  const target = State.solved(TWIST_CUBE);
+  assert.ok(applyTurns(target, parseAlg("R U F' L2 D", TWIST_CUBE)).ok);
+  const draft = placementDraft(State.solved(TWIST_CUBE));
+  assert.equal(EDITOR_RULES.get(TWIST_CUBE)?.tool, "placements");
+  assert.equal(fitPlacements(draft).level, null);
+  for (let s = 0; s < TWIST_CUBE.numSlots; s++) {
+    const options = placementChoices(draft, s).available;
+    const id = target.occ[s], look = TWIST_CUBE.orientedAppearance[id * NUM_ROT + target.ori[s]];
+    const matches = options.filter((p) => p.id === id && TWIST_CUBE.orientedAppearance[id * NUM_ROT + p.ori] === look);
+    assert.equal(matches.length, 1);
+    assert.ok(setPlacement(draft, s, matches[0]));
+  }
+  assert.equal(fitPlacements(draft).level, "reachable");
+  assert.equal(fitPlacements(draft).state!.appearanceKey(), target.appearanceKey());
+  const center = TWIST_CUBE.slotAt([0, 1, 0]);
+  const solved = State.solved(TWIST_CUBE), scratch = placementDraft(solved);
+  const options = placementChoices(scratch, center).available;
+  for (const name of ["U", "D"]) {
+    const piece = TWIST_CUBE.pieces.find((p) => p.name === name)!;
+    assert.equal(options.filter((p) => p.id === piece.id).length, 1, name);
+  }
+  const edge = TWIST_CUBE.slotAt([1, 0, 1]);
+  const edgeOptions = placementChoices(scratch, edge).available;
+  for (const name of ["FL", "FR", "BL", "BR"]) {
+    const piece = TWIST_CUBE.pieces.find((p) => p.name === name)!;
+    assert.equal(edgeOptions.filter((p) => p.id === piece.id).length, 1, name);
+  }
+  const other = TWIST_CUBE.slotAt([0, -1, 0]);
+  const duplicate = placementChoices(draft, center).placed.find(({ id }) => id === target.occ[other]);
+  assert.ok(duplicate);
+  assert.ok(setPlacement(draft, center, duplicate));
+  assert.equal(fitPlacements(draft).level, null);
+  assert.match(fitPlacements(draft).problems[0].text, /Two spots show/);
+});
 
 test("edit: center placement checks only slot symmetries", () => {
   const puzzle = { ...AXIS_CUBE, symmetries: [0] };
