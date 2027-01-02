@@ -20,6 +20,8 @@ export interface EditPoses {
 
 export interface PlacementRules extends EditPoses {
   tool: "placements";
+  /** Set each spot's shape and its sticker colors independently. */
+  shapeColors?: boolean;
   singleStickerShapes?: Readonly<Partial<Record<number, string>>>;
   reachable: (state: State) => Problem | null;
 }

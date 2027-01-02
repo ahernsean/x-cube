@@ -8,6 +8,7 @@ import { TWIST_CUBE } from "./puzzle.ts";
 
 export const twistRules: PlacementRules = {
   tool: "placements",
+  shapeColors: true,
   kindNames: CUBE_KINDS,
   pose: turnedPose,
   reachable: (st) => twistReach(st),

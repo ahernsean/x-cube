@@ -1,4 +1,5 @@
 import { draftProblems, draftSpots, draftTap, repaint, stickerChoice } from "../core/edit-shape.ts";
+import { fitShapedColors, setShape, shapeChoices as solidShapeChoices, shapeKey, shapedDraft, shapedFaceKey, type ShapedDraft } from "../core/edit-shaped-colors.ts";
 // X-Cube Lab: browser viewer. Uses the same engine as the CLI.
 // three.js r128 is loaded as a global from cdnjs by the page.
 
@@ -2871,6 +2872,7 @@ interface CubeHit {
   normal: Vec3; // surface normal in the puzzle frame
   faceDir: number; // nearest grid direction, for sticker editing
   cell: Vec3; // the touched piece's grid position, puzzle frame
+  sticker: number | null;
 }
 
 function pickCube(el: HTMLElement, clientX: number, clientY: number): CubeHit | null {
@@ -2901,6 +2903,7 @@ function pickCube(el: HTMLElement, clientX: number, clientY: number): CubeHit | 
       normal: [n.x, n.y, n.z],
       faceDir: P.gridFaces ? dirIndex(face) : paintDirIndex(P, [n.x, n.y, n.z]),
       cell: [Math.round(o.position.x), Math.round(o.position.y), Math.round(o.position.z)],
+      sticker: probeSurfaces[(probeInfo.get(h.object) ?? 0) - 1]?.face?.sticker?.index ?? null,
     };
   }
   return null;
@@ -3321,7 +3324,15 @@ function bindOrbit(el: HTMLElement) {
       } else if (isTap && edit && hitsHaloArrow(el, e.clientX, e.clientY)) showHiddenHalos();
       else if (isTap && edit) {
         const h = pickCube(el, e.clientX, e.clientY);
-        if (edit.placement) {
+        if (edit.placement?.shaped && h && edit.paint !== "shape") {
+          const draft = edit.placement.shaped, slot = P.slotAt(h.cell);
+          const face = P.pieces[draft.position.occ[slot]].faces.find((f) => f.sticker?.index === h.sticker);
+          if (face) {
+            const key = shapedFaceKey(face, draft.position.ori[slot]);
+            draft.colors[slot][key] = draft.colors[slot][key] === edit.paint ? undefined : edit.paint;
+            refitEdit(); renderEdit();
+          }
+        } else if (edit.placement) {
           if (h) selectPlacementSlot(P.slotAt(h.cell));
         } else if (edit.paint === "shape") tapShape(el, e.clientX, e.clientY, h);
         else if (!shapeFirst(el, e.clientX, e.clientY, h) && h) paintSticker(P.slotAt(h.cell), h.faceDir);
@@ -5220,6 +5231,10 @@ function setupCollapsibles() {
  */
 function infoHelp(): string[] {
   if (edit) {
+    if (edit.placement?.shaped) return [
+      "<strong>Editing the puzzle.</strong> Pick Shape and tap a piece to choose its shape from pictures. Pick a color and tap a sticker to color it. Drag anywhere to tumble the view.",
+      'The message says whether the shape and colors make a valid puzzle. Pieces to check are marked in purple. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
+    ];
     if (edit.placement) return [
       "<strong>Editing the puzzle.</strong> Tap a piece on screen to choose the matching piece and which way it faces. Gray pieces still need matching. Drag anywhere to tumble the view.",
       "Center, edge, and corner tell you where a piece sits in the puzzle.",
@@ -5323,7 +5338,10 @@ function debugInfo(): string {
       })(),
       edit: edit?.placement ? {
         shape: encodeState(edit.shape),
-        placement: edit.fit.state ? { position: encodeState(edit.fit.state) } : {
+        placement: edit.placement.shaped ? {
+          shapes: P.slotPos.map((_, s) => [edit!.placement!.position.occ[s], edit!.placement!.position.ori[s]]),
+          colors: edit.placement.shaped.colors, tool: edit.paint,
+        } : edit.fit.state ? { position: encodeState(edit.fit.state) } : {
           choices: [...edit.placement.matched].map((s) => [s, edit!.shown.occ[s], edit!.shown.ori[s]]),
         },
         spot: edit.placement.selected,
@@ -5778,7 +5796,10 @@ function restoreEdit(de: any, open = true) {
   e.shown = e.shape.clone();
   if (e.placement) {
     const restored = readPlacementEdit(e.shape, de);
-    if (restored) e.placement = { ...restored, glow: e.placement.glow };
+    if (restored) {
+      e.placement = { ...restored, glow: e.placement.glow };
+      if (restored.shaped) e.paint = de.placement.tool ?? "shape";
+    }
   } else {
     e.removed = new Set(de.removed.map(slotByName));
     e.added = new Set(de.added.map(slotByName));
@@ -5799,6 +5820,21 @@ function readPlacementEdit(shape: State, saved: any): PlacementEdit | null {
   const draft = placementDraft(shape);
   const spot = saved.spot ?? null;
   if (spot !== null && (!Number.isInteger(spot) || !shape.puzzle.slotPos[spot])) return null;
+  const rules = EDITOR_RULES.get(shape.puzzle);
+  if (rules?.tool === "placements" && rules.shapeColors && Array.isArray(entry.shapes)) {
+    if (entry.shapes.length !== shape.puzzle.numSlots || !Array.isArray(entry.colors) || entry.colors.length !== shape.puzzle.numSlots ||
+        !(entry.tool === "shape" || shape.puzzle.colors.includes(entry.tool))) return null;
+    const shaped = shapedDraft(shape);
+    for (let s = 0; s < shape.puzzle.numSlots; s++) {
+      const row = entry.shapes[s], colors = entry.colors[s];
+      if (!Array.isArray(row) || row.length !== 2 || !row.every(Number.isInteger) ||
+          !setShape(shaped, s, { id: row[0], ori: row[1] }) || !colors || typeof colors !== "object") return null;
+      const keys = Object.keys(shaped.colors[s]);
+      if (Object.keys(colors).some((k) => !keys.includes(k) || (colors[k] != null && !shape.puzzle.colors.includes(colors[k])))) return null;
+      shaped.colors[s] = Object.fromEntries(keys.map((k) => [k, colors[k] ?? undefined]));
+    }
+    return { position: shaped.position, matched: new Set(shape.puzzle.slotPos.keys()), selected: spot, showPlaced: false, glow: false, shaped };
+  }
   if (typeof entry.position === "string") {
     const position = decodeState(entry.position);
     if (position.puzzle !== shape.puzzle) return null;
@@ -5811,6 +5847,10 @@ function readPlacementEdit(shape: State, saved: any): PlacementEdit | null {
       if (draft.matched.has(slot) || !setPlacement(draft, slot, { id, ori })) return null;
     }
   } else return null;
+  if (rules?.tool === "placements" && rules.shapeColors) {
+    const shaped = shapedDraft(draft.position);
+    return { position: shaped.position, matched: new Set(shape.puzzle.slotPos.keys()), selected: spot, showPlaced: false, glow: false, shaped };
+  }
   return { ...draft, selected: spot, showPlaced: false, glow: false };
 }
 
@@ -6108,6 +6148,7 @@ function updatePuzzleControls() {
     const pick = () => {
       if (!edit || edit.paint === color) return;
       edit.paint = color;
+      if (edit.placement?.shaped) edit.placement.selected = null;
       renderEdit();
     };
     onPress(button, pick);
@@ -6127,9 +6168,11 @@ function updatePuzzleControls() {
   ($("puzzle-picker") as HTMLSelectElement).value = P.id;
   $("scene").setAttribute("aria-label", `3D view of the ${P.name}`);
   $("outer-grid").hidden = !outer;
-  $("shape-tool").hidden = !P.editableShape;
+  const editor = EDITOR_RULES.get(P);
+  $("shape-tool").hidden = !P.editableShape && !(editor?.tool === "placements" && editor.shapeColors);
+  $("shape-tool").title = editor?.tool === "placements" && editor.shapeColors ? "Choose each piece's shape" : "Add or remove extension pieces to match the puzzle's shape";
   $("edit-start").title = EDITOR_RULES.get(P)?.tool === "placements"
-    ? "Match the pieces on your puzzle"
+    ? editor?.tool === "placements" && editor.shapeColors ? "Set the shape and sticker colors to match the real puzzle" : "Match the pieces on your puzzle"
     : P.editableShape ? "Set the shape and sticker colors to match the real puzzle" : "Set the sticker colors to match the real puzzle";
   buildSolveQuestions();
   fillNotationHelp();
@@ -6220,7 +6263,8 @@ function bindUI() {
     const card = (e.target as HTMLElement).closest<HTMLButtonElement>(".placement-card");
     const draft = edit?.placement;
     if (!card || !draft || draft.selected === null) return;
-    if (setPlacement(draft, draft.selected, { id: Number(card.dataset.piece), ori: Number(card.dataset.orientation) })) {
+    const choice = { id: Number(card.dataset.piece), ori: Number(card.dataset.orientation) };
+    if (draft.shaped ? setShape(draft.shaped, draft.selected, choice) : setPlacement(draft, draft.selected, choice)) {
       draft.selected = null;
       refitEdit();
       renderEdit();
@@ -6564,6 +6608,7 @@ interface PlacementEdit extends PlacementDraft {
   selected: number | null;
   showPlaced: boolean;
   glow: boolean;
+  shaped?: ShapedDraft;
 }
 
 interface Edit {
@@ -6598,10 +6643,11 @@ let thumbnailView = "";
 function renderPlacementPicker() {
   const draft = edit?.placement;
   const slot = draft?.selected ?? null;
-  $("placement-next").hidden = !draft || draft.matched.size === P.numSlots || slot !== null;
+  $("placement-next").hidden = !draft || !!draft.shaped || draft.matched.size === P.numSlots || slot !== null;
   $("placement-picker").hidden = slot === null;
   if (!draft || slot === null) return;
-  const { available, placed } = placementChoices(draft, slot);
+  const { available, placed } = draft.shaped ? { available: solidShapeChoices(draft.shaped, slot), placed: [] } : placementChoices(draft, slot);
+  $("placement-picker").querySelector("strong")!.textContent = draft.shaped ? "Choose the shape here" : "Choose the piece here";
   setText($("placement-count"), `${available.length} ${available.length === 1 ? "way" : "ways"} it can sit here`);
   $("placement-used").hidden = !placed.length;
   setText($("placement-used"), draft.showPlaced ? "Hide used pieces" : "Show used pieces");
@@ -6614,10 +6660,11 @@ function renderPlacementPicker() {
       const orientation = (counts.get(id) ?? 0) + 1;
       counts.set(id, orientation);
       const name = placementName(P, id);
-      const active = draft.matched.has(slot) && draft.position.occ[slot] === id && draft.position.ori[slot] === ori;
-      const dots = pieceStickerColors(P.pieces[id]).map((color) => `<i style="--sticker:#${STICKER[color].toString(16).padStart(6, "0")}"></i>`).join("");
+      const active = draft.shaped ? shapeKey(P, draft.position.occ[slot], draft.position.ori[slot]) === shapeKey(P, id, ori)
+        : draft.matched.has(slot) && draft.position.occ[slot] === id && draft.position.ori[slot] === ori;
+      const dots = draft.shaped ? "" : pieceStickerColors(P.pieces[id]).map((color) => `<i style="--sticker:#${STICKER[color].toString(16).padStart(6, "0")}"></i>`).join("");
       return `<button class="placement-card${used ? " used" : ""}" type="button" data-piece="${id}" data-orientation="${ori}"
-        aria-label="${name}, orientation ${orientation}${used ? ", already placed" : ""}" aria-pressed="${active}">
+        aria-label="${draft.shaped ? `Shape ${choices.indexOf(choices.find((c) => c.id === id && c.ori === ori)!) + 1}` : `${name}, orientation ${orientation}${used ? ", already placed" : ""}`}" aria-pressed="${active}">
         <canvas width="160" height="120" aria-hidden="true"></canvas><span class="placement-dots" aria-hidden="true">${dots}</span></button>`;
     }).join("");
     const heading = draft.showPlaced ? `<div class="placement-heading" aria-hidden="true">${label}</div>` : "";
@@ -6644,7 +6691,7 @@ function drawPieceCards() {
   for (const card of picker.querySelectorAll<HTMLButtonElement>(".placement-card")) {
     const piece = P.pieces[Number(card.dataset.piece)];
     const faces = piece.faces;
-    const gray = shapeQuestion && !(P.landmarkColors === "two-color" && piece.kind === "center");
+    const gray = !!edit?.placement?.shaped || (shapeQuestion && !(P.landmarkColors === "two-color" && piece.kind === "center"));
     const ori = ROTATIONS[Number(card.dataset.orientation)];
     const rotate = (p: Vec3) => new THREE.Vector3(...matVec(ori, p)).applyQuaternion(axis);
     const image = card.querySelector("canvas")!;
@@ -6764,7 +6811,17 @@ function drawPlacements(draft: PlacementEdit) {
     placeMesh(root, s, ori);
     for (const child of root.children) {
       const code = probeInfo.get(child);
-      const sticker = code ? probeSurfaces[code - 1]?.face?.sticker : null;
+      const face = code ? probeSurfaces[code - 1]?.face : null;
+      const sticker = face?.sticker;
+      if (draft.shaped && sticker && face) {
+        const color = draft.shaped.colors[s][shapedFaceKey(face, ori)];
+        child.userData.ownMaterial ??= child.material;
+        const gray = color ? null : grayMaterial!(sticker.color, 2);
+        child.material = child.layers.isEnabled(NET_LAYER) ? (color ? paintMaterial!.tile(color) : gray!.tile)
+          : (color ? paintMaterial!.sticker(color) : gray!.sticker);
+        edit!.painted.push(child);
+        continue;
+      }
       if (!sticker || matched) continue;
       child.userData.ownMaterial ??= child.material;
       const gray = grayMaterial!(sticker.color, 2);
@@ -6936,9 +6993,12 @@ function startEdit() {
   const placement = EDITOR_RULES.get(P)?.tool === "placements"
     ? { ...placementDraft(st), selected: null, showPlaced: false, glow: false }
     : undefined;
+  const rules = EDITOR_RULES.get(P);
+  const shaped = placement && rules?.tool === "placements" && rules.shapeColors ? shapedDraft(st) : undefined;
+  if (placement && shaped) Object.assign(placement, { shaped, position: shaped.position, matched: new Set(P.slotPos.keys()) });
   const view = placement ? [] : visibleColors(st);
   const colors = view.map((c) => (c && c !== UNPAINTED ? c : undefined));
-  edit = { placement, shape: st, colors, view, fit: placement ? fitPlacements(placement) : fitColors(st, view), shown: st.clone(), paint: P.colors[0], removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
+  edit = { placement, shape: st, colors, view, fit: shaped ? fitShapedColors(shaped) : placement ? fitPlacements(placement) : fitColors(st, view), shown: st.clone(), paint: shaped ? "shape" : P.colors[0], removed: new Set(), added: new Set(), faces: new Map(), painted: [], highlight: null, marks: [], hidden: null, selected: "" };
   if (placement) applyGlowSettings();
   else if (solidSpots()) placedFaces = placedFacesIn(edit.shown);
   document.body.classList.add("editing");
@@ -6973,7 +7033,7 @@ function paintSticker(slot: number, dir: number) {
 function refitEdit() {
   if (!edit) return;
   if (edit.placement) {
-    edit.fit = fitPlacements(edit.placement);
+    edit.fit = edit.placement.shaped ? fitShapedColors(edit.placement.shaped) : fitPlacements(edit.placement);
     edit.shown = edit.placement.position;
     return;
   }
@@ -10982,7 +11042,7 @@ function renderEdit() {
   if (!edit) $("halo-hide").hidden = true;
   if (!edit) return;
   if (edit.placement) renderHold(app.current);
-  $("edit-palette").hidden = !!edit.placement;
+  $("edit-palette").hidden = !!edit.placement && !edit.placement.shaped;
   renderPlacementPicker();
   updateHighlight();
   drawEdit();
@@ -10991,7 +11051,9 @@ function renderEdit() {
   const { level, problems } = edit.fit;
   const { i } = shownProblem();
   $("edit-hint").textContent =
-    edit.placement
+    edit.placement?.shaped
+      ? edit.paint === "shape" ? "Tap a piece, then choose its shape." : "Pick a color, then tap stickers to color them; tap one again to clear it."
+      : edit.placement
       ? edit.placement.selected === null && edit.placement.matched.size < P.numSlots
         ? "Tap a piece on screen to choose the matching piece and which way it faces. Gray pieces still need matching."
         : ""

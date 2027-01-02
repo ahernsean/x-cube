@@ -238,10 +238,10 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   problems show without a halo because the colors alone cannot identify which piece
   was changed.
 
-The Twist Cube uses piece placements, as the Axis Cube does. Its curved stickers can
-cross grid face directions, so each spot is set by choosing the whole piece and its
-orientation. The shared placement editor checks duplicate and missing pieces and the
-3x3x3 mechanism's turn constraints before Done.
+The Twist Cube offers a Shape tool and sticker colors independently. Shape opens pictures
+of the distinct shapes for the tapped spot; color taps identify the actual curved sticker.
+The fit matches the selected shape and colors to pieces, and tries invisible orientations
+when checking the 3x3x3 mechanism's turn constraints.
 
 The Pyraminx is painted by color, as the 3x3x3 is: its shape never changes and each piece's
 colors are its own, so the colors say which piece is in each spot and how it is turned. Its
