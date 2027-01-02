@@ -17,6 +17,7 @@ editor's coloring "painting".
 
 The sides of the puzzle are **left, right, up, down, front** and **back**, as the
 puzzle is held now. The Hold line says which center is up, in front and on the right.
+Describe the seams between pieces as **seams**, not "cuts".
 Since the puzzle may be held either way up, a stage of a solve is named by color
 ("Yellow core edges"), not by place.
 

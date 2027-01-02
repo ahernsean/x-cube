@@ -13,8 +13,8 @@ How the Lab's editor behaves, in the owner's and previous agents' terms.
   offers a **Shape** tool, so the shape and sticker colors can be set in either order.
   Drags tumble the view, and the turn controls are set aside.
   - **Axis Cube placements.** Edit opens from the position shown, with every piece gray.
-    Follow the cuts on the puzzle in hand, tap the corresponding spot, then choose the
-    piece as it sits there. The 24 possible choices for a spot use real piece geometry,
+    Tap a piece on screen, then choose the matching piece and which way it faces.
+    The 24 possible choices for a spot use real piece geometry,
     and their thumbnails follow the view as it tumbles. A choice redraws the spot in
     color. A gray piece is only a reference, so it takes none of the choices away.
     **Show used pieces** offers pieces confirmed elsewhere in their own labeled group,

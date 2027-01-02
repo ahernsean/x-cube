@@ -138,8 +138,8 @@ vertices, and B is the back vertex. `U L R B` turn the two layers at a vertex; l
 `u l r b` turn only the tip. Each turn is 120° clockwise looking at its vertex; a prime
 reverses it (WCA Regulations 12e2 and 12e3). Colors are placeholders pending a check
 against the physical puzzle. `Uv Lv Rv Bv` rotate the whole puzzle like the named
-vertex; they are not WCA notation. A swipe on the opposite side of a cut records a
-vertex turn and a rotation together. Undo takes back both, and the forward-one button
+vertex; they are not WCA notation. A swipe that turns the layers opposite a vertex records
+a vertex turn and a rotation together. Undo takes back both, and the forward-one button
 can redo them as one operation.
 
 The flat view unfolds the puzzle: the green face is in the middle, with the blue,
