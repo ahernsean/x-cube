@@ -60,14 +60,55 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
 
+  # Holds a pull request's browser tests until its test page is published. An account runs
+  # 20 jobs at once, and the page is published by a job that is queued only after the page is
+  # built (cloudflare-preview.yml, then cloudflare-publish.yml), so browser tests started
+  # with the push would take the last free runners and leave it waiting for one to finish.
+  # It only orders the work: it stops waiting when the build fails or after three minutes,
+  # and the browser tests run however it ends.
+  test-page:
+    name: Test page first
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      statuses: read
+    steps:
+      - name: Wait for the test page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: repos/${{ github.repository }}/commits/${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          while (( SECONDS < 180 )); do
+            page=$(gh api "$COMMIT/status?per_page=100" \
+              --jq '.statuses[] | select(.context == "Test site") | .state') || page=
+            if [[ "$page" == success ]]; then
+              echo "The test page is published."
+              exit 0
+            fi
+            build=$(gh api "$COMMIT/check-runs?check_name=Build%20the%20PR" \
+              --jq '.check_runs[0].conclusion // empty') || build=
+            if [[ -n "$build" && "$build" != success ]]; then
+              echo "::notice::The test page's build ended as $build; not waiting for it."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::notice::The test page was not published within three minutes; not waiting for it."
+
   # WebKit is the engine of Safari, and of every browser on iPhone and iPad. Each engine's
   # tests are spread over five runners (SHARD in scripts/browser-tests.mjs, which gives each
   # about the same time by scripts/browser-test-times.json), which run at once: the tests run
   # one at a time, and the drawing is done on the CPU, so a runner of its own does more for a
   # fifth of them than running them side by side on one would. Five per engine, the unit
   # tests and the typecheck are 12 jobs, within the 20 a free account runs at once.
+  # "test-page" is skipped outside pull requests, so these run unless the run is cancelled.
   browser:
     name: Browser tests (${{ matrix.label }}, ${{ matrix.shard }} of 5)
+    if: ${{ !cancelled() }}
+    needs: [test-page]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

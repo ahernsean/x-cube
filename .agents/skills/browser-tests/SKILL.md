@@ -55,7 +55,9 @@ not a screenshot.
 tests in Chromium and WebKit, on Node 24. Each engine's tests are spread over five runners
 (`SHARD=i/n`), about equal in time by `scripts/browser-test-times.json`. CI joins the Chromium
 shards' coverage (`scripts/merge-browser-coverage.mjs`) and reports it, with the unit tests',
-on each run's summary page; no minimum is enforced. When the shards'
+on each run's summary page; no minimum is enforced. On a pull request the browser tests wait
+for its test page to be published ("Test page first", three minutes at most), so that they
+don't take the runners the page needs; until then they show as not started. When the shards'
 times drift apart, refresh it from several runs' logs:
 
 ```sh
