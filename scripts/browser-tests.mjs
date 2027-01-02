@@ -2612,7 +2612,7 @@ labTest("puzzle controls: capabilities, palette and camera match the chosen puzz
     xcube: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: true, shape: true },
     cube3: { palette: "W Y G B R O", edit: true, solve: true, flat: true, outer: false, shape: false },
     axis: { palette: "W Y G B R P", edit: true, solve: true, flat: false, outer: false, shape: false },
-    twist: { palette: "W Y G B R O", edit: false, solve: false, flat: true, outer: false, shape: false },
+    twist: { palette: "W Y G B R O", edit: true, solve: false, flat: true, outer: false, shape: false },
     pyraminx: { palette: "Y G R B", edit: true, solve: true, flat: true, outer: false, shape: false },
   };
   for (const id of await puzzleIds(page)) {
