@@ -5609,6 +5609,7 @@ labTest("edit: Twist Cube places pieces and accepts a completed position", async
   check(await page.locator("#edit-start").isVisible(), "Edit puzzle is offered for the Twist Cube");
   await page.click("#edit-start");
   check(await page.locator("#edit-palette").isHidden(), "the whole-piece picker opens instead of the color palette");
+  check(/Tap a piece on screen/.test(await page.locator("#edit-hint").innerText()), "the instruction explains how to select a piece");
   const done = page.locator("#edit-done");
   check(await done.isDisabled(), "Done waits for all 26 spots");
   for (let i = 0; i < TWIST_CUBE.numSlots; i++) {

@@ -5221,7 +5221,7 @@ function setupCollapsibles() {
 function infoHelp(): string[] {
   if (edit) {
     if (edit.placement) return [
-      "<strong>Editing the puzzle.</strong> Follow the cuts on your puzzle, then tap the matching spot. Choose the piece and which way it faces. Gray pieces still need matching. Drag anywhere to tumble the view.",
+      "<strong>Editing the puzzle.</strong> Tap a piece on screen to choose the matching piece and which way it faces. Gray pieces still need matching. Drag anywhere to tumble the view.",
       "Center, edge, and corner tell you where a piece sits in the puzzle.",
       'Pieces to check are marked in purple. <span class="ui-name">Show</span> rotates the view to them, and <span class="ui-name">Hide</span> takes the purple mark away.',
     ];
@@ -10993,7 +10993,7 @@ function renderEdit() {
   $("edit-hint").textContent =
     edit.placement
       ? edit.placement.selected === null && edit.placement.matched.size < P.numSlots
-        ? "Follow the cuts on your puzzle, then tap the matching spot. Gray pieces still need matching."
+        ? "Tap a piece on screen to choose the matching piece and which way it faces. Gray pieces still need matching."
         : ""
       : edit.paint === "shape"
       ? "Tap an extension piece to remove it or a gray box to add one. Drag to tumble the view."
