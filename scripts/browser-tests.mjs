@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, dirname } from "node:path";
 import { EDITOR_RULES, placementChoices, placementDraft } from "../src/core/edit.ts";
 import { parseAlg, turnsLike } from "../src/core/notation.ts";
-import { AXIS_CUBE, COLORS, COLOR_NAME, PYRAMINX, PUZZLES, State, applyTurns } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, COLORS, COLOR_NAME, PYRAMINX, PUZZLES, TWIST_CUBE, State, applyTurns } from "../src/core/puzzle.ts";
 import { decodeState, encodeState } from "../src/core/serialize.ts";
 import { matVec, ROTATIONS } from "../src/core/geometry.ts";
 
@@ -78,7 +78,9 @@ const proxyServer = process.env.HTTPS_PROXY || process.env.https_proxy;
 const proxy = proxyServer ? { server: proxyServer, bypass: process.env.NO_PROXY || process.env.no_proxy } : undefined;
 let browser;
 before(async () => {
-  browser = await playwright[engine].launch({ args: launchArgs, proxy });
+  browser = await playwright[engine].launch({ args: launchArgs, proxy,
+    ...(engine === "chromium" && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+  });
   console.log(`${engine} ${browser.version()}`);
 });
 
@@ -5600,6 +5602,25 @@ labTest("edit: duplicate placements draw with shading", async ({ page, check, pr
     await settle();
   }
 }, { url: hostedUrl });
+
+labTest("edit: Twist Cube places pieces and accepts a completed position", async ({ page, check, probe }) => {
+  const solved = State.solved(TWIST_CUBE);
+  await page.selectOption("#puzzle-picker", "twist");
+  check(await page.locator("#edit-start").isVisible(), "Edit puzzle is offered for the Twist Cube");
+  await page.click("#edit-start");
+  check(await page.locator("#edit-palette").isHidden(), "the whole-piece picker opens instead of the color palette");
+  const done = page.locator("#edit-done");
+  check(await done.isDisabled(), "Done waits for all 26 spots");
+  for (let i = 0; i < TWIST_CUBE.numSlots; i++) {
+    await page.click("#placement-next");
+    const slot = JSON.parse(await probe("debugInfo")).edit.spot;
+    await page.locator(`#placement-list .placement-card[data-piece="${solved.occ[slot]}"][data-orientation="0"]`).click();
+  }
+  check(await done.isEnabled(), "the matching completed position is valid");
+  await done.click();
+  check((await probe("state")).startsWith("T2:") && await page.locator("#base-label").innerText() === "Edited",
+    "Done sets the edited Twist Cube position");
+}, { puzzle: "twist", url: hostedUrl });
 
 labTest("edit: Axis Cube placement fits a scramble, shows a duplicate, and restores an A1 draft", async ({ page, check, probe, settle, gesture }) => {
   const puzzle = AXIS_CUBE;

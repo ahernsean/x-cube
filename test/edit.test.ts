@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { EDITOR_RULES, UNPAINTED, draftColors, draftFilled, fitColors, fitPlacements, placementChoices, placementDraft, placementName, setPlacement, visibleColors, type Draft } from "../src/core/edit.ts";
 import { NUM_ROT, ROT_INV } from "../src/core/geometry.ts";
 import { parseAlg } from "../src/core/notation.ts";
-import { AXIS_CUBE, CUBE3, FACE_COLOR, PUZZLES, XCUBE, State, applyTurn, applyTurns, type Color, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
+import { AXIS_CUBE, CUBE3, FACE_COLOR, PUZZLES, TWIST_CUBE, XCUBE, State, applyTurn, applyTurns, type Color, type XCubeKind, xCubeRanking } from "../src/core/puzzle.ts";
 import { decodeState, encodeState, unreachableReason } from "../src/core/serialize.ts";
 
 const [R, L, U, F, B] = [0, 1, 2, 4, 5];
@@ -16,6 +16,40 @@ const after = (alg: string) => {
   return st;
 };
 const at = (x: number, y: number, z: number) => XCUBE.slotAt([x, y, z]);
+
+test("edit: Twist Cube placements reproduce a turnable position and reject a rotated center", () => {
+  const target = State.solved(TWIST_CUBE);
+  assert.ok(applyTurns(target, parseAlg("R U F' L2 D", TWIST_CUBE)).ok);
+  const draft = placementDraft(State.solved(TWIST_CUBE));
+  assert.equal(EDITOR_RULES.get(TWIST_CUBE)?.tool, "placements");
+  assert.equal(fitPlacements(draft).level, null);
+  for (let s = 0; s < TWIST_CUBE.numSlots; s++) {
+    assert.ok(placementChoices(draft, s).available.some(({ id, ori }) => id === target.occ[s] && ori === target.ori[s]));
+    assert.ok(setPlacement(draft, s, { id: target.occ[s], ori: target.ori[s] }));
+  }
+  assert.equal(fitPlacements(draft).level, "reachable");
+  assert.ok(fitPlacements(draft).state!.equals(target));
+  const center = TWIST_CUBE.slotAt([0, 1, 0]);
+  const rules = EDITOR_RULES.get(TWIST_CUBE)!;
+  assert.equal(rules.tool, "placements");
+  if (rules.tool !== "placements") throw new Error("Expected placement rules");
+  const rotated = placementChoices(draft, center).available.find(({ id, ori }) => {
+    if (id !== target.occ[center] || ori === target.ori[center]) return false;
+    const wrong = target.clone();
+    wrong.ori[center] = ori;
+    return /center needs to be rotated/.test(rules.reachable(wrong)?.text ?? "");
+  });
+  assert.ok(rotated);
+  assert.ok(setPlacement(draft, center, rotated));
+  assert.equal(fitPlacements(draft).level, "possible");
+  assert.match(fitPlacements(draft).problems[0].text, /center needs to be rotated/);
+  const other = TWIST_CUBE.slotAt([0, -1, 0]);
+  const duplicate = placementChoices(draft, center).placed.find(({ id }) => id === target.occ[other]);
+  assert.ok(duplicate);
+  assert.ok(setPlacement(draft, center, duplicate));
+  assert.equal(fitPlacements(draft).level, null);
+  assert.match(fitPlacements(draft).problems[0].text, /Two spots show/);
+});
 
 test("edit: center placement checks only slot symmetries", () => {
   const puzzle = { ...AXIS_CUBE, symmetries: [0] };
